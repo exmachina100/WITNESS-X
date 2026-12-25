@@ -646,7 +646,9 @@ impl SparseFactorization {
                         if weight == 0.0 {
                             continue;
                         }
-                        work = work.checked_add(source.terms.len()).ok_or(SolveError::InvalidInput)?;
+                        work = work
+                            .checked_add(source.terms.len())
+                            .ok_or(SolveError::InvalidInput)?;
                         if work > SPARSE_WORK {
                             return Err(SolveError::InvalidInput);
                         }
@@ -670,14 +672,24 @@ impl SparseFactorization {
                     // Only earlier rows participate; z[i] remains exactly one.
                     let mut delta = Vec::with_capacity(i);
                     for source in &rows[..i] {
-                        work = work.checked_add(source.terms.len()).ok_or(SolveError::InvalidInput)?;
+                        work = work
+                            .checked_add(source.terms.len())
+                            .ok_or(SolveError::InvalidInput)?;
                         if work > SPARSE_WORK {
                             return Err(SolveError::InvalidInput);
                         }
-                        delta.push(source.terms.iter().map(|&(k, a)| a * certificate[k]).sum::<f64>());
+                        delta.push(
+                            source
+                                .terms
+                                .iter()
+                                .map(|&(k, a)| a * certificate[k])
+                                .sum::<f64>(),
+                        );
                     }
                     for (j, prev) in upper.iter().enumerate() {
-                        work = work.checked_add(prev.len() + 1).ok_or(SolveError::InvalidInput)?;
+                        work = work
+                            .checked_add(prev.len() + 1)
+                            .ok_or(SolveError::InvalidInput)?;
                         if work > SPARSE_WORK {
                             return Err(SolveError::InvalidInput);
                         }
@@ -692,12 +704,17 @@ impl SparseFactorization {
                         *value = if d == 0.0 { 0.0 } else { *value / d };
                     }
                     for (j, prev) in upper.iter().enumerate().rev() {
-                        work = work.checked_add(prev.len() + 1).ok_or(SolveError::InvalidInput)?;
+                        work = work
+                            .checked_add(prev.len() + 1)
+                            .ok_or(SolveError::InvalidInput)?;
                         if work > SPARSE_WORK {
                             return Err(SolveError::InvalidInput);
                         }
                         if diagonal[j] != 0.0 {
-                            let correction = prev.iter().filter_map(|&(k, a)| delta.get(k).map(|v| a * v)).sum::<f64>();
+                            let correction = prev
+                                .iter()
+                                .filter_map(|&(k, a)| delta.get(k).map(|v| a * v))
+                                .sum::<f64>();
                             delta[j] -= correction;
                         }
                     }
