@@ -122,7 +122,6 @@ fn large_sparse_document_commit_undo_and_conflict_rejection() {
     assert_eq!(d.network().surfaces(), surfaces);
 }
 
-
 #[test]
 fn large_sparse_optimizer_reuses_constraints_and_improves_surface_energy() {
     use witness_x::energy::surface_energy;
@@ -143,17 +142,20 @@ fn large_sparse_optimizer_reuses_constraints_and_improves_surface_energy() {
     assert!(result.candidate.max_edit_residual <= 1e-8);
     assert!(result.candidate.max_seam_residual <= 1e-8);
     let objective = |surfaces: &[Surface]| -> f64 {
-        surfaces.iter().map(|s| {
-            let e = surface_energy(s, 2).unwrap();
-            e.bending + 100.0 * e.variation
-        }).sum()
+        surfaces
+            .iter()
+            .map(|s| {
+                let e = surface_energy(s, 2).unwrap();
+                e.bending + 100.0 * e.variation
+            })
+            .sum()
     };
     assert!(objective(&result.candidate.surfaces) < objective(&baseline.surfaces));
     for (a, b) in baseline.surfaces.iter().zip(&result.candidate.surfaces) {
         assert_eq!(a.axes(), b.axes());
         assert_eq!(a.weights(), b.weights());
         for (p, q) in a.poles().iter().zip(b.poles()) {
-            assert!((p[0]-q[0]).hypot(p[1]-q[1]).hypot(p[2]-q[2]) <= 10.0 + 1e-8);
+            assert!((p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]) <= 10.0 + 1e-8);
         }
     }
     let mut d = SplineDocument::new(n).unwrap();
