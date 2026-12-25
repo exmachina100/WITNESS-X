@@ -1,5 +1,5 @@
 //! X0.4h: compatible multi-span rational NURBS networks with fixed weights.
-use crate::constraints::{solve, Constraint, Factorization, Solution};
+use crate::constraints::{solve, Constraint, Factorization, Solution, SparseFactorization};
 use crate::energy::{surface_energy, surface_energy_gradient};
 use crate::network::{Edge, EdgeRef, Edit, NetworkError, Seam};
 use crate::nurbs::{Axis, Surface};
@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 const TOL: f64 = 1e-8;
 const MAX_POLES: usize = 256;
 const MAX_ROWS: usize = 1024;
+const SPARSE_MAX_POLES: usize = 2048;
+const SPARSE_MAX_ROWS: usize = 4096;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SplineCandidate {
@@ -33,6 +35,7 @@ pub struct SplineNetwork {
     seams: Vec<Seam>,
     offsets: Vec<usize>,
     seam_rows: Vec<Constraint>,
+    sparse: bool,
 }
 
 struct Boundary<'a> {
@@ -204,13 +207,25 @@ fn seam_constraints(
 
 impl SplineNetwork {
     pub fn new(surfaces: Vec<Surface>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
-        if surfaces.is_empty() || surfaces.len() > 16 || seams.len() > 2 * surfaces.len() {
+        Self::build(surfaces, seams, false)
+    }
+
+    /// Opt-in larger compatible network using rank-aware sparse projection.
+    /// The existing dense construction and optimization bounds remain unchanged.
+    pub fn new_sparse(surfaces: Vec<Surface>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
+        Self::build(surfaces, seams, true)
+    }
+
+    fn build(surfaces: Vec<Surface>, seams: Vec<Seam>, sparse: bool) -> Result<Self, NetworkError> {
+        let max_surfaces = if sparse { 32 } else { 16 };
+        let max_poles = if sparse { SPARSE_MAX_POLES } else { MAX_POLES };
+        if surfaces.is_empty() || surfaces.len() > max_surfaces || seams.len() > 2 * surfaces.len() {
             return Err(NetworkError::InvalidInput);
         }
         let mut offsets = vec![0];
         for surface in &surfaces {
             let next = offsets.last().copied().unwrap_or(0) + surface.poles().len();
-            if next > MAX_POLES {
+            if next > max_poles {
                 return Err(NetworkError::InvalidInput);
             }
             offsets.push(next);
@@ -220,6 +235,7 @@ impl SplineNetwork {
             seams,
             offsets,
             seam_rows: Vec::new(),
+            sparse,
         };
         let mut used = BTreeSet::new();
         for seam in &network.seams {
@@ -235,7 +251,7 @@ impl SplineNetwork {
             }
             let rows =
                 seam_constraints(&network.boundary(seam.a), &network.boundary(seam.b), seam)?;
-            if network.seam_rows.len() + rows.len() > MAX_ROWS {
+            if network.seam_rows.len() + rows.len() > network.max_rows() {
                 return Err(NetworkError::InvalidInput);
             }
             network.seam_rows.extend(rows);
@@ -245,6 +261,10 @@ impl SplineNetwork {
 
     pub fn surfaces(&self) -> &[Surface] {
         &self.surfaces
+    }
+
+    fn max_rows(&self) -> usize {
+        if self.sparse { SPARSE_MAX_ROWS } else { MAX_ROWS }
     }
 
     fn boundary(&self, edge: EdgeRef) -> Boundary<'_> {
@@ -299,7 +319,7 @@ impl SplineNetwork {
     }
 
     fn hard_rows(&self, edits: &[Edit]) -> Result<Vec<Constraint>, NetworkError> {
-        if edits.len() > MAX_ROWS - self.seam_rows.len() {
+        if edits.len() > self.max_rows() - self.seam_rows.len() {
             return Err(NetworkError::InvalidInput);
         }
         let mut rows = self.seam_rows.clone();
@@ -312,7 +332,14 @@ impl SplineNetwork {
     pub fn propose(&self, edits: &[Edit]) -> Result<SplineCandidate, NetworkError> {
         let reference = flatten(&self.surfaces);
         let rows = self.hard_rows(edits)?;
-        let solution = solve(&reference, &rows).map_err(NetworkError::Solve)?;
+        let solution = if self.sparse {
+            let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
+            let targets: Vec<_> = rows.iter().map(|r| r.target).collect();
+            SparseFactorization::new_rank_aware(reference.len(), &terms)
+                .and_then(|factors| factors.project(&reference, &targets))
+        } else {
+            solve(&reference, &rows)
+        }.map_err(NetworkError::Solve)?;
         self.validate_solution(solution, edits)
     }
 
@@ -349,7 +376,7 @@ impl SplineNetwork {
             }
             surfaces.push(next);
         }
-        let next = Self::new(surfaces, self.seams.clone())?;
+        let next = Self::build(surfaces, self.seams.clone(), self.sparse)?;
         let mut max_seam_residual = 0.0_f64;
         for seam in &next.seams {
             let a = next.boundary(seam.a);
@@ -408,6 +435,8 @@ impl SplineNetwork {
         options: OptimizationOptions,
     ) -> Result<SplineOptimized, NetworkError> {
         if self.surfaces.len() > 8
+            || self.offsets.last().copied().unwrap_or(0) > MAX_POLES
+            || self.seam_rows.len().saturating_add(edits.len()) > MAX_ROWS
             || !(1..=8).contains(&options.iterations)
             || !(0.001..=100.0).contains(&options.step_mm)
             || !(0.001..=100.0).contains(&options.max_displacement_mm)
@@ -633,7 +662,7 @@ impl SplineDocument {
         if verified != proposal.candidate {
             return Err(NetworkError::Validation);
         }
-        let next = SplineNetwork::new(verified.surfaces, self.network.seams.clone())?;
+        let next = SplineNetwork::build(verified.surfaces, self.network.seams.clone(), self.network.sparse)?;
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
             self.undo.remove(0);
