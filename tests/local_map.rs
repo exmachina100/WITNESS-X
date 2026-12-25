@@ -30,39 +30,39 @@ fn recover_general_sheared_nonlinear_map_through_third_order() {
     let (a, b) = fixture();
     let map = infer_local_map(&a, &b, 3).unwrap();
     for i in 0..4 {
-        for j in 0..4-i {
+        for j in 0..4 - i {
             for k in 0..2 {
-                assert!((map.derivatives[i][j][k]-a[i][j][k]).abs()<1e-10);
+                assert!((map.derivatives[i][j][k] - a[i][j][k]).abs() < 1e-10);
             }
         }
     }
-    assert!((map.determinant-7.0).abs()<1e-10);
-    assert!(map.max_residual<=1e-8);
+    assert!((map.determinant - 7.0).abs() < 1e-10);
+    assert!(map.max_residual <= 1e-8);
     let mut reversed = a;
-    for (i,row) in reversed.iter_mut().enumerate() {
-        for (j,p) in row.iter_mut().enumerate().take(4-i) {
+    for (i, row) in reversed.iter_mut().enumerate() {
+        for (j, p) in row.iter_mut().enumerate().take(4 - i) {
             *p = a[j][i];
         }
     }
-    let map = infer_local_map(&reversed,&b,3).unwrap();
-    assert!((map.determinant+7.0).abs()<1e-10);
+    let map = infer_local_map(&reversed, &b, 3).unwrap();
+    assert!((map.determinant + 7.0).abs() < 1e-10);
 }
 
 #[test]
 fn distinguish_geometric_order_and_reject_nonregular_or_gapped_jets() {
-    let (mut a,b) = fixture();
-    a[2][1][2]+=0.01;
-    assert!(infer_local_map(&a,&b,2).is_ok());
-    assert_eq!(infer_local_map(&a,&b,3),Err(Error::ConstraintViolation));
-    a[2][0][2]+=0.01;
-    assert!(infer_local_map(&a,&b,1).is_ok());
-    assert_eq!(infer_local_map(&a,&b,2),Err(Error::ConstraintViolation));
-    a[0][0][0]+=0.01;
-    assert_eq!(infer_local_map(&a,&b,1),Err(Error::ConstraintViolation));
-    let (mut a,b) = fixture();
-    a[0][1]=a[1][0];
-    assert!(infer_local_map(&a,&b,1).is_err());
-    let (a,b) = fixture();
-    assert_eq!(infer_local_map(&a,&b,0),Err(Error::InvalidInput));
-    assert_eq!(infer_local_map(&a,&b,4),Err(Error::InvalidInput));
+    let (mut a, b) = fixture();
+    a[2][1][2] += 0.01;
+    assert!(infer_local_map(&a, &b, 2).is_ok());
+    assert_eq!(infer_local_map(&a, &b, 3), Err(Error::ConstraintViolation));
+    a[2][0][2] += 0.01;
+    assert!(infer_local_map(&a, &b, 1).is_ok());
+    assert_eq!(infer_local_map(&a, &b, 2), Err(Error::ConstraintViolation));
+    a[0][0][0] += 0.01;
+    assert_eq!(infer_local_map(&a, &b, 1), Err(Error::ConstraintViolation));
+    let (mut a, b) = fixture();
+    a[0][1] = a[1][0];
+    assert!(infer_local_map(&a, &b, 1).is_err());
+    let (a, b) = fixture();
+    assert_eq!(infer_local_map(&a, &b, 0), Err(Error::InvalidInput));
+    assert_eq!(infer_local_map(&a, &b, 4), Err(Error::InvalidInput));
 }
