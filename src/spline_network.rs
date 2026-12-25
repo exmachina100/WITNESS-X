@@ -274,6 +274,96 @@ impl SplineNetwork {
         Self::build(surfaces, seams, sparse, Some(maps))
     }
 
+    /// Infer a single constant transverse map per already matching full edge.
+    /// Reject gaps, nonconstant maps, and unsupported denominator jets rather
+    /// than modifying the input to make an inferred map appear feasible.
+    pub fn infer_geometric(
+        surfaces: Vec<Surface>,
+        seams: Vec<Seam>,
+        sparse: bool,
+    ) -> Result<Self, NetworkError> {
+        let max_surfaces = if sparse { 32 } else { 16 };
+        let max_poles = if sparse { SPARSE_MAX_POLES } else { MAX_POLES };
+        if surfaces.is_empty() || surfaces.len() > max_surfaces
+            || surfaces.iter().map(|s| s.poles().len()).sum::<usize>() > max_poles
+            || seams.len() > 2 * surfaces.len()
+        {
+            return Err(NetworkError::InvalidInput);
+        }
+        let mut maps = Vec::with_capacity(seams.len());
+        let mut used = BTreeSet::new();
+        for seam in &seams {
+            if seam.a.patch >= surfaces.len()
+                || seam.b.patch >= surfaces.len()
+                || seam.a.patch == seam.b.patch
+                || seam.order > 3
+                || !seam.widths.iter().all(|w| (1e-3..=1e3).contains(w))
+                || !used.insert(seam.a)
+                || !used.insert(seam.b)
+            {
+                return Err(NetworkError::InvalidInput);
+            }
+            let a = Boundary { surface: &surfaces[seam.a.patch], edge: seam.a.edge, offset: 0 };
+            let b = Boundary { surface: &surfaces[seam.b.patch], edge: seam.b.edge, offset: 0 };
+            if !same_basis(a.axes().1, b.axes().1, seam.reverse) {
+                return Err(NetworkError::Unsupported);
+            }
+            // Use the midpoint of the first nonempty knot span, not an
+            // interior knot, to recover the local transverse derivatives.
+            let knots = normalized_knots(a.axes().1);
+            let span = knots.windows(2).find(|w| w[1] > w[0]).ok_or(NetworkError::Validation)?;
+            let t = span[0] + 0.5 * (span[1] - span[0]);
+            let other = if seam.reverse { 1.0 - t } else { t };
+            let x = a.inward_jet(t, seam.widths[0])?;
+            let y = b.inward_jet(other, seam.widths[1])?;
+            let mut map = TransverseMap { scale: 1.0, acceleration: 0.0, jerk: 0.0 };
+            if seam.order >= 1 {
+                let speed = norm(y[1]);
+                if !speed.is_finite() || speed <= 1e-10 {
+                    return Err(NetworkError::Validation);
+                }
+                let unit = y[1].map(|v| v / speed);
+                let component = |p: Point| p.iter().zip(unit).map(|(a,b)| a*b).sum::<f64>() / speed;
+                map.scale = -component(x[1]);
+                if seam.order >= 2 {
+                    map.acceleration = component(std::array::from_fn(|k| x[2][k] - map.scale.powi(2)*y[2][k]));
+                }
+                if seam.order >= 3 {
+                    map.jerk = component(std::array::from_fn(|k| x[3][k] + map.scale.powi(3)*y[3][k] + 3.0*map.scale*map.acceleration*y[2][k]));
+                }
+            }
+            if !map.valid() {
+                return Err(NetworkError::Unsupported);
+            }
+            maps.push(map);
+        }
+        let network = Self::new_geometric(surfaces, seams, maps, sparse)?;
+        // Check every original hard row in its normalized coefficient space,
+        // then independently evaluate geometry without any projection.
+        let points = flatten(&network.surfaces);
+        for row in &network.seam_rows {
+            let length = row.terms.iter().fold(0.0_f64, |n, (_, c)| n.hypot(*c));
+            if !length.is_finite() || length <= 0.0 {
+                return Err(NetworkError::Validation);
+            }
+            let mut residual = row.target.map(|v| -v / length);
+            for &(i, c) in &row.terms {
+                for (r, p) in residual.iter_mut().zip(points[i]) {
+                    *r += (c / length) * p;
+                }
+            }
+            if !residual.iter().all(|v| v.is_finite()) || norm(residual) > TOL {
+                return Err(NetworkError::Unsupported);
+            }
+        }
+        network.validate_solution(Solution { points, rank: 0, max_residual: 0.0 }, &[])?;
+        Ok(network)
+    }
+
+    pub fn transverse_maps(&self) -> Option<&[TransverseMap]> {
+        self.maps.as_deref()
+    }
+
     fn build(
         surfaces: Vec<Surface>,
         seams: Vec<Seam>,
