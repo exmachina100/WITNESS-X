@@ -526,9 +526,7 @@ pub fn align_mixed_network(
             return Err(NetworkError::InvalidInput);
         }
     }
-    let count = |surfaces: &[Surface]| -> usize {
-        surfaces.iter().map(|s| s.poles().len()).sum()
-    };
+    let count = |surfaces: &[Surface]| -> usize { surfaces.iter().map(|s| s.poles().len()).sum() };
     let mut result = original.to_vec();
     let mut total = count(&result);
     if total > MAX_POLES {
@@ -541,10 +539,13 @@ pub fn align_mixed_network(
             let b = seam.b.patch;
             let da = along(seam.a.edge);
             let db = along(seam.b.edge);
-            let target = axis(&result[a], da).degree().max(axis(&result[b], db).degree());
+            let target = axis(&result[a], da)
+                .degree()
+                .max(axis(&result[b], db).degree());
             for (index, direction) in [(a, da), (b, db)] {
                 while axis(&result[index], direction).degree() < target {
-                    let next = elevate_degree(&result[index], direction).map_err(NetworkError::Geometry)?;
+                    let next = elevate_degree(&result[index], direction)
+                        .map_err(NetworkError::Geometry)?;
                     total = total - result[index].poles().len() + next.poles().len();
                     if total > MAX_POLES {
                         return Err(NetworkError::InvalidInput);
