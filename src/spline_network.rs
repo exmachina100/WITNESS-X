@@ -679,13 +679,13 @@ impl SplineNetwork {
         surfaces: Vec<Surface>,
         seams: Vec<Seam>,
         maps: Vec<TransverseMap>,
-        shears: Vec<[f64;2]>,
+        shears: Vec<[f64; 2]>,
         sparse: bool,
     ) -> Result<Self, NetworkError> {
         Self::build(surfaces, seams, sparse, Some(maps), None, Some(shears))
     }
 
-    pub fn variable_tangential_shears(&self) -> Option<&[[f64;2]]> {
+    pub fn variable_tangential_shears(&self) -> Option<&[[f64; 2]]> {
         self.variable_shears.as_deref()
     }
 
@@ -695,10 +695,12 @@ impl SplineNetwork {
         sparse: bool,
         maps: Option<Vec<TransverseMap>>,
         shears: Option<Vec<f64>>,
-        variable_shears: Option<Vec<[f64;2]>>,
+        variable_shears: Option<Vec<[f64; 2]>>,
     ) -> Result<Self, NetworkError> {
         if let Some(s) = &variable_shears {
-            if maps.is_none() || shears.is_some() || s.len() != seams.len()
+            if maps.is_none()
+                || shears.is_some()
+                || s.len() != seams.len()
                 || !s.iter().flatten().all(|x| (-1.0..=1.0).contains(x))
             {
                 return Err(NetworkError::InvalidInput);
@@ -757,11 +759,17 @@ impl SplineNetwork {
             let b = network.boundary(seam.b);
             let mapping = network.maps.as_ref().map(|m| m[i]);
             let shear = network.shears.as_ref().map_or(0.0, |s| s[i]);
-            let rows = if let Some(values) = network.variable_shears.as_ref().map(|s|s[i]) {
-                if values == [0.0;2] {
-                    seam_constraints(&a,&b,seam,mapping)?
+            let rows = if let Some(values) = network.variable_shears.as_ref().map(|s| s[i]) {
+                if values == [0.0; 2] {
+                    seam_constraints(&a, &b, seam, mapping)?
                 } else {
-                    span_shear_constraints(&a,&b,seam,mapping.ok_or(NetworkError::InvalidInput)?,values)?
+                    span_shear_constraints(
+                        &a,
+                        &b,
+                        seam,
+                        mapping.ok_or(NetworkError::InvalidInput)?,
+                        values,
+                    )?
                 }
             } else if shear == 0.0 {
                 seam_constraints(&a, &b, seam, mapping)?
@@ -919,7 +927,10 @@ impl SplineNetwork {
             let a = next.boundary(seam.a);
             let b = next.boundary(seam.b);
             for t in samples(a.axes().1) {
-                let shear=next.variable_shears.as_ref().map_or(constant_shear, |s| s[i][0]+(s[i][1]-s[i][0])*t);
+                let shear = next
+                    .variable_shears
+                    .as_ref()
+                    .map_or(constant_shear, |s| s[i][0] + (s[i][1] - s[i][0]) * t);
                 let x = a.inward_jet(t, seam.widths[0])?;
                 let other_t = if seam.reverse { 1.0 - t } else { t };
                 let y = b.inward_jet(other_t, seam.widths[1])?;
