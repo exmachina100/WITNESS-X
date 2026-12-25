@@ -434,6 +434,7 @@ fn span_shear_constraints(
             }
         }
     }
+    crate::constraints::pivot_order(&mut rows).map_err(NetworkError::Solve)?;
     Ok(rows)
 }
 
