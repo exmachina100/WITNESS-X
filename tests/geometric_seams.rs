@@ -115,3 +115,48 @@ fn invalid_map_and_incompatible_fixed_geometry_fail() {
     }
     assert!(SplineNetwork::new(s,vec![seam()]).unwrap().propose(&edits).is_err());
 }
+
+
+#[test]
+fn rational_rotated_edges_with_both_orientations_preserve_geometric_g3() {
+    let a = surface(true);
+    let b = surface(false);
+    let weights = [1.0, 0.8, 0.9, 1.0];
+    let wa = weights.into_iter().flat_map(|w| [w; 7]).collect();
+    let a = Surface::new(a.axes().0.clone(), a.axes().1.clone(), a.poles().to_vec(), wa).unwrap();
+    for reverse in [false, true] {
+        let mut poles = Vec::new();
+        let mut wb = Vec::new();
+        for v in 0..4 {
+            for u in 0..4 {
+                let old_v = if reverse { 3-u } else { u };
+                poles.push(b.poles()[old_v*4+v]);
+                wb.push(weights[old_v]);
+            }
+        }
+        let rotated = Surface::new(b.axes().1.clone(), b.axes().0.clone(), poles, wb).unwrap();
+        let mut pair = seam();
+        pair.b.edge = Edge::VMin;
+        pair.reverse = reverse;
+        let original = vec![a.clone(), rotated];
+        let n = SplineNetwork::new_geometric(original.clone(), vec![pair], vec![mapping()], false).unwrap();
+        let mut target = a.jet(1.0, 0.4).unwrap()[0][0];
+        target[2] += 3.0;
+        let c = n.propose(&[Edit::Point { patch: 0, uv: [1.0, 0.4], target }]).unwrap();
+        assert!(c.max_edit_residual <= 1e-8);
+        for (x, y) in original.iter().zip(&c.surfaces) {
+            assert_eq!(x.axes(), y.axes());
+            assert_eq!(x.weights(), y.weights());
+        }
+        for i in 0..=40 {
+            let t = i as f64 / 40.0;
+            let other = if reverse { 1.0-t } else { t };
+            let align = if reverse { NormalAlignment::Same } else { NormalAlignment::Opposite };
+            let r = compare(&c.surfaces[0].jet(1.0,t).unwrap(), &c.surfaces[1].jet(other,0.0).unwrap(), align).unwrap();
+            assert!(r.position_gap_mm < 1e-8);
+            assert!(r.normal_angle_deg < 1e-8);
+            assert!(r.shape_operator_gap < 1e-8);
+            assert!(r.curvature_gradient_gap < 1e-8);
+        }
+    }
+}
