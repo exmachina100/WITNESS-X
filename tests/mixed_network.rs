@@ -13,7 +13,11 @@ fn sheet(start: f64, degree: usize, knot: f64, reverse: bool) -> Surface {
     for j in 0..v.pole_count() {
         let t = v.knots()[j + 1..=j + degree].iter().sum::<f64>() / degree as f64;
         for i in 0..3 {
-            poles.push([start + 50.0 * i as f64, 120.0 * if reverse { 1.0 - t } else { t }, 0.0]);
+            poles.push([
+                start + 50.0 * i as f64,
+                120.0 * if reverse { 1.0 - t } else { t },
+                0.0,
+            ]);
         }
     }
     let count = poles.len();
@@ -22,8 +26,14 @@ fn sheet(start: f64, degree: usize, knot: f64, reverse: bool) -> Surface {
 
 fn seam(a: usize, b: usize) -> Seam {
     Seam {
-        a: EdgeRef { patch: a, edge: Edge::UMax },
-        b: EdgeRef { patch: b, edge: Edge::UMin },
+        a: EdgeRef {
+            patch: a,
+            edge: Edge::UMax,
+        },
+        b: EdgeRef {
+            patch: b,
+            edge: Edge::UMin,
+        },
         reverse: true,
         order: 2,
         widths: [100.0; 2],
@@ -32,7 +42,11 @@ fn seam(a: usize, b: usize) -> Seam {
 
 #[test]
 fn degree_and_knot_changes_propagate_through_mixed_network() {
-    let original = vec![sheet(0.0, 1, 0.2, false), sheet(100.0, 2, 0.5, true), sheet(200.0, 3, 0.7, false)];
+    let original = vec![
+        sheet(0.0, 1, 0.2, false),
+        sheet(100.0, 2, 0.5, true),
+        sheet(200.0, 3, 0.7, false),
+    ];
     let seams = [seam(0, 1), seam(1, 2)];
     let aligned = align_mixed_network(&original, &seams).unwrap();
     for (a, b) in original.iter().zip(&aligned) {
@@ -54,7 +68,11 @@ fn degree_and_knot_changes_propagate_through_mixed_network() {
     }
     assert_eq!(align_mixed_network(&aligned, &seams).unwrap(), aligned);
     let network = SplineNetwork::new(aligned, seams.to_vec()).unwrap();
-    let edits = [Edit::Point { patch: 1, uv: [0.5, 0.5], target: [150.0, 60.0, 8.0] }];
+    let edits = [Edit::Point {
+        patch: 1,
+        uv: [0.5, 0.5],
+        target: [150.0, 60.0, 8.0],
+    }];
     let candidate = network.propose(&edits).unwrap();
     assert!(candidate.max_edit_residual <= 1e-8);
     assert!(candidate.max_seam_residual <= 1e-8);
