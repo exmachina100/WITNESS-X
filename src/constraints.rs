@@ -875,7 +875,6 @@ impl SparseFactorization {
     }
 }
 
-
 /// Reorder a small collocation block to expose independent rows before
 /// redundant combinations. No coefficients, targets or tolerances change.
 /// The actual solver still checks every original row.
@@ -883,16 +882,28 @@ pub(crate) fn pivot_order(rows: &mut [Constraint]) -> Result<(), SolveError> {
     if rows.is_empty() {
         return Ok(());
     }
-    let count = rows.iter().flat_map(|r| r.terms.iter().map(|(i,_)|*i)).max()
-        .and_then(|i| i.checked_add(1)).ok_or(SolveError::InvalidInput)?;
-    if count > COMPONENT_POINTS || rows.len().saturating_mul(rows.len()).saturating_mul(count) > 32_000_000 {
+    let count = rows
+        .iter()
+        .flat_map(|r| r.terms.iter().map(|(i, _)| *i))
+        .max()
+        .and_then(|i| i.checked_add(1))
+        .ok_or(SolveError::InvalidInput)?;
+    if count > COMPONENT_POINTS
+        || rows.len().saturating_mul(rows.len()).saturating_mul(count) > 32_000_000
+    {
         return Err(SolveError::InvalidInput);
     }
-    let mut remaining = rows.iter().map(|row| normalize_terms(&row.terms,count).map(|(v,_)|v))
-        .collect::<Result<Vec<_>,_>>()?;
+    let mut remaining = rows
+        .iter()
+        .map(|row| normalize_terms(&row.terms, count).map(|(v, _)| v))
+        .collect::<Result<Vec<_>, _>>()?;
     for i in 0..rows.len() {
-        let (index, length) = remaining.iter().enumerate().skip(i)
-            .map(|(j,row)|(j,norm(row))).max_by(|a,b|a.1.total_cmp(&b.1))
+        let (index, length) = remaining
+            .iter()
+            .enumerate()
+            .skip(i)
+            .map(|(j, row)| (j, norm(row)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
             .ok_or(SolveError::InvalidInput)?;
         if !length.is_finite() {
             return Err(SolveError::IllConditioned);
@@ -903,14 +914,14 @@ pub(crate) fn pivot_order(rows: &mut [Constraint]) -> Result<(), SolveError> {
         if length < AMBIGUOUS {
             return Err(SolveError::IllConditioned);
         }
-        rows.swap(i,index);
-        remaining.swap(i,index);
-        let q: Vec<_> = remaining[i].iter().map(|v|v/length).collect();
-        for row in &mut remaining[i+1..] {
+        rows.swap(i, index);
+        remaining.swap(i, index);
+        let q: Vec<_> = remaining[i].iter().map(|v| v / length).collect();
+        for row in &mut remaining[i + 1..] {
             for _ in 0..2 {
-                let projection=dot(row,&q);
-                for (value,direction) in row.iter_mut().zip(&q) {
-                    *value-=projection*direction;
+                let projection = dot(row, &q);
+                for (value, direction) in row.iter_mut().zip(&q) {
+                    *value -= projection * direction;
                 }
             }
         }
