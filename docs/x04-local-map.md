@@ -1,0 +1,5 @@
+# X0.4x — general local reparameterization jets
+
+infer_local_map(A,B,order) recovers the first, second and third derivatives of a local two-coordinate transformation from A's native parameters into B's, at already corresponding points. Subtract known lower-order chain-rule terms and solve the remaining two-column tangent system in an orthonormal frame. Check the full XYZ residual at each derivative, not only its tangential component. Require regular input tangents, nondegenerate Jacobian (either orientation), finite derivatives and residual <=1e-8. Derivatives are in native parameters, so the residual is not a unit-invariant physical certification threshold.
+
+The pointwise algorithm includes shear and mixed nonlinear derivatives. It neither discovers corresponding edge points nor enforces an entire seam. Existing network constructors and solver gates remain unchanged. Tests use independently differentiated polynomial composition, opposite orientation, separate G1/G2/G3 mismatch rejection, gaps and singular tangents. Next: full-edge sheared maps and coefficient-space constraints, followed by trim semantics. No general G3 or production readiness claim.
