@@ -51,10 +51,7 @@ fn objective(patches: &[Patch], options: OptimizationOptions) -> Result<f64, Net
     Ok(sum)
 }
 
-fn gradient(
-    patch: &Patch,
-    options: OptimizationOptions,
-) -> Result<[[Point; 4]; 4], NetworkError> {
+fn gradient(patch: &Patch, options: OptimizationOptions) -> Result<[[Point; 4]; 4], NetworkError> {
     let mut result = [[[0.0; 3]; 4]; 4];
     for (v, row) in result.iter_mut().enumerate() {
         for (u, point) in row.iter_mut().enumerate() {
@@ -69,7 +66,8 @@ fn gradient(
                 }
                 let a = Patch::new(plus, *patch.weights()).map_err(NetworkError::Geometry)?;
                 let b = Patch::new(minus, *patch.weights()).map_err(NetworkError::Geometry)?;
-                *derivative = (patch_objective(&a, options)? - patch_objective(&b, options)?) / span;
+                *derivative =
+                    (patch_objective(&a, options)? - patch_objective(&b, options)?) / span;
                 if !derivative.is_finite() {
                     return Err(NetworkError::Validation);
                 }
@@ -80,9 +78,11 @@ fn gradient(
 }
 
 fn max_motion(a: &[Patch], b: &[Patch]) -> f64 {
-    a.iter().zip(b).flat_map(|(p, q)| {
-        p.poles().iter().flatten().zip(q.poles().iter().flatten())
-    }).map(|(p, q)| distance(*p, *q)).fold(0.0_f64, f64::max)
+    a.iter()
+        .zip(b)
+        .flat_map(|(p, q)| p.poles().iter().flatten().zip(q.poles().iter().flatten()))
+        .map(|(p, q)| distance(*p, *q))
+        .fold(0.0_f64, f64::max)
 }
 
 impl Network {
@@ -117,10 +117,17 @@ impl Network {
             return Ok(result);
         }
         for _ in 0..options.iterations {
-            let gradients = result.candidate.patches.iter()
+            let gradients = result
+                .candidate
+                .patches
+                .iter()
                 .map(|p| gradient(p, options))
                 .collect::<Result<Vec<_>, _>>()?;
-            let scale = gradients.iter().flatten().flatten().map(|p| norm(*p))
+            let scale = gradients
+                .iter()
+                .flatten()
+                .flatten()
+                .map(|p| norm(*p))
                 .fold(0.0_f64, f64::max);
             if !scale.is_finite() {
                 return Err(NetworkError::Validation);
@@ -129,17 +136,29 @@ impl Network {
                 result.termination = Termination::NoImprovement;
                 return Ok(result);
             }
-            let old_value = *result.energy_history.last().ok_or(NetworkError::Validation)?;
+            let old_value = *result
+                .energy_history
+                .last()
+                .ok_or(NetworkError::Validation)?;
             let mut accepted = false;
             for trial in 0..12 {
                 let step = options.step_mm * 0.5_f64.powi(trial);
-                let trial_patches = result.candidate.patches.iter().zip(&gradients)
+                let trial_patches = result
+                    .candidate
+                    .patches
+                    .iter()
+                    .zip(&gradients)
                     .map(|(p, g)| {
-                        let poles = std::array::from_fn(|v| std::array::from_fn(|u| {
-                            std::array::from_fn(|axis| p.poles()[v][u][axis] - step * (g[v][u][axis] / scale))
-                        }));
+                        let poles = std::array::from_fn(|v| {
+                            std::array::from_fn(|u| {
+                                std::array::from_fn(|axis| {
+                                    p.poles()[v][u][axis] - step * (g[v][u][axis] / scale)
+                                })
+                            })
+                        });
                         Patch::new(poles, *p.weights()).map_err(NetworkError::Geometry)
-                    }).collect::<Result<Vec<_>, _>>()?;
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
                 let trial_network = Network::new_rational(trial_patches, self.seams().to_vec())?;
                 let candidate = match trial_network.propose(edits) {
                     Ok(c) => c,
