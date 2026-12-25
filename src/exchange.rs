@@ -61,11 +61,11 @@ pub fn decode(bytes: &[u8]) -> Result<Surface, ExchangeError> {
     if bytes.len() != HEADER + 8 * (ku + kv + 4 * count) {
         return Err(ExchangeError::Malformed);
     }
-    let mut values = bytes[HEADER..].chunks_exact(8).map(|chunk| {
-        let mut raw = [0; 8];
-        raw.copy_from_slice(chunk);
-        f64::from_le_bytes(raw)
-    });
+    let (chunks, remainder) = bytes[HEADER..].as_chunks::<8>();
+    if !remainder.is_empty() {
+        return Err(ExchangeError::Malformed);
+    }
+    let mut values = chunks.iter().copied().map(f64::from_le_bytes);
     let u = Axis::new(pu, values.by_ref().take(ku).collect())
         .map_err(ExchangeError::InvalidGeometry)?;
     let v = Axis::new(pv, values.by_ref().take(kv).collect())
