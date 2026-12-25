@@ -241,3 +241,110 @@ pub fn solve_quality(
         max_residual,
     })
 }
+
+
+const COMPONENT_POINTS: usize = 8192;
+const COMPONENT_ROWS: usize = 16384;
+const COMPONENT_TERMS: usize = 262144;
+
+fn root(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    i
+}
+
+/// Partition sparse constraint rows by their actual nonzero column connectivity.
+/// Independent components have independent minimum-displacement objectives.
+/// Preserve the verified dense solver's rank and residual checks inside each block.
+/// Unconstrained points are copied exactly. Large connected blocks remain unsupported.
+pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solution, SolveError> {
+    use std::collections::BTreeMap;
+
+    let count = reference.len();
+    if count == 0
+        || count > COMPONENT_POINTS
+        || rows.len() > COMPONENT_ROWS
+        || !reference.iter().flatten().all(|x| x.is_finite())
+    {
+        return Err(SolveError::InvalidInput);
+    }
+    let mut parent: Vec<usize> = (0..count).collect();
+    let mut size = vec![1; count];
+    let mut canonical = Vec::with_capacity(rows.len());
+    let mut term_count = 0_usize;
+    for row in rows {
+        term_count = term_count.checked_add(row.terms.len()).ok_or(SolveError::InvalidInput)?;
+        if term_count > COMPONENT_TERMS
+            || row.terms.is_empty()
+            || row.terms.len() > 4 * MAX_POINTS
+            || !row.target.iter().all(|v| v.is_finite())
+        {
+            return Err(SolveError::InvalidInput);
+        }
+        let mut terms = BTreeMap::<usize, f64>::new();
+        for &(i, coefficient) in &row.terms {
+            if i >= count || !coefficient.is_finite() {
+                return Err(SolveError::InvalidInput);
+            }
+            let value = terms.entry(i).or_default();
+            *value += coefficient;
+            if !value.is_finite() {
+                return Err(SolveError::InvalidInput);
+            }
+        }
+        let terms: Vec<_> = terms.into_iter().filter(|(_, c)| *c != 0.0).collect();
+        let first = terms.first().ok_or(SolveError::InvalidInput)?.0;
+        for &(i, _) in &terms {
+            let mut a = root(&mut parent, first);
+            let mut b = root(&mut parent, i);
+            if a != b {
+                if size[a] < size[b] {
+                    std::mem::swap(&mut a, &mut b);
+                }
+                parent[b] = a;
+                size[a] += size[b];
+                if size[a] > MAX_POINTS {
+                    return Err(SolveError::InvalidInput);
+                }
+            }
+        }
+        canonical.push(Constraint { terms, target: row.target });
+    }
+
+    let mut blocks = BTreeMap::<usize, Vec<usize>>::new();
+    for (i, row) in canonical.iter().enumerate() {
+        blocks.entry(root(&mut parent, row.terms[0].0)).or_default().push(i);
+    }
+    let mut members = BTreeMap::<usize, Vec<usize>>::new();
+    for i in 0..count {
+        let r = root(&mut parent, i);
+        if blocks.contains_key(&r) {
+            members.entry(r).or_default().push(i);
+        }
+    }
+    let mut points = reference.to_vec();
+    let mut rank = 0;
+    let mut max_residual = 0.0_f64;
+    for (r, row_indices) in blocks {
+        let indices = &members[&r];
+        let local_reference: Vec<_> = indices.iter().map(|&i| reference[i]).collect();
+        let local_rows: Vec<_> = row_indices.iter().map(|&i| {
+            let row = &canonical[i];
+            Constraint {
+                terms: row.terms.iter().map(|&(i, c)| {
+                    (indices.binary_search(&i).expect("component membership invariant"), c)
+                }).collect(),
+                target: row.target,
+            }
+        }).collect();
+        let solved = solve(&local_reference, &local_rows)?;
+        rank += solved.rank;
+        max_residual = max_residual.max(solved.max_residual);
+        for (&i, point) in indices.iter().zip(solved.points) {
+            points[i] = point;
+        }
+    }
+    Ok(Solution { points, rank, max_residual })
+}
