@@ -242,7 +242,6 @@ pub fn solve_quality(
     })
 }
 
-
 const COMPONENT_POINTS: usize = 8192;
 const COMPONENT_ROWS: usize = 16384;
 const COMPONENT_TERMS: usize = 262144;
@@ -275,7 +274,9 @@ pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solu
     let mut canonical = Vec::with_capacity(rows.len());
     let mut term_count = 0_usize;
     for row in rows {
-        term_count = term_count.checked_add(row.terms.len()).ok_or(SolveError::InvalidInput)?;
+        term_count = term_count
+            .checked_add(row.terms.len())
+            .ok_or(SolveError::InvalidInput)?;
         if term_count > COMPONENT_TERMS
             || row.terms.is_empty()
             || row.terms.len() > 4 * MAX_POINTS
@@ -310,12 +311,18 @@ pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solu
                 }
             }
         }
-        canonical.push(Constraint { terms, target: row.target });
+        canonical.push(Constraint {
+            terms,
+            target: row.target,
+        });
     }
 
     let mut blocks = BTreeMap::<usize, Vec<usize>>::new();
     for (i, row) in canonical.iter().enumerate() {
-        blocks.entry(root(&mut parent, row.terms[0].0)).or_default().push(i);
+        blocks
+            .entry(root(&mut parent, row.terms[0].0))
+            .or_default()
+            .push(i);
     }
     let mut members = BTreeMap::<usize, Vec<usize>>::new();
     for i in 0..count {
@@ -330,15 +337,27 @@ pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solu
     for (r, row_indices) in blocks {
         let indices = &members[&r];
         let local_reference: Vec<_> = indices.iter().map(|&i| reference[i]).collect();
-        let local_rows: Vec<_> = row_indices.iter().map(|&i| {
-            let row = &canonical[i];
-            Constraint {
-                terms: row.terms.iter().map(|&(i, c)| {
-                    (indices.binary_search(&i).expect("component membership invariant"), c)
-                }).collect(),
-                target: row.target,
-            }
-        }).collect();
+        let local_rows: Vec<_> = row_indices
+            .iter()
+            .map(|&i| {
+                let row = &canonical[i];
+                Constraint {
+                    terms: row
+                        .terms
+                        .iter()
+                        .map(|&(i, c)| {
+                            (
+                                indices
+                                    .binary_search(&i)
+                                    .expect("component membership invariant"),
+                                c,
+                            )
+                        })
+                        .collect(),
+                    target: row.target,
+                }
+            })
+            .collect();
         let solved = solve(&local_reference, &local_rows)?;
         rank += solved.rank;
         max_residual = max_residual.max(solved.max_residual);
@@ -346,5 +365,9 @@ pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solu
             points[i] = point;
         }
     }
-    Ok(Solution { points, rank, max_residual })
+    Ok(Solution {
+        points,
+        rank,
+        max_residual,
+    })
 }
