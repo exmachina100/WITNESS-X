@@ -284,7 +284,8 @@ impl SplineNetwork {
     ) -> Result<Self, NetworkError> {
         let max_surfaces = if sparse { 32 } else { 16 };
         let max_poles = if sparse { SPARSE_MAX_POLES } else { MAX_POLES };
-        if surfaces.is_empty() || surfaces.len() > max_surfaces
+        if surfaces.is_empty()
+            || surfaces.len() > max_surfaces
             || surfaces.iter().map(|s| s.poles().len()).sum::<usize>() > max_poles
             || seams.len() > 2 * surfaces.len()
         {
@@ -303,33 +304,55 @@ impl SplineNetwork {
             {
                 return Err(NetworkError::InvalidInput);
             }
-            let a = Boundary { surface: &surfaces[seam.a.patch], edge: seam.a.edge, offset: 0 };
-            let b = Boundary { surface: &surfaces[seam.b.patch], edge: seam.b.edge, offset: 0 };
+            let a = Boundary {
+                surface: &surfaces[seam.a.patch],
+                edge: seam.a.edge,
+                offset: 0,
+            };
+            let b = Boundary {
+                surface: &surfaces[seam.b.patch],
+                edge: seam.b.edge,
+                offset: 0,
+            };
             if !same_basis(a.axes().1, b.axes().1, seam.reverse) {
                 return Err(NetworkError::Unsupported);
             }
             // Use the midpoint of the first nonempty knot span, not an
             // interior knot, to recover the local transverse derivatives.
             let knots = normalized_knots(a.axes().1);
-            let span = knots.windows(2).find(|w| w[1] > w[0]).ok_or(NetworkError::Validation)?;
+            let span = knots
+                .windows(2)
+                .find(|w| w[1] > w[0])
+                .ok_or(NetworkError::Validation)?;
             let t = span[0] + 0.5 * (span[1] - span[0]);
             let other = if seam.reverse { 1.0 - t } else { t };
             let x = a.inward_jet(t, seam.widths[0])?;
             let y = b.inward_jet(other, seam.widths[1])?;
-            let mut map = TransverseMap { scale: 1.0, acceleration: 0.0, jerk: 0.0 };
+            let mut map = TransverseMap {
+                scale: 1.0,
+                acceleration: 0.0,
+                jerk: 0.0,
+            };
             if seam.order >= 1 {
                 let speed = norm(y[1]);
                 if !speed.is_finite() || speed <= 1e-10 {
                     return Err(NetworkError::Validation);
                 }
                 let unit = y[1].map(|v| v / speed);
-                let component = |p: Point| p.iter().zip(unit).map(|(a,b)| a*b).sum::<f64>() / speed;
+                let component =
+                    |p: Point| p.iter().zip(unit).map(|(a, b)| a * b).sum::<f64>() / speed;
                 map.scale = -component(x[1]);
                 if seam.order >= 2 {
-                    map.acceleration = component(std::array::from_fn(|k| x[2][k] - map.scale.powi(2)*y[2][k]));
+                    map.acceleration = component(std::array::from_fn(|k| {
+                        x[2][k] - map.scale.powi(2) * y[2][k]
+                    }));
                 }
                 if seam.order >= 3 {
-                    map.jerk = component(std::array::from_fn(|k| x[3][k] + map.scale.powi(3)*y[3][k] + 3.0*map.scale*map.acceleration*y[2][k]));
+                    map.jerk = component(std::array::from_fn(|k| {
+                        x[3][k]
+                            + map.scale.powi(3) * y[3][k]
+                            + 3.0 * map.scale * map.acceleration * y[2][k]
+                    }));
                 }
             }
             if !map.valid() {
@@ -356,7 +379,14 @@ impl SplineNetwork {
                 return Err(NetworkError::Unsupported);
             }
         }
-        network.validate_solution(Solution { points, rank: 0, max_residual: 0.0 }, &[])?;
+        network.validate_solution(
+            Solution {
+                points,
+                rank: 0,
+                max_residual: 0.0,
+            },
+            &[],
+        )?;
         Ok(network)
     }
 
