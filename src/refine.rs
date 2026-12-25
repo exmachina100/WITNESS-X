@@ -313,3 +313,193 @@ pub fn align_network(
     }
     Err(NetworkError::Validation)
 }
+
+
+// Homogeneous curve operations for exact coefficient-space degree elevation.
+type HPoint = [f64; 4];
+
+fn insert_h(
+    knots: &[f64],
+    degree: usize,
+    points: &[HPoint],
+    t: f64,
+) -> Result<Vec<HPoint>, Error> {
+    let span = knots.partition_point(|k| *k <= t) - 1;
+    let multiplicity = knots.iter().filter(|&&k| k == t).count();
+    if multiplicity >= degree || span < degree {
+        return Err(Error::InvalidInput);
+    }
+    let mut out = Vec::with_capacity(points.len() + 1);
+    for i in 0..=points.len() {
+        let point = if i <= span - degree {
+            points[i]
+        } else if i > span - multiplicity {
+            points[i - 1]
+        } else {
+            let a = (t - knots[i]) / (knots[i + degree] - knots[i]);
+            if !(0.0..=1.0).contains(&a) {
+                return Err(Error::Singular);
+            }
+            std::array::from_fn(|k| (1.0 - a) * points[i - 1][k] + a * points[i][k])
+        };
+        out.push(point);
+    }
+    Ok(out)
+}
+
+fn remove_h(
+    knots: &[f64],
+    degree: usize,
+    points: &[HPoint],
+    t: f64,
+) -> Result<(Vec<f64>, Vec<HPoint>), Error> {
+    // Invert one insertion into the reduced knot vector. Check every reconstructed
+    // coefficient by inserting it again; this is not approximate knot removal.
+    let mut reduced = knots.to_vec();
+    let location = reduced.iter().position(|&k| k == t).ok_or(Error::InvalidInput)?;
+    reduced.remove(location);
+    let span = reduced.partition_point(|k| *k <= t) - 1;
+    let multiplicity = reduced.iter().filter(|&&k| k == t).count();
+    let mut out = Vec::with_capacity(points.len() - 1);
+    for i in 0..points.len() - 1 {
+        let point = if i <= span - degree {
+            points[i]
+        } else if i >= span - multiplicity {
+            points[i + 1]
+        } else {
+            let alpha = (t - reduced[i]) / (reduced[i + degree] - reduced[i]);
+            if !(1e-8..=1.0).contains(&alpha) {
+                return Err(Error::Singular);
+            }
+            std::array::from_fn(|k| (points[i][k] - (1.0 - alpha) * out[i - 1][k]) / alpha)
+        };
+        if !point.iter().all(|v| v.is_finite()) {
+            return Err(Error::Singular);
+        }
+        out.push(point);
+    }
+    let check = insert_h(&reduced, degree, &out, t)?;
+    for (a, b) in points.iter().zip(check) {
+        for (x, y) in a.iter().zip(b) {
+            if !y.is_finite() || (x - y).abs() > 1e-12 * x.abs().max(y.abs()).max(1.0) {
+                return Err(Error::ConstraintViolation);
+            }
+        }
+    }
+    Ok((reduced, out))
+}
+
+fn elevate_line(
+    axis: &Axis,
+    points: &[HPoint],
+) -> Result<Vec<HPoint>, Error> {
+    let p = axis.degree();
+    let q = p + 1;
+    let [start, end] = axis.domain();
+    let mut interior: Vec<(f64, usize)> = Vec::new();
+    for &t in axis.knots().iter().filter(|&&t| t > start && t < end) {
+        if let Some(last) = interior.last_mut() {
+            if last.0 == t {
+                last.1 += 1;
+                continue;
+            }
+        }
+        interior.push((t, 1));
+    }
+    let mut knots = axis.knots().to_vec();
+    let mut split = points.to_vec();
+    for &(t, m) in &interior {
+        for _ in m..p {
+            split = insert_h(&knots, p, &split, t)?;
+            let span = knots.partition_point(|k| *k <= t);
+            knots.insert(span, t);
+        }
+    }
+    let mut elevated = Vec::with_capacity((interior.len() + 1) * q + 1);
+    elevated.push(split[0]);
+    for segment in 0..=interior.len() {
+        let offset = segment * p;
+        for i in 1..=p {
+            let alpha = i as f64 / q as f64;
+            elevated.push(std::array::from_fn(|k| {
+                alpha * split[offset + i - 1][k] + (1.0 - alpha) * split[offset + i][k]
+            }));
+        }
+        elevated.push(split[offset + p]);
+    }
+    let mut elevated_knots = vec![start; q + 1];
+    for &(t, _) in &interior {
+        elevated_knots.extend(std::iter::repeat_n(t, q));
+    }
+    elevated_knots.extend(std::iter::repeat_n(end, q + 1));
+    for &(t, m) in &interior {
+        for _ in m + 1..q {
+            (elevated_knots, elevated) = remove_h(&elevated_knots, q, &elevated, t)?;
+        }
+    }
+    Ok(elevated)
+}
+
+/// Elevate an arbitrary supported clamped axis by one degree. The multiplicity
+/// of every distinct knot grows by one, retaining the original spline continuity.
+/// Decompose into homogeneous Bezier coefficients, elevate, and invert excess
+/// knot insertions with coefficient residual checks. Reject ill-conditioned cases.
+pub fn elevate_degree(surface: &Surface, direction: Direction) -> Result<Surface, Error> {
+    let a = axis(surface, direction);
+    if a.degree() >= 12 {
+        return Err(Error::InvalidInput);
+    }
+    if a.pole_count() == a.degree() + 1 {
+        return elevate_bezier(surface, direction);
+    }
+    let mut knots = Vec::new();
+    let mut previous = None;
+    for &t in a.knots() {
+        if previous != Some(t) {
+            knots.push(t);
+            previous = Some(t);
+        }
+        knots.push(t);
+    }
+    let elevated = Axis::new(a.degree() + 1, knots)?;
+    let (u, v) = surface.axes();
+    let nu = u.pole_count();
+    let lines = match direction {
+        Direction::U => v.pole_count(),
+        Direction::V => nu,
+    };
+    let count = elevated.pole_count();
+    let (new_u, new_v) = match direction {
+        Direction::U => (elevated, v.clone()),
+        Direction::V => (u.clone(), elevated),
+    };
+    let mut poles = vec![[0.0; 3]; new_u.pole_count() * new_v.pole_count()];
+    let mut weights = vec![0.0; poles.len()];
+    for j in 0..lines {
+        let points: Vec<HPoint> = (0..a.pole_count()).map(|i| {
+            let index = match direction {
+                Direction::U => j * nu + i,
+                Direction::V => i * nu + j,
+            };
+            let w = surface.weights()[index];
+            let p = surface.poles()[index];
+            [w * p[0], w * p[1], w * p[2], w]
+        }).collect();
+        let result = elevate_line(a, &points)?;
+        if result.len() != count {
+            return Err(Error::ConstraintViolation);
+        }
+        for (i, h) in result.into_iter().enumerate() {
+            if !h.iter().all(|x| x.is_finite()) || h[3] <= 0.0 {
+                return Err(Error::Singular);
+            }
+            let index = match direction {
+                Direction::U => j * count + i,
+                Direction::V => i * nu + j,
+            };
+            poles[index] = [h[0] / h[3], h[1] / h[3], h[2] / h[3]];
+            weights[index] = h[3];
+        }
+    }
+    Surface::new(new_u, new_v, poles, weights)
+}
