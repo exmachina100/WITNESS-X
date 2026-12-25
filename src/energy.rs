@@ -119,7 +119,10 @@ pub fn patch_energy(patch: &Patch, subdivisions: usize) -> Result<Energy, Error>
 /// Interior derivative jumps, trim boundaries and global self-intersections are not penalized.
 pub fn surface_energy(surface: &Surface, subdivisions: usize) -> Result<Energy, Error> {
     let (u, v) = surface.axes();
-    integrate(&spans(u.knots()), &spans(v.knots()), subdivisions, |u, v| {
-        surface.jet(u, v)
-    })
+    integrate(
+        &spans(u.knots()),
+        &spans(v.knots()),
+        subdivisions,
+        |u, v| surface.jet(u, v),
+    )
 }
