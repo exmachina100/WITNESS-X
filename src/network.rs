@@ -1,7 +1,8 @@
-//! X0.4b: bounded, oriented polynomial bicubic patch graph.
+//! X0.4c: bounded, oriented bicubic patch graph with compatible fixed rational weights.
 //! Hard constraints are assembled from Bernstein control-net identities.
 use crate::constraints::{solve, Constraint, SolveError};
-use crate::{cross, norm, Error, Patch, Point};
+use crate::{cross, norm, Error, Patch, Point, NEXT_DOCUMENT};
+use std::sync::atomic::Ordering;
 use std::collections::BTreeSet;
 
 const TOL: f64 = 1e-8;
@@ -62,6 +63,9 @@ pub enum NetworkError {
     Solve(SolveError),
     Geometry(Error),
     Validation,
+    StaleProposal,
+    RevisionExhausted,
+    NoUndo,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -132,6 +136,15 @@ impl Network {
         {
             return Err(NetworkError::Unsupported);
         }
+        Self::new_rational(patches, seams)
+    }
+
+    /// Fixed positive rational weights are supported when each seam denominator
+    /// jet matches through the requested order, up to a constant scale.
+    pub fn new_rational(patches: Vec<Patch>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
+        if patches.is_empty() || patches.len() > MAX_PATCHES || seams.len() > 2 * patches.len() {
+            return Err(NetworkError::InvalidInput);
+        }
         let mut used = BTreeSet::new();
         for seam in &seams {
             if seam.a.patch >= patches.len()
@@ -145,11 +158,47 @@ impl Network {
                 return Err(NetworkError::InvalidInput);
             }
         }
-        Ok(Self { patches, seams })
+        let network = Self { patches, seams };
+        for seam in &network.seams {
+            network.denominator_scale(seam)?;
+        }
+        Ok(network)
     }
 
     pub fn patches(&self) -> &[Patch] {
         &self.patches
+    }
+
+    fn weight(&self, index: usize) -> f64 {
+        self.patches[index / 16].weights()[(index % 16) / 4][index % 4]
+    }
+
+    fn denominator_scale(&self, seam: &Seam) -> Result<f64, NetworkError> {
+        let ratio = self.weight(seam.a.pole(0, 0))
+            / self.weight(seam.b.pole(if seam.reverse { 3 } else { 0 }, 0));
+        if !(1e-6..=1e6).contains(&ratio) {
+            return Err(NetworkError::Unsupported);
+        }
+        let common = seam.widths[0].min(seam.widths[1]);
+        for (k, difference) in DIFFERENCES.iter().enumerate().take(seam.order + 1) {
+            let a_scale = (common / seam.widths[0]).powi(k as i32);
+            let b_scale = (common / seam.widths[1]).powi(k as i32) * ratio;
+            for along in 0..4 {
+                let b_along = if seam.reverse { 3 - along } else { along };
+                let mut residual = 0.0;
+                let mut magnitude = 0.0;
+                for (d, coefficient) in difference.iter().enumerate().take(k + 1) {
+                    let a = coefficient * a_scale * self.weight(seam.a.pole(along, d));
+                    let b = coefficient * b_scale * self.weight(seam.b.pole(b_along, d));
+                    residual += a + opposite(k) * b;
+                    magnitude += a.abs() + b.abs();
+                }
+                if residual.abs() > 1e-12 * magnitude.max(1e-12) {
+                    return Err(NetworkError::Unsupported);
+                }
+            }
+        }
+        Ok(ratio)
     }
 
     fn edit_row(&self, edit: Edit) -> Result<Constraint, NetworkError> {
@@ -174,8 +223,16 @@ impl Network {
                 let mut terms = Vec::with_capacity(16);
                 for (v, b) in bv.iter().enumerate() {
                     for (u, a) in bu.iter().enumerate() {
-                        terms.push((16 * patch + 4 * v + u, a * b));
+                        let index = 16 * patch + 4 * v + u;
+                        terms.push((index, a * b * self.weight(index)));
                     }
+                }
+                let denominator: f64 = terms.iter().map(|(_, coefficient)| coefficient).sum();
+                if denominator <= 0.0 || !denominator.is_finite() {
+                    return Err(NetworkError::InvalidInput);
+                }
+                for (_, coefficient) in &mut terms {
+                    *coefficient /= denominator;
                 }
                 (terms, target)
             }
@@ -198,6 +255,7 @@ impl Network {
             .collect();
         let mut rows = Vec::new();
         for seam in &self.seams {
+            let ratio = self.denominator_scale(seam)?;
             for (k, difference) in DIFFERENCES.iter().enumerate().take(seam.order + 1) {
                 let sa = seam.widths[0].powi(k as i32);
                 let sb = seam.widths[1].powi(k as i32);
@@ -205,8 +263,10 @@ impl Network {
                     let b_along = if seam.reverse { 3 - along } else { along };
                     let mut terms = Vec::new();
                     for (d, coefficient) in difference.iter().enumerate().take(k + 1) {
-                        terms.push((seam.a.pole(along, d), coefficient / sa));
-                        terms.push((seam.b.pole(b_along, d), opposite(k) * coefficient / sb));
+                        let a = seam.a.pole(along, d);
+                        let b = seam.b.pole(b_along, d);
+                        terms.push((a, coefficient * self.weight(a) / sa));
+                        terms.push((b, opposite(k) * coefficient * self.weight(b) * ratio / sb));
                     }
                     rows.push(Constraint {
                         terms,
@@ -220,9 +280,9 @@ impl Network {
         }
         let solution = solve(&reference, &rows).map_err(NetworkError::Solve)?;
         let mut patches = Vec::with_capacity(self.patches.len());
-        for chunk in solution.points.chunks(16) {
+        for (i, chunk) in solution.points.chunks(16).enumerate() {
             let poles = std::array::from_fn(|v| std::array::from_fn(|u| chunk[4 * v + u]));
-            let patch = Patch::new(poles, [[1.0; 4]; 4]).map_err(NetworkError::Geometry)?;
+            let patch = Patch::new(poles, *self.patches[i].weights()).map_err(NetworkError::Geometry)?;
             for i in 0..=10 {
                 for j in 0..=10 {
                     let jet = patch
@@ -282,5 +342,82 @@ impl Network {
             max_edit_residual,
             rank: solution.rank,
         })
+    }
+}
+
+/// Revision-safe in-memory document. Proposals cannot be constructed or mutated by callers.
+#[derive(Debug)]
+pub struct NetworkDocument {
+    id: u64,
+    revision: u64,
+    network: Network,
+    undo: Vec<Network>,
+}
+
+#[derive(Debug)]
+pub struct NetworkProposal {
+    document_id: u64,
+    base_revision: u64,
+    edits: Vec<Edit>,
+    candidate: Candidate,
+}
+
+impl NetworkProposal {
+    pub fn candidate(&self) -> &Candidate {
+        &self.candidate
+    }
+}
+
+impl NetworkDocument {
+    pub fn new(network: Network) -> Result<Self, NetworkError> {
+        let id = NEXT_DOCUMENT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| NetworkError::RevisionExhausted)?;
+        Ok(Self { id, revision: 0, network, undo: Vec::new() })
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn network(&self) -> &Network {
+        &self.network
+    }
+
+    pub fn preview(&self, edits: &[Edit]) -> Result<NetworkProposal, NetworkError> {
+        let candidate = self.network.propose(edits)?;
+        Ok(NetworkProposal {
+            document_id: self.id,
+            base_revision: self.revision,
+            edits: edits.to_vec(),
+            candidate,
+        })
+    }
+
+    pub fn commit(&mut self, proposal: NetworkProposal) -> Result<(), NetworkError> {
+        if proposal.document_id != self.id || proposal.base_revision != self.revision {
+            return Err(NetworkError::StaleProposal);
+        }
+        let revision = self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
+        let verified = self.network.propose(&proposal.edits)?;
+        if verified != proposal.candidate {
+            return Err(NetworkError::Validation);
+        }
+        let next = Network::new_rational(verified.patches, self.network.seams.clone())?;
+        let previous = std::mem::replace(&mut self.network, next);
+        if self.undo.len() == 32 {
+            self.undo.remove(0);
+        }
+        self.undo.push(previous);
+        self.revision = revision;
+        Ok(())
+    }
+
+    pub fn undo(&mut self) -> Result<(), NetworkError> {
+        let revision = self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
+        let previous = self.undo.pop().ok_or(NetworkError::NoUndo)?;
+        self.network = previous;
+        self.revision = revision;
+        Ok(())
     }
 }
