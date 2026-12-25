@@ -9,6 +9,7 @@ pub mod energy;
 pub mod exchange;
 pub mod network;
 pub mod nurbs;
+pub mod optimize;
 
 pub type Point = [f64; 3];
 /// Index [du][dv][xyz]; only total derivative order <= 3 is populated.
