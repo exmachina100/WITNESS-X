@@ -10,6 +10,7 @@ pub mod exchange;
 pub mod network;
 pub mod nurbs;
 pub mod optimize;
+pub mod refine;
 pub mod spline_network;
 
 pub type Point = [f64; 3];
