@@ -240,3 +240,48 @@ fn rational_rotated_edges_with_both_orientations_preserve_geometric_g3() {
         }
     }
 }
+
+
+#[test]
+fn infer_constant_nonlinear_map_without_changing_geometry() {
+    let original = vec![surface(true), surface(false)];
+    for order in 0..=3 {
+        let mut pair = seam();
+        pair.order = order;
+        let n = SplineNetwork::infer_geometric(original.clone(), vec![pair], false).unwrap();
+        let m = n.transverse_maps().unwrap()[0];
+        if order >= 1 {
+            assert!((m.scale - mapping().scale).abs() < 1e-10);
+        }
+        if order >= 2 {
+            assert!((m.acceleration - mapping().acceleration).abs() < 1e-10);
+        }
+        if order == 3 {
+            assert!((m.jerk - mapping().jerk).abs() < 1e-10);
+            check_geometric(&n.propose(&[]).unwrap().surfaces);
+        }
+        assert_eq!(n.surfaces(), original);
+    }
+    let n = SplineNetwork::infer_geometric(original.clone(), vec![seam()], true).unwrap();
+    let c = n.propose(&[Edit::Point {
+        patch: 0, uv: [1.0, 0.5], target: [100.0, 60.0, 3.0],
+    }]).unwrap();
+    check_geometric(&c.surfaces);
+}
+
+#[test]
+fn inference_rejects_incompatible_or_along_dependent_geometry() {
+    let a = surface(true);
+    let b = surface(false);
+    let remake = |poles| Surface::new(b.axes().0.clone(), b.axes().1.clone(), poles, b.weights().to_vec()).unwrap();
+    let shifted = remake(b.poles().iter().map(|p| [p[0], p[1], p[2]+1.0]).collect());
+    assert!(SplineNetwork::infer_geometric(vec![a.clone(), shifted], vec![seam()], false).is_err());
+    let varying = remake(b.poles().iter().enumerate().map(|(i,p)| {
+        [100.0 + (p[0]-100.0)*(1.0 + 0.1*(i/4) as f64), p[1], p[2]]
+    }).collect());
+    let mut pair = seam();
+    pair.order = 1;
+    assert!(SplineNetwork::infer_geometric(vec![a.clone(), varying], vec![pair], false).is_err());
+    pair.a.patch = 9;
+    assert!(matches!(SplineNetwork::infer_geometric(vec![a,b], vec![pair], false), Err(NetworkError::InvalidInput)));
+}
