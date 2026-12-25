@@ -1,6 +1,6 @@
 //! X0.4c: bounded, oriented bicubic patch graph with compatible fixed rational weights.
 //! Hard constraints are assembled from Bernstein control-net identities.
-use crate::constraints::{solve, Constraint, SolveError};
+use crate::constraints::{solve, solve_quality, Constraint, Objective, SolveError};
 use crate::{cross, norm, Error, Patch, Point, NEXT_DOCUMENT};
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
@@ -245,6 +245,28 @@ impl Network {
 
     /// Return a separately validated candidate, never mutate the original network.
     pub fn propose(&self, edits: &[Edit]) -> Result<Candidate, NetworkError> {
+        self.propose_impl(edits, None)
+    }
+
+    /// Per-pole stiffness in row-major patch order and a soft control-net bending
+    /// objective. Fairness is a quadratic proxy, not geometric curvature energy.
+    pub fn propose_with_quality(
+        &self,
+        edits: &[Edit],
+        stiffness: &[f64],
+        fairness: f64,
+    ) -> Result<Candidate, NetworkError> {
+        if fairness != 0.0 && !(1e-6..=1e6).contains(&fairness) {
+            return Err(NetworkError::InvalidInput);
+        }
+        self.propose_impl(edits, Some((stiffness, fairness)))
+    }
+
+    fn propose_impl(
+        &self,
+        edits: &[Edit],
+        quality: Option<(&[f64], f64)>,
+    ) -> Result<Candidate, NetworkError> {
         if edits.len() > MAX_EDITS {
             return Err(NetworkError::InvalidInput);
         }
@@ -278,7 +300,33 @@ impl Network {
         for &edit in edits {
             rows.push(self.edit_row(edit)?);
         }
-        let solution = solve(&reference, &rows).map_err(NetworkError::Solve)?;
+        let solution = if let Some((stiffness, fairness)) = quality {
+            let mut soft = Vec::new();
+            if fairness > 0.0 {
+                for patch in 0..self.patches.len() {
+                    for j in 0..4 {
+                        for i in 0..2 {
+                            for indices in [
+                                [4 * j + i, 4 * j + i + 1, 4 * j + i + 2],
+                                [4 * i + j, 4 * (i + 1) + j, 4 * (i + 2) + j],
+                            ] {
+                                soft.push(Objective {
+                                    row: Constraint {
+                                        terms: indices.into_iter().zip([1.0, -2.0, 1.0])
+                                            .map(|(k, c)| (16 * patch + k, c)).collect(),
+                                        target: [0.0; 3],
+                                    },
+                                    weight: fairness,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            solve_quality(&reference, &rows, stiffness, &soft)
+        } else {
+            solve(&reference, &rows)
+        }.map_err(NetworkError::Solve)?;
         let mut patches = Vec::with_capacity(self.patches.len());
         for (i, chunk) in solution.points.chunks(16).enumerate() {
             let poles = std::array::from_fn(|v| std::array::from_fn(|u| chunk[4 * v + u]));
