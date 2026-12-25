@@ -1,0 +1,7 @@
+# X0.4r — connected sparse full-rank projection
+
+For normalized independent hard rows A, minimize ||P-P0||² subject to AP=B by solving (AA^T)y=B-AP0 and setting P=P0+A^T y. Assemble the upper triangle of the Gram matrix using sparse column incidence, then compute a natural-order sparse LDL^T factorization with map-based Schur updates. Factors may be reused for changing references/targets. Each refinement correction remains in the row space. Verify all original normalized constraints at 1e-8; up to four correction passes, with a tighter early exit at 1e-10.
+
+Limits: 8192 points, 16384 input rows (independent rows cannot exceed points), 262144 input terms, 1024 terms per row and 2 million combined assembly/elimination pair updates. Reject nonfinite inputs, cancelled rows, dependent/near-singular pivots below 1e-12 and exceeded work limits. This conservative Gram-based method squares conditioning and is not rank-revealing sparse QR; no automatic redundant-row removal or fill-reducing ordering. Existing dense and component solvers remain unchanged. No network capacity change or realtime claim until separately validated.
+
+Acceptance: single connected 1024-pole chain with analytic mean projection, linear factor-storage bound, repeated small projections versus dense solver, invalid input and rank-deficiency rejection. Next: connected sparse rank handling, fill reduction, network integration and geometric continuity beyond affine seam matching.
