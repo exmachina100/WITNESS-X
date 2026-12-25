@@ -2,8 +2,8 @@
 //! Hard constraints are assembled from Bernstein control-net identities.
 use crate::constraints::{solve, Constraint, SolveError};
 use crate::{cross, norm, Error, Patch, Point, NEXT_DOCUMENT};
-use std::sync::atomic::Ordering;
 use std::collections::BTreeSet;
+use std::sync::atomic::Ordering;
 
 const TOL: f64 = 1e-8;
 const MAX_PATCHES: usize = 16;
