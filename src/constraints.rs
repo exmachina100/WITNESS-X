@@ -208,7 +208,9 @@ pub fn solve_quality(
     for (i, objective) in soft.iter().enumerate() {
         let (row, target) = normalize(&objective.row, count)?;
         let mut transformed = transform(&row, target);
-        transformed.terms.push((count + i, -1.0 / objective.weight.sqrt()));
+        transformed
+            .terms
+            .push((count + i, -1.0 / objective.weight.sqrt()));
         augmented.push(transformed);
     }
     let zero = vec![[0.0; 3]; count + soft.len()];
@@ -232,7 +234,10 @@ pub fn solve_quality(
     }
     Ok(Solution {
         points,
-        rank: solved.rank.checked_sub(soft.len()).ok_or(SolveError::IllConditioned)?,
+        rank: solved
+            .rank
+            .checked_sub(soft.len())
+            .ok_or(SolveError::IllConditioned)?,
         max_residual,
     })
 }
