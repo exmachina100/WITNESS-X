@@ -484,43 +484,91 @@ fn insufficient_along_knot_continuity_is_rejected_for_shear() {
     ));
 }
 
-
 #[test]
 fn affine_along_dependent_shear_preserves_nonlinear_shape() {
     use witness_x::refine::{elevate_degree, insert_knot, Direction};
     let left = surface(true);
-    let mut poles=left.poles().to_vec();
-    for (i,p) in poles.iter_mut().enumerate() {
-        p[1]+=(15.0+15.0*(i/7) as f64/3.0)*(1.0-(i%7) as f64/6.0);
+    let mut poles = left.poles().to_vec();
+    for (i, p) in poles.iter_mut().enumerate() {
+        p[1] += (15.0 + 15.0 * (i / 7) as f64 / 3.0) * (1.0 - (i % 7) as f64 / 6.0);
     }
-    let left=Surface::new(left.axes().0.clone(),left.axes().1.clone(),poles,left.weights().to_vec()).unwrap();
-    for multispan in [false,true] {
-        let original:Vec<_>=[left.clone(),surface(false)].iter().map(|s| {
-            if multispan {
-                insert_knot(&elevate_degree(s,Direction::V).unwrap(),Direction::V,0.37).unwrap()
-            } else {s.clone()}
-        }).collect();
-        let n=SplineNetwork::new_variable_shear(original.clone(),vec![seam()],vec![mapping()],vec![[0.00125,0.0025]],false).unwrap();
-        assert_eq!(n.variable_tangential_shears(),Some(&[[0.00125,0.0025]][..]));
-        let c=n.propose(&[]).unwrap();
-        for (a,b) in original.iter().zip(&c.surfaces) {
-            for (p,q) in a.poles().iter().zip(b.poles()) {
-                for (x,y) in p.iter().zip(q) {assert!((x-y).abs()<1e-8);}
+    let left = Surface::new(
+        left.axes().0.clone(),
+        left.axes().1.clone(),
+        poles,
+        left.weights().to_vec(),
+    )
+    .unwrap();
+    for multispan in [false, true] {
+        let original: Vec<_> = [left.clone(), surface(false)]
+            .iter()
+            .map(|s| {
+                if multispan {
+                    insert_knot(
+                        &elevate_degree(s, Direction::V).unwrap(),
+                        Direction::V,
+                        0.37,
+                    )
+                    .unwrap()
+                } else {
+                    s.clone()
+                }
+            })
+            .collect();
+        let n = SplineNetwork::new_variable_shear(
+            original.clone(),
+            vec![seam()],
+            vec![mapping()],
+            vec![[0.00125, 0.0025]],
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            n.variable_tangential_shears(),
+            Some(&[[0.00125, 0.0025]][..])
+        );
+        let c = n.propose(&[]).unwrap();
+        for (a, b) in original.iter().zip(&c.surfaces) {
+            for (p, q) in a.poles().iter().zip(b.poles()) {
+                for (x, y) in p.iter().zip(q) {
+                    assert!((x - y).abs() < 1e-8);
+                }
             }
         }
-        let mut d=SplineDocument::new(n).unwrap();
-        let p=d.preview(&[Edit::Point{patch:0,uv:[1.0,0.5],target:[100.0,60.0,3.0]}]).unwrap();
+        let mut d = SplineDocument::new(n).unwrap();
+        let p = d
+            .preview(&[Edit::Point {
+                patch: 0,
+                uv: [1.0, 0.5],
+                target: [100.0, 60.0, 3.0],
+            }])
+            .unwrap();
         check_geometric(&p.candidate().surfaces);
         d.commit(p).unwrap();
-        assert_eq!(d.network().variable_tangential_shears(),Some(&[[0.00125,0.0025]][..]));
+        assert_eq!(
+            d.network().variable_tangential_shears(),
+            Some(&[[0.00125, 0.0025]][..])
+        );
         d.undo().unwrap();
-        assert_eq!(d.network().surfaces(),original);
+        assert_eq!(d.network().surfaces(), original);
     }
 }
 
 #[test]
 fn variable_shear_rejects_invalid_endpoint_data() {
-    let original=vec![surface(true),surface(false)];
-    assert!(matches!(SplineNetwork::new_variable_shear(original.clone(),vec![seam()],vec![mapping()],vec![[0.0,f64::NAN]],false),Err(NetworkError::InvalidInput)));
-    assert!(matches!(SplineNetwork::new_variable_shear(original,vec![seam()],vec![mapping()],vec![],false),Err(NetworkError::InvalidInput)));
+    let original = vec![surface(true), surface(false)];
+    assert!(matches!(
+        SplineNetwork::new_variable_shear(
+            original.clone(),
+            vec![seam()],
+            vec![mapping()],
+            vec![[0.0, f64::NAN]],
+            false
+        ),
+        Err(NetworkError::InvalidInput)
+    ));
+    assert!(matches!(
+        SplineNetwork::new_variable_shear(original, vec![seam()], vec![mapping()], vec![], false),
+        Err(NetworkError::InvalidInput)
+    ));
 }
