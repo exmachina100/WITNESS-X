@@ -281,9 +281,7 @@ pub fn align_network(
             return Err(NetworkError::InvalidInput);
         }
     }
-    let count = |surfaces: &[Surface]| -> usize {
-        surfaces.iter().map(|s| s.poles().len()).sum()
-    };
+    let count = |surfaces: &[Surface]| -> usize { surfaces.iter().map(|s| s.poles().len()).sum() };
     let mut result = original.to_vec();
     let mut total = count(&result);
     if total > MAX_POLES {
@@ -299,8 +297,7 @@ pub fn align_network(
                 seam.b.edge,
                 seam.reverse,
             )?;
-            total = total - result[seam.a.patch].poles().len()
-                - result[seam.b.patch].poles().len()
+            total = total - result[seam.a.patch].poles().len() - result[seam.b.patch].poles().len()
                 + a.poles().len()
                 + b.poles().len();
             if total > MAX_POLES {
