@@ -1,0 +1,9 @@
+# X0.4j — network-wide refinement and single-span elevation
+
+align_network propagates the equal-degree along-edge knot union through a declared patch graph, including reversed orientation. Each pass runs align_pair across every seam; the next pass propagates refinements that were introduced downstream. No pole count decreases, so the 256-point budget bounds the number of changed passes. Validate graph references, seam metadata and edge uniqueness before indexing; reject an exceeded budget or unsupported compatibility. Construct SplineNetwork after reaching a fixed point to independently check the resulting bases and denominator compatibility. Input surfaces remain untouched. This operation does not solve the actual seam geometry or invent trim topology. It must precede pole-index constraints and document construction.
+
+elevate_bezier raises a clamped single-span axis from degree p to p+1 in homogeneous coordinates. Copy the endpoints, and for intermediate index i set Q_i = (i/(p+1)) H_(i-1) + (1-i/(p+1)) H_i, with H=(wP,w). Divide homogeneous coordinates by the new positive weight. Retain native parameter domains and the other axis. No sampling, mesh approximation or numerical refit. Degree 12 remains the upper bound. Multi-span elevation is rejected; arbitrary degree reconciliation is not automatic. Neither operation supplies persistent identity across control-net changes.
+
+Tests: three surfaces with two reversed seams and differing along-edge knot layouts; propagate to a common basis, verify original jets, idempotent refinement and constrained edit; invalid/duplicate edges rejected; exact rational cylinder U/V degree elevation with unchanged jets. Existing tolerances retained.
+
+Next: general continuity-preserving multi-span degree elevation; sparse factorization and analytic sensitivity; general geometric G1–G3, trim semantics and multi-span nonlinear optimization. No change to PLAN.md; no production Witness 3D integration yet.
