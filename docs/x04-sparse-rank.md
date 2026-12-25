@@ -1,0 +1,7 @@
+# X0.4s — coefficient-verified sparse rank handling
+
+The opt-in new_rank_aware constructor permits dependent normalized rows without changing the strict full-rank constructor. A small Gram pivot alone is insufficient evidence of dependence. For a candidate dependent row i, back-substitute through the prior unit upper factors with z_i=1, then directly accumulate A^T z in the original coefficient space. Require its norm <=1e-13, finite bounded multipliers, and a numerically negligible remaining Schur row. Otherwise return IllConditioned. The verified dependent pivot is represented by a zero diagonal and empty upper row. Every projection checks the transformed dependent target for consistency, rejects contradictory requests, and checks all original normalized residuals to 1e-8. No row is silently discarded from validation.
+
+Natural ordering and Gram conditioning remain limitations. A dependency that cannot be numerically verified is deliberately rejected. Work spent on certificates is charged to the existing bounded sparse work budget. Rank-deficient or overdetermined systems are supported only when this conservative numerical certificate passes; this is not a general rank-revealing sparse QR implementation.
+
+Acceptance: connected 512-pole network with a nontrivial redundant relation, conflicting and subsequently consistent targets with the same factors; near dependence rejected; overdetermined scaled rows. Existing tests remain unchanged. Next: larger spline graph integration and general geometric continuity/trim gates.
