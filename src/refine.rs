@@ -499,3 +499,63 @@ pub fn elevate_degree(surface: &Surface, direction: Direction) -> Result<Surface
     }
     Surface::new(new_u, new_v, poles, weights)
 }
+
+/// Reconcile mixed along-edge degrees and knot bases before assigning pole locks.
+/// Propagate degrees first, then knot multiplicities. All transformations retain
+/// the represented shape, subject to the elevation algorithm's numerical checks.
+/// Existing equal-degree alignment remains unchanged.
+pub fn align_mixed_network(
+    original: &[Surface],
+    seams: &[crate::network::Seam],
+) -> Result<Vec<Surface>, NetworkError> {
+    use std::collections::BTreeSet;
+    const MAX_POLES: usize = 256;
+    if original.is_empty() || original.len() > 16 || seams.len() > 2 * original.len() {
+        return Err(NetworkError::InvalidInput);
+    }
+    let mut used = BTreeSet::new();
+    for seam in seams {
+        if seam.a.patch >= original.len()
+            || seam.b.patch >= original.len()
+            || seam.a.patch == seam.b.patch
+            || seam.order > 3
+            || !seam.widths.iter().all(|w| (1e-3..=1e3).contains(w))
+            || !used.insert(seam.a)
+            || !used.insert(seam.b)
+        {
+            return Err(NetworkError::InvalidInput);
+        }
+    }
+    let count = |surfaces: &[Surface]| -> usize {
+        surfaces.iter().map(|s| s.poles().len()).sum()
+    };
+    let mut result = original.to_vec();
+    let mut total = count(&result);
+    if total > MAX_POLES {
+        return Err(NetworkError::InvalidInput);
+    }
+    for _ in 0..=MAX_POLES {
+        let previous = total;
+        for seam in seams {
+            let a = seam.a.patch;
+            let b = seam.b.patch;
+            let da = along(seam.a.edge);
+            let db = along(seam.b.edge);
+            let target = axis(&result[a], da).degree().max(axis(&result[b], db).degree());
+            for (index, direction) in [(a, da), (b, db)] {
+                while axis(&result[index], direction).degree() < target {
+                    let next = elevate_degree(&result[index], direction).map_err(NetworkError::Geometry)?;
+                    total = total - result[index].poles().len() + next.poles().len();
+                    if total > MAX_POLES {
+                        return Err(NetworkError::InvalidInput);
+                    }
+                    result[index] = next;
+                }
+            }
+        }
+        if total == previous {
+            return align_network(&result, seams);
+        }
+    }
+    Err(NetworkError::Validation)
+}
