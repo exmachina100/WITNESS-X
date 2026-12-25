@@ -282,7 +282,8 @@ impl Network {
         let mut patches = Vec::with_capacity(self.patches.len());
         for (i, chunk) in solution.points.chunks(16).enumerate() {
             let poles = std::array::from_fn(|v| std::array::from_fn(|u| chunk[4 * v + u]));
-            let patch = Patch::new(poles, *self.patches[i].weights()).map_err(NetworkError::Geometry)?;
+            let patch =
+                Patch::new(poles, *self.patches[i].weights()).map_err(NetworkError::Geometry)?;
             for i in 0..=10 {
                 for j in 0..=10 {
                     let jet = patch
@@ -373,7 +374,12 @@ impl NetworkDocument {
         let id = NEXT_DOCUMENT
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| NetworkError::RevisionExhausted)?;
-        Ok(Self { id, revision: 0, network, undo: Vec::new() })
+        Ok(Self {
+            id,
+            revision: 0,
+            network,
+            undo: Vec::new(),
+        })
     }
 
     pub fn revision(&self) -> u64 {
@@ -398,7 +404,10 @@ impl NetworkDocument {
         if proposal.document_id != self.id || proposal.base_revision != self.revision {
             return Err(NetworkError::StaleProposal);
         }
-        let revision = self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(NetworkError::RevisionExhausted)?;
         let verified = self.network.propose(&proposal.edits)?;
         if verified != proposal.candidate {
             return Err(NetworkError::Validation);
@@ -414,7 +423,10 @@ impl NetworkDocument {
     }
 
     pub fn undo(&mut self) -> Result<(), NetworkError> {
-        let revision = self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(NetworkError::RevisionExhausted)?;
         let previous = self.undo.pop().ok_or(NetworkError::NoUndo)?;
         self.network = previous;
         self.revision = revision;
