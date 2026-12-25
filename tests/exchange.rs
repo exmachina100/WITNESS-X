@@ -37,7 +37,10 @@ fn exact_round_trip_preserves_native_domains_and_derivatives() {
 #[test]
 fn header_and_payload_are_canonical() {
     let data = encode(&fixture());
-    assert_eq!(&data[..16], b"WXNS\x01\x01\x01\x00\x02\x01\x04\x00\x02\x00\x00\x00");
+    assert_eq!(
+        &data[..16],
+        b"WXNS\x01\x01\x01\x00\x02\x01\x04\x00\x02\x00\x00\x00"
+    );
     assert_eq!(data.len(), 16 + 8 * (7 + 4 + 8 * 4));
     assert_eq!(&data[16..24], &2.0_f64.to_le_bytes());
     assert_eq!(&data[104..112], &0.0_f64.to_le_bytes());
