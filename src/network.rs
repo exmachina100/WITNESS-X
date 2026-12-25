@@ -520,10 +520,10 @@ impl NetworkDocument {
             optimized.candidate
         } else {
             match &proposal.quality {
-            Some((stiffness, fairness)) => {
-                self.network
-                    .propose_with_quality(&proposal.edits, stiffness, *fairness)?
-            }
+                Some((stiffness, fairness)) => {
+                    self.network
+                        .propose_with_quality(&proposal.edits, stiffness, *fairness)?
+                }
                 None => self.network.propose(&proposal.edits)?,
             }
         };
