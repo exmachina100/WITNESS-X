@@ -460,7 +460,9 @@ impl NetworkDocument {
         stiffness: &[f64],
         fairness: f64,
     ) -> Result<NetworkProposal, NetworkError> {
-        let candidate = self.network.propose_with_quality(edits, stiffness, fairness)?;
+        let candidate = self
+            .network
+            .propose_with_quality(edits, stiffness, fairness)?;
         Ok(NetworkProposal {
             document_id: self.id,
             base_revision: self.revision,
@@ -480,7 +482,8 @@ impl NetworkDocument {
             .ok_or(NetworkError::RevisionExhausted)?;
         let verified = match &proposal.quality {
             Some((stiffness, fairness)) => {
-                self.network.propose_with_quality(&proposal.edits, stiffness, *fairness)?
+                self.network
+                    .propose_with_quality(&proposal.edits, stiffness, *fairness)?
             }
             None => self.network.propose(&proposal.edits)?,
         };
