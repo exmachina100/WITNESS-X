@@ -127,12 +127,13 @@ pub fn surface_energy(surface: &Surface, subdivisions: usize) -> Result<Energy, 
     )
 }
 
-
 fn density(jet: &Jet, length: f64) -> Result<f64, Error> {
     let d = analyze(jet)?;
     let area = norm(cross(jet[1][0], jet[0][1]));
-    let value = area * (d.principal[0].powi(2) + d.principal[1].powi(2)
-        + length.powi(2) * d.curvature_gradient_norm.powi(2));
+    let value = area
+        * (d.principal[0].powi(2)
+            + d.principal[1].powi(2)
+            + length.powi(2) * d.curvature_gradient_norm.powi(2));
     if !value.is_finite() || area <= 0.0 {
         return Err(Error::Singular);
     }
@@ -147,7 +148,8 @@ pub fn surface_energy_gradient(
     subdivisions: usize,
     length: f64,
 ) -> Result<Vec<Point>, Error> {
-    if !(1..=4).contains(&subdivisions) || !(0.0..=1000.0).contains(&length)
+    if !(1..=4).contains(&subdivisions)
+        || !(0.0..=1000.0).contains(&length)
         || surface.poles().len() > 256
     {
         return Err(Error::InvalidInput);
@@ -166,8 +168,8 @@ pub fn surface_energy_gradient(
             let terms = surface.pole_sensitivities(u, v)?;
             let mut partial = [[[0.0; 3]; 4]; 4];
             for (a, row) in partial.iter_mut().enumerate() {
-                for (b, p) in row.iter_mut().enumerate().take(4-a) {
-                    if a+b == 0 || (a+b == 3 && length == 0.0) {
+                for (b, p) in row.iter_mut().enumerate().take(4 - a) {
+                    if a + b == 0 || (a + b == 3 && length == 0.0) {
                         continue;
                     }
                     let step = 1e-5 * norm(jet[a][b]).max(1.0);
@@ -186,7 +188,7 @@ pub fn surface_energy_gradient(
             }
             for term in terms {
                 for (a, row) in partial.iter().enumerate() {
-                    for (b, p) in row.iter().enumerate().take(4-a) {
+                    for (b, p) in row.iter().enumerate().take(4 - a) {
                         for (value, derivative) in result[term.index].iter_mut().zip(p) {
                             *value += wu * wv * term.jet[a][b] * derivative;
                         }
