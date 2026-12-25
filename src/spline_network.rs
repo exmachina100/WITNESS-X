@@ -381,3 +381,87 @@ impl SplineNetwork {
         })
     }
 }
+
+/// Revision-safe document for an already refined and compatible spline graph.
+/// Refinement changes pole indexing and must occur before document construction.
+#[derive(Debug)]
+pub struct SplineDocument {
+    id: u64,
+    revision: u64,
+    network: SplineNetwork,
+    undo: Vec<SplineNetwork>,
+}
+
+#[derive(Debug)]
+pub struct SplineProposal {
+    document_id: u64,
+    revision: u64,
+    edits: Vec<Edit>,
+    candidate: SplineCandidate,
+}
+
+impl SplineProposal {
+    pub fn candidate(&self) -> &SplineCandidate {
+        &self.candidate
+    }
+}
+
+impl SplineDocument {
+    pub fn new(network: SplineNetwork) -> Result<Self, NetworkError> {
+        use std::sync::atomic::Ordering;
+        let id = crate::NEXT_DOCUMENT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| NetworkError::RevisionExhausted)?;
+        Ok(Self {
+            id,
+            revision: 0,
+            network,
+            undo: Vec::new(),
+        })
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn network(&self) -> &SplineNetwork {
+        &self.network
+    }
+
+    pub fn preview(&self, edits: &[Edit]) -> Result<SplineProposal, NetworkError> {
+        let candidate = self.network.propose(edits)?;
+        Ok(SplineProposal {
+            document_id: self.id,
+            revision: self.revision,
+            edits: edits.to_vec(),
+            candidate,
+        })
+    }
+
+    pub fn commit(&mut self, proposal: SplineProposal) -> Result<(), NetworkError> {
+        if proposal.document_id != self.id || proposal.revision != self.revision {
+            return Err(NetworkError::StaleProposal);
+        }
+        let revision = self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
+        let verified = self.network.propose(&proposal.edits)?;
+        if verified != proposal.candidate {
+            return Err(NetworkError::Validation);
+        }
+        let next = SplineNetwork::new(verified.surfaces, self.network.seams.clone())?;
+        let previous = std::mem::replace(&mut self.network, next);
+        if self.undo.len() == 32 {
+            self.undo.remove(0);
+        }
+        self.undo.push(previous);
+        self.revision = revision;
+        Ok(())
+    }
+
+    pub fn undo(&mut self) -> Result<(), NetworkError> {
+        let revision = self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
+        let previous = self.undo.pop().ok_or(NetworkError::NoUndo)?;
+        self.network = previous;
+        self.revision = revision;
+        Ok(())
+    }
+}
