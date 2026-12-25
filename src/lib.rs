@@ -3,6 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub mod exchange;
 pub mod nurbs;
 
 pub type Point = [f64; 3];
