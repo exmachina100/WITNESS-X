@@ -67,6 +67,7 @@ pub struct SplineNetwork {
     seam_rows: Vec<Constraint>,
     sparse: bool,
     maps: Option<Vec<TransverseMap>>,
+    shears: Option<Vec<f64>>,
 }
 
 struct Boundary<'a> {
@@ -251,15 +252,109 @@ fn seam_constraints(
     Ok(rows)
 }
 
+fn binomial(n: usize, k: usize) -> f64 {
+    if k > n {
+        return 0.0;
+    }
+    (0..k).fold(1.0, |v, i| v * (n - i) as f64 / (i + 1) as f64)
+}
+
+// Coefficient at output Bernstein index j of the dth derivative of
+// B_i^p, elevated from degree p-d back to p. Normalized along coordinates.
+fn bernstein_derivative(p: usize, i: usize, j: usize, d: usize) -> f64 {
+    if d > p {
+        return 0.0;
+    }
+    let falling = (0..d).fold(1.0, |v, k| v * (p-k) as f64);
+    let mut sum = 0.0;
+    for h in 0..=d {
+        if i < h || i-h > p-d || j < i-h {
+            continue;
+        }
+        let m = i-h;
+        let sign = if (d-h).is_multiple_of(2) {1.0} else {-1.0};
+        sum += sign * binomial(d,h) * binomial(p-d,m) * binomial(d,j-m) / binomial(p,j);
+    }
+    falling * sum
+}
+
+fn sheared_constraints(
+    a: &Boundary<'_>, b: &Boundary<'_>, seam: &Seam, map: TransverseMap, shear: f64,
+) -> Result<Vec<Constraint>, NetworkError> {
+    let along = a.axes().1;
+    let p = along.degree();
+    if !same_basis(along,b.axes().1,seam.reverse) || along.pole_count() != p+1 {
+        return Err(NetworkError::Unsupported);
+    }
+    let ba = a.transverse_basis(seam.widths[0])?;
+    let bb: Vec<_> = b.transverse_basis(seam.widths[1])?.into_iter().map(|x| map.compose(x)).collect();
+    let paired = |i| if seam.reverse {p-i} else {i};
+    let weight = |edge: &Boundary<'_>, j, basis: &[[f64;4]]| -> f64 {
+        basis.iter().enumerate().map(|(i,c)| c[0]*edge.surface.weights()[edge.index(j,i)]).sum()
+    };
+    let ratio = weight(a,0,&ba)/weight(b,paired(0),&bb);
+    if !(1e-6..=1e6).contains(&ratio) {
+        return Err(NetworkError::Unsupported);
+    }
+    let mut rows = Vec::new();
+    for k in 0..=seam.order {
+        for j in 0..=p {
+            let mut terms = Vec::new();
+            for (i,c) in ba.iter().enumerate() {
+                let index = a.index(j,i);
+                let value = c[k]*a.surface.weights()[index];
+                if value != 0.0 {terms.push((a.offset+index,value));}
+            }
+            for l in 0..=p {
+                for (i,c) in bb.iter().enumerate() {
+                    let value: f64 = (0..=k).map(|d| {
+                        binomial(k,d)*shear.powi(d as i32)*bernstein_derivative(p,l,j,d)*c[k-d]
+                    }).sum();
+                    let index = b.index(paired(l),i);
+                    let value = -ratio*value*b.surface.weights()[index];
+                    if value != 0.0 {terms.push((b.offset+index,value));}
+                }
+            }
+            let magnitude: f64 = terms.iter().map(|(_,v)|v.abs()).sum();
+            let residual: f64 = terms.iter().map(|(_,v)|v).sum();
+            if !magnitude.is_finite() || residual.abs()>1e-12*magnitude.max(1e-12) {
+                return Err(NetworkError::Unsupported);
+            }
+            if !terms.is_empty() { rows.push(Constraint{terms,target:[0.0;3]}); }
+        }
+    }
+    Ok(rows)
+}
+
+fn sheared_jet(
+    b: &Boundary<'_>, t: f64, width: f64, reverse: bool, map: TransverseMap, shear: f64,
+) -> Result<[Point;4], NetworkError> {
+    let jet=b.native_jet(t)?;
+    let [a,z]=b.axes().0.domain();
+    let [c,d]=b.axes().1.domain();
+    let r=(z-a)/width*if b.at_max(){-1.0}else{1.0};
+    let s=(d-c)*if reverse{-1.0}else{1.0};
+    Ok(std::array::from_fn(|k| std::array::from_fn(|xyz| {
+        (0..=k).map(|m| {
+            let mut transverse=[0.0;4];
+            for (i, value) in transverse.iter_mut().enumerate().take(4-m) {
+                let p=if b.transverse_u(){jet[i][m]}else{jet[m][i]};
+                *value=p[xyz]*r.powi(i as i32)*s.powi(m as i32);
+            }
+            binomial(k,m)*shear.powi(m as i32)*map.compose(transverse)[k-m]
+        }).sum()
+    })))
+}
+
 impl SplineNetwork {
     pub fn new(surfaces: Vec<Surface>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, false, None)
+        Self::build(surfaces, seams, false, None, None)
     }
 
     /// Opt-in larger compatible network using rank-aware sparse projection.
     /// The existing dense construction and optimization bounds remain unchanged.
     pub fn new_sparse(surfaces: Vec<Surface>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, true, None)
+        Self::build(surfaces, seams, true, None, None)
     }
 
     /// Match full compatible edges under prescribed regular transverse maps.
@@ -271,7 +366,7 @@ impl SplineNetwork {
         maps: Vec<TransverseMap>,
         sparse: bool,
     ) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, sparse, Some(maps))
+        Self::build(surfaces, seams, sparse, Some(maps), None)
     }
 
     /// Infer a single constant transverse map per already matching full edge.
@@ -394,12 +489,35 @@ impl SplineNetwork {
         self.maps.as_deref()
     }
 
+    /// Prescribe constant tangential shear in normalized along-edge coordinates
+    /// per mm of A's inward distance, in addition to a transverse map.
+    /// Nonzero shear currently requires single-span along-edge bases.
+    pub fn new_sheared(
+        surfaces: Vec<Surface>,
+        seams: Vec<Seam>,
+        maps: Vec<TransverseMap>,
+        shears: Vec<f64>,
+        sparse: bool,
+    ) -> Result<Self, NetworkError> {
+        Self::build(surfaces, seams, sparse, Some(maps), Some(shears))
+    }
+
+    pub fn tangential_shears(&self) -> Option<&[f64]> {
+        self.shears.as_deref()
+    }
+
     fn build(
         surfaces: Vec<Surface>,
         seams: Vec<Seam>,
         sparse: bool,
         maps: Option<Vec<TransverseMap>>,
+        shears: Option<Vec<f64>>,
     ) -> Result<Self, NetworkError> {
+        if let Some(s) = &shears {
+            if maps.is_none() || s.len() != seams.len() || !s.iter().all(|x| (-1.0..=1.0).contains(x)) {
+                return Err(NetworkError::InvalidInput);
+            }
+        }
         if let Some(maps) = &maps {
             if maps.len() != seams.len() || !maps.iter().all(|map| map.valid()) {
                 return Err(NetworkError::InvalidInput);
@@ -426,6 +544,7 @@ impl SplineNetwork {
             seam_rows: Vec::new(),
             sparse,
             maps,
+            shears,
         };
         let mut used = BTreeSet::new();
         for (i, seam) in network.seams.iter().enumerate() {
@@ -439,12 +558,15 @@ impl SplineNetwork {
             {
                 return Err(NetworkError::InvalidInput);
             }
-            let rows = seam_constraints(
-                &network.boundary(seam.a),
-                &network.boundary(seam.b),
-                seam,
-                network.maps.as_ref().map(|m| m[i]),
-            )?;
+            let a = network.boundary(seam.a);
+            let b = network.boundary(seam.b);
+            let mapping = network.maps.as_ref().map(|m| m[i]);
+            let shear = network.shears.as_ref().map_or(0.0, |s| s[i]);
+            let rows = if shear == 0.0 {
+                seam_constraints(&a, &b, seam, mapping)?
+            } else {
+                sheared_constraints(&a, &b, seam, mapping.ok_or(NetworkError::InvalidInput)?, shear)?
+            };
             if network.seam_rows.len() + rows.len() > network.max_rows() {
                 return Err(NetworkError::InvalidInput);
             }
@@ -575,17 +697,20 @@ impl SplineNetwork {
             }
             surfaces.push(next);
         }
-        let next = Self::build(surfaces, self.seams.clone(), self.sparse, self.maps.clone())?;
+        let next = Self::build(surfaces, self.seams.clone(), self.sparse, self.maps.clone(), self.shears.clone())?;
         let mut max_seam_residual = 0.0_f64;
         for (i, seam) in next.seams.iter().enumerate() {
             let mapping = next.maps.as_ref().map(|m| m[i]);
+            let shear = next.shears.as_ref().map_or(0.0, |s| s[i]);
             let a = next.boundary(seam.a);
             let b = next.boundary(seam.b);
             for t in samples(a.axes().1) {
                 let x = a.inward_jet(t, seam.widths[0])?;
                 let other_t = if seam.reverse { 1.0 - t } else { t };
                 let y = b.inward_jet(other_t, seam.widths[1])?;
-                let mapped: [Point; 4] = if let Some(map) = mapping {
+                let mapped: [Point; 4] = if shear != 0.0 {
+                    sheared_jet(&b, other_t, seam.widths[1], seam.reverse, mapping.ok_or(NetworkError::InvalidInput)?, shear)?
+                } else if let Some(map) = mapping {
                     std::array::from_fn(|k| {
                         std::array::from_fn(|xyz| {
                             map.compose(std::array::from_fn(|j| y[j][xyz]))[k]
@@ -944,6 +1069,7 @@ impl SplineDocument {
             self.network.seams.clone(),
             self.network.sparse,
             self.network.maps.clone(),
+            self.network.shears.clone(),
         )?;
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
