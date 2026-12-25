@@ -108,7 +108,11 @@ fn bernstein(t: f64) -> [f64; 4] {
 }
 
 fn opposite(k: usize) -> f64 {
-    if k.is_multiple_of(2) { -1.0 } else { 1.0 }
+    if k.is_multiple_of(2) {
+        -1.0
+    } else {
+        1.0
+    }
 }
 
 fn separation(a: Point, b: Point) -> f64 {
@@ -253,9 +257,16 @@ impl Network {
         let mut max_edit_residual = 0.0_f64;
         for &edit in edits {
             let (actual, target) = match edit {
-                Edit::Pole { patch, u, v, target } => (patches[patch].poles()[v][u], target),
+                Edit::Pole {
+                    patch,
+                    u,
+                    v,
+                    target,
+                } => (patches[patch].poles()[v][u], target),
                 Edit::Point { patch, uv, target } => (
-                    patches[patch].jet(uv[0], uv[1]).map_err(NetworkError::Geometry)?[0][0],
+                    patches[patch]
+                        .jet(uv[0], uv[1])
+                        .map_err(NetworkError::Geometry)?[0][0],
                     target,
                 ),
             };
