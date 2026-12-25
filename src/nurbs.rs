@@ -19,9 +19,7 @@ impl Axis {
             .len()
             .checked_sub(degree + 1)
             .ok_or(Error::InvalidInput)?;
-        if !(degree + 1..=256).contains(&count)
-            || knots.windows(2).any(|w| w[0] > w[1])
-        {
+        if !(degree + 1..=256).contains(&count) || knots.windows(2).any(|w| w[0] > w[1]) {
             return Err(Error::InvalidInput);
         }
         let start = knots[degree];
@@ -128,12 +126,7 @@ pub struct Surface {
 
 impl Surface {
     /// Flat row-major [v][u] control net in mm. Strictly positive weights.
-    pub fn new(
-        u: Axis,
-        v: Axis,
-        poles: Vec<Point>,
-        weights: Vec<f64>,
-    ) -> Result<Self, Error> {
+    pub fn new(u: Axis, v: Axis, poles: Vec<Point>, weights: Vec<f64>) -> Result<Self, Error> {
         let count = u.count * v.count;
         if poles.len() != count
             || weights.len() != count
