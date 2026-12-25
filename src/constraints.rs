@@ -374,7 +374,6 @@ pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solu
     })
 }
 
-
 #[derive(Clone, Debug)]
 struct FactoredRow {
     coefficients: Vec<f64>,
@@ -398,7 +397,11 @@ impl Factorization {
         if count == 0 || count > MAX_POINTS || terms.len() > MAX_ROWS {
             return Err(SolveError::InvalidInput);
         }
-        let mut result = Self { count, rows: Vec::new(), basis: Vec::new() };
+        let mut result = Self {
+            count,
+            rows: Vec::new(),
+            basis: Vec::new(),
+        };
         for terms in terms {
             let (coefficients, scale) = normalize_terms(terms, count)?;
             let mut q = coefficients.clone();
@@ -430,7 +433,12 @@ impl Factorization {
                 direction = Some(result.basis.len());
                 result.basis.push(q);
             }
-            result.rows.push(FactoredRow { coefficients, scale, direction, pivot });
+            result.rows.push(FactoredRow {
+                coefficients,
+                scale,
+                direction,
+                pivot,
+            });
         }
         Ok(result)
     }
@@ -447,8 +455,12 @@ impl Factorization {
         {
             return Err(SolveError::InvalidInput);
         }
-        let normalized: Vec<Point> = self.rows.iter().zip(targets)
-            .map(|(r, target)| target.map(|x| x / r.scale)).collect();
+        let normalized: Vec<Point> = self
+            .rows
+            .iter()
+            .zip(targets)
+            .map(|(r, target)| target.map(|x| x / r.scale))
+            .collect();
         if !normalized.iter().flatten().all(|x| x.is_finite()) {
             return Err(SolveError::InvalidInput);
         }
@@ -480,6 +492,10 @@ impl Factorization {
             }
             max_residual = max_residual.max(value);
         }
-        Ok(Solution { points, rank: self.rank(), max_residual })
+        Ok(Solution {
+            points,
+            rank: self.rank(),
+            max_residual,
+        })
     }
 }
