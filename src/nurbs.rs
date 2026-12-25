@@ -1,0 +1,223 @@
+//! General clamped tensor-product NURBS evaluator (X0.3a).
+//! Derivatives at interior knots are right-sided, at the final endpoint left-sided.
+use crate::{Error, Jet, Point, CHOOSE};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Axis {
+    degree: usize,
+    knots: Vec<f64>,
+    count: usize,
+}
+
+impl Axis {
+    /// Open clamped, nonperiodic knots. Degrees 1–12, at most 256 poles.
+    pub fn new(degree: usize, knots: Vec<f64>) -> Result<Self, Error> {
+        if !(1..=12).contains(&degree) || !knots.iter().all(|x| x.is_finite()) {
+            return Err(Error::InvalidInput);
+        }
+        let count = knots
+            .len()
+            .checked_sub(degree + 1)
+            .ok_or(Error::InvalidInput)?;
+        if !(degree + 1..=256).contains(&count)
+            || knots.windows(2).any(|w| w[0] > w[1])
+        {
+            return Err(Error::InvalidInput);
+        }
+        let start = knots[degree];
+        let end = knots[count];
+        if start >= end
+            || !(end - start).is_finite()
+            || knots[..=degree].iter().any(|x| *x != start)
+            || knots[count..].iter().any(|x| *x != end)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let mut previous = start;
+        let mut multiplicity = 0;
+        for &k in &knots[degree + 1..count] {
+            if k <= start || k >= end {
+                return Err(Error::InvalidInput);
+            }
+            if k == previous {
+                multiplicity += 1;
+            } else {
+                multiplicity = 1;
+                previous = k;
+            }
+            if multiplicity > degree {
+                return Err(Error::InvalidInput);
+            }
+        }
+        Ok(Self {
+            degree,
+            knots,
+            count,
+        })
+    }
+
+    pub fn degree(&self) -> usize {
+        self.degree
+    }
+
+    pub fn knots(&self) -> &[f64] {
+        &self.knots
+    }
+
+    pub fn pole_count(&self) -> usize {
+        self.count
+    }
+
+    pub fn domain(&self) -> [f64; 2] {
+        [self.knots[self.degree], self.knots[self.count]]
+    }
+
+    // Cox–de Boor recursion for the basis and its first three derivatives.
+    // A single nonzero degree-zero span gives the desired one-sided limit.
+    fn basis_jet(&self, t: f64) -> Result<Vec<[f64; 4]>, Error> {
+        let [start, end] = self.domain();
+        if !(start..=end).contains(&t) {
+            return Err(Error::InvalidInput);
+        }
+        let span = if t == end {
+            self.count - 1
+        } else {
+            self.knots.partition_point(|k| *k <= t) - 1
+        };
+        let mut old = vec![[0.0; 4]; self.knots.len() - 1];
+        old[span][0] = 1.0;
+        for degree in 1..=self.degree {
+            let mut next = vec![[0.0; 4]; old.len() - 1];
+            for (i, dest) in next.iter_mut().enumerate() {
+                let a = self.knots[i + degree] - self.knots[i];
+                let b = self.knots[i + degree + 1] - self.knots[i + 1];
+                if a > 0.0 && old[i][0] != 0.0 {
+                    dest[0] += ((t - self.knots[i]) / a) * old[i][0];
+                }
+                if b > 0.0 && old[i + 1][0] != 0.0 {
+                    dest[0] += ((self.knots[i + degree + 1] - t) / b) * old[i + 1][0];
+                }
+                for (order, value) in dest.iter_mut().enumerate().skip(1) {
+                    if order > degree {
+                        break;
+                    }
+                    if a > 0.0 && old[i][order - 1] != 0.0 {
+                        *value += (degree as f64 / a) * old[i][order - 1];
+                    }
+                    if b > 0.0 && old[i + 1][order - 1] != 0.0 {
+                        *value -= (degree as f64 / b) * old[i + 1][order - 1];
+                    }
+                }
+            }
+            old = next;
+        }
+        if !old.iter().flatten().all(|x| x.is_finite()) {
+            return Err(Error::Singular);
+        }
+        Ok(old)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Surface {
+    u: Axis,
+    v: Axis,
+    poles: Vec<Point>,
+    weights: Vec<f64>,
+}
+
+impl Surface {
+    /// Flat row-major [v][u] control net in mm. Strictly positive weights.
+    pub fn new(
+        u: Axis,
+        v: Axis,
+        poles: Vec<Point>,
+        weights: Vec<f64>,
+    ) -> Result<Self, Error> {
+        let count = u.count * v.count;
+        if poles.len() != count
+            || weights.len() != count
+            || !poles.iter().flatten().all(|x| x.is_finite())
+            || !weights.iter().all(|w| w.is_finite() && *w > 0.0)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let max = weights.iter().copied().fold(0.0_f64, f64::max);
+        let weights: Vec<f64> = weights.into_iter().map(|w| w / max).collect();
+        if weights.iter().any(|w| *w < 1e-12) {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self {
+            u,
+            v,
+            poles,
+            weights,
+        })
+    }
+
+    pub fn axes(&self) -> (&Axis, &Axis) {
+        (&self.u, &self.v)
+    }
+
+    pub fn poles(&self) -> &[Point] {
+        &self.poles
+    }
+
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
+    /// Mixed parametric derivatives of total order <= 3 in the original knot domains.
+    pub fn jet(&self, u: f64, v: f64) -> Result<Jet, Error> {
+        let bu = self.u.basis_jet(u)?;
+        let bv = self.v.basis_jet(v)?;
+        let mut h = [[[0.0; 4]; 4]; 4];
+        for (a, row) in h.iter_mut().enumerate() {
+            for (b, entry) in row.iter_mut().enumerate().take(4 - a) {
+                for (j, v_basis) in bv.iter().enumerate() {
+                    if v_basis[b] == 0.0 {
+                        continue;
+                    }
+                    for (i, u_basis) in bu.iter().enumerate() {
+                        if u_basis[a] == 0.0 {
+                            continue;
+                        }
+                        let k = j * self.u.count + i;
+                        let f = u_basis[a] * v_basis[b] * self.weights[k];
+                        for (sum, coord) in entry.iter_mut().zip(self.poles[k]) {
+                            *sum += f * coord;
+                        }
+                        entry[3] += f;
+                    }
+                }
+            }
+        }
+        let w = h[0][0][3];
+        if !w.is_finite() || w <= 0.0 {
+            return Err(Error::Singular);
+        }
+        let mut out = [[[0.0; 3]; 4]; 4];
+        for total in 0..4 {
+            for a in 0..=total {
+                let b = total - a;
+                let mut p = [h[a][b][0], h[a][b][1], h[a][b][2]];
+                for (i, row) in h.iter().enumerate().take(a + 1) {
+                    for (j, value) in row.iter().enumerate().take(b + 1) {
+                        if i + j == 0 {
+                            continue;
+                        }
+                        let scale = CHOOSE[a][i] * CHOOSE[b][j] * value[3];
+                        for (k, coord) in p.iter_mut().enumerate() {
+                            *coord -= scale * out[a - i][b - j][k];
+                        }
+                    }
+                }
+                out[a][b] = p.map(|x| x / w);
+            }
+        }
+        if !out.iter().flatten().flatten().all(|x| x.is_finite()) {
+            return Err(Error::Singular);
+        }
+        Ok(out)
+    }
+}
