@@ -360,7 +360,7 @@ fn remove_h(
     reduced.remove(location);
     let span = reduced.partition_point(|k| *k <= t) - 1;
     let multiplicity = reduced.iter().filter(|&&k| k == t).count();
-    let mut out = Vec::with_capacity(points.len() - 1);
+    let mut out: Vec<HPoint> = Vec::with_capacity(points.len() - 1);
     for i in 0..points.len() - 1 {
         let point = if i <= span - degree {
             points[i]
