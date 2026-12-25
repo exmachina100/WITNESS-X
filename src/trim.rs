@@ -58,26 +58,29 @@ fn segments_touch(a: Uv, b: Uv, c: Uv, d: Uv) -> bool {
     let y = side(a, b, d);
     let z = side(c, d, a);
     let w = side(c, d, b);
-    (x > 0.0 && y < 0.0 || x < 0.0 && y > 0.0)
-        && (z > 0.0 && w < 0.0 || z < 0.0 && w > 0.0)
+    (x > 0.0 && y < 0.0 || x < 0.0 && y > 0.0) && (z > 0.0 && w < 0.0 || z < 0.0 && w > 0.0)
 }
 
 fn locate(p: Uv, poly: &[Uv]) -> TrimLocation {
     let mut inside = false;
     for i in 0..poly.len() {
         let a = poly[i];
-        let b = poly[(i+1)%poly.len()];
-        if segment_distance(p,a,b) <= EPS {
+        let b = poly[(i + 1) % poly.len()];
+        if segment_distance(p, a, b) <= EPS {
             return TrimLocation::Boundary;
         }
         if (a[1] > p[1]) != (b[1] > p[1]) {
-            let x = a[0] + (p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1]);
+            let x = a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
             if p[0] < x {
                 inside = !inside;
             }
         }
     }
-    if inside { TrimLocation::Inside } else { TrimLocation::Outside }
+    if inside {
+        TrimLocation::Inside
+    } else {
+        TrimLocation::Outside
+    }
 }
 
 fn validate_loop(poly: &[Uv], positive: bool) -> Result<(), Error> {
@@ -88,23 +91,23 @@ fn validate_loop(poly: &[Uv], positive: bool) -> Result<(), Error> {
     let mut area = 0.0;
     for i in 0..n {
         let a = poly[i];
-        let b = poly[(i+1)%n];
-        let c = poly[(i+2)%n];
-        let d = sub(b,a);
-        let e = sub(c,b);
+        let b = poly[(i + 1) % n];
+        let c = poly[(i + 2) % n];
+        let d = sub(b, a);
+        let e = sub(c, b);
         if length(d) <= EPS || length(e) <= EPS {
             return Err(Error::InvalidInput);
         }
         // Adjacent edges cannot overlap or reverse direction.
-        if cross(d,e).abs() <= EPS*length(d)*length(e) && dot(d,e) < 0.0 {
+        if cross(d, e).abs() <= EPS * length(d) * length(e) && dot(d, e) < 0.0 {
             return Err(Error::InvalidInput);
         }
-        area += cross(a,b);
-        for j in i+1..n {
-            if j == i+1 || (i == 0 && j == n-1) {
+        area += cross(a, b);
+        for j in i + 1..n {
+            if j == i + 1 || (i == 0 && j == n - 1) {
                 continue;
             }
-            if segments_touch(a,b,poly[j],poly[(j+1)%n]) {
+            if segments_touch(a, b, poly[j], poly[(j + 1) % n]) {
                 return Err(Error::InvalidInput);
             }
         }
@@ -116,55 +119,86 @@ fn validate_loop(poly: &[Uv], positive: bool) -> Result<(), Error> {
 }
 
 fn loops_touch(a: &[Uv], b: &[Uv]) -> bool {
-    (0..a.len()).any(|i| (0..b.len()).any(|j| {
-        segments_touch(a[i],a[(i+1)%a.len()],b[j],b[(j+1)%b.len()])
-    }))
+    (0..a.len()).any(|i| {
+        (0..b.len()).any(|j| segments_touch(a[i], a[(i + 1) % a.len()], b[j], b[(j + 1) % b.len()]))
+    })
 }
 
 impl TrimDomain {
     /// Implicitly closed straight UV loops; outer CCW, holes CW.
     /// No repeated closing vertex, touching loops, self intersections or nesting.
-    pub fn new(bounds: [[f64;2];2], outer: Vec<Uv>, holes: Vec<Vec<Uv>>) -> Result<Self,Error> {
-        if !bounds.iter().all(|b| b.iter().all(|x|x.is_finite()) && (b[1]-b[0]).is_finite() && b[1]>b[0])
-            || outer.len().saturating_add(holes.iter().map(Vec::len).sum::<usize>()) > MAX_VERTICES
+    pub fn new(bounds: [[f64; 2]; 2], outer: Vec<Uv>, holes: Vec<Vec<Uv>>) -> Result<Self, Error> {
+        if !bounds
+            .iter()
+            .all(|b| b.iter().all(|x| x.is_finite()) && (b[1] - b[0]).is_finite() && b[1] > b[0])
+            || outer
+                .len()
+                .saturating_add(holes.iter().map(Vec::len).sum::<usize>())
+                > MAX_VERTICES
         {
             return Err(Error::InvalidInput);
         }
-        let normalize = |p: &Uv| std::array::from_fn(|k| (p[k]-bounds[k][0])/(bounds[k][1]-bounds[k][0]));
-        let normalized: Vec<Vec<Uv>> = std::iter::once(&outer).chain(&holes)
-            .map(|poly|poly.iter().map(normalize).collect()).collect();
-        for (i,poly) in normalized.iter().enumerate() {
-            validate_loop(poly,i==0)?;
+        let normalize =
+            |p: &Uv| std::array::from_fn(|k| (p[k] - bounds[k][0]) / (bounds[k][1] - bounds[k][0]));
+        let normalized: Vec<Vec<Uv>> = std::iter::once(&outer)
+            .chain(&holes)
+            .map(|poly| poly.iter().map(normalize).collect())
+            .collect();
+        for (i, poly) in normalized.iter().enumerate() {
+            validate_loop(poly, i == 0)?;
         }
-        for (i,hole) in normalized.iter().enumerate().skip(1) {
-            if locate(hole[0],&normalized[0]) != TrimLocation::Inside || loops_touch(hole,&normalized[0]) {
+        for (i, hole) in normalized.iter().enumerate().skip(1) {
+            if locate(hole[0], &normalized[0]) != TrimLocation::Inside
+                || loops_touch(hole, &normalized[0])
+            {
                 return Err(Error::InvalidInput);
             }
             for previous in &normalized[1..i] {
-                if loops_touch(hole,previous) || locate(hole[0],previous) != TrimLocation::Outside
-                    || locate(previous[0],hole) != TrimLocation::Outside
+                if loops_touch(hole, previous)
+                    || locate(hole[0], previous) != TrimLocation::Outside
+                    || locate(previous[0], hole) != TrimLocation::Outside
                 {
                     return Err(Error::InvalidInput);
                 }
             }
         }
-        Ok(Self {bounds,outer,holes,normalized})
+        Ok(Self {
+            bounds,
+            outer,
+            holes,
+            normalized,
+        })
     }
 
-    pub fn bounds(&self) -> [[f64;2];2] {self.bounds}
-    pub fn outer(&self) -> &[Uv] {&self.outer}
-    pub fn holes(&self) -> &[Vec<Uv>] {&self.holes}
+    pub fn bounds(&self) -> [[f64; 2]; 2] {
+        self.bounds
+    }
+    pub fn outer(&self) -> &[Uv] {
+        &self.outer
+    }
+    pub fn holes(&self) -> &[Vec<Uv>] {
+        &self.holes
+    }
 
-    pub fn classify(&self, p: Uv) -> Result<TrimLocation,Error> {
-        if !p.iter().all(|v|v.is_finite()) {return Err(Error::InvalidInput);}
-        if p.iter().zip(self.bounds).any(|(&x,b)|x<b[0] || x>b[1]) {
+    pub fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
+        if !p.iter().all(|v| v.is_finite()) {
+            return Err(Error::InvalidInput);
+        }
+        if p.iter()
+            .zip(self.bounds)
+            .any(|(&x, b)| x < b[0] || x > b[1])
+        {
             return Ok(TrimLocation::Outside);
         }
-        let q=std::array::from_fn(|k|(p[k]-self.bounds[k][0])/(self.bounds[k][1]-self.bounds[k][0]));
-        let outer=locate(q,&self.normalized[0]);
-        if outer != TrimLocation::Inside {return Ok(outer);}
+        let q = std::array::from_fn(|k| {
+            (p[k] - self.bounds[k][0]) / (self.bounds[k][1] - self.bounds[k][0])
+        });
+        let outer = locate(q, &self.normalized[0]);
+        if outer != TrimLocation::Inside {
+            return Ok(outer);
+        }
         for h in &self.normalized[1..] {
-            match locate(q,h) {
+            match locate(q, h) {
                 TrimLocation::Inside => return Ok(TrimLocation::Outside),
                 TrimLocation::Boundary => return Ok(TrimLocation::Boundary),
                 TrimLocation::Outside => {}
@@ -181,20 +215,24 @@ pub struct TrimmedSurface {
 }
 
 impl TrimmedSurface {
-    pub fn new(surface: Surface, domain: TrimDomain) -> Result<Self,Error> {
-        if domain.bounds() != [surface.axes().0.domain(),surface.axes().1.domain()] {
+    pub fn new(surface: Surface, domain: TrimDomain) -> Result<Self, Error> {
+        if domain.bounds() != [surface.axes().0.domain(), surface.axes().1.domain()] {
             return Err(Error::InvalidInput);
         }
-        Ok(Self {surface,domain})
+        Ok(Self { surface, domain })
     }
 
-    pub fn surface(&self) -> &Surface {&self.surface}
-    pub fn domain(&self) -> &TrimDomain {&self.domain}
+    pub fn surface(&self) -> &Surface {
+        &self.surface
+    }
+    pub fn domain(&self) -> &TrimDomain {
+        &self.domain
+    }
 
-    pub fn jet(&self,u:f64,v:f64) -> Result<Jet,Error> {
-        if self.domain.classify([u,v])? == TrimLocation::Outside {
+    pub fn jet(&self, u: f64, v: f64) -> Result<Jet, Error> {
+        if self.domain.classify([u, v])? == TrimLocation::Outside {
             return Err(Error::ConstraintViolation);
         }
-        self.surface.jet(u,v)
+        self.surface.jet(u, v)
     }
 }
