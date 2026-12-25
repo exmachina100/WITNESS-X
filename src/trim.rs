@@ -237,7 +237,6 @@ impl TrimmedSurface {
     }
 }
 
-
 /// Exact positive-weight rational curve in a surface's native UV coordinates.
 /// This evaluator alone does not certify a closed or simple curved trim loop.
 #[derive(Clone, Debug, PartialEq)]
@@ -249,74 +248,97 @@ pub struct UvCurve {
 
 impl UvCurve {
     pub fn new(axis: Axis, poles: Vec<Uv>, weights: Vec<f64>) -> Result<Self, Error> {
-        if poles.len() != axis.pole_count() || weights.len() != poles.len()
-            || !poles.iter().flatten().all(|v|v.is_finite())
-            || !weights.iter().all(|w|w.is_finite() && *w>0.0)
+        if poles.len() != axis.pole_count()
+            || weights.len() != poles.len()
+            || !poles.iter().flatten().all(|v| v.is_finite())
+            || !weights.iter().all(|w| w.is_finite() && *w > 0.0)
         {
             return Err(Error::InvalidInput);
         }
-        let max=weights.iter().copied().fold(0.0_f64,f64::max);
-        let weights:Vec<_>=weights.into_iter().map(|w|w/max).collect();
-        if weights.iter().any(|w|*w<1e-12) {
+        let max = weights.iter().copied().fold(0.0_f64, f64::max);
+        let weights: Vec<_> = weights.into_iter().map(|w| w / max).collect();
+        if weights.iter().any(|w| *w < 1e-12) {
             return Err(Error::InvalidInput);
         }
-        Ok(Self {axis,poles,weights})
+        Ok(Self {
+            axis,
+            poles,
+            weights,
+        })
     }
 
-    pub fn axis(&self) -> &Axis {&self.axis}
-    pub fn poles(&self) -> &[Uv] {&self.poles}
-    pub fn weights(&self) -> &[f64] {&self.weights}
+    pub fn axis(&self) -> &Axis {
+        &self.axis
+    }
+    pub fn poles(&self) -> &[Uv] {
+        &self.poles
+    }
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
 
     /// Native curve derivatives of orders zero through three.
-    pub fn jet(&self,t:f64) -> Result<[Uv;4],Error> {
-        let basis=self.axis.basis_jet(t)?;
-        let mut h=[[0.0;3];4];
-        for (i,b) in basis.iter().enumerate() {
+    pub fn jet(&self, t: f64) -> Result<[Uv; 4], Error> {
+        let basis = self.axis.basis_jet(t)?;
+        let mut h = [[0.0; 3]; 4];
+        for (i, b) in basis.iter().enumerate() {
             for (k, row) in h.iter_mut().enumerate() {
-                let w=b[k]*self.weights[i];
-                row[0]+=w*self.poles[i][0];
-                row[1]+=w*self.poles[i][1];
-                row[2]+=w;
+                let w = b[k] * self.weights[i];
+                row[0] += w * self.poles[i][0];
+                row[1] += w * self.poles[i][1];
+                row[2] += w;
             }
         }
-        if h[0][2]<=0.0 || !h.iter().flatten().all(|x|x.is_finite()) {
+        if h[0][2] <= 0.0 || !h.iter().flatten().all(|x| x.is_finite()) {
             return Err(Error::Singular);
         }
-        let mut result=[[0.0;2];4];
+        let mut result = [[0.0; 2]; 4];
         for k in 0..4 {
             for d in 0..2 {
-                let mut v=h[k][d];
+                let mut v = h[k][d];
                 for i in 1..=k {
-                    v-=CHOOSE[k][i]*h[i][2]*result[k-i][d];
+                    v -= CHOOSE[k][i] * h[i][2] * result[k - i][d];
                 }
-                result[k][d]=v/h[0][2];
+                result[k][d] = v / h[0][2];
             }
         }
-        if !result.iter().flatten().all(|x|x.is_finite()) {
+        if !result.iter().flatten().all(|x| x.is_finite()) {
             return Err(Error::Singular);
         }
         Ok(result)
     }
 
     /// Evaluate the exact composed curve in XYZ without refitting.
-    pub fn lifted_jet(&self,surface:&Surface,t:f64)->Result<[Point;4],Error>{
-        let uv=self.jet(t)?;
-        lift_jet(surface,&uv)
+    pub fn lifted_jet(&self, surface: &Surface, t: f64) -> Result<[Point; 4], Error> {
+        let uv = self.jet(t)?;
+        lift_jet(surface, &uv)
     }
 }
 
-fn lift_jet(surface:&Surface, uv:&[Uv;4]) -> Result<[Point;4],Error> {
-    let j=surface.jet(uv[0][0],uv[0][1])?;
-    let [a,b]=uv[1];
-    let [c,d]=uv[2];
-    let [e,f]=uv[3];
-    let first=std::array::from_fn(|k|j[1][0][k]*a+j[0][1][k]*b);
-    let second=std::array::from_fn(|k|j[1][0][k]*c+j[0][1][k]*d+j[2][0][k]*a*a+2.0*j[1][1][k]*a*b+j[0][2][k]*b*b);
-    let third=std::array::from_fn(|k|j[1][0][k]*e+j[0][1][k]*f
-        +3.0*(j[2][0][k]*a*c+j[1][1][k]*(a*d+b*c)+j[0][2][k]*b*d)
-        +j[3][0][k]*a.powi(3)+3.0*j[2][1][k]*a*a*b+3.0*j[1][2][k]*a*b*b+j[0][3][k]*b.powi(3));
-    let result=[j[0][0],first,second,third];
-    if !result.iter().flatten().all(|v|v.is_finite()) {
+fn lift_jet(surface: &Surface, uv: &[Uv; 4]) -> Result<[Point; 4], Error> {
+    let j = surface.jet(uv[0][0], uv[0][1])?;
+    let [a, b] = uv[1];
+    let [c, d] = uv[2];
+    let [e, f] = uv[3];
+    let first = std::array::from_fn(|k| j[1][0][k] * a + j[0][1][k] * b);
+    let second = std::array::from_fn(|k| {
+        j[1][0][k] * c
+            + j[0][1][k] * d
+            + j[2][0][k] * a * a
+            + 2.0 * j[1][1][k] * a * b
+            + j[0][2][k] * b * b
+    });
+    let third = std::array::from_fn(|k| {
+        j[1][0][k] * e
+            + j[0][1][k] * f
+            + 3.0 * (j[2][0][k] * a * c + j[1][1][k] * (a * d + b * c) + j[0][2][k] * b * d)
+            + j[3][0][k] * a.powi(3)
+            + 3.0 * j[2][1][k] * a * a * b
+            + 3.0 * j[1][2][k] * a * b * b
+            + j[0][3][k] * b.powi(3)
+    });
+    let result = [j[0][0], first, second, third];
+    if !result.iter().flatten().all(|v| v.is_finite()) {
         return Err(Error::Singular);
     }
     Ok(result)
