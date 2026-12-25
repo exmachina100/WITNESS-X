@@ -8,7 +8,11 @@ fn fixture() -> Surface {
     let mut weights = Vec::new();
     for j in 0..v.pole_count() {
         for i in 0..u.pole_count() {
-            poles.push([25.0 * i as f64, 40.0 * j as f64, 8.0 * (i as f64 + j as f64).sin()]);
+            poles.push([
+                25.0 * i as f64,
+                40.0 * j as f64,
+                8.0 * (i as f64 + j as f64).sin(),
+            ]);
             weights.push(0.8 + 0.02 * (i + j) as f64);
         }
     }
@@ -22,7 +26,13 @@ fn local_jet_chain_rule_matches_independent_pole_difference() {
     let g = surface_energy_gradient(&s, 1, length).unwrap();
     assert_eq!(g.len(), s.poles().len());
     let value = |poles| {
-        let t = Surface::new(s.axes().0.clone(), s.axes().1.clone(), poles, s.weights().to_vec()).unwrap();
+        let t = Surface::new(
+            s.axes().0.clone(),
+            s.axes().1.clone(),
+            poles,
+            s.weights().to_vec(),
+        )
+        .unwrap();
         let e = surface_energy(&t, 1).unwrap();
         e.bending + length * length * e.variation
     };
@@ -33,7 +43,11 @@ fn local_jet_chain_rule_matches_independent_pole_difference() {
             a[i][axis] += 0.001;
             b[i][axis] -= 0.001;
             let expected = (value(a) - value(b)) / 0.002;
-            assert!((g[i][axis] - expected).abs() <= 1e-6 * expected.abs().max(1.0), "{} != {expected}", g[i][axis]);
+            assert!(
+                (g[i][axis] - expected).abs() <= 1e-6 * expected.abs().max(1.0),
+                "{} != {expected}",
+                g[i][axis]
+            );
         }
     }
     for axis in 0..3 {
@@ -46,8 +60,18 @@ fn local_jet_chain_rule_matches_independent_pole_difference() {
 fn flat_surface_has_zero_energy_gradient_and_invalid_options_fail() {
     let s = fixture();
     let poles = s.poles().iter().map(|p| [p[0], p[1], 0.0]).collect();
-    let p = Surface::new(s.axes().0.clone(), s.axes().1.clone(), poles, s.weights().to_vec()).unwrap();
-    assert!(surface_energy_gradient(&p, 1, 10.0).unwrap().iter().flatten().all(|x| x.abs() < 1e-8));
+    let p = Surface::new(
+        s.axes().0.clone(),
+        s.axes().1.clone(),
+        poles,
+        s.weights().to_vec(),
+    )
+    .unwrap();
+    assert!(surface_energy_gradient(&p, 1, 10.0)
+        .unwrap()
+        .iter()
+        .flatten()
+        .all(|x| x.abs() < 1e-8));
     assert!(surface_energy_gradient(&p, 0, 10.0).is_err());
     assert!(surface_energy_gradient(&p, 1, f64::NAN).is_err());
 }
