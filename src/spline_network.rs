@@ -219,7 +219,8 @@ impl SplineNetwork {
     fn build(surfaces: Vec<Surface>, seams: Vec<Seam>, sparse: bool) -> Result<Self, NetworkError> {
         let max_surfaces = if sparse { 32 } else { 16 };
         let max_poles = if sparse { SPARSE_MAX_POLES } else { MAX_POLES };
-        if surfaces.is_empty() || surfaces.len() > max_surfaces || seams.len() > 2 * surfaces.len() {
+        if surfaces.is_empty() || surfaces.len() > max_surfaces || seams.len() > 2 * surfaces.len()
+        {
             return Err(NetworkError::InvalidInput);
         }
         let mut offsets = vec![0];
@@ -264,7 +265,11 @@ impl SplineNetwork {
     }
 
     fn max_rows(&self) -> usize {
-        if self.sparse { SPARSE_MAX_ROWS } else { MAX_ROWS }
+        if self.sparse {
+            SPARSE_MAX_ROWS
+        } else {
+            MAX_ROWS
+        }
     }
 
     fn boundary(&self, edge: EdgeRef) -> Boundary<'_> {
@@ -339,7 +344,8 @@ impl SplineNetwork {
                 .and_then(|factors| factors.project(&reference, &targets))
         } else {
             solve(&reference, &rows)
-        }.map_err(NetworkError::Solve)?;
+        }
+        .map_err(NetworkError::Solve)?;
         self.validate_solution(solution, edits)
     }
 
@@ -662,7 +668,11 @@ impl SplineDocument {
         if verified != proposal.candidate {
             return Err(NetworkError::Validation);
         }
-        let next = SplineNetwork::build(verified.surfaces, self.network.seams.clone(), self.network.sparse)?;
+        let next = SplineNetwork::build(
+            verified.surfaces,
+            self.network.seams.clone(),
+            self.network.sparse,
+        )?;
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
             self.undo.remove(0);
