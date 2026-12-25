@@ -499,3 +499,203 @@ impl Factorization {
         })
     }
 }
+
+
+const SPARSE_WORK: usize = 2_000_000;
+const SPARSE_PIVOT: f64 = 1e-12;
+
+#[derive(Clone, Debug)]
+struct SparseRow {
+    terms: Vec<(usize, f64)>,
+    scale: f64,
+}
+
+/// Sparse LDL-transpose factors of the normalized full-row-rank Gram matrix.
+/// Dependent or ill-conditioned rows are rejected, not removed automatically.
+/// Natural row ordering; bounded fill and assembly work. No dense matrix allocated.
+#[derive(Clone, Debug)]
+pub struct SparseFactorization {
+    count: usize,
+    rows: Vec<SparseRow>,
+    diagonal: Vec<f64>,
+    upper: Vec<Vec<(usize, f64)>>,
+}
+
+impl SparseFactorization {
+    pub fn new(count: usize, terms: &[Vec<(usize, f64)>]) -> Result<Self, SolveError> {
+        use std::collections::BTreeMap;
+        if count == 0 || count > COMPONENT_POINTS || terms.len() > COMPONENT_ROWS {
+            return Err(SolveError::InvalidInput);
+        }
+        let mut rows = Vec::with_capacity(terms.len());
+        let mut columns = vec![Vec::<(usize, f64)>::new(); count];
+        let mut input_terms = 0_usize;
+        for (r, row) in terms.iter().enumerate() {
+            input_terms = input_terms.checked_add(row.len()).ok_or(SolveError::InvalidInput)?;
+            if row.is_empty() || row.len() > 4 * MAX_POINTS || input_terms > COMPONENT_TERMS {
+                return Err(SolveError::InvalidInput);
+            }
+            let mut canonical = BTreeMap::<usize, f64>::new();
+            for &(i, c) in row {
+                if i >= count || !c.is_finite() {
+                    return Err(SolveError::InvalidInput);
+                }
+                let entry = canonical.entry(i).or_default();
+                *entry += c;
+                if !entry.is_finite() {
+                    return Err(SolveError::InvalidInput);
+                }
+            }
+            let scale = canonical.values().fold(0.0_f64, |a,b| a.hypot(*b));
+            if !scale.is_finite() || scale <= 0.0 {
+                return Err(SolveError::InvalidInput);
+            }
+            let normalized: Vec<_> = canonical.into_iter().filter(|(_,c)| *c != 0.0)
+                .map(|(i,c)| (i,c/scale)).collect();
+            for &(i,c) in &normalized {
+                if c == 0.0 {
+                    return Err(SolveError::IllConditioned);
+                }
+                columns[i].push((r,c));
+            }
+            rows.push(SparseRow { terms: normalized, scale });
+        }
+        if rows.len() > count {
+            return Err(SolveError::IllConditioned);
+        }
+        let mut gram = vec![BTreeMap::<usize,f64>::new(); rows.len()];
+        let mut work = 0_usize;
+        for col in &columns {
+            for (k,&(i,a)) in col.iter().enumerate() {
+                for &(j,b) in &col[k..] {
+                    work += 1;
+                    if work > SPARSE_WORK {
+                        return Err(SolveError::InvalidInput);
+                    }
+                    *gram[i].entry(j).or_default() += a*b;
+                }
+            }
+        }
+        let mut diagonal = Vec::with_capacity(rows.len());
+        let mut upper = Vec::with_capacity(rows.len());
+        for i in 0..rows.len() {
+            let mut row = std::mem::take(&mut gram[i]);
+            let d = row.remove(&i).unwrap_or(0.0);
+            if !d.is_finite() || d < SPARSE_PIVOT {
+                return Err(SolveError::IllConditioned);
+            }
+            let neighbors: Vec<_> = row.into_iter().filter(|(_,v)| *v != 0.0)
+                .map(|(j,v)| (j,v/d)).collect();
+            if !neighbors.iter().all(|(_,v)| v.is_finite()) {
+                return Err(SolveError::IllConditioned);
+            }
+            for (k,&(j,a)) in neighbors.iter().enumerate() {
+                for &(l,b) in &neighbors[k..] {
+                    work += 1;
+                    if work > SPARSE_WORK {
+                        return Err(SolveError::InvalidInput);
+                    }
+                    let value = gram[j].entry(l).or_default();
+                    *value -= a*d*b;
+                    if !value.is_finite() {
+                        return Err(SolveError::IllConditioned);
+                    }
+                }
+            }
+            diagonal.push(d);
+            upper.push(neighbors);
+        }
+        Ok(Self { count, rows, diagonal, upper })
+    }
+
+    pub fn rank(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Stored diagonal and nonzero off-diagonal factor entries.
+    pub fn factor_entries(&self) -> usize {
+        self.diagonal.len() + self.upper.iter().map(Vec::len).sum::<usize>()
+    }
+
+    fn gram_solve(&self, mut y: Vec<Point>) -> Result<Vec<Point>, SolveError> {
+        for (i,row) in self.upper.iter().enumerate() {
+            let p = y[i];
+            for &(j,a) in row {
+                for (x,b) in y[j].iter_mut().zip(p) {
+                    *x -= a*b;
+                }
+            }
+        }
+        for (p,d) in y.iter_mut().zip(&self.diagonal) {
+            for x in p { *x /= d; }
+        }
+        for (i,row) in self.upper.iter().enumerate().rev() {
+            let mut p = y[i];
+            for &(j,a) in row {
+                for (x,b) in p.iter_mut().zip(y[j]) {
+                    *x -= a*b;
+                }
+            }
+            y[i] = p;
+        }
+        if !y.iter().flatten().all(|x| x.is_finite()) {
+            return Err(SolveError::IllConditioned);
+        }
+        Ok(y)
+    }
+
+    fn errors(&self, points: &[Point], targets: &[Point]) -> Vec<Point> {
+        self.rows.iter().zip(targets).map(|(r,t)| {
+            let mut error = *t;
+            for &(i,c) in &r.terms {
+                for (x,y) in error.iter_mut().zip(points[i]) {
+                    *x -= c*y;
+                }
+            }
+            error
+        }).collect()
+    }
+
+    /// Minimum displacement projection for the supported full-rank system.
+    /// Every correction is A-transpose times a multiplier; check all original
+    /// normalized constraints after iterative refinement.
+    pub fn project(&self, reference: &[Point], targets: &[Point]) -> Result<Solution, SolveError> {
+        if reference.len() != self.count || targets.len() != self.rows.len()
+            || !reference.iter().flatten().all(|x| x.is_finite())
+            || !targets.iter().flatten().all(|x| x.is_finite())
+        {
+            return Err(SolveError::InvalidInput);
+        }
+        let targets: Vec<Point> = self.rows.iter().zip(targets)
+            .map(|(r,t)| t.map(|x| x/r.scale)).collect();
+        if !targets.iter().flatten().all(|x| x.is_finite()) {
+            return Err(SolveError::InvalidInput);
+        }
+        let mut points = reference.to_vec();
+        for pass in 0..=4 {
+            let errors = self.errors(&points,&targets);
+            if !errors.iter().flatten().all(|x| x.is_finite()) {
+                return Err(SolveError::IllConditioned);
+            }
+            let max_residual = errors.iter().map(|p| norm(p)).fold(0.0_f64,f64::max);
+            if (pass > 0 && max_residual <= 1e-10) || (pass == 4 && max_residual <= RESIDUAL) {
+                return Ok(Solution { points, rank: self.rank(), max_residual });
+            }
+            if pass == 4 {
+                return Err(SolveError::IllConditioned);
+            }
+            let multipliers = self.gram_solve(errors)?;
+            for (r,p) in self.rows.iter().zip(multipliers) {
+                for &(i,c) in &r.terms {
+                    for (x,y) in points[i].iter_mut().zip(p) {
+                        *x += c*y;
+                    }
+                }
+            }
+            if !points.iter().flatten().all(|x| x.is_finite()) {
+                return Err(SolveError::IllConditioned);
+            }
+        }
+        Err(SolveError::IllConditioned)
+    }
+}
