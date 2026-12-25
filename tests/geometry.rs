@@ -2,9 +2,8 @@ use witness_x::{Document, Error, Panel, Patch};
 
 #[test]
 fn rational_surface_derivatives() {
-    let poles = std::array::from_fn(|v| {
-        std::array::from_fn(|u| [u as f64 / 3.0, v as f64 / 3.0, 0.0])
-    });
+    let poles =
+        std::array::from_fn(|v| std::array::from_fn(|u| [u as f64 / 3.0, v as f64 / 3.0, 0.0]));
     let weights = std::array::from_fn(|_| std::array::from_fn(|u| (u + 1) as f64));
     let patch = Patch::new(poles, weights).unwrap();
     let jet = patch.jet(0.5, 0.4).unwrap();
