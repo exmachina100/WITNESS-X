@@ -532,7 +532,11 @@ impl SparseFactorization {
         Self::build(count, terms, true)
     }
 
-    fn build(count: usize, terms: &[Vec<(usize, f64)>], allow_redundancy: bool) -> Result<Self, SolveError> {
+    fn build(
+        count: usize,
+        terms: &[Vec<(usize, f64)>],
+        allow_redundancy: bool,
+    ) -> Result<Self, SolveError> {
         use std::collections::BTreeMap;
         if count == 0 || count > COMPONENT_POINTS || terms.len() > COMPONENT_ROWS {
             return Err(SolveError::InvalidInput);
@@ -603,8 +607,11 @@ impl SparseFactorization {
                 return Err(SolveError::IllConditioned);
             }
             if d < SPARSE_PIVOT {
-                if !allow_redundancy || d < -SPARSE_PIVOT
-                    || row.values().any(|v| !v.is_finite() || v.abs() > SPARSE_PIVOT)
+                if !allow_redundancy
+                    || d < -SPARSE_PIVOT
+                    || row
+                        .values()
+                        .any(|v| !v.is_finite() || v.abs() > SPARSE_PIVOT)
                 {
                     return Err(SolveError::IllConditioned);
                 }
@@ -613,12 +620,17 @@ impl SparseFactorization {
                 let mut z = vec![0.0; i + 1];
                 z[i] = 1.0;
                 for (j, prev) in upper.iter().enumerate().rev() {
-                    work = work.checked_add(prev.len() + 1).ok_or(SolveError::InvalidInput)?;
+                    work = work
+                        .checked_add(prev.len() + 1)
+                        .ok_or(SolveError::InvalidInput)?;
                     if work > SPARSE_WORK {
                         return Err(SolveError::InvalidInput);
                     }
                     if diagonal[j] != 0.0 {
-                        z[j] = -prev.iter().filter_map(|&(k, a)| z.get(k).map(|v| a * v)).sum::<f64>();
+                        z[j] = -prev
+                            .iter()
+                            .filter_map(|&(k, a)| z.get(k).map(|v| a * v))
+                            .sum::<f64>();
                     }
                 }
                 if !z.iter().all(|x| x.is_finite()) || norm(&z) > 1e4 {
@@ -629,7 +641,9 @@ impl SparseFactorization {
                     if weight == 0.0 {
                         continue;
                     }
-                    work = work.checked_add(source.terms.len()).ok_or(SolveError::InvalidInput)?;
+                    work = work
+                        .checked_add(source.terms.len())
+                        .ok_or(SolveError::InvalidInput)?;
                     if work > SPARSE_WORK {
                         return Err(SolveError::InvalidInput);
                     }
