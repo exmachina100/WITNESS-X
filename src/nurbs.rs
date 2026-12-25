@@ -215,7 +215,6 @@ impl Surface {
     }
 }
 
-
 /// Derivatives of a fixed-weight rational basis coefficient in native domains.
 /// Multiplication by a pole displacement gives its exact contribution to the
 /// surface jet. Index uses the surface's flat row-major control net.
@@ -250,7 +249,10 @@ impl Surface {
                     }
                 }
                 if weighted.iter().flatten().any(|x| *x != 0.0) {
-                    terms.push(PoleSensitivity { index, jet: weighted });
+                    terms.push(PoleSensitivity {
+                        index,
+                        jet: weighted,
+                    });
                 }
             }
         }
