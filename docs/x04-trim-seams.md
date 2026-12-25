@@ -1,0 +1,5 @@
+# X0.4ad — straight trimmed boundary diagnostics
+
+TrimSegment identifies a segment within the immutable domain (outer loop zero, holes in input order). boundary_jet evaluates the exact lifted straight UV segment through order three in its normalized parameter. compare_trim_segments evaluates explicitly corresponding segments with optional reversal and explicit normal alignment; report maximum position, normal, shape operator and covariant curvature-gradient gaps. Uniform samples include endpoints and crossed regular interior knots. Reject interior knots lacking C3 parametric continuity rather than treating a one-sided jet as a regular seam. No repair, global continuity certificate, trimmed-network edit or curved-loop classification yet.
+
+Tests cover a partial edge within a surface domain, exact lifted derivatives, reversed correspondence, a known position gap, wrong reversal and malformed segment references. Next: curved loop admission, trimmed-boundary constraints and independent robustness/performance evidence, then the approved X0.5 adapter gate.
