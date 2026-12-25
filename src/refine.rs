@@ -26,11 +26,7 @@ fn along(edge: Edge) -> Direction {
 
 /// Insert one interior knot without changing the represented rational surface.
 /// The control net grows by one row/column; pole indices are not persistent IDs.
-pub fn insert_knot(
-    surface: &Surface,
-    direction: Direction,
-    t: f64,
-) -> Result<Surface, Error> {
+pub fn insert_knot(surface: &Surface, direction: Direction, t: f64) -> Result<Surface, Error> {
     let a = axis(surface, direction);
     let [start, end] = a.domain();
     let p = a.degree();
@@ -116,11 +112,17 @@ fn groups(a: &Axis, reverse: bool) -> Result<Vec<Group>, NetworkError> {
             normalized = 1.0 - normalized;
         }
         if !(KNOT_TOL..=1.0 - KNOT_TOL).contains(&normalized)
-            || result.iter().any(|g| (g.normalized - normalized).abs() <= KNOT_TOL)
+            || result
+                .iter()
+                .any(|g| (g.normalized - normalized).abs() <= KNOT_TOL)
         {
             return Err(NetworkError::Unsupported);
         }
-        result.push(Group { normalized, native: k, count: 1 });
+        result.push(Group {
+            normalized,
+            native: k,
+            count: 1,
+        });
     }
     Ok(result)
 }
@@ -135,11 +137,17 @@ fn refine_to(
     let [start, end] = axis(surface, direction).domain();
     let mut result = surface.clone();
     for goal in desired {
-        let existing = own.iter().find(|g| (g.normalized - goal.normalized).abs() <= KNOT_TOL);
+        let existing = own
+            .iter()
+            .find(|g| (g.normalized - goal.normalized).abs() <= KNOT_TOL);
         let (native, count) = if let Some(g) = existing {
             (g.native, g.count)
         } else {
-            let t = if reverse { 1.0 - goal.normalized } else { goal.normalized };
+            let t = if reverse {
+                1.0 - goal.normalized
+            } else {
+                goal.normalized
+            };
             (start + (end - start) * t, 0)
         };
         for _ in count..goal.count {
@@ -168,7 +176,9 @@ pub fn align_pair(
     let gb = groups(axis(b, db), reverse)?;
     let mut desired = ga.clone();
     for g in &gb {
-        let mut matching = desired.iter_mut().filter(|x| (x.normalized - g.normalized).abs() <= KNOT_TOL);
+        let mut matching = desired
+            .iter_mut()
+            .filter(|x| (x.normalized - g.normalized).abs() <= KNOT_TOL);
         if let Some(first) = matching.next() {
             first.count = first.count.max(g.count);
             if matching.next().is_some() {
@@ -179,7 +189,10 @@ pub fn align_pair(
         }
     }
     desired.sort_by(|a, b| a.normalized.total_cmp(&b.normalized));
-    if desired.windows(2).any(|w| w[1].normalized - w[0].normalized <= KNOT_TOL) {
+    if desired
+        .windows(2)
+        .any(|w| w[1].normalized - w[0].normalized <= KNOT_TOL)
+    {
         return Err(NetworkError::Unsupported);
     }
     Ok((
