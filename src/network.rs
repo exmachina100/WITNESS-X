@@ -312,8 +312,11 @@ impl Network {
                             ] {
                                 soft.push(Objective {
                                     row: Constraint {
-                                        terms: indices.into_iter().zip([1.0, -2.0, 1.0])
-                                            .map(|(k, c)| (16 * patch + k, c)).collect(),
+                                        terms: indices
+                                            .into_iter()
+                                            .zip([1.0, -2.0, 1.0])
+                                            .map(|(k, c)| (16 * patch + k, c))
+                                            .collect(),
                                         target: [0.0; 3],
                                     },
                                     weight: fairness,
@@ -326,7 +329,8 @@ impl Network {
             solve_quality(&reference, &rows, stiffness, &soft)
         } else {
             solve(&reference, &rows)
-        }.map_err(NetworkError::Solve)?;
+        }
+        .map_err(NetworkError::Solve)?;
         let mut patches = Vec::with_capacity(self.patches.len());
         for (i, chunk) in solution.points.chunks(16).enumerate() {
             let poles = std::array::from_fn(|v| std::array::from_fn(|u| chunk[4 * v + u]));
