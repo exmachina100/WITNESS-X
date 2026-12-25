@@ -1,5 +1,7 @@
 //! X0.4h: compatible multi-span rational NURBS networks with fixed weights.
-use crate::constraints::{solve, Constraint};
+use crate::constraints::{solve, Constraint, Factorization, Solution};
+use crate::energy::{surface_energy, surface_energy_gradient};
+use crate::optimize::{OptimizationOptions, Termination};
 use crate::network::{Edge, EdgeRef, Edit, NetworkError, Seam};
 use crate::nurbs::{Axis, Surface};
 use crate::{cross, distance, norm, Point};
@@ -15,6 +17,14 @@ pub struct SplineCandidate {
     pub max_seam_residual: f64,
     pub max_edit_residual: f64,
     pub rank: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplineOptimized {
+    pub candidate: SplineCandidate,
+    pub energy_history: Vec<f64>,
+    pub termination: Termination,
+    pub rejected_trials: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -288,20 +298,25 @@ impl SplineNetwork {
         Ok(Constraint { terms, target })
     }
 
-    pub fn propose(&self, edits: &[Edit]) -> Result<SplineCandidate, NetworkError> {
+    fn hard_rows(&self, edits: &[Edit]) -> Result<Vec<Constraint>, NetworkError> {
         if edits.len() > MAX_ROWS - self.seam_rows.len() {
             return Err(NetworkError::InvalidInput);
         }
-        let reference: Vec<Point> = self
-            .surfaces
-            .iter()
-            .flat_map(|s| s.poles().iter().copied())
-            .collect();
         let mut rows = self.seam_rows.clone();
         for &edit in edits {
             rows.push(self.edit_row(edit)?);
         }
+        Ok(rows)
+    }
+
+    pub fn propose(&self, edits: &[Edit]) -> Result<SplineCandidate, NetworkError> {
+        let reference = flatten(&self.surfaces);
+        let rows = self.hard_rows(edits)?;
         let solution = solve(&reference, &rows).map_err(NetworkError::Solve)?;
+        self.validate_solution(solution, edits)
+    }
+
+    fn validate_solution(&self, solution: Solution, edits: &[Edit]) -> Result<SplineCandidate, NetworkError> {
         let mut surfaces = Vec::new();
         for (i, s) in self.surfaces.iter().enumerate() {
             let (u, v) = s.axes();
@@ -380,6 +395,111 @@ impl SplineNetwork {
             rank: solution.rank,
         })
     }
+
+    /// Bounded feasible descent on fixed-weight compatible multi-span surfaces.
+    /// Reuse one hard-row factorization throughout; never mutate the network.
+    pub fn optimize(&self, edits: &[Edit], options: OptimizationOptions) -> Result<SplineOptimized, NetworkError> {
+        if self.surfaces.len() > 8
+            || !(1..=8).contains(&options.iterations)
+            || !(0.001..=100.0).contains(&options.step_mm)
+            || !(0.001..=100.0).contains(&options.max_displacement_mm)
+            || !(0.0..=1000.0).contains(&options.variation_length_mm)
+            || !(1..=4).contains(&options.subdivisions)
+        {
+            return Err(NetworkError::InvalidInput);
+        }
+        let reference = flatten(&self.surfaces);
+        let rows = self.hard_rows(edits)?;
+        let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
+        let targets: Vec<_> = rows.iter().map(|r| r.target).collect();
+        let factors = Factorization::new(reference.len(), &terms).map_err(NetworkError::Solve)?;
+        let initial = self.validate_solution(factors.project(&reference, &targets).map_err(NetworkError::Solve)?, edits)?;
+        let initial_points = flatten(&initial.surfaces);
+        let value = objective(&initial.surfaces, options)?;
+        let mut result = SplineOptimized {
+            candidate: initial,
+            energy_history: vec![value],
+            termination: Termination::IterationLimit,
+            rejected_trials: 0,
+        };
+        if factors.rank() == reference.len() {
+            result.termination = Termination::FullyConstrained;
+            return Ok(result);
+        }
+        for _ in 0..options.iterations {
+            let current = flatten(&result.candidate.surfaces);
+            let gradients = result.candidate.surfaces.iter().map(|s| {
+                surface_energy_gradient(s, options.subdivisions, options.variation_length_mm)
+                    .map_err(NetworkError::Geometry)
+            }).collect::<Result<Vec<_>, _>>()?;
+            let gradient: Vec<Point> = gradients.into_iter().flatten().collect();
+            let scale = gradient.iter().map(|p| norm(*p)).fold(0.0_f64, f64::max);
+            if !scale.is_finite() {
+                return Err(NetworkError::Validation);
+            }
+            if scale <= 1e-14 {
+                result.termination = Termination::NoImprovement;
+                return Ok(result);
+            }
+            let old = *result.energy_history.last().ok_or(NetworkError::Validation)?;
+            let mut accepted = false;
+            for trial in 0..12 {
+                let step = options.step_mm * 0.5_f64.powi(trial);
+                let trial_points: Vec<Point> = current.iter().zip(&gradient).map(|(p,g)| {
+                    std::array::from_fn(|k| p[k] - step * (g[k] / scale))
+                }).collect();
+                let projected = factors.project(&trial_points, &targets).map_err(NetworkError::Solve)?;
+                if projected.points.iter().zip(&initial_points).any(|(a,b)| distance(*a,*b) > options.max_displacement_mm) {
+                    result.rejected_trials += 1;
+                    continue;
+                }
+                let candidate = match self.validate_solution(projected, edits) {
+                    Ok(c) => c,
+                    Err(NetworkError::Geometry(_) | NetworkError::Validation) => {
+                        result.rejected_trials += 1;
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                let value = match objective(&candidate.surfaces, options) {
+                    Ok(v) => v,
+                    Err(NetworkError::Geometry(_) | NetworkError::Validation) => {
+                        result.rejected_trials += 1;
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                if value < old - 1e-12 * old.abs().max(1.0) {
+                    result.candidate = candidate;
+                    result.energy_history.push(value);
+                    accepted = true;
+                    break;
+                }
+                result.rejected_trials += 1;
+            }
+            if !accepted {
+                result.termination = Termination::NoImprovement;
+                return Ok(result);
+            }
+        }
+        Ok(result)
+    }
+}
+
+fn flatten(surfaces: &[Surface]) -> Vec<Point> {
+    surfaces.iter().flat_map(|s| s.poles().iter().copied()).collect()
+}
+
+fn objective(surfaces: &[Surface], options: OptimizationOptions) -> Result<f64, NetworkError> {
+    let mut total = 0.0;
+    for surface in surfaces {
+        let e = surface_energy(surface, options.subdivisions).map_err(NetworkError::Geometry)?;
+        total += e.bending + options.variation_length_mm.powi(2) * e.variation;
+    }
+    if !total.is_finite() {
+        return Err(NetworkError::Validation);
+    }
+    Ok(total)
 }
 
 /// Revision-safe document for an already refined and compatible spline graph.
@@ -398,11 +518,16 @@ pub struct SplineProposal {
     revision: u64,
     edits: Vec<Edit>,
     candidate: SplineCandidate,
+    optimization: Option<(OptimizationOptions, SplineOptimized)>,
 }
 
 impl SplineProposal {
     pub fn candidate(&self) -> &SplineCandidate {
         &self.candidate
+    }
+
+    pub fn optimization_report(&self) -> Option<&SplineOptimized> {
+        self.optimization.as_ref().map(|(_, report)| report)
     }
 }
 
@@ -435,6 +560,18 @@ impl SplineDocument {
             revision: self.revision,
             edits: edits.to_vec(),
             candidate,
+            optimization: None,
+        })
+    }
+
+    pub fn preview_optimized(&self, edits: &[Edit], options: OptimizationOptions) -> Result<SplineProposal, NetworkError> {
+        let report = self.network.optimize(edits, options)?;
+        Ok(SplineProposal {
+            document_id: self.id,
+            revision: self.revision,
+            edits: edits.to_vec(),
+            candidate: report.candidate.clone(),
+            optimization: Some((options, report)),
         })
     }
 
@@ -446,7 +583,16 @@ impl SplineDocument {
             .revision
             .checked_add(1)
             .ok_or(NetworkError::RevisionExhausted)?;
-        let verified = self.network.propose(&proposal.edits)?;
+        let verified = match proposal.optimization {
+            Some((options, expected)) => {
+                let report = self.network.optimize(&proposal.edits, options)?;
+                if report != expected {
+                    return Err(NetworkError::Validation);
+                }
+                report.candidate
+            }
+            None => self.network.propose(&proposal.edits)?,
+        };
         if verified != proposal.candidate {
             return Err(NetworkError::Validation);
         }
