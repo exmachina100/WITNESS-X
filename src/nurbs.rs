@@ -72,7 +72,7 @@ impl Axis {
 
     // Cox–de Boor recursion for the basis and its first three derivatives.
     // A single nonzero degree-zero span gives the desired one-sided limit.
-    fn basis_jet(&self, t: f64) -> Result<Vec<[f64; 4]>, Error> {
+    pub(crate) fn basis_jet(&self, t: f64) -> Result<Vec<[f64; 4]>, Error> {
         let [start, end] = self.domain();
         if !(start..=end).contains(&t) {
             return Err(Error::InvalidInput);
