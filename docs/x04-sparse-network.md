@@ -1,0 +1,7 @@
+# X0.4t — sparse spline network integration
+
+SplineNetwork::new_sparse explicitly opts into the rank-aware sparse projection backend. The normal constructor preserves its original bounds and dense numerical path. The sparse graph allows up to 32 surfaces, 2048 total poles and 4096 hard rows subject to the existing sparse work, rank and conditioning limits. Its seam and handle equations are identical to the dense graph. Every proposal independently validates the resulting rational surface jets, handle and pole targets, and sampled normals using the unchanged residual thresholds. No incompatible seam is accepted just because its linear rows have small residuals.
+
+The graph retains its backend across candidate reconstruction and document commit/undo. Immutable proposals are still revalidated at commit and stale revisions are rejected. The nonlinear optimizer and network refinement retain their previous smaller bounds in this increment; they do not silently switch backends on large inputs. No performance or general Class-A certification is claimed.
+
+Acceptance: a 12-surface, 300-pole multi-span graph with C2 parametric seams, protected full exterior, prescribed shared handle and neighboring motion; dense/sparse agreement on a small graph; large-document commit, stale rejection, undo and contradictory target rejection. Next: sparse factor reuse within large network optimization and nonlinear geometric continuity beyond fixed affine mappings, then trim gates.
