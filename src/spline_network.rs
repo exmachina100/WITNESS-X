@@ -1,5 +1,6 @@
 //! X0.4h: compatible multi-span rational NURBS networks with fixed weights.
 use crate::constraints::{solve, Constraint, Factorization, Solution, SparseFactorization};
+use crate::differential::{compare, NormalAlignment};
 use crate::energy::{surface_energy, surface_energy_gradient};
 use crate::network::{Edge, EdgeRef, Edit, NetworkError, Seam};
 use crate::nurbs::{Axis, Surface};
@@ -29,6 +30,34 @@ pub struct SplineOptimized {
     pub rejected_trials: usize,
 }
 
+/// Prescribed local transverse reparameterization from side A to B.
+/// Inward distances r are in mm. At the seam, r_B = -scale*r_A
+/// + acceleration*r_A^2/2 + jerk*r_A^3/6, through third order.
+/// Along-edge correspondence remains fixed and affine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TransverseMap {
+    pub scale: f64,
+    pub acceleration: f64,
+    pub jerk: f64,
+}
+
+impl TransverseMap {
+    fn valid(self) -> bool {
+        (1e-3..=1e3).contains(&self.scale)
+            && (-1.0..=1.0).contains(&self.acceleration)
+            && (-1.0..=1.0).contains(&self.jerk)
+    }
+
+    fn compose(self, x: [f64; 4]) -> [f64; 4] {
+        [
+            x[0],
+            -self.scale * x[1],
+            self.scale.powi(2) * x[2] + self.acceleration * x[1],
+            -self.scale.powi(3) * x[3] - 3.0 * self.scale * self.acceleration * x[2] + self.jerk * x[1],
+        ]
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SplineNetwork {
     surfaces: Vec<Surface>,
@@ -36,6 +65,7 @@ pub struct SplineNetwork {
     offsets: Vec<usize>,
     seam_rows: Vec<Constraint>,
     sparse: bool,
+    maps: Option<Vec<TransverseMap>>,
 }
 
 struct Boundary<'a> {
@@ -89,18 +119,23 @@ impl Boundary<'_> {
         Ok(values)
     }
 
-    fn inward_jet(&self, t: f64, width: f64) -> Result<[Point; 4], NetworkError> {
+    fn native_jet(&self, t: f64) -> Result<crate::Jet, NetworkError> {
         let (transverse, along) = self.axes();
         let [a, b] = transverse.domain();
         let [c, d] = along.domain();
         let x = if self.at_max() { b } else { a };
         let y = (c + (d - c) * t).clamp(c, d);
-        let j = if self.transverse_u() {
+        if self.transverse_u() {
             self.surface.jet(x, y)
         } else {
             self.surface.jet(y, x)
         }
-        .map_err(NetworkError::Geometry)?;
+        .map_err(NetworkError::Geometry)
+    }
+
+    fn inward_jet(&self, t: f64, width: f64) -> Result<[Point; 4], NetworkError> {
+        let [a, b] = self.axes().0.domain();
+        let j = self.native_jet(t)?;
         let scale = (b - a) / width * if self.at_max() { -1.0 } else { 1.0 };
         Ok(std::array::from_fn(|k| {
             let p = if self.transverse_u() {
@@ -148,6 +183,7 @@ fn seam_constraints(
     a: &Boundary<'_>,
     b: &Boundary<'_>,
     seam: &Seam,
+    mapping: Option<TransverseMap>,
 ) -> Result<Vec<Constraint>, NetworkError> {
     let along = a.axes().1;
     if !same_basis(along, b.axes().1, seam.reverse) {
@@ -155,7 +191,12 @@ fn seam_constraints(
     }
     let count = along.pole_count();
     let ba = a.transverse_basis(seam.widths[0])?;
-    let bb = b.transverse_basis(seam.widths[1])?;
+    let mut bb = b.transverse_basis(seam.widths[1])?;
+    if let Some(map) = mapping {
+        for value in &mut bb {
+            *value = map.compose(*value);
+        }
+    }
     let weight = |edge: &Boundary<'_>, along: usize, basis: &[[f64; 4]], k: usize| -> f64 {
         basis
             .iter()
@@ -170,7 +211,7 @@ fn seam_constraints(
     }
     let mut rows = Vec::new();
     for k in 0..=seam.order {
-        let sign = if k.is_multiple_of(2) { -1.0 } else { 1.0 };
+        let sign = if mapping.is_some() || k.is_multiple_of(2) { -1.0 } else { 1.0 };
         for j in 0..count {
             let mut terms = Vec::new();
             let mut denominator_residual = 0.0;
@@ -207,16 +248,33 @@ fn seam_constraints(
 
 impl SplineNetwork {
     pub fn new(surfaces: Vec<Surface>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, false)
+        Self::build(surfaces, seams, false, None)
     }
 
     /// Opt-in larger compatible network using rank-aware sparse projection.
     /// The existing dense construction and optimization bounds remain unchanged.
     pub fn new_sparse(surfaces: Vec<Surface>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, true)
+        Self::build(surfaces, seams, true, None)
     }
 
-    fn build(surfaces: Vec<Surface>, seams: Vec<Seam>, sparse: bool) -> Result<Self, NetworkError> {
+    /// Match full compatible edges under prescribed regular transverse maps.
+    /// Each map belongs to the seam at the same index. No automatic inference,
+    /// tangential shear, or variable-along-edge maps are supported here.
+    pub fn new_geometric(
+        surfaces: Vec<Surface>,
+        seams: Vec<Seam>,
+        maps: Vec<TransverseMap>,
+        sparse: bool,
+    ) -> Result<Self, NetworkError> {
+        Self::build(surfaces, seams, sparse, Some(maps))
+    }
+
+    fn build(surfaces: Vec<Surface>, seams: Vec<Seam>, sparse: bool, maps: Option<Vec<TransverseMap>>) -> Result<Self, NetworkError> {
+        if let Some(maps) = &maps {
+            if maps.len() != seams.len() || !maps.iter().all(|map| map.valid()) {
+                return Err(NetworkError::InvalidInput);
+            }
+        }
         let max_surfaces = if sparse { 32 } else { 16 };
         let max_poles = if sparse { SPARSE_MAX_POLES } else { MAX_POLES };
         if surfaces.is_empty() || surfaces.len() > max_surfaces || seams.len() > 2 * surfaces.len()
@@ -237,9 +295,10 @@ impl SplineNetwork {
             offsets,
             seam_rows: Vec::new(),
             sparse,
+            maps,
         };
         let mut used = BTreeSet::new();
-        for seam in &network.seams {
+        for (i, seam) in network.seams.iter().enumerate() {
             if seam.a.patch >= network.surfaces.len()
                 || seam.b.patch >= network.surfaces.len()
                 || seam.a.patch == seam.b.patch
@@ -251,7 +310,7 @@ impl SplineNetwork {
                 return Err(NetworkError::InvalidInput);
             }
             let rows =
-                seam_constraints(&network.boundary(seam.a), &network.boundary(seam.b), seam)?;
+                seam_constraints(&network.boundary(seam.a), &network.boundary(seam.b), seam, network.maps.as_ref().map(|m| m[i]))?;
             if network.seam_rows.len() + rows.len() > network.max_rows() {
                 return Err(NetworkError::InvalidInput);
             }
@@ -382,21 +441,43 @@ impl SplineNetwork {
             }
             surfaces.push(next);
         }
-        let next = Self::build(surfaces, self.seams.clone(), self.sparse)?;
+        let next = Self::build(surfaces, self.seams.clone(), self.sparse, self.maps.clone())?;
         let mut max_seam_residual = 0.0_f64;
-        for seam in &next.seams {
+        for (i, seam) in next.seams.iter().enumerate() {
+            let mapping = next.maps.as_ref().map(|m| m[i]);
             let a = next.boundary(seam.a);
             let b = next.boundary(seam.b);
             for t in samples(a.axes().1) {
                 let x = a.inward_jet(t, seam.widths[0])?;
-                let y = b.inward_jet(if seam.reverse { 1.0 - t } else { t }, seam.widths[1])?;
+                let other_t = if seam.reverse { 1.0 - t } else { t };
+                let y = b.inward_jet(other_t, seam.widths[1])?;
+                let mapped: [Point; 4] = if let Some(map) = mapping {
+                    std::array::from_fn(|k| std::array::from_fn(|xyz| {
+                        map.compose(std::array::from_fn(|j| y[j][xyz]))[k]
+                    }))
+                } else {
+                    std::array::from_fn(|k| y[k].map(|c| if k.is_multiple_of(2) { c } else { -c }))
+                };
                 for k in 0..=seam.order {
-                    let sign = if k.is_multiple_of(2) { 1.0 } else { -1.0 };
-                    let gap = distance(x[k], y[k].map(|c| c * sign));
+                    let gap = distance(x[k], mapped[k]);
                     if !gap.is_finite() || gap > TOL {
                         return Err(NetworkError::Validation);
                     }
                     max_seam_residual = max_seam_residual.max(gap);
+                }
+                if mapping.is_some() && seam.order >= 1 {
+                    let positive = |edge: Edge| matches!(edge, Edge::UMin | Edge::VMax);
+                    let same = (positive(seam.a.edge) == positive(seam.b.edge)) == seam.reverse;
+                    let alignment = if same { NormalAlignment::Same } else { NormalAlignment::Opposite };
+                    let report = compare(&a.native_jet(t)?, &b.native_jet(other_t)?, alignment)
+                        .map_err(NetworkError::Geometry)?;
+                    if report.position_gap_mm > TOL
+                        || report.normal_angle_deg > TOL
+                        || (seam.order >= 2 && report.shape_operator_gap > TOL)
+                        || (seam.order >= 3 && report.curvature_gradient_gap > TOL)
+                    {
+                        return Err(NetworkError::Validation);
+                    }
                 }
             }
         }
@@ -722,6 +803,7 @@ impl SplineDocument {
             verified.surfaces,
             self.network.seams.clone(),
             self.network.sparse,
+            self.network.maps.clone(),
         )?;
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
