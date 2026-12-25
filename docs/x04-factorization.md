@@ -1,0 +1,7 @@
+# X0.4n — reusable constraint factors
+
+Factorization::new fixes the column count and sparse coefficient rows, normalizes them, and computes the same twice-orthogonalized dense row-space basis and pivots as solve. Each dependent row retains its normalized coefficients for subsequent consistency checks. Factorization::project accepts a new reference geometry and one XYZ target per original row, uses the stored normalization factors and correction directions, and independently rechecks all normalized residuals. The result is the minimum-displacement feasible point in exact arithmetic. A conflicting right-hand side is rejected without modifying the factors or the reference. No target is baked into the factorization.
+
+Limits remain 256 variables and 1024 rows; use solve_components for the previous independent-block scaling experiment. This reusable dense factor is an acceleration primitive for repeated interactive proposals, not a fully sparse connected factorization or demonstrated realtime performance. All prior rank, residual, invalid-input and ambiguous-conditioning thresholds are unchanged. Tests cover 12 distinct target/reference combinations versus fresh solves, untouched points, redundant conflicts followed by a successful retry, nonfinite/mismatched targets, cancelled coefficients and ambiguous rank.
+
+Next: analytic rational pole derivatives, reuse factors in multi-span optimization, genuinely sparse connected factorization, general geometric continuity and trim semantics. No production changes.
