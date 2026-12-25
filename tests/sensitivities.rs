@@ -23,9 +23,9 @@ fn sparse_analytic_pole_derivatives_reconstruct_surface_jet() {
                     let sum: f64 = terms.iter().map(|t| t.jet[a][b]).sum();
                     let expected = if a + b == 0 { 1.0 } else { 0.0 };
                     assert!((sum - expected).abs() < 1e-8);
-                    for k in 0..3 {
+                    for (k, expected) in actual[a][b].iter().enumerate() {
                         let reconstructed: f64 = terms.iter().map(|t| t.jet[a][b] * s.poles()[t.index][k]).sum();
-                        assert!((reconstructed - actual[a][b][k]).abs() < 1e-8);
+                        assert!((reconstructed - expected).abs() < 1e-8);
                     }
                 }
             }
