@@ -360,76 +360,117 @@ fn sheared_constraints(
 // This avoids choosing a side at knots and permits derivative/product terms
 // outside the original spline space without changing the control net.
 fn span_shear_constraints(
-    a: &Boundary<'_>, b: &Boundary<'_>, seam: &Seam, map: TransverseMap, shear: [f64;2],
+    a: &Boundary<'_>,
+    b: &Boundary<'_>,
+    seam: &Seam,
+    map: TransverseMap,
+    shear: [f64; 2],
 ) -> Result<Vec<Constraint>, NetworkError> {
     let along = a.axes().1;
     let p = along.degree();
     if !same_basis(along, b.axes().1, seam.reverse) {
         return Err(NetworkError::Unsupported);
     }
-    for axis in [along,b.axes().1] {
-        let knots=axis.knots();
-        let [lo,hi]=axis.domain();
-        let mut i=0;
-        while i<knots.len() {
-            let k=knots[i];
-            let mut j=i+1;
-            while j<knots.len() && knots[j]==k {j+=1;}
-            if k>lo && k<hi && j-i+seam.order>p {
+    for axis in [along, b.axes().1] {
+        let knots = axis.knots();
+        let [lo, hi] = axis.domain();
+        let mut i = 0;
+        while i < knots.len() {
+            let k = knots[i];
+            let mut j = i + 1;
+            while j < knots.len() && knots[j] == k {
+                j += 1;
+            }
+            if k > lo && k < hi && j - i + seam.order > p {
                 return Err(NetworkError::Unsupported);
             }
-            i=j;
+            i = j;
         }
     }
-    let ba=a.transverse_basis(seam.widths[0])?;
-    let bb:Vec<_>=b.transverse_basis(seam.widths[1])?.into_iter().map(|x|map.compose(x)).collect();
-    let [a0,a1]=along.domain();
-    let [b0,b1]=b.axes().1.domain();
-    let bscale=(b1-b0)*if seam.reverse{-1.0}else{1.0};
-    let weight=|edge:&Boundary<'_>,j,basis:&[[f64;4]]|->f64{
-        basis.iter().enumerate().map(|(i,c)|c[0]*edge.surface.weights()[edge.index(j,i)]).sum()
+    let ba = a.transverse_basis(seam.widths[0])?;
+    let bb: Vec<_> = b
+        .transverse_basis(seam.widths[1])?
+        .into_iter()
+        .map(|x| map.compose(x))
+        .collect();
+    let [a0, a1] = along.domain();
+    let [b0, b1] = b.axes().1.domain();
+    let bscale = (b1 - b0) * if seam.reverse { -1.0 } else { 1.0 };
+    let weight = |edge: &Boundary<'_>, j, basis: &[[f64; 4]]| -> f64 {
+        basis
+            .iter()
+            .enumerate()
+            .map(|(i, c)| c[0] * edge.surface.weights()[edge.index(j, i)])
+            .sum()
     };
-    let ratio=weight(a,0,&ba)/weight(b,if seam.reverse{b.axes().1.pole_count()-1}else{0},&bb);
+    let ratio = weight(a, 0, &ba)
+        / weight(
+            b,
+            if seam.reverse {
+                b.axes().1.pole_count() - 1
+            } else {
+                0
+            },
+            &bb,
+        );
     if !(1e-6..=1e6).contains(&ratio) {
         return Err(NetworkError::Unsupported);
     }
-    let mut rows=Vec::new();
-    let nodes=p+1;
-    for span in normalized_knots(along).windows(2).filter(|w|w[1]>w[0]) {
+    let mut rows = Vec::new();
+    let nodes = p + 1;
+    for span in normalized_knots(along).windows(2).filter(|w| w[1] > w[0]) {
         for j in 0..nodes {
-            let q=0.5*(1.0-((2*j+1) as f64*std::f64::consts::PI/(2*nodes) as f64).cos());
-            let t=span[0]+q*(span[1]-span[0]);
-            let other=if seam.reverse{1.0-t}else{t};
-            let av=along.basis_jet((a0+(a1-a0)*t).clamp(a0,a1)).map_err(NetworkError::Geometry)?;
-            let bv=b.axes().1.basis_jet((b0+(b1-b0)*other).clamp(b0,b1)).map_err(NetworkError::Geometry)?;
-            let sigma=shear[0]+(shear[1]-shear[0])*t;
+            let q = 0.5
+                * (1.0 - ((2 * j + 1) as f64 * std::f64::consts::PI / (2 * nodes) as f64).cos());
+            let t = span[0] + q * (span[1] - span[0]);
+            let other = if seam.reverse { 1.0 - t } else { t };
+            let av = along
+                .basis_jet((a0 + (a1 - a0) * t).clamp(a0, a1))
+                .map_err(NetworkError::Geometry)?;
+            let bv = b
+                .axes()
+                .1
+                .basis_jet((b0 + (b1 - b0) * other).clamp(b0, b1))
+                .map_err(NetworkError::Geometry)?;
+            let sigma = shear[0] + (shear[1] - shear[0]) * t;
             for k in 0..=seam.order {
-                let mut terms=Vec::new();
-                for (l,v) in av.iter().enumerate() {
-                    for (i,c) in ba.iter().enumerate() {
-                        let index=a.index(l,i);
-                        let value=v[0]*c[k]*a.surface.weights()[index];
-                        if value!=0.0 {terms.push((a.offset+index,value));}
+                let mut terms = Vec::new();
+                for (l, v) in av.iter().enumerate() {
+                    for (i, c) in ba.iter().enumerate() {
+                        let index = a.index(l, i);
+                        let value = v[0] * c[k] * a.surface.weights()[index];
+                        if value != 0.0 {
+                            terms.push((a.offset + index, value));
+                        }
                     }
                 }
-                for (l,v) in bv.iter().enumerate() {
-                    for (i,c) in bb.iter().enumerate() {
-                        let sum:f64=(0..=k).map(|d|binomial(k,d)*(sigma*bscale).powi(d as i32)*v[d]*c[k-d]).sum();
-                        let index=b.index(l,i);
-                        let value=-ratio*sum*b.surface.weights()[index];
-                        if value!=0.0 {terms.push((b.offset+index,value));}
+                for (l, v) in bv.iter().enumerate() {
+                    for (i, c) in bb.iter().enumerate() {
+                        let sum: f64 = (0..=k)
+                            .map(|d| {
+                                binomial(k, d) * (sigma * bscale).powi(d as i32) * v[d] * c[k - d]
+                            })
+                            .sum();
+                        let index = b.index(l, i);
+                        let value = -ratio * sum * b.surface.weights()[index];
+                        if value != 0.0 {
+                            terms.push((b.offset + index, value));
+                        }
                     }
                 }
-                let magnitude:f64=terms.iter().map(|(_,v)|v.abs()).sum();
-                let residual:f64=terms.iter().map(|(_,v)|v).sum();
-                if !magnitude.is_finite() || residual.abs()>1e-12*magnitude.max(1e-12) {
+                let magnitude: f64 = terms.iter().map(|(_, v)| v.abs()).sum();
+                let residual: f64 = terms.iter().map(|(_, v)| v).sum();
+                if !magnitude.is_finite() || residual.abs() > 1e-12 * magnitude.max(1e-12) {
                     return Err(NetworkError::Unsupported);
                 }
                 if !terms.is_empty() {
-                    if rows.len()>=SPARSE_MAX_ROWS || terms.len()>1024 {
+                    if rows.len() >= SPARSE_MAX_ROWS || terms.len() > 1024 {
                         return Err(NetworkError::InvalidInput);
                     }
-                    rows.push(Constraint{terms,target:[0.0;3]});
+                    rows.push(Constraint {
+                        terms,
+                        target: [0.0; 3],
+                    });
                 }
             }
         }
