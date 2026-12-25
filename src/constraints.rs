@@ -48,15 +48,12 @@ fn residual(row: &[f64], target: Point, points: &[Point]) -> Point {
     result
 }
 
-fn normalize(c: &Constraint, count: usize) -> Result<(Vec<f64>, Point), SolveError> {
-    if c.terms.is_empty()
-        || c.terms.len() > 4 * MAX_POINTS
-        || !c.target.iter().all(|x| x.is_finite())
-    {
+fn normalize_terms(terms: &[(usize, f64)], count: usize) -> Result<(Vec<f64>, f64), SolveError> {
+    if terms.is_empty() || terms.len() > 4 * MAX_POINTS {
         return Err(SolveError::InvalidInput);
     }
     let mut row = vec![0.0; count];
-    for &(i, coefficient) in &c.terms {
+    for &(i, coefficient) in terms {
         if i >= count || !coefficient.is_finite() {
             return Err(SolveError::InvalidInput);
         }
@@ -69,6 +66,11 @@ fn normalize(c: &Constraint, count: usize) -> Result<(Vec<f64>, Point), SolveErr
     for value in &mut row {
         *value /= scale;
     }
+    Ok((row, scale))
+}
+
+fn normalize(c: &Constraint, count: usize) -> Result<(Vec<f64>, Point), SolveError> {
+    let (row, scale) = normalize_terms(&c.terms, count)?;
     let target = c.target.map(|x| x / scale);
     if !target.iter().all(|x| x.is_finite()) {
         return Err(SolveError::InvalidInput);
@@ -370,4 +372,114 @@ pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solu
         rank,
         max_residual,
     })
+}
+
+
+#[derive(Clone, Debug)]
+struct FactoredRow {
+    coefficients: Vec<f64>,
+    scale: f64,
+    direction: Option<usize>,
+    pivot: f64,
+}
+
+/// Reusable dense row-space factors for fixed hard-row coefficients.
+/// References and right-hand sides may change without recomputing the basis.
+/// Bounds and numerical rejection match the original dense solver.
+#[derive(Clone, Debug)]
+pub struct Factorization {
+    count: usize,
+    rows: Vec<FactoredRow>,
+    basis: Vec<Vec<f64>>,
+}
+
+impl Factorization {
+    pub fn new(count: usize, terms: &[Vec<(usize, f64)>]) -> Result<Self, SolveError> {
+        if count == 0 || count > MAX_POINTS || terms.len() > MAX_ROWS {
+            return Err(SolveError::InvalidInput);
+        }
+        let mut result = Self { count, rows: Vec::new(), basis: Vec::new() };
+        for terms in terms {
+            let (coefficients, scale) = normalize_terms(terms, count)?;
+            let mut q = coefficients.clone();
+            for _ in 0..2 {
+                for b in &result.basis {
+                    let projection = dot(&q, b);
+                    for (value, direction) in q.iter_mut().zip(b) {
+                        *value -= projection * direction;
+                    }
+                }
+            }
+            let length = norm(&q);
+            if !length.is_finite() {
+                return Err(SolveError::IllConditioned);
+            }
+            let mut direction = None;
+            let mut pivot = 0.0;
+            if length > DEPENDENT {
+                if length < AMBIGUOUS || result.basis.len() == count {
+                    return Err(SolveError::IllConditioned);
+                }
+                for x in &mut q {
+                    *x /= length;
+                }
+                pivot = dot(&coefficients, &q);
+                if !pivot.is_finite() || pivot < AMBIGUOUS {
+                    return Err(SolveError::IllConditioned);
+                }
+                direction = Some(result.basis.len());
+                result.basis.push(q);
+            }
+            result.rows.push(FactoredRow { coefficients, scale, direction, pivot });
+        }
+        Ok(result)
+    }
+
+    pub fn rank(&self) -> usize {
+        self.basis.len()
+    }
+
+    pub fn project(&self, reference: &[Point], targets: &[Point]) -> Result<Solution, SolveError> {
+        if reference.len() != self.count
+            || targets.len() != self.rows.len()
+            || !reference.iter().flatten().all(|x| x.is_finite())
+            || !targets.iter().flatten().all(|x| x.is_finite())
+        {
+            return Err(SolveError::InvalidInput);
+        }
+        let normalized: Vec<Point> = self.rows.iter().zip(targets)
+            .map(|(r, target)| target.map(|x| x / r.scale)).collect();
+        if !normalized.iter().flatten().all(|x| x.is_finite()) {
+            return Err(SolveError::InvalidInput);
+        }
+        let mut points = reference.to_vec();
+        for (row, target) in self.rows.iter().zip(&normalized) {
+            let error = residual(&row.coefficients, *target, &points);
+            if !error.iter().all(|x| x.is_finite()) {
+                return Err(SolveError::IllConditioned);
+            }
+            if let Some(i) = row.direction {
+                let step = error.map(|x| x / row.pivot);
+                for (point, direction) in points.iter_mut().zip(&self.basis[i]) {
+                    for (coordinate, displacement) in point.iter_mut().zip(step) {
+                        *coordinate += direction * displacement;
+                    }
+                }
+                if !points.iter().flatten().all(|x| x.is_finite()) {
+                    return Err(SolveError::IllConditioned);
+                }
+            } else if norm(&error) > RESIDUAL {
+                return Err(SolveError::Infeasible);
+            }
+        }
+        let mut max_residual = 0.0_f64;
+        for (row, target) in self.rows.iter().zip(normalized) {
+            let value = norm(&residual(&row.coefficients, target, &points));
+            if !value.is_finite() || value > RESIDUAL {
+                return Err(SolveError::IllConditioned);
+            }
+            max_residual = max_residual.max(value);
+        }
+        Ok(Solution { points, rank: self.rank(), max_residual })
+    }
 }
