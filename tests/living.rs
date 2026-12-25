@@ -58,7 +58,7 @@ fn network_transaction_rejects_stale_foreign_and_preserves_undo() {
     let first = doc.preview(&[edit]).unwrap();
     let stale = doc.preview(&[edit]).unwrap();
     assert_eq!(doc.revision(),0);
-    assert_eq!(doc.network().patches(), &[p.clone()]);
+    assert_eq!(doc.network().patches(), std::slice::from_ref(&p));
     assert_eq!(doc.commit(other.preview(&[edit]).unwrap()), Err(NetworkError::StaleProposal));
     doc.commit(first).unwrap();
     assert_eq!(doc.revision(),1);
