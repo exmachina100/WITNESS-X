@@ -440,9 +440,10 @@ impl SplineNetwork {
         edits: &[Edit],
         options: OptimizationOptions,
     ) -> Result<SplineOptimized, NetworkError> {
-        if self.surfaces.len() > 8
-            || self.offsets.last().copied().unwrap_or(0) > MAX_POLES
-            || self.seam_rows.len().saturating_add(edits.len()) > MAX_ROWS
+        if (!self.sparse && self.surfaces.len() > 8)
+            || (!self.sparse && self.offsets.last().copied().unwrap_or(0) > MAX_POLES)
+            || self.seam_rows.len().saturating_add(edits.len()) > self.max_rows()
+            || self.surfaces.iter().any(|s| s.poles().len() > MAX_POLES)
             || !(1..=8).contains(&options.iterations)
             || !(0.001..=100.0).contains(&options.step_mm)
             || !(0.001..=100.0).contains(&options.max_displacement_mm)
@@ -451,11 +452,34 @@ impl SplineNetwork {
         {
             return Err(NetworkError::InvalidInput);
         }
+        // Bound total work in addition to each surface's gradient budget.
+        // Count nonempty tensor-product knot cells before allocating quadrature.
+        if self.sparse {
+            let mut cells = 0_usize;
+            for surface in &self.surfaces {
+                let (u, v) = surface.axes();
+                let spans = |axis: &Axis| axis.knots().windows(2).filter(|w| w[1] > w[0]).count();
+                cells = cells.checked_add(spans(u) * spans(v))
+                    .ok_or(NetworkError::InvalidInput)?;
+            }
+            if cells * 25 * options.subdivisions.pow(2) > 32_000 {
+                return Err(NetworkError::InvalidInput);
+            }
+        }
         let reference = flatten(&self.surfaces);
         let rows = self.hard_rows(edits)?;
         let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
         let targets: Vec<_> = rows.iter().map(|r| r.target).collect();
-        let factors = Factorization::new(reference.len(), &terms).map_err(NetworkError::Solve)?;
+        let factors = if self.sparse {
+            ProjectionFactors::Sparse(
+                SparseFactorization::new_rank_aware(reference.len(), &terms)
+                    .map_err(NetworkError::Solve)?,
+            )
+        } else {
+            ProjectionFactors::Dense(
+                Factorization::new(reference.len(), &terms).map_err(NetworkError::Solve)?,
+            )
+        };
         let initial = self.validate_solution(
             factors
                 .project(&reference, &targets)
@@ -548,6 +572,27 @@ impl SplineNetwork {
             }
         }
         Ok(result)
+    }
+}
+
+enum ProjectionFactors {
+    Dense(Factorization),
+    Sparse(SparseFactorization),
+}
+
+impl ProjectionFactors {
+    fn rank(&self) -> usize {
+        match self {
+            Self::Dense(f) => f.rank(),
+            Self::Sparse(f) => f.rank(),
+        }
+    }
+
+    fn project(&self, reference: &[Point], targets: &[Point]) -> Result<Solution, crate::constraints::SolveError> {
+        match self {
+            Self::Dense(f) => f.project(reference, targets),
+            Self::Sparse(f) => f.project(reference, targets),
+        }
     }
 }
 
