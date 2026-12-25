@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod constraints;
+pub mod differential;
 pub mod exchange;
 pub mod network;
 pub mod nurbs;
