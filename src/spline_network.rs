@@ -53,7 +53,8 @@ impl TransverseMap {
             x[0],
             -self.scale * x[1],
             self.scale.powi(2) * x[2] + self.acceleration * x[1],
-            -self.scale.powi(3) * x[3] - 3.0 * self.scale * self.acceleration * x[2] + self.jerk * x[1],
+            -self.scale.powi(3) * x[3] - 3.0 * self.scale * self.acceleration * x[2]
+                + self.jerk * x[1],
         ]
     }
 }
@@ -211,7 +212,11 @@ fn seam_constraints(
     }
     let mut rows = Vec::new();
     for k in 0..=seam.order {
-        let sign = if mapping.is_some() || k.is_multiple_of(2) { -1.0 } else { 1.0 };
+        let sign = if mapping.is_some() || k.is_multiple_of(2) {
+            -1.0
+        } else {
+            1.0
+        };
         for j in 0..count {
             let mut terms = Vec::new();
             let mut denominator_residual = 0.0;
@@ -269,7 +274,12 @@ impl SplineNetwork {
         Self::build(surfaces, seams, sparse, Some(maps))
     }
 
-    fn build(surfaces: Vec<Surface>, seams: Vec<Seam>, sparse: bool, maps: Option<Vec<TransverseMap>>) -> Result<Self, NetworkError> {
+    fn build(
+        surfaces: Vec<Surface>,
+        seams: Vec<Seam>,
+        sparse: bool,
+        maps: Option<Vec<TransverseMap>>,
+    ) -> Result<Self, NetworkError> {
         if let Some(maps) = &maps {
             if maps.len() != seams.len() || !maps.iter().all(|map| map.valid()) {
                 return Err(NetworkError::InvalidInput);
@@ -309,8 +319,12 @@ impl SplineNetwork {
             {
                 return Err(NetworkError::InvalidInput);
             }
-            let rows =
-                seam_constraints(&network.boundary(seam.a), &network.boundary(seam.b), seam, network.maps.as_ref().map(|m| m[i]))?;
+            let rows = seam_constraints(
+                &network.boundary(seam.a),
+                &network.boundary(seam.b),
+                seam,
+                network.maps.as_ref().map(|m| m[i]),
+            )?;
             if network.seam_rows.len() + rows.len() > network.max_rows() {
                 return Err(NetworkError::InvalidInput);
             }
@@ -452,9 +466,11 @@ impl SplineNetwork {
                 let other_t = if seam.reverse { 1.0 - t } else { t };
                 let y = b.inward_jet(other_t, seam.widths[1])?;
                 let mapped: [Point; 4] = if let Some(map) = mapping {
-                    std::array::from_fn(|k| std::array::from_fn(|xyz| {
-                        map.compose(std::array::from_fn(|j| y[j][xyz]))[k]
-                    }))
+                    std::array::from_fn(|k| {
+                        std::array::from_fn(|xyz| {
+                            map.compose(std::array::from_fn(|j| y[j][xyz]))[k]
+                        })
+                    })
                 } else {
                     std::array::from_fn(|k| y[k].map(|c| if k.is_multiple_of(2) { c } else { -c }))
                 };
@@ -468,7 +484,11 @@ impl SplineNetwork {
                 if mapping.is_some() && seam.order >= 1 {
                     let positive = |edge: Edge| matches!(edge, Edge::UMin | Edge::VMax);
                     let same = (positive(seam.a.edge) == positive(seam.b.edge)) == seam.reverse;
-                    let alignment = if same { NormalAlignment::Same } else { NormalAlignment::Opposite };
+                    let alignment = if same {
+                        NormalAlignment::Same
+                    } else {
+                        NormalAlignment::Opposite
+                    };
                     let report = compare(&a.native_jet(t)?, &b.native_jet(other_t)?, alignment)
                         .map_err(NetworkError::Geometry)?;
                     if report.position_gap_mm > TOL
