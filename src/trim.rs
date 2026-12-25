@@ -345,7 +345,6 @@ fn lift_jet(surface: &Surface, uv: &[Uv; 4]) -> Result<[Point; 4], Error> {
     Ok(result)
 }
 
-
 /// Stable segment index within the immutable trim domain. Loop zero is the
 /// outer boundary; subsequent loop indices refer to holes in input order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -372,58 +371,67 @@ pub struct TrimSeamReport {
 }
 
 impl TrimmedSurface {
-    fn segment(&self, segment: TrimSegment) -> Result<[Uv;2],Error> {
+    fn segment(&self, segment: TrimSegment) -> Result<[Uv; 2], Error> {
         let poly = if segment.loop_index == 0 {
             self.domain.outer()
         } else {
-            self.domain.holes().get(segment.loop_index-1).ok_or(Error::InvalidInput)?
+            self.domain
+                .holes()
+                .get(segment.loop_index - 1)
+                .ok_or(Error::InvalidInput)?
         };
         let a = *poly.get(segment.segment_index).ok_or(Error::InvalidInput)?;
-        let b = poly[(segment.segment_index+1)%poly.len()];
-        Ok([a,b])
+        let b = poly[(segment.segment_index + 1) % poly.len()];
+        Ok([a, b])
     }
 
     /// Exact lift of a straight native UV boundary segment, with derivatives
     /// in its own normalized segment parameter. No surface refitting.
-    pub fn boundary_jet(&self, segment: TrimSegment, t: f64) -> Result<[Point;4],Error> {
+    pub fn boundary_jet(&self, segment: TrimSegment, t: f64) -> Result<[Point; 4], Error> {
         let endpoints = self.segment(segment)?;
-        let uv = segment_jet(endpoints,t)?;
-        lift_jet(&self.surface,&uv)
+        let uv = segment_jet(endpoints, t)?;
+        lift_jet(&self.surface, &uv)
     }
 }
 
-fn segment_jet([a,b]:[Uv;2],t:f64)->Result<[Uv;4],Error>{
+fn segment_jet([a, b]: [Uv; 2], t: f64) -> Result<[Uv; 4], Error> {
     if !(0.0..=1.0).contains(&t) {
         return Err(Error::InvalidInput);
     }
-    let p=std::array::from_fn(|k| (a[k]+t*(b[k]-a[k])).clamp(a[k].min(b[k]),a[k].max(b[k])));
-    Ok([p,sub(b,a),[0.0;2],[0.0;2]])
+    let p =
+        std::array::from_fn(|k| (a[k] + t * (b[k] - a[k])).clamp(a[k].min(b[k]), a[k].max(b[k])));
+    Ok([p, sub(b, a), [0.0; 2], [0.0; 2]])
 }
 
 fn add_knot_samples(
-    surface: &Surface, [a,b]:[Uv;2], reverse:bool, samples:&mut Vec<f64>,
-)->Result<(),Error>{
-    let (u,v)=surface.axes();
-    for (k,axis) in [u,v].into_iter().enumerate() {
-        let knots=axis.knots();
-        let [lo,hi]=axis.domain();
-        let mut i=0;
-        while i<knots.len() {
-            let value=knots[i];
-            let mut j=i+1;
-            while j<knots.len() && knots[j]==value {j+=1;}
-            if value>lo && value<hi && value>=a[k].min(b[k]) && value<=a[k].max(b[k]) {
+    surface: &Surface,
+    [a, b]: [Uv; 2],
+    reverse: bool,
+    samples: &mut Vec<f64>,
+) -> Result<(), Error> {
+    let (u, v) = surface.axes();
+    for (k, axis) in [u, v].into_iter().enumerate() {
+        let knots = axis.knots();
+        let [lo, hi] = axis.domain();
+        let mut i = 0;
+        while i < knots.len() {
+            let value = knots[i];
+            let mut j = i + 1;
+            while j < knots.len() && knots[j] == value {
+                j += 1;
+            }
+            if value > lo && value < hi && value >= a[k].min(b[k]) && value <= a[k].max(b[k]) {
                 // Do not interpret a one-sided third derivative as a regular
                 // geometric jet at a knot with insufficient continuity.
-                if j-i+3>axis.degree() {
+                if j - i + 3 > axis.degree() {
                     return Err(Error::ConstraintViolation);
                 }
-                if a[k]!=b[k] {
-                    let t=((value-a[k])/(b[k]-a[k])).clamp(0.0,1.0);
-                    samples.push(if reverse{1.0-t}else{t});
+                if a[k] != b[k] {
+                    let t = ((value - a[k]) / (b[k] - a[k])).clamp(0.0, 1.0);
+                    samples.push(if reverse { 1.0 - t } else { t });
                 }
             }
-            i=j;
+            i = j;
         }
     }
     Ok(())
@@ -433,32 +441,43 @@ fn add_knot_samples(
 /// interior knots. Explicit reversal and normal alignment are caller-defined.
 /// Reports mismatches without repairing or certifying the seam globally.
 pub fn compare_trim_segments(
-    a:&TrimmedSurface,b:&TrimmedSurface,seam:TrimSeam,subdivisions:usize,
-)->Result<TrimSeamReport,Error>{
+    a: &TrimmedSurface,
+    b: &TrimmedSurface,
+    seam: TrimSeam,
+    subdivisions: usize,
+) -> Result<TrimSeamReport, Error> {
     if !(1..=256).contains(&subdivisions) {
         return Err(Error::InvalidInput);
     }
-    let ap=a.segment(seam.a)?;
-    let bp=b.segment(seam.b)?;
-    let mut samples:Vec<_>=(0..=subdivisions).map(|i|i as f64/subdivisions as f64).collect();
-    add_knot_samples(&a.surface,ap,false,&mut samples)?;
-    add_knot_samples(&b.surface,bp,seam.reverse,&mut samples)?;
+    let ap = a.segment(seam.a)?;
+    let bp = b.segment(seam.b)?;
+    let mut samples: Vec<_> = (0..=subdivisions)
+        .map(|i| i as f64 / subdivisions as f64)
+        .collect();
+    add_knot_samples(&a.surface, ap, false, &mut samples)?;
+    add_knot_samples(&b.surface, bp, seam.reverse, &mut samples)?;
     samples.sort_by(f64::total_cmp);
-    samples.dedup_by(|x,y|*x==*y);
-    let mut result=TrimSeamReport{
-        max_position_gap_mm:0.0,max_normal_angle_deg:0.0,
-        max_shape_operator_gap:0.0,max_curvature_gradient_gap:0.0,samples:samples.len(),
+    samples.dedup_by(|x, y| *x == *y);
+    let mut result = TrimSeamReport {
+        max_position_gap_mm: 0.0,
+        max_normal_angle_deg: 0.0,
+        max_shape_operator_gap: 0.0,
+        max_curvature_gradient_gap: 0.0,
+        samples: samples.len(),
     };
     for t in samples {
-        let x=segment_jet(ap,t)?[0];
-        let y=segment_jet(bp,if seam.reverse{1.0-t}else{t})?[0];
-        let ja=a.surface.jet(x[0],x[1])?;
-        let jb=b.surface.jet(y[0],y[1])?;
-        let report=compare(&ja,&jb,seam.alignment)?;
-        result.max_position_gap_mm=result.max_position_gap_mm.max(report.position_gap_mm);
-        result.max_normal_angle_deg=result.max_normal_angle_deg.max(report.normal_angle_deg);
-        result.max_shape_operator_gap=result.max_shape_operator_gap.max(report.shape_operator_gap);
-        result.max_curvature_gradient_gap=result.max_curvature_gradient_gap.max(report.curvature_gradient_gap);
+        let x = segment_jet(ap, t)?[0];
+        let y = segment_jet(bp, if seam.reverse { 1.0 - t } else { t })?[0];
+        let ja = a.surface.jet(x[0], x[1])?;
+        let jb = b.surface.jet(y[0], y[1])?;
+        let report = compare(&ja, &jb, seam.alignment)?;
+        result.max_position_gap_mm = result.max_position_gap_mm.max(report.position_gap_mm);
+        result.max_normal_angle_deg = result.max_normal_angle_deg.max(report.normal_angle_deg);
+        result.max_shape_operator_gap =
+            result.max_shape_operator_gap.max(report.shape_operator_gap);
+        result.max_curvature_gradient_gap = result
+            .max_curvature_gradient_gap
+            .max(report.curvature_gradient_gap);
     }
     Ok(result)
 }
