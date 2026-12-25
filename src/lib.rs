@@ -212,7 +212,8 @@ impl Panel {
                 for (a, row) in left.iter().enumerate() {
                     for (b, point) in row.iter().enumerate().take(4 - a) {
                         if a + b > 0 {
-                            r.seam_derivative = r.seam_derivative.max(distance(*point, right[a][b]));
+                            r.seam_derivative =
+                                r.seam_derivative.max(distance(*point, right[a][b]));
                         }
                     }
                 }
@@ -226,8 +227,9 @@ impl Panel {
                 }
                 for j in 0..=20 {
                     let jet = p.jet(t, j as f64 / 20.0)?;
-                    r.min_normal_magnitude =
-                        r.min_normal_magnitude.min(norm(cross(jet[1][0], jet[0][1])));
+                    r.min_normal_magnitude = r
+                        .min_normal_magnitude
+                        .min(norm(cross(jet[1][0], jet[0][1])));
                 }
             }
             for (i, u) in [(0, 0.0), (4, 1.0)] {
@@ -307,7 +309,10 @@ impl Document {
         if proposal.document_id != self.id || proposal.base_revision != self.revision {
             return Err(Error::StaleProposal);
         }
-        let revision = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(Error::RevisionExhausted)?;
         proposal.panel.validate()?;
         self.panel = proposal.panel;
         self.revision = revision;
