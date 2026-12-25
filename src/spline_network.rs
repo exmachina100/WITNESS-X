@@ -32,7 +32,7 @@ pub struct SplineOptimized {
 
 /// Prescribed local transverse reparameterization from side A to B.
 /// Inward distances r are in mm. At the seam, r_B = -scale*r_A
-/// + acceleration*r_A^2/2 + jerk*r_A^3/6, through third order.
+/// plus acceleration*r_A^2/2 and jerk*r_A^3/6, through third order.
 /// Along-edge correspondence remains fixed and affine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransverseMap {
