@@ -509,8 +509,9 @@ struct SparseRow {
     scale: f64,
 }
 
-/// Sparse LDL-transpose factors of the normalized full-row-rank Gram matrix.
-/// Dependent or ill-conditioned rows are rejected, not removed automatically.
+/// Sparse LDL-transpose factors of normalized hard rows.
+/// The strict constructor requires independent rows; the rank-aware constructor
+/// verifies dependent rows in the original coefficient space.
 /// Natural row ordering; bounded fill and assembly work. No dense matrix allocated.
 #[derive(Clone, Debug)]
 pub struct SparseFactorization {
@@ -522,6 +523,16 @@ pub struct SparseFactorization {
 
 impl SparseFactorization {
     pub fn new(count: usize, terms: &[Vec<(usize, f64)>]) -> Result<Self, SolveError> {
+        Self::build(count, terms, false)
+    }
+
+    /// Allow only dependencies verified against the original normalized rows.
+    /// Near dependence without a coefficient-space certificate is rejected.
+    pub fn new_rank_aware(count: usize, terms: &[Vec<(usize, f64)>]) -> Result<Self, SolveError> {
+        Self::build(count, terms, true)
+    }
+
+    fn build(count: usize, terms: &[Vec<(usize, f64)>], allow_redundancy: bool) -> Result<Self, SolveError> {
         use std::collections::BTreeMap;
         if count == 0 || count > COMPONENT_POINTS || terms.len() > COMPONENT_ROWS {
             return Err(SolveError::InvalidInput);
@@ -567,7 +578,7 @@ impl SparseFactorization {
                 scale,
             });
         }
-        if rows.len() > count {
+        if !allow_redundancy && rows.len() > count {
             return Err(SolveError::IllConditioned);
         }
         let mut gram = vec![BTreeMap::<usize, f64>::new(); rows.len()];
@@ -584,12 +595,54 @@ impl SparseFactorization {
             }
         }
         let mut diagonal = Vec::with_capacity(rows.len());
-        let mut upper = Vec::with_capacity(rows.len());
+        let mut upper: Vec<Vec<(usize, f64)>> = Vec::with_capacity(rows.len());
         for i in 0..rows.len() {
             let mut row = std::mem::take(&mut gram[i]);
             let d = row.remove(&i).unwrap_or(0.0);
-            if !d.is_finite() || d < SPARSE_PIVOT {
+            if !d.is_finite() {
                 return Err(SolveError::IllConditioned);
+            }
+            if d < SPARSE_PIVOT {
+                if !allow_redundancy || d < -SPARSE_PIVOT
+                    || row.values().any(|v| !v.is_finite() || v.abs() > SPARSE_PIVOT)
+                {
+                    return Err(SolveError::IllConditioned);
+                }
+                // U*z=0 for all earlier independent rows, with z[i]=1.
+                // Verify A^T*z directly rather than trusting a tiny Gram pivot.
+                let mut z = vec![0.0; i + 1];
+                z[i] = 1.0;
+                for (j, prev) in upper.iter().enumerate().rev() {
+                    work = work.checked_add(prev.len() + 1).ok_or(SolveError::InvalidInput)?;
+                    if work > SPARSE_WORK {
+                        return Err(SolveError::InvalidInput);
+                    }
+                    if diagonal[j] != 0.0 {
+                        z[j] = -prev.iter().filter_map(|&(k, a)| z.get(k).map(|v| a * v)).sum::<f64>();
+                    }
+                }
+                if !z.iter().all(|x| x.is_finite()) || norm(&z) > 1e4 {
+                    return Err(SolveError::IllConditioned);
+                }
+                let mut certificate = vec![0.0; count];
+                for (source, weight) in rows.iter().zip(z) {
+                    if weight == 0.0 {
+                        continue;
+                    }
+                    work = work.checked_add(source.terms.len()).ok_or(SolveError::InvalidInput)?;
+                    if work > SPARSE_WORK {
+                        return Err(SolveError::InvalidInput);
+                    }
+                    for &(col, a) in &source.terms {
+                        certificate[col] += weight * a;
+                    }
+                }
+                if !certificate.iter().all(|x| x.is_finite()) || norm(&certificate) > DEPENDENT {
+                    return Err(SolveError::IllConditioned);
+                }
+                diagonal.push(0.0);
+                upper.push(Vec::new());
+                continue;
             }
             let neighbors: Vec<_> = row
                 .into_iter()
@@ -624,7 +677,7 @@ impl SparseFactorization {
     }
 
     pub fn rank(&self) -> usize {
-        self.rows.len()
+        self.diagonal.iter().filter(|&&d| d != 0.0).count()
     }
 
     /// Stored diagonal and nonzero off-diagonal factor entries.
@@ -642,8 +695,18 @@ impl SparseFactorization {
             }
         }
         for (p, d) in y.iter_mut().zip(&self.diagonal) {
-            for x in p {
-                *x /= d;
+            if *d == 0.0 {
+                if !p.iter().all(|x| x.is_finite()) {
+                    return Err(SolveError::IllConditioned);
+                }
+                if norm(p) > RESIDUAL {
+                    return Err(SolveError::Infeasible);
+                }
+                *p = [0.0; 3];
+            } else {
+                for x in p {
+                    *x /= d;
+                }
             }
         }
         for (i, row) in self.upper.iter().enumerate().rev() {
@@ -677,7 +740,7 @@ impl SparseFactorization {
             .collect()
     }
 
-    /// Minimum displacement projection for the supported full-rank system.
+    /// Minimum displacement projection for the supported independent row space.
     /// Every correction is A-transpose times a multiplier; check all original
     /// normalized constraints after iterative refinement.
     pub fn project(&self, reference: &[Point], targets: &[Point]) -> Result<Solution, SolveError> {
