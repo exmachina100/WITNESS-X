@@ -230,7 +230,6 @@ pub fn compare(a: &Jet, b: &Jet, alignment: NormalAlignment) -> Result<SeamRepor
     })
 }
 
-
 /// Local derivatives of a two-dimensional reparameterization from A to B.
 /// Indexed by derivative orders in A's native parameters, then B's coordinate.
 /// The constant entry is zero: the jets already specify their evaluation points.
@@ -247,9 +246,11 @@ pub struct LocalMap {
 pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error> {
     const TOL: f64 = 1e-8;
     if !(1..=3).contains(&order)
-        || ![a, b].iter().all(|j| j.iter().enumerate().all(|(i,row)| {
-            row.iter().take(4-i).flatten().all(|x| x.is_finite())
-        }))
+        || ![a, b].iter().all(|j| {
+            j.iter()
+                .enumerate()
+                .all(|(i, row)| row.iter().take(4 - i).flatten().all(|x| x.is_finite()))
+        })
     {
         return Err(Error::InvalidInput);
     }
@@ -265,18 +266,18 @@ pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error
         if !lu.is_finite() || !lv.is_finite() || lu <= 0.0 || lv <= 0.0 {
             return Err(Error::Singular);
         }
-        let e = u.map(|x| x/lu);
-        let v_unit = v.map(|x| x/lv);
+        let e = u.map(|x| x / lu);
+        let v_unit = v.map(|x| x / lv);
         let n = cross(e, v_unit);
         let sine = norm(n);
         if !sine.is_finite() || sine < 1e-10 {
             return Err(Error::Singular);
         }
-        let f = cross(n.map(|x| x/sine), e);
-        Ok((e, f, lu, lv, sine, dot(e,v_unit)))
+        let f = cross(n.map(|x| x / sine), e);
+        Ok((e, f, lu, lv, sine, dot(e, v_unit)))
     };
     regular_frame(a)?;
-    let (e,f,lu,lv,sine,cosine) = regular_frame(b)?;
+    let (e, f, lu, lv, sine, cosine) = regular_frame(b)?;
     let mut map = LocalMap {
         derivatives: [[[0.0; 2]; 4]; 4],
         determinant: 0.0,
@@ -284,39 +285,39 @@ pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error
     };
     for total in 1..=order {
         for du in 0..=total {
-            let dv = total-du;
+            let dv = total - du;
             let directions = [
                 usize::from(du == 0),
                 usize::from(du < 2),
                 usize::from(du < 3),
             ];
-            let first = |i: usize| map.derivatives[1-i][i];
-            let pair = |i: usize,j: usize| map.derivatives[2-i-j][i+j];
-            let [i,j,k] = directions;
+            let first = |i: usize| map.derivatives[1 - i][i];
+            let pair = |i: usize, j: usize| map.derivatives[2 - i - j][i + j];
+            let [i, j, k] = directions;
             let lower = match total {
-                1 => [0.0;3],
-                2 => second(b,first(i),first(j)),
+                1 => [0.0; 3],
+                2 => second(b, first(i), first(j)),
                 3 => {
-                    let cubic = third(b,first(i),first(j),first(k));
-                    let x = second(b,pair(i,j),first(k));
-                    let y = second(b,pair(i,k),first(j));
-                    let z = second(b,pair(j,k),first(i));
-                    std::array::from_fn(|q| cubic[q]+x[q]+y[q]+z[q])
+                    let cubic = third(b, first(i), first(j), first(k));
+                    let x = second(b, pair(i, j), first(k));
+                    let y = second(b, pair(i, k), first(j));
+                    let z = second(b, pair(j, k), first(i));
+                    std::array::from_fn(|q| cubic[q] + x[q] + y[q] + z[q])
                 }
                 _ => return Err(Error::InvalidInput),
             };
-            let remainder: Point = std::array::from_fn(|q| a[du][dv][q]-lower[q]);
+            let remainder: Point = std::array::from_fn(|q| a[du][dv][q] - lower[q]);
             // Solve the tangential two-column system in an orthonormal frame,
             // not via normal equations. Reject an unmatched normal component.
-            let v_scaled = dot(remainder,f)/sine;
-            let coefficients = [(dot(remainder,e)-cosine*v_scaled)/lu,v_scaled/lv];
+            let v_scaled = dot(remainder, f) / sine;
+            let coefficients = [(dot(remainder, e) - cosine * v_scaled) / lu, v_scaled / lv];
             if !coefficients.iter().all(|x| x.is_finite()) {
                 return Err(Error::Singular);
             }
             let matched = std::array::from_fn(|q| {
-                b[1][0][q]*coefficients[0]+b[0][1][q]*coefficients[1]
+                b[1][0][q] * coefficients[0] + b[0][1][q] * coefficients[1]
             });
-            let residual = distance(remainder,matched);
+            let residual = distance(remainder, matched);
             if !residual.is_finite() || residual > TOL {
                 return Err(Error::ConstraintViolation);
             }
@@ -326,10 +327,12 @@ pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error
     }
     let x = map.derivatives[1][0];
     let y = map.derivatives[0][1];
-    map.determinant = x[0]*y[1]-x[1]*y[0];
-    let scale = x[0].hypot(x[1])*y[0].hypot(y[1]);
-    if !map.determinant.is_finite() || !scale.is_finite() || scale <= 0.0
-        || map.determinant.abs()/scale < 1e-10
+    map.determinant = x[0] * y[1] - x[1] * y[0];
+    let scale = x[0].hypot(x[1]) * y[0].hypot(y[1]);
+    if !map.determinant.is_finite()
+        || !scale.is_finite()
+        || scale <= 0.0
+        || map.determinant.abs() / scale < 1e-10
     {
         return Err(Error::Singular);
     }
