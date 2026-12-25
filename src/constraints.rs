@@ -153,3 +153,86 @@ pub fn solve(reference: &[Point], rows: &[Constraint]) -> Result<Solution, Solve
         max_residual,
     })
 }
+
+/// Quadratic soft objective: weight times squared residual of a unit-normalized row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Objective {
+    pub row: Constraint,
+    pub weight: f64,
+}
+
+/// Minimize sum of stiffness-weighted pole displacement squared plus the weighted
+/// normalized soft-row residuals, subject to unchanged hard equalities.
+/// A positive slack variable penalty makes each soft row an exact equality in
+/// augmented coordinates. The original hard residuals are checked again.
+/// The 256-variable limit includes one auxiliary point per objective.
+pub fn solve_quality(
+    reference: &[Point],
+    hard: &[Constraint],
+    stiffness: &[f64],
+    soft: &[Objective],
+) -> Result<Solution, SolveError> {
+    let count = reference.len();
+    let valid_weight = |w: &f64| (1e-6..=1e6).contains(w);
+    if count == 0
+        || count > MAX_POINTS
+        || soft.len() > MAX_POINTS - count
+        || hard.len() > MAX_ROWS
+        || soft.len() > MAX_ROWS - hard.len()
+        || stiffness.len() != count
+        || !stiffness.iter().all(valid_weight)
+        || !soft.iter().all(|o| valid_weight(&o.weight))
+        || !reference.iter().flatten().all(|x| x.is_finite())
+    {
+        return Err(SolveError::InvalidInput);
+    }
+    let scales: Vec<f64> = stiffness.iter().map(|x| x.sqrt()).collect();
+    let transform = |row: &[f64], target: Point| Constraint {
+        terms: row
+            .iter()
+            .zip(&scales)
+            .enumerate()
+            .filter(|(_, (a, _))| **a != 0.0)
+            .map(|(i, (a, s))| (i, a / s))
+            .collect(),
+        target: residual(row, target, reference),
+    };
+    let original_hard: Vec<_> = hard
+        .iter()
+        .map(|r| normalize(r, count))
+        .collect::<Result<_, _>>()?;
+    let mut augmented: Vec<_> = original_hard
+        .iter()
+        .map(|(row, target)| transform(row, *target))
+        .collect();
+    for (i, objective) in soft.iter().enumerate() {
+        let (row, target) = normalize(&objective.row, count)?;
+        let mut transformed = transform(&row, target);
+        transformed.terms.push((count + i, -1.0 / objective.weight.sqrt()));
+        augmented.push(transformed);
+    }
+    let zero = vec![[0.0; 3]; count + soft.len()];
+    let solved = solve(&zero, &augmented)?;
+    let points: Vec<Point> = reference
+        .iter()
+        .zip(&scales)
+        .zip(&solved.points)
+        .map(|((p, s), d)| std::array::from_fn(|i| p[i] + d[i] / s))
+        .collect();
+    if !points.iter().flatten().all(|x| x.is_finite()) {
+        return Err(SolveError::IllConditioned);
+    }
+    let mut max_residual = 0.0_f64;
+    for (row, target) in &original_hard {
+        let value = norm(&residual(row, *target, &points));
+        if !value.is_finite() || value > RESIDUAL {
+            return Err(SolveError::IllConditioned);
+        }
+        max_residual = max_residual.max(value);
+    }
+    Ok(Solution {
+        points,
+        rank: solved.rank.checked_sub(soft.len()).ok_or(SolveError::IllConditioned)?,
+        max_residual,
+    })
+}
