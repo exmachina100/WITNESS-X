@@ -1,5 +1,5 @@
 use witness_x::constraints::SolveError;
-use witness_x::network::{Edit, Edge, EdgeRef, Network, NetworkError, Seam};
+use witness_x::network::{Edge, EdgeRef, Edit, Network, NetworkError, Seam};
 use witness_x::Patch;
 
 fn planar(x: f64, width: f64, reverse: bool) -> Patch {
@@ -60,7 +60,10 @@ fn reversed_unequal_seam_propagates_with_fixed_perimeter() {
         let b = candidate.patches[1].jet(0.0, 1.0 - t).unwrap();
         for (k, scale) in [(0, 1.0), (1, 100.0), (2, 10_000.0)] {
             for xyz in 0..3 {
-                assert!((a[k][0][xyz] / scale - b[k][0][xyz] / (scale * 2.0_f64.powi(k as i32))).abs() < 1e-8);
+                assert!(
+                    (a[k][0][xyz] / scale - b[k][0][xyz] / (scale * 2.0_f64.powi(k as i32))).abs()
+                        < 1e-8
+                );
             }
         }
         for (i, patch) in candidate.patches.iter().enumerate() {
