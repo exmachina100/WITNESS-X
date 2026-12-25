@@ -3,6 +3,8 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub mod nurbs;
+
 pub type Point = [f64; 3];
 /// Index [du][dv][xyz]; only total derivative order <= 3 is populated.
 pub type Jet = [[Point; 4]; 4];
