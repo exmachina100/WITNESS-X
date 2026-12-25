@@ -1,6 +1,7 @@
 //! X0.4c: bounded, oriented bicubic patch graph with compatible fixed rational weights.
 //! Hard constraints are assembled from Bernstein control-net identities.
 use crate::constraints::{solve, solve_quality, Constraint, Objective, SolveError};
+use crate::optimize::{OptimizationOptions, Optimized};
 use crate::{cross, norm, Error, Patch, Point, NEXT_DOCUMENT};
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
@@ -167,6 +168,10 @@ impl Network {
 
     pub fn patches(&self) -> &[Patch] {
         &self.patches
+    }
+
+    pub(crate) fn seams(&self) -> &[Seam] {
+        &self.seams
     }
 
     fn weight(&self, index: usize) -> f64 {
@@ -413,12 +418,18 @@ pub struct NetworkProposal {
     base_revision: u64,
     edits: Vec<Edit>,
     quality: Option<(Vec<f64>, f64)>,
+    optimization: Option<OptimizationOptions>,
     candidate: Candidate,
+    optimized: Option<Optimized>,
 }
 
 impl NetworkProposal {
     pub fn candidate(&self) -> &Candidate {
         &self.candidate
+    }
+
+    pub fn optimization_report(&self) -> Option<&Optimized> {
+        self.optimized.as_ref()
     }
 }
 
@@ -450,7 +461,9 @@ impl NetworkDocument {
             base_revision: self.revision,
             edits: edits.to_vec(),
             quality: None,
+            optimization: None,
             candidate,
+            optimized: None,
         })
     }
 
@@ -468,7 +481,26 @@ impl NetworkDocument {
             base_revision: self.revision,
             edits: edits.to_vec(),
             quality: Some((stiffness.to_vec(), fairness)),
+            optimization: None,
             candidate,
+            optimized: None,
+        })
+    }
+
+    pub fn preview_optimized(
+        &self,
+        edits: &[Edit],
+        options: OptimizationOptions,
+    ) -> Result<NetworkProposal, NetworkError> {
+        let optimized = self.network.optimize(edits, options)?;
+        Ok(NetworkProposal {
+            document_id: self.id,
+            base_revision: self.revision,
+            edits: edits.to_vec(),
+            quality: None,
+            optimization: Some(options),
+            candidate: optimized.candidate.clone(),
+            optimized: Some(optimized),
         })
     }
 
@@ -480,12 +512,20 @@ impl NetworkDocument {
             .revision
             .checked_add(1)
             .ok_or(NetworkError::RevisionExhausted)?;
-        let verified = match &proposal.quality {
+        let verified = if let Some(options) = proposal.optimization {
+            let optimized = self.network.optimize(&proposal.edits, options)?;
+            if Some(&optimized) != proposal.optimized.as_ref() {
+                return Err(NetworkError::Validation);
+            }
+            optimized.candidate
+        } else {
+            match &proposal.quality {
             Some((stiffness, fairness)) => {
                 self.network
                     .propose_with_quality(&proposal.edits, stiffness, *fairness)?
             }
-            None => self.network.propose(&proposal.edits)?,
+                None => self.network.propose(&proposal.edits)?,
+            }
         };
         if verified != proposal.candidate {
             return Err(NetworkError::Validation);
