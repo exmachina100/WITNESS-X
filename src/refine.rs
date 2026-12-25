@@ -314,16 +314,10 @@ pub fn align_network(
     Err(NetworkError::Validation)
 }
 
-
 // Homogeneous curve operations for exact coefficient-space degree elevation.
 type HPoint = [f64; 4];
 
-fn insert_h(
-    knots: &[f64],
-    degree: usize,
-    points: &[HPoint],
-    t: f64,
-) -> Result<Vec<HPoint>, Error> {
+fn insert_h(knots: &[f64], degree: usize, points: &[HPoint], t: f64) -> Result<Vec<HPoint>, Error> {
     let span = knots.partition_point(|k| *k <= t) - 1;
     let multiplicity = knots.iter().filter(|&&k| k == t).count();
     if multiplicity >= degree || span < degree {
@@ -356,7 +350,10 @@ fn remove_h(
     // Invert one insertion into the reduced knot vector. Check every reconstructed
     // coefficient by inserting it again; this is not approximate knot removal.
     let mut reduced = knots.to_vec();
-    let location = reduced.iter().position(|&k| k == t).ok_or(Error::InvalidInput)?;
+    let location = reduced
+        .iter()
+        .position(|&k| k == t)
+        .ok_or(Error::InvalidInput)?;
     reduced.remove(location);
     let span = reduced.partition_point(|k| *k <= t) - 1;
     let multiplicity = reduced.iter().filter(|&&k| k == t).count();
@@ -389,10 +386,7 @@ fn remove_h(
     Ok((reduced, out))
 }
 
-fn elevate_line(
-    axis: &Axis,
-    points: &[HPoint],
-) -> Result<Vec<HPoint>, Error> {
+fn elevate_line(axis: &Axis, points: &[HPoint]) -> Result<Vec<HPoint>, Error> {
     let p = axis.degree();
     let q = p + 1;
     let [start, end] = axis.domain();
@@ -476,15 +470,17 @@ pub fn elevate_degree(surface: &Surface, direction: Direction) -> Result<Surface
     let mut poles = vec![[0.0; 3]; new_u.pole_count() * new_v.pole_count()];
     let mut weights = vec![0.0; poles.len()];
     for j in 0..lines {
-        let points: Vec<HPoint> = (0..a.pole_count()).map(|i| {
-            let index = match direction {
-                Direction::U => j * nu + i,
-                Direction::V => i * nu + j,
-            };
-            let w = surface.weights()[index];
-            let p = surface.poles()[index];
-            [w * p[0], w * p[1], w * p[2], w]
-        }).collect();
+        let points: Vec<HPoint> = (0..a.pole_count())
+            .map(|i| {
+                let index = match direction {
+                    Direction::U => j * nu + i,
+                    Direction::V => i * nu + j,
+                };
+                let w = surface.weights()[index];
+                let p = surface.poles()[index];
+                [w * p[0], w * p[1], w * p[2], w]
+            })
+            .collect();
         let result = elevate_line(a, &points)?;
         if result.len() != count {
             return Err(Error::ConstraintViolation);
