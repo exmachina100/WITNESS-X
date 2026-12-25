@@ -1,0 +1,7 @@
+# X0.4p — local jet chain-rule energy gradient
+
+The fixed-weight analytic pole sensitivities give the exact linear derivative of each surface jet component with respect to its corresponding Euclidean pole coordinate. Differentiate the local area-weighted energy density (bending + L² variation) numerically in the independent jet coordinates, then chain the result through the sparse pole sensitivities and Gauss-Legendre weights. Surface position itself does not affect the density. For L=0 no third-order density derivative is needed. No perturbed whole-surface construction or repeated NURBS evaluation per pole is required.
+
+The density derivative uses central differences with a step of 1e-5 times max(1, norm of the corresponding jet derivative). This is a hybrid numerical/analytic chain rule, not a fully analytic curvature gradient. Reject invalid parameters, nonfinite differences and singular perturbed jets. Limits: 256 poles per surface, 1–4 subdivisions, at most 16000 quadrature samples, L in [0,1000] mm. No accuracy certificate at near-singular geometry, no trim or seam-jump penalty, no runtime claim yet.
+
+Tests compare against independent whole-surface pole perturbations on a rational nonuniform multi-span fixture, check translation invariance and a zero-curvature plane. Next integrate the gradient with reusable factors into a bounded feasible descent path for SplineNetwork, preserving exact hard constraints and transaction validation.
