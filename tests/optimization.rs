@@ -26,8 +26,14 @@ fn fixture() -> (Network, Vec<Edit>) {
         })
         .collect();
     let seam = Seam {
-        a: EdgeRef { patch: 0, edge: Edge::UMax },
-        b: EdgeRef { patch: 1, edge: Edge::UMin },
+        a: EdgeRef {
+            patch: 0,
+            edge: Edge::UMax,
+        },
+        b: EdgeRef {
+            patch: 1,
+            edge: Edge::UMin,
+        },
         reverse: false,
         order: 1,
         widths: [100.0; 2],
@@ -37,7 +43,12 @@ fn fixture() -> (Network, Vec<Edit>) {
         for (v, row) in p.poles().iter().enumerate() {
             for (u, target) in row.iter().enumerate() {
                 if v == 0 || v == 3 || (i == 0 && u == 0) || (i == 1 && u == 3) {
-                    edits.push(Edit::Pole { patch: i, u, v, target: *target });
+                    edits.push(Edit::Pole {
+                        patch: i,
+                        u,
+                        v,
+                        target: *target,
+                    });
                 }
             }
         }
@@ -77,10 +88,13 @@ fn nonlinear_energy_decreases_without_relaxing_seam_or_locks() {
         }
     }
     let sum = |patches: &[Patch]| -> f64 {
-        patches.iter().map(|p| {
-            let e = patch_energy(p, 2).unwrap();
-            e.bending + 100.0 * e.variation
-        }).sum()
+        patches
+            .iter()
+            .map(|p| {
+                let e = patch_energy(p, 2).unwrap();
+                e.bending + 100.0 * e.variation
+            })
+            .sum()
     };
     assert!(sum(&result.candidate.patches) < sum(&before.patches));
     assert_eq!(n.optimize(&edits, options()).unwrap(), result);
@@ -94,7 +108,12 @@ fn completely_locked_network_does_not_move() {
     let mut edits = Vec::new();
     for (v, row) in p.poles().iter().enumerate() {
         for (u, target) in row.iter().enumerate() {
-            edits.push(Edit::Pole { patch: 0, u, v, target: *target });
+            edits.push(Edit::Pole {
+                patch: 0,
+                u,
+                v,
+                target: *target,
+            });
         }
     }
     let r = n.optimize(&edits, options()).unwrap();
@@ -108,7 +127,10 @@ fn invalid_options_and_stale_optimized_commit_are_rejected() {
     let (n, edits) = fixture();
     let mut bad = options();
     bad.max_displacement_mm = f64::NAN;
-    assert!(matches!(n.optimize(&edits, bad), Err(NetworkError::InvalidInput)));
+    assert!(matches!(
+        n.optimize(&edits, bad),
+        Err(NetworkError::InvalidInput)
+    ));
     let mut doc = NetworkDocument::new(n).unwrap();
     let mut small = options();
     small.iterations = 1;
