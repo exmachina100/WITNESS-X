@@ -279,7 +279,7 @@ impl Proposal {
 impl Document {
     pub fn new() -> Result<Self, Error> {
         let id = NEXT_DOCUMENT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| Error::RevisionExhausted)?;
         Ok(Self {
             id,
