@@ -459,7 +459,8 @@ impl SplineNetwork {
             for surface in &self.surfaces {
                 let (u, v) = surface.axes();
                 let spans = |axis: &Axis| axis.knots().windows(2).filter(|w| w[1] > w[0]).count();
-                cells = cells.checked_add(spans(u) * spans(v))
+                cells = cells
+                    .checked_add(spans(u) * spans(v))
                     .ok_or(NetworkError::InvalidInput)?;
             }
             if cells * 25 * options.subdivisions.pow(2) > 32_000 {
@@ -588,7 +589,11 @@ impl ProjectionFactors {
         }
     }
 
-    fn project(&self, reference: &[Point], targets: &[Point]) -> Result<Solution, crate::constraints::SolveError> {
+    fn project(
+        &self,
+        reference: &[Point],
+        targets: &[Point],
+    ) -> Result<Solution, crate::constraints::SolveError> {
         match self {
             Self::Dense(f) => f.project(reference, targets),
             Self::Sparse(f) => f.project(reference, targets),
