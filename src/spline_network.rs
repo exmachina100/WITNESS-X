@@ -68,6 +68,7 @@ pub struct SplineNetwork {
     sparse: bool,
     maps: Option<Vec<TransverseMap>>,
     shears: Option<Vec<f64>>,
+    variable_shears: Option<Vec<[f64; 2]>>,
 }
 
 struct Boundary<'a> {
@@ -514,13 +515,13 @@ fn sheared_jet(
 
 impl SplineNetwork {
     pub fn new(surfaces: Vec<Surface>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, false, None, None)
+        Self::build(surfaces, seams, false, None, None, None)
     }
 
     /// Opt-in larger compatible network using rank-aware sparse projection.
     /// The existing dense construction and optimization bounds remain unchanged.
     pub fn new_sparse(surfaces: Vec<Surface>, seams: Vec<Seam>) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, true, None, None)
+        Self::build(surfaces, seams, true, None, None, None)
     }
 
     /// Match full compatible edges under prescribed regular transverse maps.
@@ -532,7 +533,7 @@ impl SplineNetwork {
         maps: Vec<TransverseMap>,
         sparse: bool,
     ) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, sparse, Some(maps), None)
+        Self::build(surfaces, seams, sparse, Some(maps), None, None)
     }
 
     /// Infer a single constant transverse map per already matching full edge.
@@ -665,11 +666,27 @@ impl SplineNetwork {
         shears: Vec<f64>,
         sparse: bool,
     ) -> Result<Self, NetworkError> {
-        Self::build(surfaces, seams, sparse, Some(maps), Some(shears))
+        Self::build(surfaces, seams, sparse, Some(maps), Some(shears), None)
     }
 
     pub fn tangential_shears(&self) -> Option<&[f64]> {
         self.shears.as_deref()
+    }
+
+    /// Affine along-dependent shear in canonical normalized edge coordinates.
+    /// Each pair specifies the shear at t=0 and t=1, per mm inward distance.
+    pub fn new_variable_shear(
+        surfaces: Vec<Surface>,
+        seams: Vec<Seam>,
+        maps: Vec<TransverseMap>,
+        shears: Vec<[f64;2]>,
+        sparse: bool,
+    ) -> Result<Self, NetworkError> {
+        Self::build(surfaces, seams, sparse, Some(maps), None, Some(shears))
+    }
+
+    pub fn variable_tangential_shears(&self) -> Option<&[[f64;2]]> {
+        self.variable_shears.as_deref()
     }
 
     fn build(
@@ -678,7 +695,15 @@ impl SplineNetwork {
         sparse: bool,
         maps: Option<Vec<TransverseMap>>,
         shears: Option<Vec<f64>>,
+        variable_shears: Option<Vec<[f64;2]>>,
     ) -> Result<Self, NetworkError> {
+        if let Some(s) = &variable_shears {
+            if maps.is_none() || shears.is_some() || s.len() != seams.len()
+                || !s.iter().flatten().all(|x| (-1.0..=1.0).contains(x))
+            {
+                return Err(NetworkError::InvalidInput);
+            }
+        }
         if let Some(s) = &shears {
             if maps.is_none()
                 || s.len() != seams.len()
@@ -714,6 +739,7 @@ impl SplineNetwork {
             sparse,
             maps,
             shears,
+            variable_shears,
         };
         let mut used = BTreeSet::new();
         for (i, seam) in network.seams.iter().enumerate() {
@@ -731,7 +757,13 @@ impl SplineNetwork {
             let b = network.boundary(seam.b);
             let mapping = network.maps.as_ref().map(|m| m[i]);
             let shear = network.shears.as_ref().map_or(0.0, |s| s[i]);
-            let rows = if shear == 0.0 {
+            let rows = if let Some(values) = network.variable_shears.as_ref().map(|s|s[i]) {
+                if values == [0.0;2] {
+                    seam_constraints(&a,&b,seam,mapping)?
+                } else {
+                    span_shear_constraints(&a,&b,seam,mapping.ok_or(NetworkError::InvalidInput)?,values)?
+                }
+            } else if shear == 0.0 {
                 seam_constraints(&a, &b, seam, mapping)?
             } else {
                 sheared_constraints(
@@ -878,14 +910,16 @@ impl SplineNetwork {
             self.sparse,
             self.maps.clone(),
             self.shears.clone(),
+            self.variable_shears.clone(),
         )?;
         let mut max_seam_residual = 0.0_f64;
         for (i, seam) in next.seams.iter().enumerate() {
             let mapping = next.maps.as_ref().map(|m| m[i]);
-            let shear = next.shears.as_ref().map_or(0.0, |s| s[i]);
+            let constant_shear = next.shears.as_ref().map_or(0.0, |s| s[i]);
             let a = next.boundary(seam.a);
             let b = next.boundary(seam.b);
             for t in samples(a.axes().1) {
+                let shear=next.variable_shears.as_ref().map_or(constant_shear, |s| s[i][0]+(s[i][1]-s[i][0])*t);
                 let x = a.inward_jet(t, seam.widths[0])?;
                 let other_t = if seam.reverse { 1.0 - t } else { t };
                 let y = b.inward_jet(other_t, seam.widths[1])?;
@@ -1258,6 +1292,7 @@ impl SplineDocument {
             self.network.sparse,
             self.network.maps.clone(),
             self.network.shears.clone(),
+            self.network.variable_shears.clone(),
         )?;
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
