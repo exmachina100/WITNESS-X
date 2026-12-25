@@ -24,11 +24,20 @@ fn regional_stiffness_distributes_motion_as_inverse_weight() {
 fn quadratic_fairness_cannot_relax_fixed_endpoints() {
     let reference = [[0.0; 3]; 3];
     let hard = [
-        Constraint { terms: vec![(0, 1.0)], target: [0.0; 3] },
-        Constraint { terms: vec![(2, 1.0)], target: [0.0, 0.0, 10.0] },
+        Constraint {
+            terms: vec![(0, 1.0)],
+            target: [0.0; 3],
+        },
+        Constraint {
+            terms: vec![(2, 1.0)],
+            target: [0.0, 0.0, 10.0],
+        },
     ];
     let soft = [Objective {
-        row: Constraint { terms: vec![(0, 1.0), (1, -2.0), (2, 1.0)], target: [0.0; 3] },
+        row: Constraint {
+            terms: vec![(0, 1.0), (1, -2.0), (2, 1.0)],
+            target: [0.0; 3],
+        },
         weight: 6.0,
     }];
     let s = solve_quality(&reference, &hard, &[1.0; 3], &soft).unwrap();
@@ -41,10 +50,22 @@ fn quadratic_fairness_cannot_relax_fixed_endpoints() {
 #[test]
 fn invalid_stiffness_and_conflicting_hard_rows_are_rejected() {
     let reference = [[0.0; 3]; 2];
-    let a = Constraint { terms: vec![(0,1.0)], target: [0.0;3] };
-    let b = Constraint { terms: vec![(0,1.0)], target: [0.0,0.0,1.0] };
-    assert_eq!(solve_quality(&reference, &[a.clone(),b], &[1.0;2], &[]), Err(SolveError::Infeasible));
-    assert_eq!(solve_quality(&reference, &[a], &[1.0,0.0], &[]), Err(SolveError::InvalidInput));
+    let a = Constraint {
+        terms: vec![(0, 1.0)],
+        target: [0.0; 3],
+    };
+    let b = Constraint {
+        terms: vec![(0, 1.0)],
+        target: [0.0, 0.0, 1.0],
+    };
+    assert_eq!(
+        solve_quality(&reference, &[a.clone(), b], &[1.0; 2], &[]),
+        Err(SolveError::Infeasible)
+    );
+    assert_eq!(
+        solve_quality(&reference, &[a], &[1.0, 0.0], &[]),
+        Err(SolveError::InvalidInput)
+    );
 }
 
 fn energy(p: &Patch) -> f64 {
@@ -53,14 +74,14 @@ fn energy(p: &Patch) -> f64 {
     for row in poles {
         for w in row.windows(3) {
             for k in 0..3 {
-                e += (w[0][k] - 2.0*w[1][k] + w[2][k]).powi(2);
+                e += (w[0][k] - 2.0 * w[1][k] + w[2][k]).powi(2);
             }
         }
     }
     for rows in poles.windows(3) {
-        for ((a,b),c) in rows[0].iter().zip(rows[1].iter()).zip(rows[2].iter()) {
+        for ((a, b), c) in rows[0].iter().zip(rows[1].iter()).zip(rows[2].iter()) {
             for k in 0..3 {
-                e += (a[k] - 2.0*b[k] + c[k]).powi(2);
+                e += (a[k] - 2.0 * b[k] + c[k]).powi(2);
             }
         }
     }
@@ -70,13 +91,17 @@ fn energy(p: &Patch) -> f64 {
 #[test]
 fn surface_quality_reduces_control_net_bending_without_missing_handle() {
     let poles = std::array::from_fn(|v| {
-        std::array::from_fn(|u| [100.0*u as f64/3.0,120.0*v as f64/3.0,0.0])
+        std::array::from_fn(|u| [100.0 * u as f64 / 3.0, 120.0 * v as f64 / 3.0, 0.0])
     });
-    let p = Patch::new(poles, [[1.0;4];4]).unwrap();
+    let p = Patch::new(poles, [[1.0; 4]; 4]).unwrap();
     let n = Network::new(vec![p], vec![]).unwrap();
-    let edit = [Edit::Point { patch:0, uv:[0.5,0.5], target:[50.0,60.0,12.0] }];
+    let edit = [Edit::Point {
+        patch: 0,
+        uv: [0.5, 0.5],
+        target: [50.0, 60.0, 12.0],
+    }];
     let ordinary = n.propose(&edit).unwrap();
-    let fair = n.propose_with_quality(&edit, &[1.0;16], 20.0).unwrap();
-    assert!(energy(&fair.patches[0]) < energy(&ordinary.patches[0])*0.5);
-    assert!(fair.max_edit_residual<=1e-8);
+    let fair = n.propose_with_quality(&edit, &[1.0; 16], 20.0).unwrap();
+    assert!(energy(&fair.patches[0]) < energy(&ordinary.patches[0]) * 0.5);
+    assert!(fair.max_edit_residual <= 1e-8);
 }
