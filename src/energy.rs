@@ -2,7 +2,7 @@
 //! Composite five-point Gauss-Legendre quadrature, separated at knot spans.
 use crate::differential::analyze;
 use crate::nurbs::Surface;
-use crate::{cross, norm, Error, Jet, Patch};
+use crate::{cross, norm, Error, Jet, Patch, Point};
 
 const NODES: [f64; 5] = [
     -0.906179845938664,
@@ -125,4 +125,78 @@ pub fn surface_energy(surface: &Surface, subdivisions: usize) -> Result<Energy, 
         subdivisions,
         |u, v| surface.jet(u, v),
     )
+}
+
+
+fn density(jet: &Jet, length: f64) -> Result<f64, Error> {
+    let d = analyze(jet)?;
+    let area = norm(cross(jet[1][0], jet[0][1]));
+    let value = area * (d.principal[0].powi(2) + d.principal[1].powi(2)
+        + length.powi(2) * d.curvature_gradient_norm.powi(2));
+    if !value.is_finite() || area <= 0.0 {
+        return Err(Error::Singular);
+    }
+    Ok(value)
+}
+
+/// Chain a numerical local energy-density derivative through the exact sparse
+/// fixed-weight pole Jacobian. This is not a fully analytic curvature gradient.
+/// No perturbed surface or repeated global NURBS evaluation is needed per pole.
+pub fn surface_energy_gradient(
+    surface: &Surface,
+    subdivisions: usize,
+    length: f64,
+) -> Result<Vec<Point>, Error> {
+    if !(1..=4).contains(&subdivisions) || !(0.0..=1000.0).contains(&length)
+        || surface.poles().len() > 256
+    {
+        return Err(Error::InvalidInput);
+    }
+    let (u, v) = surface.axes();
+    let us = nodes(&spans(u.knots()), subdivisions)?;
+    let vs = nodes(&spans(v.knots()), subdivisions)?;
+    if us.len().checked_mul(vs.len()).ok_or(Error::InvalidInput)? > 16000 {
+        return Err(Error::InvalidInput);
+    }
+    let mut result = vec![[0.0; 3]; surface.poles().len()];
+    for &(u, wu) in &us {
+        for &(v, wv) in &vs {
+            let jet = surface.jet(u, v)?;
+            let _ = density(&jet, length)?;
+            let terms = surface.pole_sensitivities(u, v)?;
+            let mut partial = [[[0.0; 3]; 4]; 4];
+            for (a, row) in partial.iter_mut().enumerate() {
+                for (b, p) in row.iter_mut().enumerate().take(4-a) {
+                    if a+b == 0 || (a+b == 3 && length == 0.0) {
+                        continue;
+                    }
+                    let step = 1e-5 * norm(jet[a][b]).max(1.0);
+                    for (k, value) in p.iter_mut().enumerate() {
+                        let mut plus = jet;
+                        let mut minus = jet;
+                        plus[a][b][k] += step;
+                        minus[a][b][k] -= step;
+                        let delta = plus[a][b][k] - minus[a][b][k];
+                        if !delta.is_finite() || delta <= 0.0 {
+                            return Err(Error::Singular);
+                        }
+                        *value = (density(&plus, length)? - density(&minus, length)?) / delta;
+                    }
+                }
+            }
+            for term in terms {
+                for (a, row) in partial.iter().enumerate() {
+                    for (b, p) in row.iter().enumerate().take(4-a) {
+                        for (value, derivative) in result[term.index].iter_mut().zip(p) {
+                            *value += wu * wv * term.jet[a][b] * derivative;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !result.iter().flatten().all(|x| x.is_finite()) {
+        return Err(Error::Singular);
+    }
+    Ok(result)
 }
