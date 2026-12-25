@@ -1,0 +1,5 @@
+# X0.4z — multi-span shear constraints
+
+For each nonempty along-edge knot span, fixed-weight homogeneous composed derivative residuals are polynomials of degree at most p. Enforce equality at p+1 distinct interior Chebyshev nodes, unisolvent in exact arithmetic. This avoids assuming differentiated along bases remain in the original global spline space. Compare independently evaluated rational mixed jets and geometric tensors at the existing validation samples. Nonzero shear across internal knots requires along-axis continuity of at least the requested order, p minus multiplicity. Numeric collocation conditioning and near-dependencies can cause explicit solver rejection. This is not an interval error certificate; the previous single-span Bernstein coefficient path is unchanged. Hard residual tolerances and resource caps are retained.
+
+Tests use degree elevation and nonuniform shape-preserving knot insertion on the curved sheared fixture, verify preservation and an actual handle edit, and reject insufficient knot continuity. Next: along-dependent shear, then trimmed boundary semantics.
