@@ -412,6 +412,7 @@ pub struct NetworkProposal {
     document_id: u64,
     base_revision: u64,
     edits: Vec<Edit>,
+    quality: Option<(Vec<f64>, f64)>,
     candidate: Candidate,
 }
 
@@ -448,6 +449,23 @@ impl NetworkDocument {
             document_id: self.id,
             base_revision: self.revision,
             edits: edits.to_vec(),
+            quality: None,
+            candidate,
+        })
+    }
+
+    pub fn preview_with_quality(
+        &self,
+        edits: &[Edit],
+        stiffness: &[f64],
+        fairness: f64,
+    ) -> Result<NetworkProposal, NetworkError> {
+        let candidate = self.network.propose_with_quality(edits, stiffness, fairness)?;
+        Ok(NetworkProposal {
+            document_id: self.id,
+            base_revision: self.revision,
+            edits: edits.to_vec(),
+            quality: Some((stiffness.to_vec(), fairness)),
             candidate,
         })
     }
@@ -460,7 +478,12 @@ impl NetworkDocument {
             .revision
             .checked_add(1)
             .ok_or(NetworkError::RevisionExhausted)?;
-        let verified = self.network.propose(&proposal.edits)?;
+        let verified = match &proposal.quality {
+            Some((stiffness, fairness)) => {
+                self.network.propose_with_quality(&proposal.edits, stiffness, *fairness)?
+            }
+            None => self.network.propose(&proposal.edits)?,
+        };
         if verified != proposal.candidate {
             return Err(NetworkError::Validation);
         }
