@@ -89,7 +89,12 @@ fn explicit_reversed_normal_alignment_and_singular_rejection() {
     let r = compare(&a, &b, NormalAlignment::Opposite).unwrap();
     close(r.normal_angle_deg, 0.0);
     close(r.shape_operator_gap, 0.0);
-    close(compare(&a, &b, NormalAlignment::Same).unwrap().normal_angle_deg, 180.0);
+    close(
+        compare(&a, &b, NormalAlignment::Same)
+            .unwrap()
+            .normal_angle_deg,
+        180.0,
+    );
     let mut bad = a;
     bad[0][1] = bad[1][0];
     assert_eq!(analyze(&bad), Err(Error::Singular));
