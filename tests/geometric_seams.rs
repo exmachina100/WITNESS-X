@@ -421,3 +421,36 @@ fn shear_reversal_and_invalid_input() {
         );
     }
 }
+
+
+#[test]
+fn multispan_shear_preserves_shape_and_geometric_g3() {
+    use witness_x::refine::{elevate_degree, insert_knot, Direction};
+    let left = surface(true);
+    let mut poles = left.poles().to_vec();
+    for (i, p) in poles.iter_mut().enumerate() {
+        p[1] += 30.0 * (1.0 - (i % 7) as f64 / 6.0);
+    }
+    let left = Surface::new(left.axes().0.clone(), left.axes().1.clone(), poles, left.weights().to_vec()).unwrap();
+    let original: Vec<_> = [left, surface(false)].iter().map(|s| {
+        let elevated = elevate_degree(s, Direction::V).unwrap();
+        insert_knot(&elevated, Direction::V, 0.37).unwrap()
+    }).collect();
+    let n = SplineNetwork::new_sheared(original.clone(), vec![seam()], vec![mapping()], vec![0.0025], false).unwrap();
+    let c = n.propose(&[]).unwrap();
+    for (a,b) in original.iter().zip(&c.surfaces) {
+        for (p,q) in a.poles().iter().zip(b.poles()) {
+            for (x,y) in p.iter().zip(q) { assert!((x-y).abs()<1e-8); }
+        }
+    }
+    let c = n.propose(&[Edit::Point {patch:0, uv:[1.0,0.5], target:[100.0,60.0,3.0]}]).unwrap();
+    assert!(c.max_edit_residual<=1e-8);
+    check_geometric(&c.surfaces);
+}
+
+#[test]
+fn insufficient_along_knot_continuity_is_rejected_for_shear() {
+    use witness_x::refine::{insert_knot, Direction};
+    let original: Vec<_> = [surface(true),surface(false)].iter().map(|s| insert_knot(s,Direction::V,0.37).unwrap()).collect();
+    assert!(matches!(SplineNetwork::new_sheared(original,vec![seam()],vec![mapping()],vec![0.0025],false),Err(NetworkError::Unsupported)));
+}
