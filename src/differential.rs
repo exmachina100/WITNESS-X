@@ -62,9 +62,11 @@ fn third(j: &Jet, a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Point {
 /// Use a locally orthonormal tangent frame to avoid treating parameter speed as curvature.
 /// The third-order tensor is the covariant derivative of the second fundamental form.
 pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
-    if !jet.iter().enumerate().all(|(a, row)| {
-        row.iter().take(4 - a).flatten().all(|x| x.is_finite())
-    }) {
+    if !jet
+        .iter()
+        .enumerate()
+        .all(|(a, row)| row.iter().take(4 - a).flatten().all(|x| x.is_finite()))
+    {
         return Err(Error::InvalidInput);
     }
     let u = jet[1][0];
@@ -84,20 +86,25 @@ pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
     let normal = n_raw.map(|x| x / sine);
     let f = cross(normal, e);
     let projection = dot(e, v_unit);
-    let coefficients = [[1.0 / lu, 0.0], [-projection / (lu * sine), 1.0 / (lv * sine)]];
+    let coefficients = [
+        [1.0 / lu, 0.0],
+        [-projection / (lu * sine), 1.0 / (lv * sine)],
+    ];
     let frame = [e, f];
     let d2: [[Point; 2]; 2] = std::array::from_fn(|i| {
         std::array::from_fn(|j| second(jet, coefficients[i], coefficients[j]))
     });
-    let h: [[f64; 2]; 2] =
-        std::array::from_fn(|i| std::array::from_fn(|j| dot(normal, d2[i][j])));
+    let h: [[f64; 2]; 2] = std::array::from_fn(|i| std::array::from_fn(|j| dot(normal, d2[i][j])));
     let gamma: [[[f64; 2]; 2]; 2] = std::array::from_fn(|i| {
         std::array::from_fn(|j| std::array::from_fn(|k| dot(frame[k], d2[i][j])))
     });
     let cov: [[[f64; 2]; 2]; 2] = std::array::from_fn(|i| {
         std::array::from_fn(|j| {
             std::array::from_fn(|k| {
-                let mut value = dot(normal, third(jet, coefficients[i], coefficients[j], coefficients[k]));
+                let mut value = dot(
+                    normal,
+                    third(jet, coefficients[i], coefficients[j], coefficients[k]),
+                );
                 for l in 0..2 {
                     value -= gamma[i][j][l] * h[k][l]
                         + gamma[i][k][l] * h[j][l]
@@ -109,19 +116,37 @@ pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
     });
     let shape_operator: Matrix = std::array::from_fn(|x| {
         std::array::from_fn(|y| {
-            h.iter().enumerate().map(|(i, row)| {
-                row.iter().enumerate().map(|(j, a)| a * frame[i][x] * frame[j][y]).sum::<f64>()
-            }).sum()
+            h.iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    row.iter()
+                        .enumerate()
+                        .map(|(j, a)| a * frame[i][x] * frame[j][y])
+                        .sum::<f64>()
+                })
+                .sum()
         })
     });
     let curvature_gradient: Tensor = std::array::from_fn(|x| {
         std::array::from_fn(|y| {
             std::array::from_fn(|z| {
-                cov.iter().enumerate().map(|(i, plane)| {
-                    plane.iter().enumerate().map(|(j, row)| {
-                        row.iter().enumerate().map(|(k, value)| value * frame[i][x] * frame[j][y] * frame[k][z]).sum::<f64>()
-                    }).sum::<f64>()
-                }).sum()
+                cov.iter()
+                    .enumerate()
+                    .map(|(i, plane)| {
+                        plane
+                            .iter()
+                            .enumerate()
+                            .map(|(j, row)| {
+                                row.iter()
+                                    .enumerate()
+                                    .map(|(k, value)| {
+                                        value * frame[i][x] * frame[j][y] * frame[k][z]
+                                    })
+                                    .sum::<f64>()
+                            })
+                            .sum::<f64>()
+                    })
+                    .sum()
             })
         })
     });
@@ -129,14 +154,33 @@ pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
     let radius = (0.5 * h[0][0] - 0.5 * h[1][1]).hypot(h[0][1]);
     let principal = [mean - radius, mean + radius];
     let gaussian = h[0][0] * h[1][1] - h[0][1] * h[1][0];
-    let curvature_gradient_norm = cov.iter().flatten().flatten().fold(0.0_f64, |a,b| a.hypot(*b));
-    if !principal.iter().chain([mean, gaussian, curvature_gradient_norm].iter()).all(|x| x.is_finite())
+    let curvature_gradient_norm = cov
+        .iter()
+        .flatten()
+        .flatten()
+        .fold(0.0_f64, |a, b| a.hypot(*b));
+    if !principal
+        .iter()
+        .chain([mean, gaussian, curvature_gradient_norm].iter())
+        .all(|x| x.is_finite())
         || !shape_operator.iter().flatten().all(|x| x.is_finite())
-        || !curvature_gradient.iter().flatten().flatten().all(|x| x.is_finite())
+        || !curvature_gradient
+            .iter()
+            .flatten()
+            .flatten()
+            .all(|x| x.is_finite())
     {
         return Err(Error::Singular);
     }
-    Ok(Differential { normal, principal, mean, gaussian, curvature_gradient_norm, shape_operator, curvature_gradient })
+    Ok(Differential {
+        normal,
+        principal,
+        mean,
+        gaussian,
+        curvature_gradient_norm,
+        shape_operator,
+        curvature_gradient,
+    })
 }
 
 /// Compare corresponding points in the same world frame, with explicit normal orientation.
@@ -144,17 +188,44 @@ pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
 pub fn compare(a: &Jet, b: &Jet, alignment: NormalAlignment) -> Result<SeamReport, Error> {
     let x = analyze(a)?;
     let y = analyze(b)?;
-    let sign = if alignment == NormalAlignment::Same { 1.0 } else { -1.0 };
+    let sign = if alignment == NormalAlignment::Same {
+        1.0
+    } else {
+        -1.0
+    };
     let aligned = y.normal.map(|n| n * sign);
-    let normal_angle_deg = norm(cross(x.normal, aligned)).atan2(dot(x.normal, aligned)).to_degrees();
-    let shape_operator_gap = x.shape_operator.iter().flatten().zip(y.shape_operator.iter().flatten())
-        .fold(0.0_f64, |n, (a,b)| n.hypot(a - sign * b));
-    let curvature_gradient_gap = x.curvature_gradient.iter().flatten().flatten()
+    let normal_angle_deg = norm(cross(x.normal, aligned))
+        .atan2(dot(x.normal, aligned))
+        .to_degrees();
+    let shape_operator_gap = x
+        .shape_operator
+        .iter()
+        .flatten()
+        .zip(y.shape_operator.iter().flatten())
+        .fold(0.0_f64, |n, (a, b)| n.hypot(a - sign * b));
+    let curvature_gradient_gap = x
+        .curvature_gradient
+        .iter()
+        .flatten()
+        .flatten()
         .zip(y.curvature_gradient.iter().flatten().flatten())
-        .fold(0.0_f64, |n, (a,b)| n.hypot(a - sign * b));
+        .fold(0.0_f64, |n, (a, b)| n.hypot(a - sign * b));
     let position_gap_mm = distance(a[0][0], b[0][0]);
-    if ![position_gap_mm, normal_angle_deg, shape_operator_gap, curvature_gradient_gap].iter().all(|v| v.is_finite()) {
+    if ![
+        position_gap_mm,
+        normal_angle_deg,
+        shape_operator_gap,
+        curvature_gradient_gap,
+    ]
+    .iter()
+    .all(|v| v.is_finite())
+    {
         return Err(Error::Singular);
     }
-    Ok(SeamReport { position_gap_mm, normal_angle_deg, shape_operator_gap, curvature_gradient_gap })
+    Ok(SeamReport {
+        position_gap_mm,
+        normal_angle_deg,
+        shape_operator_gap,
+        curvature_gradient_gap,
+    })
 }
