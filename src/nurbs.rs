@@ -214,3 +214,71 @@ impl Surface {
         Ok(out)
     }
 }
+
+
+/// Derivatives of a fixed-weight rational basis coefficient in native domains.
+/// Multiplication by a pole displacement gives its exact contribution to the
+/// surface jet. Index uses the surface's flat row-major control net.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PoleSensitivity {
+    pub index: usize,
+    pub jet: [[f64; 4]; 4],
+}
+
+impl Surface {
+    /// Sparse analytic Jacobian of the surface jet with respect to Euclidean
+    /// poles. Knots and weights are held fixed. Total derivative order <= 3.
+    pub fn pole_sensitivities(&self, u: f64, v: f64) -> Result<Vec<PoleSensitivity>, Error> {
+        let bu = self.u.basis_jet(u)?;
+        let bv = self.v.basis_jet(v)?;
+        let mut denominator = [[0.0; 4]; 4];
+        let mut terms = Vec::new();
+        for (j, vb) in bv.iter().enumerate() {
+            if vb.iter().all(|x| *x == 0.0) {
+                continue;
+            }
+            for (i, ub) in bu.iter().enumerate() {
+                if ub.iter().all(|x| *x == 0.0) {
+                    continue;
+                }
+                let index = j * self.u.count + i;
+                let mut weighted = [[0.0; 4]; 4];
+                for (a, row) in weighted.iter_mut().enumerate() {
+                    for (b, value) in row.iter_mut().enumerate().take(4 - a) {
+                        *value = ub[a] * vb[b] * self.weights[index];
+                        denominator[a][b] += *value;
+                    }
+                }
+                if weighted.iter().flatten().any(|x| *x != 0.0) {
+                    terms.push(PoleSensitivity { index, jet: weighted });
+                }
+            }
+        }
+        let w = denominator[0][0];
+        if w <= 0.0 || !denominator.iter().flatten().all(|x| x.is_finite()) {
+            return Err(Error::Singular);
+        }
+        for term in &mut terms {
+            let mut rational = [[0.0; 4]; 4];
+            for total in 0..4 {
+                for a in 0..=total {
+                    let b = total - a;
+                    let mut value = term.jet[a][b];
+                    for (i, row) in denominator.iter().enumerate().take(a + 1) {
+                        for (j, d) in row.iter().enumerate().take(b + 1) {
+                            if i + j != 0 {
+                                value -= CHOOSE[a][i] * CHOOSE[b][j] * d * rational[a - i][b - j];
+                            }
+                        }
+                    }
+                    rational[a][b] = value / w;
+                }
+            }
+            if !rational.iter().flatten().all(|x| x.is_finite()) {
+                return Err(Error::Singular);
+            }
+            term.jet = rational;
+        }
+        Ok(terms)
+    }
+}
