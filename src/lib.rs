@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod constraints;
 pub mod exchange;
+pub mod network;
 pub mod nurbs;
 
 pub type Point = [f64; 3];
