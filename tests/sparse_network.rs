@@ -121,3 +121,48 @@ fn large_sparse_document_commit_undo_and_conflict_rejection() {
     assert_eq!(d.revision(), 2);
     assert_eq!(d.network().surfaces(), surfaces);
 }
+
+
+#[test]
+fn large_sparse_optimizer_reuses_constraints_and_improves_surface_energy() {
+    use witness_x::energy::surface_energy;
+    use witness_x::optimize::OptimizationOptions;
+    let (surfaces, seams, edits) = fixture(12);
+    let n = SplineNetwork::new_sparse(surfaces.clone(), seams).unwrap();
+    let baseline = n.propose(&edits).unwrap();
+    let options = OptimizationOptions {
+        iterations: 2,
+        step_mm: 4.0,
+        max_displacement_mm: 10.0,
+        variation_length_mm: 10.0,
+        subdivisions: 1,
+    };
+    let result = n.optimize(&edits, options).unwrap();
+    assert!(result.energy_history.len() > 1);
+    assert!(result.energy_history.windows(2).all(|w| w[1] < w[0]));
+    assert!(result.candidate.max_edit_residual <= 1e-8);
+    assert!(result.candidate.max_seam_residual <= 1e-8);
+    let objective = |surfaces: &[Surface]| -> f64 {
+        surfaces.iter().map(|s| {
+            let e = surface_energy(s, 2).unwrap();
+            e.bending + 100.0 * e.variation
+        }).sum()
+    };
+    assert!(objective(&result.candidate.surfaces) < objective(&baseline.surfaces));
+    for (a, b) in baseline.surfaces.iter().zip(&result.candidate.surfaces) {
+        assert_eq!(a.axes(), b.axes());
+        assert_eq!(a.weights(), b.weights());
+        for (p, q) in a.poles().iter().zip(b.poles()) {
+            assert!((p[0]-q[0]).hypot(p[1]-q[1]).hypot(p[2]-q[2]) <= 10.0 + 1e-8);
+        }
+    }
+    let mut d = SplineDocument::new(n).unwrap();
+    let p = d.preview_optimized(&edits, options).unwrap();
+    assert_eq!(p.optimization_report(), Some(&result));
+    let expected = p.candidate().surfaces.clone();
+    assert_eq!(d.network().surfaces(), surfaces);
+    d.commit(p).unwrap();
+    assert_eq!(d.network().surfaces(), expected);
+    d.undo().unwrap();
+    assert_eq!(d.network().surfaces(), surfaces);
+}
