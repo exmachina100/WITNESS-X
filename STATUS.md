@@ -1,6 +1,5 @@
 # Status — 2026-12-25
-- User supplied the new WITNESS-X GitHub repository. Original local foundation history: e566912 (roadmap), eff2fd4 (math prototype). Transfer uses GitHub connector commits rather than importing the local Git object history.
-- X0.1–X0.2: Rust candidate and integration tests prepared locally. Rust compiler, formatter and clippy unavailable in local environment. Independent Python reference tests: 4/4 passed; exact rational fixture seam derivatives through order 3 and perimeter displacement zero; requested crown delta exact. These are not Rust execution results.
-- First action after source transfer: verify CI, fix formatting/compiler/lint failures without loosening gates. Do not advance to X0.3 before native verification.
+- X0.1–X0.2 verified on Windows and Linux: three native Rust integration tests per platform, strict Clippy and rustfmt checks, four independent exact rational Python reference tests. [CI evidence](https://github.com/exmachina100/WITNESS-X/actions/runs/51760731562) at ea0afb24b8c0396dbd96a96ddb54764d9c3abe59. Initial CI failed on Rust 1.101 atomic API deprecation and formatting; fixed with no tolerance or test changes.
+- Next: X0.3 general knot vectors, rational surface derivatives, and validated exchange format. Implement on an isolated feature branch; retain existing verified fixture and tests.
 - Five equal strips are restrictions of a global polynomial. One crown mode is exactly solvable; no general optimizer, arbitrary knots, trims, STEP export, live UI, Photon or production adapter yet. No general G3 or Class-A certification.
-- Witness 3D read-only inventory; no source copied or production changes.
+- Witness 3D read-only inventory; no source copied or production changes. The public GitHub repository received new commits rather than importing local Git object history.
