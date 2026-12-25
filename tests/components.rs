@@ -57,10 +57,23 @@ fn invalid_and_conflicting_rows_are_not_silently_discarded() {
         terms: vec![(0, 1.0)],
         target: [0.0, 0.0, 1.0],
     };
-    assert_eq!(solve_components(&reference, &[a, b]), Err(SolveError::Infeasible));
-    for terms in [vec![(2, 1.0)], vec![(0, f64::NAN)], vec![(0, 1.0), (0, -1.0)]] {
+    assert_eq!(
+        solve_components(&reference, &[a, b]),
+        Err(SolveError::Infeasible)
+    );
+    for terms in [
+        vec![(2, 1.0)],
+        vec![(0, f64::NAN)],
+        vec![(0, 1.0), (0, -1.0)],
+    ] {
         assert_eq!(
-            solve_components(&reference, &[Constraint { terms, target: [0.0; 3] }]),
+            solve_components(
+                &reference,
+                &[Constraint {
+                    terms,
+                    target: [0.0; 3]
+                }]
+            ),
             Err(SolveError::InvalidInput)
         );
     }
@@ -75,5 +88,8 @@ fn connected_oversize_is_explicitly_rejected() {
             target: [0.0; 3],
         })
         .collect();
-    assert_eq!(solve_components(&reference, &rows), Err(SolveError::InvalidInput));
+    assert_eq!(
+        solve_components(&reference, &rows),
+        Err(SolveError::InvalidInput)
+    );
 }
