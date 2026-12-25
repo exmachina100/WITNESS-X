@@ -442,7 +442,10 @@ impl SplineDocument {
         if proposal.document_id != self.id || proposal.revision != self.revision {
             return Err(NetworkError::StaleProposal);
         }
-        let revision = self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(NetworkError::RevisionExhausted)?;
         let verified = self.network.propose(&proposal.edits)?;
         if verified != proposal.candidate {
             return Err(NetworkError::Validation);
@@ -458,7 +461,10 @@ impl SplineDocument {
     }
 
     pub fn undo(&mut self) -> Result<(), NetworkError> {
-        let revision = self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(NetworkError::RevisionExhausted)?;
         let previous = self.undo.pop().ok_or(NetworkError::NoUndo)?;
         self.network = previous;
         self.revision = revision;
