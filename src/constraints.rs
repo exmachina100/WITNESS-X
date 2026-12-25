@@ -633,26 +633,77 @@ impl SparseFactorization {
                             .sum::<f64>();
                     }
                 }
-                if !z.iter().all(|x| x.is_finite()) || norm(&z) > 1e4 {
-                    return Err(SolveError::IllConditioned);
-                }
-                let mut certificate = vec![0.0; count];
-                for (source, weight) in rows.iter().zip(z) {
-                    if weight == 0.0 {
-                        continue;
+                // Refine the dependency in original coefficient space. The
+                // Gram solve can lose digits even for a genuine dependency.
+                // Keep the same strict certificate and bounded work budget.
+                for attempt in 0..=3 {
+                    if !z.iter().all(|x| x.is_finite()) || norm(&z) > 1e4 {
+                        return Err(SolveError::IllConditioned);
                     }
-                    work = work
-                        .checked_add(source.terms.len())
-                        .ok_or(SolveError::InvalidInput)?;
+                    let mut certificate = vec![0.0; count];
+                    work = work.checked_add(count).ok_or(SolveError::InvalidInput)?;
+                    for (source, &weight) in rows.iter().zip(&z) {
+                        if weight == 0.0 {
+                            continue;
+                        }
+                        work = work.checked_add(source.terms.len()).ok_or(SolveError::InvalidInput)?;
+                        if work > SPARSE_WORK {
+                            return Err(SolveError::InvalidInput);
+                        }
+                        for &(col, a) in &source.terms {
+                            certificate[col] += weight * a;
+                        }
+                    }
                     if work > SPARSE_WORK {
                         return Err(SolveError::InvalidInput);
                     }
-                    for &(col, a) in &source.terms {
-                        certificate[col] += weight * a;
+                    if !certificate.iter().all(|x| x.is_finite()) {
+                        return Err(SolveError::IllConditioned);
                     }
-                }
-                if !certificate.iter().all(|x| x.is_finite()) || norm(&certificate) > DEPENDENT {
-                    return Err(SolveError::IllConditioned);
+                    if norm(&certificate) <= DEPENDENT {
+                        break;
+                    }
+                    if attempt == 3 {
+                        return Err(SolveError::IllConditioned);
+                    }
+                    // Project A^T z onto the previous independent row space.
+                    // Only earlier rows participate; z[i] remains exactly one.
+                    let mut delta = Vec::with_capacity(i);
+                    for source in &rows[..i] {
+                        work = work.checked_add(source.terms.len()).ok_or(SolveError::InvalidInput)?;
+                        if work > SPARSE_WORK {
+                            return Err(SolveError::InvalidInput);
+                        }
+                        delta.push(source.terms.iter().map(|&(k, a)| a * certificate[k]).sum::<f64>());
+                    }
+                    for (j, prev) in upper.iter().enumerate() {
+                        work = work.checked_add(prev.len() + 1).ok_or(SolveError::InvalidInput)?;
+                        if work > SPARSE_WORK {
+                            return Err(SolveError::InvalidInput);
+                        }
+                        let value = delta[j];
+                        for &(k, a) in prev {
+                            if k < i {
+                                delta[k] -= a * value;
+                            }
+                        }
+                    }
+                    for (value, &d) in delta.iter_mut().zip(&diagonal) {
+                        *value = if d == 0.0 { 0.0 } else { *value / d };
+                    }
+                    for (j, prev) in upper.iter().enumerate().rev() {
+                        work = work.checked_add(prev.len() + 1).ok_or(SolveError::InvalidInput)?;
+                        if work > SPARSE_WORK {
+                            return Err(SolveError::InvalidInput);
+                        }
+                        if diagonal[j] != 0.0 {
+                            let correction = prev.iter().filter_map(|&(k, a)| delta.get(k).map(|v| a * v)).sum::<f64>();
+                            delta[j] -= correction;
+                        }
+                    }
+                    for (weight, correction) in z.iter_mut().zip(delta) {
+                        *weight -= correction;
+                    }
                 }
                 diagonal.push(0.0);
                 upper.push(Vec::new());
