@@ -1,0 +1,7 @@
+# X0.4u — sparse nonlinear spline optimization
+
+The opt-in sparse spline network now factors the hard rows once with SparseFactorization::new_rank_aware and reuses the factor across the initial feasible projection and all line-search trials. The default dense network retains its original factorization path and limits. The curvature gradient, strict energy descent, trust bound and independent geometric validation are unchanged. Optimized document preview, commit re-evaluation and undo retain the network backend.
+
+Sparse optimization is bounded by the existing sparse graph capacity (32 surfaces, 2048 total poles, 4096 rows), the existing per-surface gradient limits (256 poles, 16000 quadrature samples), an aggregate 32000 quadrature-sample limit and the existing iteration/line-search limits. These are admission bounds, not verified maximum-size performance claims. Gram conditioning, rank certification and sparse work limits still apply. No global regularity, general geometric continuity or trim guarantee.
+
+Regression: 12 connected multi-span surfaces, 300 poles, protected perimeter and seam target, strict objective decrease including independent finer quadrature, bounded pole motion, unchanged knots/weights, deterministic optimized preview and commit/undo. Next: geometric seam matching beyond affine transverse parameterization, trimmed boundary semantics and measured robustness/performance. No roadmap change.
