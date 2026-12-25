@@ -310,54 +310,114 @@ fn inference_rejects_incompatible_or_along_dependent_geometry() {
     ));
 }
 
-
 #[test]
 fn full_edge_shear_matches_and_preserves_curved_geometry() {
     let left = surface(true);
     let mut poles = left.poles().to_vec();
-    for (i,p) in poles.iter_mut().enumerate() {
+    for (i, p) in poles.iter_mut().enumerate() {
         p[1] += 30.0 * (1.0 - (i % 7) as f64 / 6.0);
     }
-    let left = Surface::new(left.axes().0.clone(),left.axes().1.clone(),poles,left.weights().to_vec()).unwrap();
-    let original=vec![left,surface(false)];
-    let network=SplineNetwork::new_sheared(original.clone(),vec![seam()],vec![mapping()],vec![0.0025],false).unwrap();
-    let candidate=network.propose(&[]).unwrap();
-    for (a,b) in original.iter().zip(&candidate.surfaces) {
-        for (p,q) in a.poles().iter().zip(b.poles()) {
-            for (x,y) in p.iter().zip(q) { assert!((x-y).abs()<1e-8); }
+    let left = Surface::new(
+        left.axes().0.clone(),
+        left.axes().1.clone(),
+        poles,
+        left.weights().to_vec(),
+    )
+    .unwrap();
+    let original = vec![left, surface(false)];
+    let network = SplineNetwork::new_sheared(
+        original.clone(),
+        vec![seam()],
+        vec![mapping()],
+        vec![0.0025],
+        false,
+    )
+    .unwrap();
+    let candidate = network.propose(&[]).unwrap();
+    for (a, b) in original.iter().zip(&candidate.surfaces) {
+        for (p, q) in a.poles().iter().zip(b.poles()) {
+            for (x, y) in p.iter().zip(q) {
+                assert!((x - y).abs() < 1e-8);
+            }
         }
     }
     check_geometric(&candidate.surfaces);
-    let mut doc=SplineDocument::new(network).unwrap();
-    let edits=[Edit::Point{patch:0,uv:[1.0,0.5],target:[100.0,60.0,4.0]},Edit::Pole{patch:0,u:0,v:0,target:original[0].poles()[0]}];
-    let proposal=doc.preview(&edits).unwrap();
+    let mut doc = SplineDocument::new(network).unwrap();
+    let edits = [
+        Edit::Point {
+            patch: 0,
+            uv: [1.0, 0.5],
+            target: [100.0, 60.0, 4.0],
+        },
+        Edit::Pole {
+            patch: 0,
+            u: 0,
+            v: 0,
+            target: original[0].poles()[0],
+        },
+    ];
+    let proposal = doc.preview(&edits).unwrap();
     check_geometric(&proposal.candidate().surfaces);
-    assert!(proposal.candidate().max_edit_residual<=1e-8);
+    assert!(proposal.candidate().max_edit_residual <= 1e-8);
     doc.commit(proposal).unwrap();
-    assert_eq!(doc.network().tangential_shears(),Some(&[0.0025][..]));
+    assert_eq!(doc.network().tangential_shears(), Some(&[0.0025][..]));
     check_geometric(&doc.preview(&edits).unwrap().candidate().surfaces);
     doc.undo().unwrap();
-    assert_eq!(doc.network().surfaces(),original);
+    assert_eq!(doc.network().surfaces(), original);
 }
 
 #[test]
 fn shear_reversal_and_invalid_input() {
-    let left=surface(true);
-    let right=surface(false);
-    let mut poles=right.poles().to_vec();
+    let left = surface(true);
+    let right = surface(false);
+    let mut poles = right.poles().to_vec();
     for j in 0..4 {
-        for i in 0..4 {poles[j*4+i]=right.poles()[(3-j)*4+i];}
+        for i in 0..4 {
+            poles[j * 4 + i] = right.poles()[(3 - j) * 4 + i];
+        }
     }
-    let right=Surface::new(right.axes().0.clone(),right.axes().1.clone(),poles,right.weights().to_vec()).unwrap();
-    let mut pair=seam();
-    pair.reverse=true;
-    let original=vec![left,right];
-    assert!(matches!(SplineNetwork::new_sheared(original.clone(),vec![pair],vec![mapping()],vec![f64::NAN],false),Err(NetworkError::InvalidInput)));
-    let n=SplineNetwork::new_sheared(original,vec![pair],vec![mapping()],vec![0.001],true).unwrap();
-    let c=n.propose(&[Edit::Point{patch:0,uv:[1.0,0.5],target:[100.0,60.0,3.0]}]).unwrap();
+    let right = Surface::new(
+        right.axes().0.clone(),
+        right.axes().1.clone(),
+        poles,
+        right.weights().to_vec(),
+    )
+    .unwrap();
+    let mut pair = seam();
+    pair.reverse = true;
+    let original = vec![left, right];
+    assert!(matches!(
+        SplineNetwork::new_sheared(
+            original.clone(),
+            vec![pair],
+            vec![mapping()],
+            vec![f64::NAN],
+            false
+        ),
+        Err(NetworkError::InvalidInput)
+    ));
+    let n = SplineNetwork::new_sheared(original, vec![pair], vec![mapping()], vec![0.001], true)
+        .unwrap();
+    let c = n
+        .propose(&[Edit::Point {
+            patch: 0,
+            uv: [1.0, 0.5],
+            target: [100.0, 60.0, 3.0],
+        }])
+        .unwrap();
     for i in 0..=40 {
-        let t=i as f64/40.0;
-        let r=compare(&c.surfaces[0].jet(1.0,t).unwrap(),&c.surfaces[1].jet(0.0,1.0-t).unwrap(),NormalAlignment::Opposite).unwrap();
-        assert!(r.position_gap_mm<1e-8 && r.normal_angle_deg<1e-8 && r.shape_operator_gap<1e-8 && r.curvature_gradient_gap<1e-8);
+        let t = i as f64 / 40.0;
+        let r = compare(
+            &c.surfaces[0].jet(1.0, t).unwrap(),
+            &c.surfaces[1].jet(0.0, 1.0 - t).unwrap(),
+            NormalAlignment::Opposite,
+        )
+        .unwrap();
+        assert!(
+            r.position_gap_mm < 1e-8
+                && r.normal_angle_deg < 1e-8
+                && r.shape_operator_gap < 1e-8
+                && r.curvature_gradient_gap < 1e-8
+        );
     }
 }
