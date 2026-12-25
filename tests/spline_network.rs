@@ -12,7 +12,20 @@ fn surface(right: bool, mismatch: bool, rational: bool) -> Surface {
     let (u, v, start, width) = if right {
         (
             Axis::new(3, vec![0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.0, 1.0, 1.0]).unwrap(),
-            Axis::new(2, vec![2.0, 2.0, 2.0, if mismatch { 3.2 } else { 3.0 }, 5.0, 6.0, 6.0, 6.0]).unwrap(),
+            Axis::new(
+                2,
+                vec![
+                    2.0,
+                    2.0,
+                    2.0,
+                    if mismatch { 3.2 } else { 3.0 },
+                    5.0,
+                    6.0,
+                    6.0,
+                    6.0,
+                ],
+            )
+            .unwrap(),
             100.0,
             200.0,
         )
@@ -37,7 +50,11 @@ fn surface(right: bool, mismatch: bool, rational: bool) -> Surface {
                 120.0 * if right { 1.0 - t } else { t },
                 0.0,
             ]);
-            weights.push(if rational { [1.0, 0.8, 0.6, 0.9, 1.0][index] } else { 1.0 });
+            weights.push(if rational {
+                [1.0, 0.8, 0.6, 0.9, 1.0][index]
+            } else {
+                1.0
+            });
         }
     }
     Surface::new(u, v, poles, weights).unwrap()
@@ -45,8 +62,14 @@ fn surface(right: bool, mismatch: bool, rational: bool) -> Surface {
 
 fn seam() -> Seam {
     Seam {
-        a: EdgeRef { patch: 0, edge: Edge::UMax },
-        b: EdgeRef { patch: 1, edge: Edge::UMin },
+        a: EdgeRef {
+            patch: 0,
+            edge: Edge::UMax,
+        },
+        b: EdgeRef {
+            patch: 1,
+            edge: Edge::UMin,
+        },
         reverse: true,
         order: 2,
         widths: [100.0, 200.0],
@@ -62,10 +85,16 @@ fn multispan_rational_edit_preserves_native_bases_and_seam() {
         let (u, v) = s.axes();
         for j in 0..v.pole_count() {
             for i in 0..u.pole_count() {
-                if j == 0 || j == v.pole_count() - 1 || (patch == 0 && i == 0)
-                    || (patch == 1 && i == u.pole_count() - 1) {
+                if j == 0
+                    || j == v.pole_count() - 1
+                    || (patch == 0 && i == 0)
+                    || (patch == 1 && i == u.pole_count() - 1)
+                {
                     edits.push(Edit::Pole {
-                        patch, u: i, v: j, target: s.poles()[j * u.pole_count() + i],
+                        patch,
+                        u: i,
+                        v: j,
+                        target: s.poles()[j * u.pole_count() + i],
                     });
                 }
             }
@@ -73,7 +102,11 @@ fn multispan_rational_edit_preserves_native_bases_and_seam() {
     }
     let mut target = originals[0].jet(5.0, 0.45).unwrap()[0][0];
     target[2] += 8.0;
-    edits.push(Edit::Point { patch: 0, uv: [5.0, 0.45], target });
+    edits.push(Edit::Point {
+        patch: 0,
+        uv: [5.0, 0.45],
+        target,
+    });
     let candidate = n.propose(&edits).unwrap();
     assert_eq!(n.surfaces(), originals);
     assert!(candidate.max_edit_residual <= 1e-8);
@@ -113,9 +146,22 @@ fn incompatible_along_edge_basis_or_denominator_is_rejected() {
 fn invalid_native_domain_and_singular_geometry_are_rejected() {
     let a = surface(false, false, false);
     let n = SplineNetwork::new(vec![a.clone()], vec![]).unwrap();
-    assert!(matches!(n.propose(&[Edit::Point { patch: 0, uv: [0.5, 0.5], target: [0.0; 3] }]), Err(NetworkError::Geometry(Error::InvalidInput))));
+    assert!(matches!(
+        n.propose(&[Edit::Point {
+            patch: 0,
+            uv: [0.5, 0.5],
+            target: [0.0; 3]
+        }]),
+        Err(NetworkError::Geometry(Error::InvalidInput))
+    ));
     let (u, v) = a.axes();
-    let singular = Surface::new(u.clone(), v.clone(), vec![[0.0; 3]; a.poles().len()], a.weights().to_vec()).unwrap();
+    let singular = Surface::new(
+        u.clone(),
+        v.clone(),
+        vec![[0.0; 3]; a.poles().len()],
+        a.weights().to_vec(),
+    )
+    .unwrap();
     let n = SplineNetwork::new(vec![singular], vec![]).unwrap();
     assert!(matches!(n.propose(&[]), Err(NetworkError::Validation)));
 }
