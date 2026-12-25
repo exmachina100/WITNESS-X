@@ -42,7 +42,11 @@ impl Boundary<'_> {
 
     fn axes(&self) -> (&Axis, &Axis) {
         let (u, v) = self.surface.axes();
-        if self.transverse_u() { (u, v) } else { (v, u) }
+        if self.transverse_u() {
+            (u, v)
+        } else {
+            (v, u)
+        }
     }
 
     fn index(&self, along: usize, transverse: usize) -> usize {
@@ -82,10 +86,15 @@ impl Boundary<'_> {
             self.surface.jet(x, y)
         } else {
             self.surface.jet(y, x)
-        }.map_err(NetworkError::Geometry)?;
+        }
+        .map_err(NetworkError::Geometry)?;
         let scale = (b - a) / width * if self.at_max() { -1.0 } else { 1.0 };
         Ok(std::array::from_fn(|k| {
-            let p = if self.transverse_u() { j[k][0] } else { j[0][k] };
+            let p = if self.transverse_u() {
+                j[k][0]
+            } else {
+                j[0][k]
+            };
             p.map(|value| value * scale.powi(k as i32))
         }))
     }
@@ -104,7 +113,9 @@ fn same_basis(a: &Axis, b: &Axis, reverse: bool) -> bool {
     let mut b = normalized_knots(b);
     if reverse {
         b.reverse();
-        for k in &mut b { *k = 1.0 - *k; }
+        for k in &mut b {
+            *k = 1.0 - *k;
+        }
     }
     a.iter().zip(b).all(|(x, y)| (x - y).abs() <= 1e-12)
 }
@@ -120,7 +131,11 @@ fn samples(axis: &Axis) -> Vec<f64> {
     values
 }
 
-fn seam_constraints(a: &Boundary<'_>, b: &Boundary<'_>, seam: &Seam) -> Result<Vec<Constraint>, NetworkError> {
+fn seam_constraints(
+    a: &Boundary<'_>,
+    b: &Boundary<'_>,
+    seam: &Seam,
+) -> Result<Vec<Constraint>, NetworkError> {
     let along = a.axes().1;
     if !same_basis(along, b.axes().1, seam.reverse) {
         return Err(NetworkError::Unsupported);
@@ -129,7 +144,11 @@ fn seam_constraints(a: &Boundary<'_>, b: &Boundary<'_>, seam: &Seam) -> Result<V
     let ba = a.transverse_basis(seam.widths[0])?;
     let bb = b.transverse_basis(seam.widths[1])?;
     let weight = |edge: &Boundary<'_>, along: usize, basis: &[[f64; 4]], k: usize| -> f64 {
-        basis.iter().enumerate().map(|(i, c)| c[k] * edge.surface.weights()[edge.index(along, i)]).sum()
+        basis
+            .iter()
+            .enumerate()
+            .map(|(i, c)| c[k] * edge.surface.weights()[edge.index(along, i)])
+            .sum()
     };
     let paired = |j: usize| if seam.reverse { count - 1 - j } else { j };
     let ratio = weight(a, 0, &ba, 0) / weight(b, paired(0), &bb, 0);
@@ -143,7 +162,9 @@ fn seam_constraints(a: &Boundary<'_>, b: &Boundary<'_>, seam: &Seam) -> Result<V
             let mut terms = Vec::new();
             let mut denominator_residual = 0.0;
             let mut magnitude = 0.0;
-            for (edge, along, basis, factor) in [(a, j, &ba, 1.0), (b, paired(j), &bb, ratio * sign)] {
+            for (edge, along, basis, factor) in
+                [(a, j, &ba, 1.0), (b, paired(j), &bb, ratio * sign)]
+            {
                 for (i, value) in basis.iter().enumerate() {
                     let index = edge.index(along, i);
                     let coefficient = value[k] * edge.surface.weights()[index] * factor;
@@ -161,7 +182,10 @@ fn seam_constraints(a: &Boundary<'_>, b: &Boundary<'_>, seam: &Seam) -> Result<V
                 return Err(NetworkError::Unsupported);
             }
             if !terms.is_empty() {
-                rows.push(Constraint { terms, target: [0.0; 3] });
+                rows.push(Constraint {
+                    terms,
+                    target: [0.0; 3],
+                });
             }
         }
     }
@@ -181,7 +205,12 @@ impl SplineNetwork {
             }
             offsets.push(next);
         }
-        let mut network = Self { surfaces, seams, offsets, seam_rows: Vec::new() };
+        let mut network = Self {
+            surfaces,
+            seams,
+            offsets,
+            seam_rows: Vec::new(),
+        };
         let mut used = BTreeSet::new();
         for seam in &network.seams {
             if seam.a.patch >= network.surfaces.len()
@@ -194,7 +223,8 @@ impl SplineNetwork {
             {
                 return Err(NetworkError::InvalidInput);
             }
-            let rows = seam_constraints(&network.boundary(seam.a), &network.boundary(seam.b), seam)?;
+            let rows =
+                seam_constraints(&network.boundary(seam.a), &network.boundary(seam.b), seam)?;
             if network.seam_rows.len() + rows.len() > MAX_ROWS {
                 return Err(NetworkError::InvalidInput);
             }
@@ -203,7 +233,9 @@ impl SplineNetwork {
         Ok(network)
     }
 
-    pub fn surfaces(&self) -> &[Surface] { &self.surfaces }
+    pub fn surfaces(&self) -> &[Surface] {
+        &self.surfaces
+    }
 
     fn boundary(&self, edge: EdgeRef) -> Boundary<'_> {
         Boundary {
@@ -214,7 +246,9 @@ impl SplineNetwork {
     }
 
     fn edit_row(&self, edit: Edit) -> Result<Constraint, NetworkError> {
-        let patch = match edit { Edit::Pole { patch, .. } | Edit::Point { patch, .. } => patch };
+        let patch = match edit {
+            Edit::Pole { patch, .. } | Edit::Point { patch, .. } => patch,
+        };
         let surface = self.surfaces.get(patch).ok_or(NetworkError::InvalidInput)?;
         let (u_axis, v_axis) = surface.axes();
         let offset = self.offsets[patch];
@@ -233,12 +267,18 @@ impl SplineNetwork {
                     for (i, a) in u.iter().enumerate() {
                         let index = j * u.len() + i;
                         let coefficient = a[0] * b[0] * surface.weights()[index];
-                        if coefficient != 0.0 { terms.push((offset + index, coefficient)); }
+                        if coefficient != 0.0 {
+                            terms.push((offset + index, coefficient));
+                        }
                     }
                 }
                 let sum: f64 = terms.iter().map(|(_, c)| c).sum();
-                if !sum.is_finite() || sum <= 0.0 { return Err(NetworkError::Validation); }
-                for (_, c) in &mut terms { *c /= sum; }
+                if !sum.is_finite() || sum <= 0.0 {
+                    return Err(NetworkError::Validation);
+                }
+                for (_, c) in &mut terms {
+                    *c /= sum;
+                }
                 (terms, target)
             }
         };
@@ -252,21 +292,40 @@ impl SplineNetwork {
         if edits.len() > MAX_ROWS - self.seam_rows.len() {
             return Err(NetworkError::InvalidInput);
         }
-        let reference: Vec<Point> = self.surfaces.iter().flat_map(|s| s.poles().iter().copied()).collect();
+        let reference: Vec<Point> = self
+            .surfaces
+            .iter()
+            .flat_map(|s| s.poles().iter().copied())
+            .collect();
         let mut rows = self.seam_rows.clone();
-        for &edit in edits { rows.push(self.edit_row(edit)?); }
+        for &edit in edits {
+            rows.push(self.edit_row(edit)?);
+        }
         let solution = solve(&reference, &rows).map_err(NetworkError::Solve)?;
         let mut surfaces = Vec::new();
         for (i, s) in self.surfaces.iter().enumerate() {
             let (u, v) = s.axes();
-            let next = Surface::new(u.clone(), v.clone(), solution.points[self.offsets[i]..self.offsets[i + 1]].to_vec(), s.weights().to_vec()).map_err(NetworkError::Geometry)?;
+            let next = Surface::new(
+                u.clone(),
+                v.clone(),
+                solution.points[self.offsets[i]..self.offsets[i + 1]].to_vec(),
+                s.weights().to_vec(),
+            )
+            .map_err(NetworkError::Geometry)?;
             let [u0, u1] = u.domain();
             let [v0, v1] = v.domain();
             for a in samples(u) {
                 for b in samples(v) {
-                    let j = next.jet((u0 + (u1-u0)*a).clamp(u0,u1), (v0 + (v1-v0)*b).clamp(v0,v1)).map_err(NetworkError::Geometry)?;
+                    let j = next
+                        .jet(
+                            (u0 + (u1 - u0) * a).clamp(u0, u1),
+                            (v0 + (v1 - v0) * b).clamp(v0, v1),
+                        )
+                        .map_err(NetworkError::Geometry)?;
                     let magnitude = norm(cross(j[1][0], j[0][1]));
-                    if !magnitude.is_finite() || magnitude <= TOL { return Err(NetworkError::Validation); }
+                    if !magnitude.is_finite() || magnitude <= TOL {
+                        return Err(NetworkError::Validation);
+                    }
                 }
             }
             surfaces.push(next);
@@ -278,11 +337,13 @@ impl SplineNetwork {
             let b = next.boundary(seam.b);
             for t in samples(a.axes().1) {
                 let x = a.inward_jet(t, seam.widths[0])?;
-                let y = b.inward_jet(if seam.reverse { 1.0-t } else { t }, seam.widths[1])?;
+                let y = b.inward_jet(if seam.reverse { 1.0 - t } else { t }, seam.widths[1])?;
                 for k in 0..=seam.order {
                     let sign = if k.is_multiple_of(2) { 1.0 } else { -1.0 };
                     let gap = distance(x[k], y[k].map(|c| c * sign));
-                    if !gap.is_finite() || gap > TOL { return Err(NetworkError::Validation); }
+                    if !gap.is_finite() || gap > TOL {
+                        return Err(NetworkError::Validation);
+                    }
                     max_seam_residual = max_seam_residual.max(gap);
                 }
             }
@@ -290,16 +351,33 @@ impl SplineNetwork {
         let mut max_edit_residual = 0.0_f64;
         for &edit in edits {
             let (actual, target) = match edit {
-                Edit::Pole { patch, u, v, target } => {
+                Edit::Pole {
+                    patch,
+                    u,
+                    v,
+                    target,
+                } => {
                     let s = &next.surfaces[patch];
                     (s.poles()[v * s.axes().0.pole_count() + u], target)
                 }
-                Edit::Point { patch, uv, target } => (next.surfaces[patch].jet(uv[0], uv[1]).map_err(NetworkError::Geometry)?[0][0], target),
+                Edit::Point { patch, uv, target } => (
+                    next.surfaces[patch]
+                        .jet(uv[0], uv[1])
+                        .map_err(NetworkError::Geometry)?[0][0],
+                    target,
+                ),
             };
             let gap = distance(actual, target);
-            if !gap.is_finite() || gap > TOL { return Err(NetworkError::Validation); }
+            if !gap.is_finite() || gap > TOL {
+                return Err(NetworkError::Validation);
+            }
             max_edit_residual = max_edit_residual.max(gap);
         }
-        Ok(SplineCandidate { surfaces: next.surfaces, max_edit_residual, max_seam_residual, rank: solution.rank })
+        Ok(SplineCandidate {
+            surfaces: next.surfaces,
+            max_edit_residual,
+            max_seam_residual,
+            rank: solution.rank,
+        })
     }
 }
