@@ -13,9 +13,8 @@ fn nonuniform_quadratic_on_native_domains() {
     let poles = [-1.0, 3.0]
         .into_iter()
         .flat_map(|y| {
-            k.windows(4).map(move |w| {
-                [(w[1] + w[2]) / 2.0, y, w[1] * w[2] + 2.0 * y]
-            })
+            k.windows(4)
+                .map(move |w| [(w[1] + w[2]) / 2.0, y, w[1] * w[2] + 2.0 * y])
         })
         .collect::<Vec<_>>();
     let s = Surface::new(u, v, poles, vec![1.0; 10]).unwrap();
@@ -77,12 +76,9 @@ fn repeated_interior_knot_uses_explicit_right_hand_derivative() {
 
 #[test]
 fn general_evaluator_matches_legacy_bicubic() {
-    let poles = std::array::from_fn(|v| {
-        std::array::from_fn(|u| [u as f64, v as f64, (u * v) as f64])
-    });
-    let weights = std::array::from_fn(|v| {
-        std::array::from_fn(|u| 1.0 + (u + v) as f64 / 4.0)
-    });
+    let poles =
+        std::array::from_fn(|v| std::array::from_fn(|u| [u as f64, v as f64, (u * v) as f64]));
+    let weights = std::array::from_fn(|v| std::array::from_fn(|u| 1.0 + (u + v) as f64 / 4.0));
     let p = Patch::new(poles, weights).unwrap();
     let axis = Axis::new(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]).unwrap();
     let s = Surface::new(
