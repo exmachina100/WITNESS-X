@@ -1588,7 +1588,7 @@ fn require_arc_cell(surface: &Surface, curve: &UvCurve, order: usize) -> Result<
     Ok(())
 }
 
-fn axis_map(a: &Axis, b: &Axis) -> Option<f64> {
+fn axis_map(a: &Axis, b: &Axis, flip: bool) -> Option<f64> {
     if a.degree() != b.degree() || a.knots().len() != b.knots().len() {
         return None;
     }
@@ -1598,48 +1598,104 @@ fn axis_map(a: &Axis, b: &Axis) -> Option<f64> {
     if !(1e-3..=1e3).contains(&scale) {
         return None;
     }
-    if !a
-        .knots()
-        .iter()
-        .zip(b.knots())
-        .all(|(&x, &y)| (x - al) / (ah - al) == (y - bl) / (bh - bl))
-    {
+    let n = b.knots().len();
+    if !a.knots().iter().enumerate().all(|(i, &x)| {
+        let y = b.knots()[if flip { n - 1 - i } else { i }];
+        let t = if flip { (bh - y) / (bh - bl) } else { (y - bl) / (bh - bl) };
+        (x - al) / (ah - al) == t
+    }) {
         return None;
     }
-    Some(scale)
+    Some(if flip { -scale } else { scale })
 }
 
+#[derive(Clone, Copy)]
+struct ArcMap {
+    swap: bool,
+    scale: Uv,
+}
+
+impl ArcMap {
+    fn orders(self, du: usize, dv: usize) -> (usize, usize) {
+        if self.swap { (dv, du) } else { (du, dv) }
+    }
+    fn factor(self, du: usize, dv: usize) -> f64 {
+        self.scale[0].powi(du as i32) * self.scale[1].powi(dv as i32)
+    }
+}
+
+// Match normalized knot vectors, control weights and rational arc data
+// under signed axis permutations. Exact comparisons fail closed.
 fn matched_arc_map(
     a: &Surface,
     ca: &UvCurve,
     b: &Surface,
     cb: &UvCurve,
-    reverse: bool,
-) -> Option<Uv> {
-    if ca.poles.len() != cb.poles.len() || a.weights() != b.weights() {
+    seam: TrimSeam,
+) -> Option<ArcMap> {
+    let mut ca = ca.clone();
+    let mut cb = cb.clone();
+    while ca.axis.degree() < cb.axis.degree() {
+        ca = ca.elevated_bezier().ok()?;
+    }
+    while cb.axis.degree() < ca.axis.degree() {
+        cb = cb.elevated_bezier().ok()?;
+    }
+    if ca.poles.len() != cb.poles.len() {
         return None;
     }
     let (au, av) = a.axes();
     let (bu, bv) = b.axes();
-    let scale = [axis_map(au, bu)?, axis_map(av, bv)?];
+    let aa = [au, av];
+    let ba = [bu, bv];
     let ad = [au.domain(), av.domain()];
     let bd = [bu.domain(), bv.domain()];
-    for (i, p) in ca.poles.iter().enumerate() {
-        let j = if reverse { cb.poles.len() - 1 - i } else { i };
-        if ca.weights[i] != cb.weights[j]
-            || (0..2).any(|k| {
-                (p[k] - ad[k][0]) / (ad[k][1] - ad[k][0])
-                    != (cb.poles[j][k] - bd[k][0]) / (bd[k][1] - bd[k][0])
-            })
-        {
-            return None;
+    for swap in [false, true] {
+        for flips in [[false, false], [true, false], [false, true], [true, true]] {
+            let opposite = swap ^ flips[0] ^ flips[1];
+            if opposite != (seam.alignment == NormalAlignment::Opposite) {
+                continue;
+            }
+            let k = [usize::from(swap), usize::from(!swap)];
+            let (Some(su), Some(sv)) = (
+                axis_map(aa[0], ba[k[0]], flips[0]),
+                axis_map(aa[1], ba[k[1]], flips[1]),
+            ) else {
+                continue;
+            };
+            let mut weights_match = true;
+            for v in 0..av.pole_count() {
+                for u in 0..au.pole_count() {
+                    let mut q = [0; 2];
+                    for (i, p) in [u, v].into_iter().enumerate() {
+                        q[k[i]] = if flips[i] { aa[i].pole_count() - 1 - p } else { p };
+                    }
+                    if a.weights()[v * au.pole_count() + u]
+                        != b.weights()[q[1] * bu.pole_count() + q[0]]
+                    {
+                        weights_match = false;
+                    }
+                }
+            }
+            if !weights_match {
+                continue;
+            }
+            let matches = ca.poles.iter().enumerate().all(|(i, p)| {
+                let j = if seam.reverse { cb.poles.len() - 1 - i } else { i };
+                ca.weights[i] == cb.weights[j]
+                    && (0..2).all(|d| {
+                        let [lo, hi] = bd[k[d]];
+                        let y = cb.poles[j][k[d]];
+                        let t = if flips[d] { (hi - y) / (hi - lo) } else { (y - lo) / (hi - lo) };
+                        (p[d] - ad[d][0]) / (ad[d][1] - ad[d][0]) == t
+                    })
+            });
+            if matches {
+                return Some(ArcMap { swap, scale: [su, sv] });
+            }
         }
     }
-    Some(scale)
-}
-
-fn trim_jet_scale(scale: Uv, du: usize, dv: usize) -> f64 {
-    scale[0].powi(du as i32) * scale[1].powi(dv as i32)
+    None
 }
 
 // Every supplied normalized break is checked by exact homogeneous
@@ -1731,13 +1787,10 @@ impl CurvedTrimNetwork {
             }
             validate_partition(&a.surface, ca, order, breaks, false)?;
             validate_partition(&b.surface, cb, order, breaks, j.seam.reverse)?;
-            let scale = if order == 0 {
-                [1.0, 1.0]
+            let map = if order == 0 {
+                ArcMap { swap: false, scale: [1.0, 1.0] }
             } else {
-                if j.seam.alignment != NormalAlignment::Same {
-                    return Err(NetworkError::Unsupported);
-                }
-                matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam.reverse)
+                matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam)
                     .ok_or(NetworkError::Unsupported)?
             };
             // A polynomial tensor-product numerator pulled back along a
@@ -1747,13 +1800,11 @@ impl CurvedTrimNetwork {
             let degree = |s: &Surface, c: &UvCurve| {
                 c.axis.degree() * (s.axes().0.degree() + s.axes().1.degree())
             };
-            let nodes = degree(&a.surface, ca)
-                + if order == 0 {
-                    degree(&b.surface, cb)
-                } else {
-                    0
-                }
-                + 1;
+            let nodes = if order == 0 {
+                degree(&a.surface, ca) + degree(&b.surface, cb)
+            } else {
+                degree(&a.surface, ca).max(degree(&b.surface, cb))
+            } + 1;
             let bounds: Vec<_> = std::iter::once(0.0)
                 .chain(breaks.iter().copied())
                 .chain(std::iter::once(1.0))
@@ -1774,14 +1825,15 @@ impl CurvedTrimNetwork {
                     for du in 0..=order {
                         for dv in 0..=order - du {
                             let mut terms = Vec::new();
-                            for (s, offset, sign) in [
-                                (&sa, offsets[j.a], 1.0),
-                                (&sb, offsets[j.b], -trim_jet_scale(scale, du, dv)),
+                            let (mu, mv) = map.orders(du, dv);
+                            for (s, offset, sign, u, v) in [
+                                (&sa, offsets[j.a], 1.0, du, dv),
+                                (&sb, offsets[j.b], -map.factor(du, dv), mu, mv),
                             ] {
                                 terms.extend(
                                     s.iter()
-                                        .filter(|p| p.jet[du][dv] != 0.0)
-                                        .map(|p| (offset + p.index, sign * p.jet[du][dv])),
+                                        .filter(|p| p.jet[u][v] != 0.0)
+                                        .map(|p| (offset + p.index, sign * p.jet[u][v])),
                                 );
                             }
                             if terms.is_empty() {
@@ -1903,10 +1955,10 @@ impl CurvedTrimNetwork {
             let b = &faces[j.b];
             let ca = trim_arc(a, j.seam.a)?;
             let cb = trim_arc(b, j.seam.b)?;
-            let scale = if self.order == 0 {
-                [1.0, 1.0]
+            let map = if self.order == 0 {
+                ArcMap { swap: false, scale: [1.0, 1.0] }
             } else {
-                matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam.reverse)
+                matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam)
                     .ok_or(NetworkError::Unsupported)?
             };
             let bounds: Vec<_> = std::iter::once(0.0)
@@ -1930,9 +1982,10 @@ impl CurvedTrimNetwork {
                 if self.order > 0 {
                     for (du, row) in p.iter().enumerate().take(self.order + 1) {
                         for (dv, v) in row.iter().enumerate().take(self.order - du + 1) {
+                            let (mu, mv) = map.orders(du, dv);
                             if crate::distance(
                                 *v,
-                                q[du][dv].map(|x| x * trim_jet_scale(scale, du, dv)),
+                                q[mu][mv].map(|x| x * map.factor(du, dv)),
                             ) > TRIM_RESIDUAL
                             {
                                 return Err(NetworkError::Validation);
@@ -2082,22 +2135,43 @@ pub fn compare_curved_trim_segments(
     seam: TrimSeam,
     subdivisions: usize,
 ) -> Result<TrimSeamReport, NetworkError> {
-    if !(1..=256).contains(&subdivisions) {
+    compare_curved_trim_segments_partitioned(a, b, seam, &[], subdivisions)
+}
+
+/// Independent G0-G3 diagnostics on explicitly partitioned rational arcs.
+/// Each subarc must be admitted to a native knot cell, with C3 at touched knots.
+pub fn compare_curved_trim_segments_partitioned(
+    a: &CurvedTrimmedRegion,
+    b: &CurvedTrimmedRegion,
+    seam: TrimSeam,
+    breaks: &[f64],
+    subdivisions: usize,
+) -> Result<TrimSeamReport, NetworkError> {
+    if !(1..=256).contains(&subdivisions)
+        || breaks.len() > 32
+        || breaks.iter().any(|x| !x.is_finite() || *x <= 0.0 || *x >= 1.0)
+        || breaks.windows(2).any(|w| w[1] - w[0] <= 1e-12)
+    {
         return Err(NetworkError::InvalidInput);
     }
     let ca = trim_arc(a, seam.a)?;
     let cb = trim_arc(b, seam.b)?;
-    require_arc_cell(&a.surface, ca, 3)?;
-    require_arc_cell(&b.surface, cb, 3)?;
+    validate_partition(&a.surface, ca, 3, breaks, false)?;
+    validate_partition(&b.surface, cb, 3, breaks, seam.reverse)?;
+    let bounds: Vec<_> = std::iter::once(0.0)
+        .chain(breaks.iter().copied())
+        .chain(std::iter::once(1.0))
+        .collect();
     let mut out = TrimSeamReport {
         max_position_gap_mm: 0.0,
         max_normal_angle_deg: 0.0,
         max_shape_operator_gap: 0.0,
         max_curvature_gradient_gap: 0.0,
-        samples: subdivisions + 1,
+        samples: (subdivisions + 1) * (breaks.len() + 1),
     };
-    for i in 0..=subdivisions {
-        let t = i as f64 / subdivisions as f64;
+    for t in bounds.windows(2).flat_map(|w| {
+        (0..=subdivisions).map(move |i| w[0] + (w[1] - w[0]) * i as f64 / subdivisions as f64)
+    }) {
         let x = arc_uv(ca, t)?;
         let y = arc_uv(cb, if seam.reverse { 1.0 - t } else { t })?;
         let p = a.surface.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
