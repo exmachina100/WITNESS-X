@@ -254,7 +254,6 @@ fn curved_join_rejects_invalid_correspondence_and_outside_handles() {
     assert!(CurvedTrimNetwork::new(faces, joins, 0).is_err());
 }
 
-
 #[test]
 fn curved_document_transactions_reject_foreign_and_stale_proposals() {
     use witness_x::network::{Edit, NetworkError};
@@ -266,11 +265,18 @@ fn curved_document_transactions_reject_foreign_and_stale_proposals() {
     let uv = faces[0].domain().holes()[0].curves()[0].jet(0.5).unwrap()[0];
     let mut target = faces[0].jet(uv[0], uv[1]).unwrap()[0][0];
     target[2] += 2.0;
-    let edits = [Edit::Point { patch: 0, uv, target }];
+    let edits = [Edit::Point {
+        patch: 0,
+        uv,
+        target,
+    }];
     let p = doc.preview(&edits).unwrap();
     let stale = doc.preview(&edits).unwrap();
     assert_eq!(doc.network().faces(), faces);
-    assert_eq!(doc.commit(other.preview(&edits).unwrap()), Err(NetworkError::StaleProposal));
+    assert_eq!(
+        doc.commit(other.preview(&edits).unwrap()),
+        Err(NetworkError::StaleProposal)
+    );
     let expected = p.candidate().faces.clone();
     doc.commit(p).unwrap();
     assert_eq!(doc.revision(), 1);
@@ -287,133 +293,200 @@ fn curved_document_transactions_reject_foreign_and_stale_proposals() {
 fn bezier_point_only_agrees_with_rational_jet() {
     let c = arc(0);
     for i in 0..=100 {
-        let t=2.0+3.0*i as f64/100.0;
-        let p=c.bezier_point(t).unwrap();
-        let q=c.jet(t).unwrap()[0];
-        assert!(p.iter().zip(q).all(|(a,b)|(a-b).abs()<1e-12));
+        let t = 2.0 + 3.0 * i as f64 / 100.0;
+        let p = c.bezier_point(t).unwrap();
+        let q = c.jet(t).unwrap()[0];
+        assert!(p.iter().zip(q).all(|(a, b)| (a - b).abs() < 1e-12));
     }
-    let axis=Axis::new(1,vec![0.0,0.0,1e-200,1e-200]).unwrap();
-    let c=UvCurve::new(axis,vec![[0.0,0.0],[1.0,1.0]],vec![1.0;2]).unwrap();
-    assert_eq!(c.bezier_point(5e-201).unwrap(),[0.5,0.5]);
+    let axis = Axis::new(1, vec![0.0, 0.0, 1e-200, 1e-200]).unwrap();
+    let c = UvCurve::new(axis, vec![[0.0, 0.0], [1.0, 1.0]], vec![1.0; 2]).unwrap();
+    assert_eq!(c.bezier_point(5e-201).unwrap(), [0.5, 0.5]);
     assert!(c.bezier_point(f64::NAN).is_err());
 }
 
 #[test]
 fn reverse_curve_preserves_geometry_and_flips_odd_jets() {
-    let c=arc(0);
-    let r=c.reversed_bezier().unwrap();
-    assert_eq!(r.axis(),c.axis());
+    let c = arc(0);
+    let r = c.reversed_bezier().unwrap();
+    assert_eq!(r.axis(), c.axis());
     for i in 0..=40 {
-        let t=2.0+3.0*i as f64/40.0;
-        let x=c.jet(t).unwrap();
-        let y=r.jet(7.0-t).unwrap();
-        for (k,(a,b)) in x.iter().zip(y).enumerate() {
-            let sign=if k%2==0 {1.0}else{-1.0};
-            assert!(a.iter().zip(b).all(|(a,b)|(a-sign*b).abs()<1e-10));
+        let t = 2.0 + 3.0 * i as f64 / 40.0;
+        let x = c.jet(t).unwrap();
+        let y = r.jet(7.0 - t).unwrap();
+        for (k, (a, b)) in x.iter().zip(y).enumerate() {
+            let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+            assert!(a.iter().zip(b).all(|(a, b)| (a - sign * b).abs() < 1e-10));
         }
     }
 }
 
 #[test]
 fn elevate_rational_uv_arc_without_refitting() {
-    let c=arc(0);
-    let e=c.elevated_bezier().unwrap();
-    assert_eq!(e.axis().degree(),3);
-    assert_eq!(e.axis().domain(),c.axis().domain());
+    let c = arc(0);
+    let e = c.elevated_bezier().unwrap();
+    assert_eq!(e.axis().degree(), 3);
+    assert_eq!(e.axis().domain(), c.axis().domain());
     for i in 0..=50 {
-        let t=2.0+3.0*i as f64/50.0;
-        let a=c.jet(t).unwrap();
-        let b=e.jet(t).unwrap();
-        assert!(a.iter().flatten().zip(b.iter().flatten()).all(|(x,y)|(x-y).abs()<1e-9));
+        let t = 2.0 + 3.0 * i as f64 / 50.0;
+        let a = c.jet(t).unwrap();
+        let b = e.jet(t).unwrap();
+        assert!(a
+            .iter()
+            .flatten()
+            .zip(b.iter().flatten())
+            .all(|(x, y)| (x - y).abs() < 1e-9));
     }
 }
 
 #[test]
 fn radial_loop_subdivision_preserves_exact_domain() {
-    let d=RadialTrimDomain::new([[0.0,1.0];2],[0.5,0.5],(0..4).map(arc).collect()).unwrap();
-    let e=d.subdivide_arc(0,3.2).unwrap();
-    assert_eq!(e.curves().len(),5);
+    let d = RadialTrimDomain::new([[0.0, 1.0]; 2], [0.5, 0.5], (0..4).map(arc).collect()).unwrap();
+    let e = d.subdivide_arc(0, 3.2).unwrap();
+    assert_eq!(e.curves().len(), 5);
     for i in 0..=20 {
         for j in 0..=20 {
-            let p=[i as f64/20.0,j as f64/20.0];
-            assert_eq!(d.classify(p).unwrap(),e.classify(p).unwrap());
+            let p = [i as f64 / 20.0, j as f64 / 20.0];
+            assert_eq!(d.classify(p).unwrap(), e.classify(p).unwrap());
         }
     }
-    assert!(d.subdivide_arc(4,3.2).is_err());
+    assert!(d.subdivide_arc(4, 3.2).is_err());
 }
 
 #[test]
 fn curved_join_supports_local_multispan_cells_and_rejects_crossings() {
-    use witness_x::network::{Edit,NetworkError};
-    use witness_x::refine::{insert_knot,Direction};
-    use witness_x::trim::{CurvedTrimNetwork,CurvedTrimmedRegion};
-    let (faces,joins)=curved_join_fixture();
-    let refined=|knot:f64| faces.iter().map(|f|{
-        let s=insert_knot(f.surface(),Direction::U,knot).unwrap();
-        CurvedTrimmedRegion::new(s,f.domain().clone()).unwrap()
-    }).collect::<Vec<_>>();
-    let n=CurvedTrimNetwork::new(refined(0.3),joins.clone(),3).unwrap();
-    let uv=faces[0].domain().holes()[0].curves()[0].jet(0.5).unwrap()[0];
-    let mut target=faces[0].jet(uv[0],uv[1]).unwrap()[0][0];target[2]+=1.0;
-    let c=n.propose(&[Edit::Point{patch:0,uv,target}]).unwrap();
-    assert!(c.max_position_gap_mm<1e-8);
-    assert!(matches!(CurvedTrimNetwork::new(refined(0.55),joins,0),Err(NetworkError::Unsupported)));
+    use witness_x::network::{Edit, NetworkError};
+    use witness_x::refine::{insert_knot, Direction};
+    use witness_x::trim::{CurvedTrimNetwork, CurvedTrimmedRegion};
+    let (faces, joins) = curved_join_fixture();
+    let refined = |knot: f64| {
+        faces
+            .iter()
+            .map(|f| {
+                let s = insert_knot(f.surface(), Direction::U, knot).unwrap();
+                CurvedTrimmedRegion::new(s, f.domain().clone()).unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let n = CurvedTrimNetwork::new(refined(0.3), joins.clone(), 3).unwrap();
+    let uv = faces[0].domain().holes()[0].curves()[0].jet(0.5).unwrap()[0];
+    let mut target = faces[0].jet(uv[0], uv[1]).unwrap()[0][0];
+    target[2] += 1.0;
+    let c = n
+        .propose(&[Edit::Point {
+            patch: 0,
+            uv,
+            target,
+        }])
+        .unwrap();
+    assert!(c.max_position_gap_mm < 1e-8);
+    assert!(matches!(
+        CurvedTrimNetwork::new(refined(0.55), joins, 0),
+        Err(NetworkError::Unsupported)
+    ));
 }
 
 #[test]
 fn matched_curved_jets_accept_affine_native_domain_scaling() {
-    use witness_x::differential::{compare,NormalAlignment};
+    use witness_x::differential::{compare, NormalAlignment};
     use witness_x::network::Edit;
-    use witness_x::trim::{CurvedTrimNetwork,CurvedTrimmedRegion,RadialTrimRegion};
-    let (mut faces,joins)=curved_join_fixture();
-    let f=&faces[1];
-    let s=f.surface();
-    let u=Axis::new(2,vec![0.0,0.0,0.0,2.0,2.0,2.0]).unwrap();
-    let v=Axis::new(2,vec![0.0,0.0,0.0,0.5,0.5,0.5]).unwrap();
-    let s=Surface::new(u,v,s.poles().to_vec(),s.weights().to_vec()).unwrap();
-    let arcs=f.domain().outer().curves().iter().map(|c|{
-        UvCurve::new(c.axis().clone(),c.poles().iter().map(|p|[2.0*p[0],0.5*p[1]]).collect(),c.weights().to_vec()).unwrap()
-    }).collect();
-    let d=RadialTrimDomain::new([[0.0,2.0],[0.0,0.5]],[1.0,0.25],arcs).unwrap();
-    faces[1]=CurvedTrimmedRegion::new(s,RadialTrimRegion::new(d,vec![]).unwrap()).unwrap();
-    let n=CurvedTrimNetwork::new(faces.clone(),joins,3).unwrap();
-    let uv=faces[0].domain().holes()[0].curves()[0].jet(0.5).unwrap()[0];
-    let mut target=faces[0].jet(uv[0],uv[1]).unwrap()[0][0];target[2]+=2.0;
-    let c=n.propose(&[Edit::Point{patch:0,uv,target}]).unwrap();
+    use witness_x::trim::{CurvedTrimNetwork, CurvedTrimmedRegion, RadialTrimRegion};
+    let (mut faces, joins) = curved_join_fixture();
+    let f = &faces[1];
+    let s = f.surface();
+    let u = Axis::new(2, vec![0.0, 0.0, 0.0, 2.0, 2.0, 2.0]).unwrap();
+    let v = Axis::new(2, vec![0.0, 0.0, 0.0, 0.5, 0.5, 0.5]).unwrap();
+    let s = Surface::new(u, v, s.poles().to_vec(), s.weights().to_vec()).unwrap();
+    let arcs = f
+        .domain()
+        .outer()
+        .curves()
+        .iter()
+        .map(|c| {
+            UvCurve::new(
+                c.axis().clone(),
+                c.poles().iter().map(|p| [2.0 * p[0], 0.5 * p[1]]).collect(),
+                c.weights().to_vec(),
+            )
+            .unwrap()
+        })
+        .collect();
+    let d = RadialTrimDomain::new([[0.0, 2.0], [0.0, 0.5]], [1.0, 0.25], arcs).unwrap();
+    faces[1] = CurvedTrimmedRegion::new(s, RadialTrimRegion::new(d, vec![]).unwrap()).unwrap();
+    let n = CurvedTrimNetwork::new(faces.clone(), joins, 3).unwrap();
+    let uv = faces[0].domain().holes()[0].curves()[0].jet(0.5).unwrap()[0];
+    let mut target = faces[0].jet(uv[0], uv[1]).unwrap()[0][0];
+    target[2] += 2.0;
+    let c = n
+        .propose(&[Edit::Point {
+            patch: 0,
+            uv,
+            target,
+        }])
+        .unwrap();
     for i in 0..=50 {
-        let uv=faces[0].domain().holes()[0].curves()[0].jet(i as f64/50.0).unwrap()[0];
-        let a=c.faces[0].jet(uv[0],uv[1]).unwrap();
-        let b=c.faces[1].jet(2.0*uv[0],0.5*uv[1]).unwrap();
-        let r=compare(&a,&b,NormalAlignment::Same).unwrap();
-        assert!(r.position_gap_mm<1e-8 && r.normal_angle_deg<1e-8 && r.shape_operator_gap<1e-8 && r.curvature_gradient_gap<1e-8);
+        let uv = faces[0].domain().holes()[0].curves()[0]
+            .jet(i as f64 / 50.0)
+            .unwrap()[0];
+        let a = c.faces[0].jet(uv[0], uv[1]).unwrap();
+        let b = c.faces[1].jet(2.0 * uv[0], 0.5 * uv[1]).unwrap();
+        let r = compare(&a, &b, NormalAlignment::Same).unwrap();
+        assert!(
+            r.position_gap_mm < 1e-8
+                && r.normal_angle_deg < 1e-8
+                && r.shape_operator_gap < 1e-8
+                && r.curvature_gradient_gap < 1e-8
+        );
     }
 }
 
 #[test]
 fn curved_boundary_diagnostics_detect_curvature_mismatch() {
-    use witness_x::trim::{compare_curved_trim_segments,CurvedTrimmedRegion};
-    let (faces,joins)=curved_join_fixture();
-    let r=compare_curved_trim_segments(&faces[0],&faces[1],joins[0].seam,64).unwrap();
-    assert!(r.max_position_gap_mm<1e-8 && r.max_normal_angle_deg<1e-8);
-    let s=faces[1].surface();
-    let mut poles=s.poles().to_vec();poles[4][2]+=5.0;
-    let s=Surface::new(s.axes().0.clone(),s.axes().1.clone(),poles,s.weights().to_vec()).unwrap();
-    let bad=CurvedTrimmedRegion::new(s,faces[1].domain().clone()).unwrap();
-    let r=compare_curved_trim_segments(&faces[0],&bad,joins[0].seam,64).unwrap();
-    assert!(r.max_position_gap_mm>0.1 && r.max_shape_operator_gap>0.0);
-    assert!(compare_curved_trim_segments(&faces[0],&bad,joins[0].seam,0).is_err());
+    use witness_x::trim::{compare_curved_trim_segments, CurvedTrimmedRegion};
+    let (faces, joins) = curved_join_fixture();
+    let r = compare_curved_trim_segments(&faces[0], &faces[1], joins[0].seam, 64).unwrap();
+    assert!(r.max_position_gap_mm < 1e-8 && r.max_normal_angle_deg < 1e-8);
+    let s = faces[1].surface();
+    let mut poles = s.poles().to_vec();
+    poles[4][2] += 5.0;
+    let s = Surface::new(
+        s.axes().0.clone(),
+        s.axes().1.clone(),
+        poles,
+        s.weights().to_vec(),
+    )
+    .unwrap();
+    let bad = CurvedTrimmedRegion::new(s, faces[1].domain().clone()).unwrap();
+    let r = compare_curved_trim_segments(&faces[0], &bad, joins[0].seam, 64).unwrap();
+    assert!(r.max_position_gap_mm > 0.1 && r.max_shape_operator_gap > 0.0);
+    assert!(compare_curved_trim_segments(&faces[0], &bad, joins[0].seam, 0).is_err());
 }
 
 #[test]
 fn refined_hole_separation_admits_diagonal_disjoint_control_hulls() {
     use witness_x::trim::RadialTrimRegion;
-    let outer=small_circle([0.5,0.5],0.46);
-    let a=small_circle([0.43,0.43],0.07);
-    let b=small_circle([0.54,0.54],0.07);
-    let region=RadialTrimRegion::new_refined(outer.clone(),vec![a.clone(),b.clone()]).unwrap();
-    assert_eq!(region.classify([0.43,0.43]).unwrap(),TrimLocation::Outside);
-    assert_eq!(region.classify([0.54,0.54]).unwrap(),TrimLocation::Outside);
-    assert_eq!(region.classify([0.485,0.485]).unwrap(),TrimLocation::Inside);
-    assert!(RadialTrimRegion::new_refined(outer.clone(),vec![a.clone(),a]).is_err());
-    assert!(RadialTrimRegion::new_refined(outer,vec![small_circle([0.5,0.5],0.1),small_circle([0.5,0.5],0.04)]).is_err());
+    let outer = small_circle([0.5, 0.5], 0.46);
+    let a = small_circle([0.43, 0.43], 0.07);
+    let b = small_circle([0.54, 0.54], 0.07);
+    let region = RadialTrimRegion::new_refined(outer.clone(), vec![a.clone(), b.clone()]).unwrap();
+    assert_eq!(
+        region.classify([0.43, 0.43]).unwrap(),
+        TrimLocation::Outside
+    );
+    assert_eq!(
+        region.classify([0.54, 0.54]).unwrap(),
+        TrimLocation::Outside
+    );
+    assert_eq!(
+        region.classify([0.485, 0.485]).unwrap(),
+        TrimLocation::Inside
+    );
+    assert!(RadialTrimRegion::new_refined(outer.clone(), vec![a.clone(), a]).is_err());
+    assert!(RadialTrimRegion::new_refined(
+        outer,
+        vec![
+            small_circle([0.5, 0.5], 0.1),
+            small_circle([0.5, 0.5], 0.04)
+        ]
+    )
+    .is_err());
 }
