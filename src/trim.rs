@@ -738,8 +738,37 @@ fn position_terms(
         .collect())
 }
 
+// Native knot crossings of a straight UV segment, expressed in the
+// canonical paired parameter. For positional joins only C0 is required.
+fn trim_breaks(surface: &Surface, [a,b]: [Uv;2], reverse: bool, out: &mut Vec<f64>) {
+    let (u,v)=surface.axes();
+    for (k,axis) in [u,v].into_iter().enumerate() {
+        if a[k]==b[k] {continue;}
+        for &knot in axis.knots() {
+            let t=(knot-a[k])/(b[k]-a[k]);
+            if t>0.0 && t<1.0 {
+                out.push(if reverse {1.0-t} else {t});
+            }
+        }
+    }
+}
+
+fn paired_breaks(a:&Surface,ap:[Uv;2],b:&Surface,bp:[Uv;2],reverse:bool)->Vec<f64>{
+    let mut out=vec![0.0,1.0];
+    trim_breaks(a,ap,false,&mut out);
+    trim_breaks(b,bp,reverse,&mut out);
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|x,y|*x==*y);
+    out
+}
+
+fn trim_node(span:&[f64],i:usize,n:usize)->f64{
+    let q=0.5*(1.0-((2*i+1) as f64*std::f64::consts::PI/(2*n) as f64).cos());
+    span[0]+q*(span[1]-span[0])
+}
+
 impl TrimNetwork {
-    /// Bounded, fixed-weight, single-span rational support surfaces with
+    /// Bounded, fixed-weight, multi-span rational support surfaces with
     /// explicit straight trim correspondence. No topology change is allowed.
     pub fn new(faces: Vec<TrimmedSurface>, joins: Vec<TrimJoin>) -> Result<Self, NetworkError> {
         if faces.is_empty() || faces.len() > 16 || joins.len() > 32 {
@@ -750,7 +779,7 @@ impl TrimNetwork {
             let (u, v) = face.surface.axes();
             if [u, v]
                 .iter()
-                .any(|a| a.degree() > 3 || a.pole_count() != a.degree() + 1)
+                .any(|a| a.degree() > 3)
             {
                 return Err(NetworkError::Unsupported);
             }
@@ -782,19 +811,17 @@ impl TrimNetwork {
             // Cross multiplication of the two positive denominators makes
             // each rational position mismatch a polynomial of degree <= da+db.
             let nodes = degree(a) + degree(b) + 1;
-            for i in 0..nodes {
-                let t = 0.5
-                    * (1.0
-                        - ((2 * i + 1) as f64 * std::f64::consts::PI / (2 * nodes) as f64).cos());
-                let x = segment_jet(ap, t).map_err(NetworkError::Geometry)?[0];
-                let y = segment_jet(bp, if join.seam.reverse { 1.0 - t } else { t })
-                    .map_err(NetworkError::Geometry)?[0];
-                let mut terms = position_terms(&a.surface, x, offsets[join.a], 1.0)?;
-                terms.extend(position_terms(&b.surface, y, offsets[join.b], -1.0)?);
-                rows.push(Constraint {
-                    terms,
-                    target: [0.0; 3],
-                });
+            let breaks=paired_breaks(&a.surface,ap,&b.surface,bp,join.seam.reverse);
+            for span in breaks.windows(2) {
+                for i in 0..nodes {
+                    if rows.len()>=1024 {return Err(NetworkError::InvalidInput);}
+                    let t=trim_node(span,i,nodes);
+                    let x=segment_jet(ap,t).map_err(NetworkError::Geometry)?[0];
+                    let y=segment_jet(bp,if join.seam.reverse {1.0-t}else{t}).map_err(NetworkError::Geometry)?[0];
+                    let mut terms=position_terms(&a.surface,x,offsets[join.a],1.0)?;
+                    terms.extend(position_terms(&b.surface,y,offsets[join.b],-1.0)?);
+                    rows.push(Constraint{terms,target:[0.0;3]});
+                }
             }
         }
         // Keep every collocation equation but prioritize independent rows.
@@ -888,12 +915,23 @@ impl TrimNetwork {
         }
         let mut max_position_gap_mm = 0.0_f64;
         for join in &self.joins {
-            let report = compare_trim_segments(&faces[join.a], &faces[join.b], join.seam, 64)
-                .map_err(NetworkError::Geometry)?;
-            if report.max_position_gap_mm > TRIM_RESIDUAL {
-                return Err(NetworkError::Validation);
+            let a=&faces[join.a];
+            let b=&faces[join.b];
+            let ap=a.segment(join.seam.a).map_err(NetworkError::Geometry)?;
+            let bp=b.segment(join.seam.b).map_err(NetworkError::Geometry)?;
+            let breaks=paired_breaks(&a.surface,ap,&b.surface,bp,join.seam.reverse);
+            let mut samples:Vec<_>=(0..=64).map(|i|i as f64/64.0).collect();
+            samples.extend(breaks.iter().copied());
+            samples.extend(breaks.windows(2).flat_map(|w|(1..=8).map(move |k|w[0]+(w[1]-w[0])*k as f64/9.0)));
+            for t in samples {
+                let x=segment_jet(ap,t).map_err(NetworkError::Geometry)?[0];
+                let y=segment_jet(bp,if join.seam.reverse {1.0-t}else{t}).map_err(NetworkError::Geometry)?[0];
+                let p=a.jet(x[0],x[1]).map_err(NetworkError::Geometry)?[0][0];
+                let q=b.jet(y[0],y[1]).map_err(NetworkError::Geometry)?[0][0];
+                let gap=crate::distance(p,q);
+                if !gap.is_finite() || gap>TRIM_RESIDUAL {return Err(NetworkError::Validation);}
+                max_position_gap_mm=max_position_gap_mm.max(gap);
             }
-            max_position_gap_mm = max_position_gap_mm.max(report.max_position_gap_mm);
         }
         let mut max_edit_residual = 0.0_f64;
         for &edit in edits {
