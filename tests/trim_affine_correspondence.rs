@@ -73,20 +73,27 @@ fn seam(map: usize) -> TrimSeam {
 fn verify(map: usize, elevated: bool) {
     let a = face(0, false);
     let b = face(map, elevated);
-    let join = TrimJoin { a: 0, b: 1, seam: seam(map) };
+    let join = TrimJoin {
+        a: 0,
+        b: 1,
+        seam: seam(map),
+    };
     let network = CurvedTrimNetwork::new(vec![a, b], vec![join], 3).unwrap();
-    let candidate = network.propose(&[Edit::Point {
-        patch: 0,
-        uv: [0.5, 0.25],
-        target: [5.0, 2.5, 1.0],
-    }]).unwrap();
+    let candidate = network
+        .propose(&[Edit::Point {
+            patch: 0,
+            uv: [0.5, 0.25],
+            target: [5.0, 2.5, 1.0],
+        }])
+        .unwrap();
     let report = compare_curved_trim_segments_partitioned(
         &candidate.faces[0],
         &candidate.faces[1],
         seam(map),
         &[0.5],
         8,
-    ).unwrap();
+    )
+    .unwrap();
     assert!(report.max_position_gap_mm <= 1e-8);
     assert!(report.max_normal_angle_deg <= 1e-8);
     assert!(report.max_shape_operator_gap <= 1e-8);
