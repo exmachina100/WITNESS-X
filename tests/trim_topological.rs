@@ -32,7 +32,10 @@ fn admits_holes_outside_the_outer_inscribed_disk() {
     let region = RadialTrimRegion::new_topological(outer, vec![hole]).unwrap();
     assert_eq!(region.classify([0.8, 0.5]).unwrap(), TrimLocation::Outside);
     assert_eq!(region.classify([0.7, 0.5]).unwrap(), TrimLocation::Inside);
-    assert_eq!(region.classify([0.84, 0.5]).unwrap(), TrimLocation::Boundary);
+    assert_eq!(
+        region.classify([0.84, 0.5]).unwrap(),
+        TrimLocation::Boundary
+    );
 }
 
 #[test]
@@ -56,7 +59,12 @@ fn admits_rational_circle_near_elongated_outer_boundary() {
     let center = [0.8, 0.5];
     let radius = 0.04;
     let [x, y] = center;
-    let p = [[x + radius, y], [x, y + radius], [x - radius, y], [x, y - radius]];
+    let p = [
+        [x + radius, y],
+        [x, y + radius],
+        [x - radius, y],
+        [x, y - radius],
+    ];
     let q = [
         [x + radius, y + radius],
         [x - radius, y + radius],
