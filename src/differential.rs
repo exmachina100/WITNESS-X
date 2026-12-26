@@ -534,3 +534,62 @@ pub fn certify_rational_bezier_normal(
         pairs,
     })
 }
+
+
+/// Sufficient projected-normal bound on every positive native knot cell.
+/// Raise interior multiplicities to degree using exact homogeneous knot
+/// insertion, then extract the Bezier cells without changing their domains.
+/// At non-C1 knots this bounds both one-sided jets, not differentiability.
+pub fn certify_rational_surface_normal(surface:&crate::nurbs::Surface,direction:Point)->Result<NormalCertificate,Error>{
+    use crate::nurbs::{Axis,Surface};
+    use crate::refine::{insert_knot,Direction};
+    let (u,v)=surface.axes();
+    let p=u.degree();
+    let q=v.degree();
+    if p>6 || q>6{return Err(Error::InvalidInput);}
+    let spans=|a:&Axis|a.knots().windows(2).filter(|w|w[1]>w[0]).map(|w|[w[0],w[1]]).collect::<Vec<_>>();
+    let us=spans(u);
+    let vs=spans(v);
+    let cells=us.len().checked_mul(vs.len()).ok_or(Error::InvalidInput)?;
+    // Derivative net pair count: 2p*(2q+1) by (2p+1)*2q per cell.
+    let pairs_per_cell=2*p*(2*q+1)*(2*p+1)*2*q;
+    let total_pairs=cells.checked_mul(pairs_per_cell).ok_or(Error::InvalidInput)?;
+    if total_pairs>262_144 || us.len()*p>=256 || vs.len()*q>=256{return Err(Error::InvalidInput);}
+    let mut refined=surface.clone();
+    for (axis,dir,spans) in [(u,Direction::U,&us),(v,Direction::V,&vs)]{
+        for span in spans.iter().skip(1){
+            let t=span[0];
+            let m=axis.knots().iter().filter(|&&x|x==t).count();
+            for _ in m..axis.degree(){refined=insert_knot(&refined,dir,t)?;}
+        }
+    }
+    let nu=refined.axes().0.pole_count();
+    let nv=refined.axes().1.pole_count();
+    if nu!=us.len()*p+1 || nv!=vs.len()*q+1{return Err(Error::ConstraintViolation);}
+    let mut lower=f64::INFINITY;
+    let mut pairs=0;
+    let bezier_axis=|d:usize,[lo,hi]:[f64;2]|{
+        let mut k=vec![lo;d+1];
+        k.extend(vec![hi;d+1]);
+        Axis::new(d,k)
+    };
+    for (j,&vr) in vs.iter().enumerate(){
+        for (i,&ur) in us.iter().enumerate(){
+            let mut poles=Vec::with_capacity((p+1)*(q+1));
+            let mut weights=Vec::with_capacity(poles.capacity());
+            for b in 0..=q{
+                for a in 0..=p{
+                    let index=(j*q+b)*nu+i*p+a;
+                    poles.push(refined.poles()[index]);
+                    weights.push(refined.weights()[index]);
+                }
+            }
+            let cell=Surface::new(bezier_axis(p,ur)?,bezier_axis(q,vr)?,poles,weights)?;
+            let certificate=certify_rational_bezier_normal(&cell,direction)?;
+            lower=lower.min(certificate.lower_bound);
+            pairs+=certificate.pairs;
+        }
+    }
+    if !lower.is_finite() || lower<=0.0 || pairs!=total_pairs{return Err(Error::ConstraintViolation);}
+    Ok(NormalCertificate{lower_bound:lower,pairs})
+}
