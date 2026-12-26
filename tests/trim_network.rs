@@ -1,0 +1,80 @@
+use witness_x::differential::NormalAlignment;
+use witness_x::network::{Edit,NetworkError};
+use witness_x::nurbs::{Axis,Surface};
+use witness_x::trim::{TrimDomain,TrimmedSurface,TrimSegment,TrimSeam,TrimJoin,TrimNetwork,TrimDocument};
+
+fn fixture()->TrimNetwork {
+    let a=Axis::new(3,vec![0.0,0.0,0.0,0.0,1.0,1.0,1.0,1.0]).unwrap();
+    let mut poles=Vec::new();
+    let mut weights=Vec::new();
+    for j in 0..4 {
+        for i in 0..4 {
+            poles.push([100.0*i as f64/3.0,100.0*j as f64/3.0,0.0]);
+            weights.push(0.8+0.02*(i+j) as f64);
+        }
+    }
+    let s=Surface::new(a.clone(),a,poles,weights).unwrap();
+    let faces=[(0.1,0.5),(0.5,0.9)].into_iter().map(|(lo,hi)|{
+        let domain=TrimDomain::new([[0.0,1.0];2],vec![[0.2,lo],[0.8,lo],[0.8,hi],[0.2,hi]],vec![]).unwrap();
+        TrimmedSurface::new(s.clone(),domain).unwrap()
+    }).collect();
+    let seam=TrimSeam{a:TrimSegment{loop_index:0,segment_index:2},b:TrimSegment{loop_index:0,segment_index:0},reverse:true,alignment:NormalAlignment::Same};
+    TrimNetwork::new(faces,vec![TrimJoin{a:0,b:1,seam}]).unwrap()
+}
+
+fn edits(n:&TrimNetwork)->Vec<Edit> {
+    let mut target=n.faces()[0].jet(0.5,0.5).unwrap()[0][0];
+    target[2]+=5.0;
+    vec![Edit::Pole{patch:0,u:0,v:0,target:n.faces()[0].surface().poles()[0]},Edit::Pole{patch:1,u:3,v:3,target:n.faces()[1].surface().poles()[15]},Edit::Point{patch:0,uv:[0.5,0.5],target}]
+}
+
+#[test]
+fn fixed_weight_rational_trim_join_transfers_handle_and_retains_domains() {
+    let n=fixture();
+    let c=n.propose(&edits(&n)).unwrap();
+    assert!(c.max_position_gap_mm<=1e-8 && c.max_edit_residual<=1e-8);
+    assert!((c.faces[1].jet(0.5,0.5).unwrap()[0][0][2]-5.0).abs()<1e-8);
+    for (a,b) in n.faces().iter().zip(&c.faces) {
+        assert_eq!(a.domain(),b.domain());
+        assert_eq!(a.surface().axes(),b.surface().axes());
+        assert_eq!(a.surface().weights(),b.surface().weights());
+    }
+    assert_eq!(n.faces()[0].jet(0.5,0.5).unwrap()[0][0][2],0.0);
+    for k in 0..=100 {
+        let u=0.2+0.6*k as f64/100.0;
+        let a=c.faces[0].jet(u,0.5).unwrap()[0][0];
+        let b=c.faces[1].jet(u,0.5).unwrap()[0][0];
+        assert!(a.iter().zip(b).all(|(x,y)|(x-y).abs()<1e-8));
+    }
+}
+
+#[test]
+fn outside_trim_handle_and_conflicting_edits_are_rejected() {
+    let n=fixture();
+    assert!(matches!(n.propose(&[Edit::Point{patch:0,uv:[0.5,0.7],target:[50.0,70.0,1.0]}]),Err(NetworkError::InvalidInput)));
+    let mut edits=edits(&n);
+    edits.push(Edit::Point{patch:0,uv:[0.5,0.5],target:[50.0,50.0,8.0]});
+    assert!(n.propose(&edits).is_err());
+}
+
+#[test]
+fn trimmed_document_is_revision_safe_and_undo_preserves_domains() {
+    let n=fixture();
+    let original=n.faces().to_vec();
+    let edits=edits(&n);
+    let mut d=TrimDocument::new(n.clone()).unwrap();
+    let p=d.preview(&edits).unwrap();
+    let expected=p.candidate().faces.clone();
+    let stale=d.preview(&edits).unwrap();
+    let foreign=TrimDocument::new(n).unwrap().preview(&edits).unwrap();
+    assert_eq!(d.network().faces(),original);
+    assert_eq!(d.commit(foreign),Err(NetworkError::StaleProposal));
+    d.commit(p).unwrap();
+    assert_eq!(d.revision(),1);
+    assert_eq!(d.network().faces(),expected);
+    assert_eq!(d.commit(stale),Err(NetworkError::StaleProposal));
+    d.undo().unwrap();
+    assert_eq!(d.revision(),2);
+    assert_eq!(d.network().faces(),original);
+    assert_eq!(d.undo(),Err(NetworkError::NoUndo));
+}
