@@ -1111,3 +1111,106 @@ impl TrimDocument {
         Ok(())
     }
 }
+
+
+/// A conservatively admitted curved region. All loops are individually
+/// radial and CCW; the hole role explicitly subtracts their interiors.
+/// Containment uses an inscribed disk of the outer loop and disjoint
+/// bounding boxes of the holes' control hulls, not sampled intersections.
+#[derive(Clone,Debug,PartialEq)]
+pub struct RadialTrimRegion {
+    outer:RadialTrimDomain,
+    holes:Vec<RadialTrimDomain>,
+}
+
+impl RadialTrimRegion {
+    pub fn new(outer:RadialTrimDomain,holes:Vec<RadialTrimDomain>)->Result<Self,Error>{
+        if holes.len()>16 || holes.iter().any(|h|h.bounds!=outer.bounds) {
+            return Err(Error::InvalidInput);
+        }
+        let scale=|p:Uv|std::array::from_fn(|k|(p[k]-outer.center[k])/(outer.bounds[k][1]-outer.bounds[k][0]));
+        let mut inner_radius=f64::INFINITY;
+        for c in &outer.curves {
+            let a:Uv=scale(c.poles[0]);
+            let b:Uv=scale(*c.poles.last().ok_or(Error::InvalidInput)?);
+            let a=a.map(|x|x/length(a));
+            let b=b.map(|x|x/length(b));
+            let m=[a[0]+b[0],a[1]+b[1]];
+            let unit=m.map(|x|x/length(m));
+            for &p in &c.poles {
+                inner_radius=inner_radius.min(dot(unit,scale(p)));
+            }
+        }
+        if !inner_radius.is_finite() || inner_radius<=EPS{
+            return Err(Error::InvalidInput);
+        }
+        let mut boxes:Vec<[[f64;2];2]>=Vec::new();
+        for h in &holes {
+            let mut bbox=[[f64::INFINITY,f64::NEG_INFINITY];2];
+            for p in h.curves.iter().flat_map(|c|c.poles.iter().copied()){
+                let q:Uv=scale(p);
+                if length(q)>=inner_radius-EPS{
+                    return Err(Error::InvalidInput);
+                }
+                for (axis,value) in bbox.iter_mut().zip(q){
+                    axis[0]=axis[0].min(value);
+                    axis[1]=axis[1].max(value);
+                }
+            }
+            for previous in &boxes {
+                if !bbox.iter().zip(previous).any(|(a,b)|a[1]+EPS<b[0] || b[1]+EPS<a[0]){
+                    return Err(Error::InvalidInput);
+                }
+            }
+            boxes.push(bbox);
+        }
+        Ok(Self{outer,holes})
+    }
+
+    pub fn outer(&self)->&RadialTrimDomain{&self.outer}
+    pub fn holes(&self)->&[RadialTrimDomain]{&self.holes}
+
+    pub fn classify(&self,p:Uv)->Result<TrimLocation,Error>{
+        let location=self.outer.classify(p)?;
+        if location!=TrimLocation::Inside {
+            return Ok(location);
+        }
+        for hole in &self.holes {
+            match hole.classify(p)?{
+                TrimLocation::Inside=>return Ok(TrimLocation::Outside),
+                TrimLocation::Boundary=>return Ok(TrimLocation::Boundary),
+                TrimLocation::Outside=>{}
+            }
+        }
+        Ok(TrimLocation::Inside)
+    }
+}
+
+#[derive(Clone,Debug,PartialEq)]
+pub struct CurvedTrimmedRegion{
+    surface:Surface,
+    domain:RadialTrimRegion,
+}
+
+impl CurvedTrimmedRegion{
+    pub fn new(surface:Surface,domain:RadialTrimRegion)->Result<Self,Error>{
+        if domain.outer.bounds()!=[surface.axes().0.domain(),surface.axes().1.domain()]{
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self{surface,domain})
+    }
+    pub fn surface(&self)->&Surface{&self.surface}
+    pub fn domain(&self)->&RadialTrimRegion{&self.domain}
+    pub fn jet(&self,u:f64,v:f64)->Result<Jet,Error>{
+        if self.domain.classify([u,v])?==TrimLocation::Outside{
+            return Err(Error::ConstraintViolation);
+        }
+        self.surface.jet(u,v)
+    }
+    pub fn boundary_jet(&self,loop_index:usize,arc:usize,t:f64)->Result<[Point;4],Error>{
+        let loop_domain=if loop_index==0{&self.domain.outer}else{
+            self.domain.holes.get(loop_index-1).ok_or(Error::InvalidInput)?
+        };
+        loop_domain.curves.get(arc).ok_or(Error::InvalidInput)?.lifted_jet(&self.surface,t)
+    }
+}
