@@ -338,3 +338,62 @@ pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error
     }
     Ok(map)
 }
+
+
+/// Sufficient projected-normal lower bound on a polynomial tensor-product
+/// surface. All derivative-control-vector pairs are checked, including
+/// pairs from different knot spans. This conservative floating-point test
+/// does not certify injectivity, rational surfaces or arbitrary regularity.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct NormalCertificate{
+    pub lower_bound:f64,
+    pub pairs:usize,
+}
+
+pub fn certify_projected_normal(surface:&crate::nurbs::Surface,direction:Point)->Result<NormalCertificate,Error>{
+    if surface.weights().iter().any(|w|*w!=1.0){
+        return Err(Error::InvalidInput);
+    }
+    let scale=norm(direction);
+    if !scale.is_finite() || scale<=0.0{
+        return Err(Error::InvalidInput);
+    }
+    let axis=direction.map(|x|x/scale);
+    let (u,v)=surface.axes();
+    let nu=u.pole_count();
+    let nv=v.pole_count();
+    let count_u=(nu-1)*nv;
+    let count_v=nu*(nv-1);
+    let pairs=count_u.checked_mul(count_v).ok_or(Error::InvalidInput)?;
+    if pairs>65_536{return Err(Error::InvalidInput);}
+    let mut du=Vec::with_capacity(count_u);
+    let mut dv=Vec::with_capacity(count_v);
+    let poles=surface.poles();
+    for j in 0..nv{
+        for i in 0..nu-1{
+            let extent=u.knots()[i+u.degree()+1]-u.knots()[i+1];
+            if extent<=0.0 || !extent.is_finite(){return Err(Error::Singular);}
+            du.push(std::array::from_fn(|k|u.degree() as f64*(poles[j*nu+i+1][k]-poles[j*nu+i][k])/extent));
+        }
+    }
+    for j in 0..nv-1{
+        for i in 0..nu{
+            let extent=v.knots()[j+v.degree()+1]-v.knots()[j+1];
+            if extent<=0.0 || !extent.is_finite(){return Err(Error::Singular);}
+            dv.push(std::array::from_fn(|k|v.degree() as f64*(poles[(j+1)*nu+i][k]-poles[j*nu+i][k])/extent));
+        }
+    }
+    let mut lower=f64::INFINITY;
+    for &a in &du{
+        for &b in &dv{
+            let projected=dot(cross(a,b),axis);
+            let margin=1e-12*norm(a)*norm(b);
+            let bound=projected-margin;
+            if !bound.is_finite() || bound<=0.0{
+                return Err(Error::ConstraintViolation);
+            }
+            lower=lower.min(bound);
+        }
+    }
+    Ok(NormalCertificate{lower_bound:lower,pairs})
+}
