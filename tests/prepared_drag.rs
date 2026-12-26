@@ -81,7 +81,10 @@ fn cache_reuses_coefficients_not_reference_or_targets() {
     let drag = doc.prepare_drag(&edits(3.0)).unwrap();
     assert!(drag.reused_factors());
     let warm = drag.preview(&[[0.0; 3], [5.0, 5.0, 4.0]]).unwrap();
-    assert_eq!(warm.candidate(), doc.preview(&edits(4.0)).unwrap().candidate());
+    assert_eq!(
+        warm.candidate(),
+        doc.preview(&edits(4.0)).unwrap().candidate()
+    );
     drop(drag);
     doc.undo().unwrap();
     assert_eq!(doc.network().surfaces(), original.as_slice());
@@ -102,5 +105,8 @@ fn cache_reuses_coefficients_not_reference_or_targets() {
     drop(drag);
     assert!(!doc.prepare_drag(&edits(0.0)).unwrap().reused_factors());
     assert!(doc.prepare_drag(&edits(0.0)).unwrap().reused_factors());
-    assert!(!document().prepare_drag(&edits(0.0)).unwrap().reused_factors());
+    assert!(!document()
+        .prepare_drag(&edits(0.0))
+        .unwrap()
+        .reused_factors());
 }
