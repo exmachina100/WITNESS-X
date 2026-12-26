@@ -1344,6 +1344,43 @@ impl RadialTrimRegion {
         Self::build(outer, holes, true)
     }
 
+    /// Admit radial holes throughout the interior of a radial outer loop.
+    /// Prove boundary separation by bounded positive-weight hull subdivision,
+    /// then use an interior boundary witness to select the nested component.
+    /// Touching, crossing, unresolved and nested-hole cases fail closed.
+    pub fn new_topological(
+        outer: RadialTrimDomain,
+        holes: Vec<RadialTrimDomain>,
+    ) -> Result<Self, Error> {
+        if holes.len() > 16 || holes.iter().any(|h| h.bounds != outer.bounds) {
+            return Err(Error::InvalidInput);
+        }
+        let mut budget = 65_536usize;
+        for (i, hole) in holes.iter().enumerate() {
+            if outer.classify(hole.curves[0].poles[0])? != TrimLocation::Inside {
+                return Err(Error::InvalidInput);
+            }
+            for a in &outer.curves {
+                for b in &hole.curves {
+                    refined_arc_separation(a, b, outer.bounds, &mut budget)?;
+                }
+            }
+            for previous in &holes[..i] {
+                if previous.classify(hole.curves[0].poles[0])? != TrimLocation::Outside
+                    || hole.classify(previous.curves[0].poles[0])? != TrimLocation::Outside
+                {
+                    return Err(Error::InvalidInput);
+                }
+                for a in &previous.curves {
+                    for b in &hole.curves {
+                        refined_arc_separation(a, b, outer.bounds, &mut budget)?;
+                    }
+                }
+            }
+        }
+        Ok(Self { outer, holes })
+    }
+
     fn build(
         outer: RadialTrimDomain,
         holes: Vec<RadialTrimDomain>,
