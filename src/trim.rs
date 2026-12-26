@@ -802,6 +802,7 @@ pub struct TrimCandidate {
 
 #[derive(Clone, Debug)]
 pub struct TrimNetwork {
+    projected_normals: Option<Vec<Point>>,
     faces: Vec<TrimmedSurface>,
     joins: Vec<TrimJoin>,
     offsets: Vec<usize>,
@@ -1015,7 +1016,25 @@ impl TrimNetwork {
             offsets,
             rows,
             order,
+            projected_normals: None,
         })
+    }
+
+    /// Require a conservative projected-normal bound on every support cell.
+    pub fn with_projected_normals(mut self, directions: Vec<Point>) -> Result<Self, NetworkError> {
+        if directions.len() != self.faces.len() {
+            return Err(NetworkError::InvalidInput);
+        }
+        for (face, &direction) in self.faces.iter().zip(&directions) {
+            crate::differential::certify_rational_surface_normal(&face.surface, direction)
+                .map_err(NetworkError::Geometry)?;
+        }
+        self.projected_normals = Some(directions);
+        Ok(self)
+    }
+
+    pub fn projected_normals(&self) -> Option<&[Point]> {
+        self.projected_normals.as_deref()
     }
 
     pub fn faces(&self) -> &[TrimmedSurface] {
@@ -1097,6 +1116,10 @@ impl TrimNetwork {
                         .map_err(NetworkError::Geometry)?;
                     crate::differential::analyze(&j).map_err(NetworkError::Geometry)?;
                 }
+            }
+            if let Some(directions) = &self.projected_normals {
+                crate::differential::certify_rational_surface_normal(&s, directions[i])
+                    .map_err(NetworkError::Geometry)?;
             }
             faces.push(TrimmedSurface::new(s, f.domain.clone()).map_err(NetworkError::Geometry)?);
         }
@@ -1242,11 +1265,12 @@ impl TrimDocument {
         if candidate != p.candidate {
             return Err(NetworkError::Validation);
         }
-        let next = TrimNetwork::new_matched_jets(
+        let mut next = TrimNetwork::new_matched_jets(
             candidate.faces,
             self.network.joins.clone(),
             self.network.order,
         )?;
+        next.projected_normals = self.network.projected_normals.clone();
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
             self.undo.remove(0);
@@ -1514,6 +1538,7 @@ impl CurvedTrimmedRegion {
 /// Higher orders require matching normalized affine correspondence and denominators.
 #[derive(Clone, Debug)]
 pub struct CurvedTrimNetwork {
+    projected_normals: Option<Vec<Point>>,
     faces: Vec<CurvedTrimmedRegion>,
     joins: Vec<TrimJoin>,
     offsets: Vec<usize>,
@@ -1885,11 +1910,29 @@ impl CurvedTrimNetwork {
             rows,
             order,
             partitions,
+            projected_normals: None,
         })
     }
 
     pub fn partitions(&self) -> &[Vec<f64>] {
         &self.partitions
+    }
+
+    /// Require a conservative projected-normal bound on every support cell.
+    pub fn with_projected_normals(mut self, directions: Vec<Point>) -> Result<Self, NetworkError> {
+        if directions.len() != self.faces.len() {
+            return Err(NetworkError::InvalidInput);
+        }
+        for (face, &direction) in self.faces.iter().zip(&directions) {
+            crate::differential::certify_rational_surface_normal(&face.surface, direction)
+                .map_err(NetworkError::Geometry)?;
+        }
+        self.projected_normals = Some(directions);
+        Ok(self)
+    }
+
+    pub fn projected_normals(&self) -> Option<&[Point]> {
+        self.projected_normals.as_deref()
     }
 
     pub fn faces(&self) -> &[CurvedTrimmedRegion] {
@@ -1970,6 +2013,10 @@ impl CurvedTrimNetwork {
                     )
                     .map_err(NetworkError::Geometry)?;
                 }
+            }
+            if let Some(directions) = &self.projected_normals {
+                crate::differential::certify_rational_surface_normal(&s, directions[i])
+                    .map_err(NetworkError::Geometry)?;
             }
             faces.push(
                 CurvedTrimmedRegion::new(s, f.domain.clone()).map_err(NetworkError::Geometry)?,
@@ -2128,12 +2175,13 @@ impl CurvedTrimDocument {
         if candidate != p.candidate {
             return Err(NetworkError::Validation);
         }
-        let next = CurvedTrimNetwork::new_partitioned(
+        let mut next = CurvedTrimNetwork::new_partitioned(
             candidate.faces,
             self.network.joins.clone(),
             self.network.order,
             self.network.partitions.clone(),
         )?;
+        next.projected_normals = self.network.projected_normals.clone();
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
             self.undo.remove(0);
