@@ -128,3 +128,35 @@ fn trimmed_document_is_revision_safe_and_undo_preserves_domains() {
     assert_eq!(d.network().faces(), original);
     assert_eq!(d.undo(), Err(NetworkError::NoUndo));
 }
+
+
+fn multispan_fixture() -> (Vec<TrimmedSurface>, Vec<TrimJoin>) {
+    use witness_x::refine::{insert_knot, Direction};
+    let n = fixture();
+    let faces = n.faces().iter().enumerate().map(|(i,f)| {
+        let s=insert_knot(f.surface(),Direction::U,if i==0 {0.37} else {0.68}).unwrap();
+        TrimmedSurface::new(s,f.domain().clone()).unwrap()
+    }).collect();
+    (faces,n.joins().to_vec())
+}
+
+#[test]
+fn multispan_trim_join_with_different_knot_partitions() {
+    let (faces,joins)=multispan_fixture();
+    let n=TrimNetwork::new(faces.clone(),joins).unwrap();
+    let mut target=faces[0].jet(0.5,0.5).unwrap()[0][0];
+    target[2]+=4.0;
+    let c=n.propose(&[Edit::Point{patch:0,uv:[0.5,0.5],target}]).unwrap();
+    assert!(c.max_position_gap_mm<=1e-8);
+    for i in 0..=150 {
+        let u=0.2+0.6*i as f64/150.0;
+        let p=c.faces[0].jet(u,0.5).unwrap()[0][0];
+        let q=c.faces[1].jet(u,0.5).unwrap()[0][0];
+        assert!(p.iter().zip(q).all(|(a,b)|(a-b).abs()<1e-8));
+    }
+    for (a,b) in faces.iter().zip(c.faces) {
+        assert_eq!(a.domain(),b.domain());
+        assert_eq!(a.surface().axes(),b.surface().axes());
+        assert_eq!(a.surface().weights(),b.surface().weights());
+    }
+}
