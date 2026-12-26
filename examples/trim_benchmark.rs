@@ -312,6 +312,19 @@ fn graph_benchmark() {
     doc.undo().unwrap();
     assert_eq!(doc.network().surfaces(), surfaces);
     assert!(warm_gap <= 1e-8 && warm_edit <= 1e-8);
+    let mut preparation = Vec::new();
+    for i in 0..13 {
+        let start = Instant::now();
+        let session = doc.prepare_drag(&edits).unwrap();
+        let elapsed = start.elapsed();
+        assert!(session.reused_factors());
+        let proposal = session.preview(&targets).unwrap();
+        assert_eq!(proposal.candidate(), doc.preview(&edits).unwrap().candidate());
+        if i >= 3 {
+            preparation.push(elapsed);
+        }
+    }
+    report("graph_drag_reprepare", &mut preparation);
     report("graph_drag_preview", &mut times);
     println!(
         "graph_drag_max_seam_residual={warm_gap:.12e} graph_drag_max_edit_mm={warm_edit:.12e}"
