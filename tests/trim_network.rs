@@ -160,3 +160,41 @@ fn multispan_trim_join_with_different_knot_partitions() {
         assert_eq!(a.surface().weights(),b.surface().weights());
     }
 }
+
+
+#[test]
+fn matched_native_trim_jets_preserve_geometric_g3_under_edit() {
+    use witness_x::differential::compare;
+    let n=fixture();
+    let n=TrimNetwork::new_matched_jets(n.faces().to_vec(),n.joins().to_vec(),3).unwrap();
+    let edits=edits(&n);
+    let mut d=TrimDocument::new(n).unwrap();
+    let p=d.preview(&edits).unwrap();
+    for i in 0..=100 {
+        let u=0.2+0.6*i as f64/100.0;
+        let a=p.candidate().faces[0].jet(u,0.5).unwrap();
+        let b=p.candidate().faces[1].jet(u,0.5).unwrap();
+        let r=compare(&a,&b,NormalAlignment::Same).unwrap();
+        assert!(r.position_gap_mm<1e-8 && r.normal_angle_deg<1e-8 && r.shape_operator_gap<1e-8 && r.curvature_gradient_gap<1e-8);
+        for (du,row) in a.iter().enumerate() {
+            for (dv,x) in row.iter().enumerate().take(4-du) {
+                assert!(x.iter().zip(b[du][dv]).all(|(x,y)|(x-y).abs()<1e-8));
+            }
+        }
+    }
+    d.commit(p).unwrap();
+    assert_eq!(d.network().matched_order(),3);
+    d.undo().unwrap();
+    assert_eq!(d.network().matched_order(),3);
+}
+
+#[test]
+fn incompatible_matched_trim_metadata_fails_closed() {
+    let n=fixture();
+    assert!(matches!(TrimNetwork::new_matched_jets(n.faces().to_vec(),n.joins().to_vec(),4),Err(NetworkError::InvalidInput)));
+    let mut joins=n.joins().to_vec();
+    joins[0].seam.reverse=false;
+    assert!(matches!(TrimNetwork::new_matched_jets(n.faces().to_vec(),joins,3),Err(NetworkError::Unsupported)));
+    let (faces,joins)=multispan_fixture();
+    assert!(matches!(TrimNetwork::new_matched_jets(faces,joins,3),Err(NetworkError::Unsupported)));
+}
