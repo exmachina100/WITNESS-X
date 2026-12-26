@@ -50,3 +50,34 @@ fn rejects_crossing_touching_external_and_nested_loops() {
     let b = rectangle([0.5, 0.5], [0.0625, 0.0625]);
     assert!(RadialTrimRegion::new_topological(outer, vec![a, b]).is_err());
 }
+
+#[test]
+fn admits_rational_circle_near_elongated_outer_boundary() {
+    let center = [0.8, 0.5];
+    let radius = 0.04;
+    let [x, y] = center;
+    let p = [[x + radius, y], [x, y + radius], [x - radius, y], [x, y - radius]];
+    let q = [
+        [x + radius, y + radius],
+        [x - radius, y + radius],
+        [x - radius, y - radius],
+        [x + radius, y - radius],
+    ];
+    let axis = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+    let curves = (0..4)
+        .map(|i| {
+            UvCurve::new(
+                axis.clone(),
+                vec![p[i], q[i], p[(i + 1) % 4]],
+                vec![1.0, std::f64::consts::FRAC_1_SQRT_2, 1.0],
+            )
+            .unwrap()
+        })
+        .collect();
+    let hole = RadialTrimDomain::new([[0.0, 1.0]; 2], center, curves).unwrap();
+    let outer = rectangle([0.5, 0.5], [0.45, 0.2]);
+    let region = RadialTrimRegion::new_topological(outer, vec![hole]).unwrap();
+    assert_eq!(region.classify(center).unwrap(), TrimLocation::Outside);
+    assert_eq!(region.classify([0.83, 0.53]).unwrap(), TrimLocation::Inside);
+    assert_eq!(region.classify(p[0]).unwrap(), TrimLocation::Boundary);
+}
