@@ -482,40 +482,44 @@ pub fn compare_trim_segments(
     Ok(result)
 }
 
-
 impl UvCurve {
     /// Exact homogeneous de Casteljau subdivision of a single clamped span.
     /// Both child curves retain the original native parameter coordinates.
-    pub fn split_bezier(&self, t: f64) -> Result<(Self,Self),Error> {
-        let [lo,hi]=self.axis.domain();
-        let p=self.axis.degree();
-        if self.poles.len()!=p+1 || !t.is_finite() || t<=lo || t>=hi {
+    pub fn split_bezier(&self, t: f64) -> Result<(Self, Self), Error> {
+        let [lo, hi] = self.axis.domain();
+        let p = self.axis.degree();
+        if self.poles.len() != p + 1 || !t.is_finite() || t <= lo || t >= hi {
             return Err(Error::InvalidInput);
         }
-        let s=(t-lo)/(hi-lo);
-        let mut work:Vec<_>=self.poles.iter().zip(&self.weights).map(|(&p,&w)|(p,w)).collect();
-        let mut left=vec![work[0]];
-        let mut right=vec![work[p]];
+        let s = (t - lo) / (hi - lo);
+        let mut work: Vec<_> = self
+            .poles
+            .iter()
+            .zip(&self.weights)
+            .map(|(&p, &w)| (p, w))
+            .collect();
+        let mut left = vec![work[0]];
+        let mut right = vec![work[p]];
         for level in 1..=p {
-            for i in 0..=p-level {
-                let (a,wa)=work[i];
-                let (b,wb)=work[i+1];
-                let x=(1.0-s)*wa;
-                let y=s*wb;
-                let w=x+y;
-                work[i]=(std::array::from_fn(|k|(x/w)*a[k]+(y/w)*b[k]),w);
+            for i in 0..=p - level {
+                let (a, wa) = work[i];
+                let (b, wb) = work[i + 1];
+                let x = (1.0 - s) * wa;
+                let y = s * wb;
+                let w = x + y;
+                work[i] = (std::array::from_fn(|k| (x / w) * a[k] + (y / w) * b[k]), w);
             }
             left.push(work[0]);
-            right.push(work[p-level]);
+            right.push(work[p - level]);
         }
         right.reverse();
-        let make=|data:Vec<(Uv,f64)>,a,b| {
-            let mut knots=vec![a;p+1];
-            knots.extend(vec![b;p+1]);
-            let (poles,weights)=data.into_iter().unzip();
-            Self::new(Axis::new(p,knots)?,poles,weights)
+        let make = |data: Vec<(Uv, f64)>, a, b| {
+            let mut knots = vec![a; p + 1];
+            knots.extend(vec![b; p + 1]);
+            let (poles, weights) = data.into_iter().unzip();
+            Self::new(Axis::new(p, knots)?, poles, weights)
         };
-        Ok((make(left,lo,t)?,make(right,t,hi)?))
+        Ok((make(left, lo, t)?, make(right, t, hi)?))
     }
 }
 
@@ -523,120 +527,167 @@ impl UvCurve {
 /// ordered counterclockwise around an interior center, with a single winding.
 /// The control-pole angular ordering is a sufficient star-shapedness test.
 /// No curved holes, general intersections or arbitrary loops are admitted.
-#[derive(Clone,Debug,PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RadialTrimDomain {
-    bounds:[[f64;2];2],
-    center:Uv,
-    curves:Vec<UvCurve>,
-    starts:Vec<f64>,
-    origin_angle:f64,
+    bounds: [[f64; 2]; 2],
+    center: Uv,
+    curves: Vec<UvCurve>,
+    starts: Vec<f64>,
+    origin_angle: f64,
 }
 
 impl RadialTrimDomain {
-    pub fn new(bounds:[[f64;2];2],center:Uv,curves:Vec<UvCurve>)->Result<Self,Error>{
+    pub fn new(bounds: [[f64; 2]; 2], center: Uv, curves: Vec<UvCurve>) -> Result<Self, Error> {
         if !(3..=64).contains(&curves.len())
-            || !bounds.iter().all(|b|b.iter().all(|x|x.is_finite()) && (b[1]-b[0]).is_finite() && b[1]>b[0])
-            || !center.iter().zip(bounds).all(|(&x,b)|x>b[0] && x<b[1])
+            || !bounds.iter().all(|b| {
+                b.iter().all(|x| x.is_finite()) && (b[1] - b[0]).is_finite() && b[1] > b[0]
+            })
+            || !center
+                .iter()
+                .zip(bounds)
+                .all(|(&x, b)| x > b[0] && x < b[1])
         {
             return Err(Error::InvalidInput);
         }
-        let radial=|p:Uv| std::array::from_fn(|k|(p[k]-center[k])/(bounds[k][1]-bounds[k][0]));
-        let mut starts=vec![0.0];
-        for (i,c) in curves.iter().enumerate() {
-            if c.poles.len()!=c.axis.degree()+1 || *c.poles.last().ok_or(Error::InvalidInput)? != curves[(i+1)%curves.len()].poles[0]
-                || !c.poles.iter().all(|p|p.iter().zip(bounds).all(|(&x,b)|x>=b[0]&&x<=b[1]))
+        let radial =
+            |p: Uv| std::array::from_fn(|k| (p[k] - center[k]) / (bounds[k][1] - bounds[k][0]));
+        let mut starts = vec![0.0];
+        for (i, c) in curves.iter().enumerate() {
+            if c.poles.len() != c.axis.degree() + 1
+                || *c.poles.last().ok_or(Error::InvalidInput)?
+                    != curves[(i + 1) % curves.len()].poles[0]
+                || !c
+                    .poles
+                    .iter()
+                    .all(|p| p.iter().zip(bounds).all(|(&x, b)| x >= b[0] && x <= b[1]))
             {
                 return Err(Error::InvalidInput);
             }
-            let r:Vec<Uv>=c.poles.iter().copied().map(radial).collect();
-            if r.iter().any(|p|length(*p)<=EPS) {
+            let r: Vec<Uv> = c.poles.iter().copied().map(radial).collect();
+            if r.iter().any(|p| length(*p) <= EPS) {
                 return Err(Error::InvalidInput);
             }
-            let a=r[0];
-            let b=r[r.len()-1];
+            let a = r[0];
+            let b = r[r.len() - 1];
             // All rays must lie in the same strict sector of width < pi.
-            let width=cross(a,b).atan2(dot(a,b));
-            if !(EPS..std::f64::consts::PI-EPS).contains(&width) {
+            let width = cross(a, b).atan2(dot(a, b));
+            if !(EPS..std::f64::consts::PI - EPS).contains(&width) {
                 return Err(Error::InvalidInput);
             }
-            let mut previous=0.0;
-            for (j,&v) in r.iter().enumerate().skip(1) {
-                let angle=cross(a,v).atan2(dot(a,v));
-                if angle<=previous+EPS || angle>width+EPS || (j==r.len()-1 && (angle-width).abs()>EPS) {
+            let mut previous = 0.0;
+            for (j, &v) in r.iter().enumerate().skip(1) {
+                let angle = cross(a, v).atan2(dot(a, v));
+                if angle <= previous + EPS
+                    || angle > width + EPS
+                    || (j == r.len() - 1 && (angle - width).abs() > EPS)
+                {
                     return Err(Error::InvalidInput);
                 }
-                previous=angle;
+                previous = angle;
             }
-            starts.push(starts.last().copied().unwrap_or(0.0)+width);
+            starts.push(starts.last().copied().unwrap_or(0.0) + width);
         }
-        if (starts[curves.len()]-std::f64::consts::TAU).abs()>EPS {
+        if (starts[curves.len()] - std::f64::consts::TAU).abs() > EPS {
             return Err(Error::InvalidInput);
         }
-        let a:Uv=radial(curves[0].poles[0]);
-        let origin_angle=a[1].atan2(a[0]);
-        Ok(Self{bounds,center,curves,starts,origin_angle})
+        let a: Uv = radial(curves[0].poles[0]);
+        let origin_angle = a[1].atan2(a[0]);
+        Ok(Self {
+            bounds,
+            center,
+            curves,
+            starts,
+            origin_angle,
+        })
     }
 
-    pub fn bounds(&self)->[[f64;2];2]{self.bounds}
-    pub fn curves(&self)->&[UvCurve]{&self.curves}
+    pub fn bounds(&self) -> [[f64; 2]; 2] {
+        self.bounds
+    }
+    pub fn curves(&self) -> &[UvCurve] {
+        &self.curves
+    }
 
     /// Angular bisection on the exact rational curve, not a tessellated loop.
     /// Boundary tolerance is normalized radial distance, not XYZ distance.
-    pub fn classify(&self,p:Uv)->Result<TrimLocation,Error>{
-        if !p.iter().all(|x|x.is_finite()) {
+    pub fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
+        if !p.iter().all(|x| x.is_finite()) {
             return Err(Error::InvalidInput);
         }
-        if p.iter().zip(self.bounds).any(|(&x,b)|x<b[0]||x>b[1]) {
+        if p.iter()
+            .zip(self.bounds)
+            .any(|(&x, b)| x < b[0] || x > b[1])
+        {
             return Ok(TrimLocation::Outside);
         }
-        let radial=|p:Uv|std::array::from_fn(|k|(p[k]-self.center[k])/(self.bounds[k][1]-self.bounds[k][0]));
-        let r:Uv=radial(p);
-        let radius=length(r);
-        if radius==0.0 {
+        let radial = |p: Uv| {
+            std::array::from_fn(|k| {
+                (p[k] - self.center[k]) / (self.bounds[k][1] - self.bounds[k][0])
+            })
+        };
+        let r: Uv = radial(p);
+        let radius = length(r);
+        if radius == 0.0 {
             return Ok(TrimLocation::Inside);
         }
-        let angle=(r[1].atan2(r[0])-self.origin_angle).rem_euclid(std::f64::consts::TAU);
-        let i=self.starts.partition_point(|x|*x<=angle).saturating_sub(1).min(self.curves.len()-1);
-        let c=&self.curves[i];
-        let [mut lo,mut hi]=c.axis.domain();
-        let unit=r.map(|x|x/radius);
+        let angle = (r[1].atan2(r[0]) - self.origin_angle).rem_euclid(std::f64::consts::TAU);
+        let i = self
+            .starts
+            .partition_point(|x| *x <= angle)
+            .saturating_sub(1)
+            .min(self.curves.len() - 1);
+        let c = &self.curves[i];
+        let [mut lo, mut hi] = c.axis.domain();
+        let unit = r.map(|x| x / radius);
         for _ in 0..64 {
-            let mid=lo+0.5*(hi-lo);
-            if cross(unit,radial(c.jet(mid)?[0]))<0.0 {
-                lo=mid;
+            let mid = lo + 0.5 * (hi - lo);
+            if cross(unit, radial(c.jet(mid)?[0])) < 0.0 {
+                lo = mid;
             } else {
-                hi=mid;
+                hi = mid;
             }
         }
-        let boundary=length(radial(c.jet(lo+0.5*(hi-lo))?[0]));
-        Ok(if (radius-boundary).abs()<=EPS {TrimLocation::Boundary}
-            else if radius<boundary {TrimLocation::Inside}
-            else {TrimLocation::Outside})
+        let boundary = length(radial(c.jet(lo + 0.5 * (hi - lo))?[0]));
+        Ok(if (radius - boundary).abs() <= EPS {
+            TrimLocation::Boundary
+        } else if radius < boundary {
+            TrimLocation::Inside
+        } else {
+            TrimLocation::Outside
+        })
     }
 }
 
-#[derive(Clone,Debug,PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CurvedTrimmedSurface {
-    surface:Surface,
-    domain:RadialTrimDomain,
+    surface: Surface,
+    domain: RadialTrimDomain,
 }
 
 impl CurvedTrimmedSurface {
-    pub fn new(surface:Surface,domain:RadialTrimDomain)->Result<Self,Error>{
-        if domain.bounds()!=[surface.axes().0.domain(),surface.axes().1.domain()] {
+    pub fn new(surface: Surface, domain: RadialTrimDomain) -> Result<Self, Error> {
+        if domain.bounds() != [surface.axes().0.domain(), surface.axes().1.domain()] {
             return Err(Error::InvalidInput);
         }
-        Ok(Self{surface,domain})
+        Ok(Self { surface, domain })
     }
-    pub fn surface(&self)->&Surface{&self.surface}
-    pub fn domain(&self)->&RadialTrimDomain{&self.domain}
-    pub fn jet(&self,u:f64,v:f64)->Result<Jet,Error>{
-        if self.domain.classify([u,v])?==TrimLocation::Outside{
+    pub fn surface(&self) -> &Surface {
+        &self.surface
+    }
+    pub fn domain(&self) -> &RadialTrimDomain {
+        &self.domain
+    }
+    pub fn jet(&self, u: f64, v: f64) -> Result<Jet, Error> {
+        if self.domain.classify([u, v])? == TrimLocation::Outside {
             return Err(Error::ConstraintViolation);
         }
-        self.surface.jet(u,v)
+        self.surface.jet(u, v)
     }
-    pub fn boundary_jet(&self,index:usize,t:f64)->Result<[Point;4],Error>{
-        self.domain.curves.get(index).ok_or(Error::InvalidInput)?.lifted_jet(&self.surface,t)
+    pub fn boundary_jet(&self, index: usize, t: f64) -> Result<[Point; 4], Error> {
+        self.domain
+            .curves
+            .get(index)
+            .ok_or(Error::InvalidInput)?
+            .lifted_jet(&self.surface, t)
     }
 }
