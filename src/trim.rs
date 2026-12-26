@@ -1253,8 +1253,54 @@ pub struct RadialTrimRegion {
     holes: Vec<RadialTrimDomain>,
 }
 
+// Conservative positive-weight control hull separation with bounded exact
+// subdivision. A false result includes unresolved or touching cases.
+fn arc_box(c:&UvCurve,bounds:[[f64;2];2])->[[f64;2];2]{
+    std::array::from_fn(|k|{
+        let p=c.poles.iter().map(|p|(p[k]-bounds[k][0])/(bounds[k][1]-bounds[k][0]));
+        [p.clone().fold(f64::INFINITY,f64::min),p.fold(f64::NEG_INFINITY,f64::max)]
+    })
+}
+fn boxes_separated(a:[[f64;2];2],b:[[f64;2];2])->bool{
+    a.iter().zip(b).any(|(a,b)|a[1]+EPS<b[0] || b[1]+EPS<a[0])
+}
+fn refined_arc_separation(a:&UvCurve,b:&UvCurve,bounds:[[f64;2];2],budget:&mut usize)->Result<(),Error>{
+    let mut stack=vec![(a.clone(),b.clone(),0usize)];
+    while let Some((a,b,depth))=stack.pop(){
+        *budget=budget.checked_sub(1).ok_or(Error::ConstraintViolation)?;
+        let aa=arc_box(&a,bounds);
+        let bb=arc_box(&b,bounds);
+        if boxes_separated(aa,bb){continue;}
+        if depth>=32{return Err(Error::ConstraintViolation);}
+        let size=|c:[[f64;2];2]|c.iter().map(|x|x[1]-x[0]).fold(0.0,f64::max);
+        if size(aa)>=size(bb){
+            let [lo,hi]=a.axis.domain();
+            let (l,r)=a.split_bezier(lo+(hi-lo)*0.5)?;
+            stack.push((l,b.clone(),depth+1));
+            stack.push((r,b,depth+1));
+        }else{
+            let [lo,hi]=b.axis.domain();
+            let (l,r)=b.split_bezier(lo+(hi-lo)*0.5)?;
+            stack.push((a.clone(),l,depth+1));
+            stack.push((a,r,depth+1));
+        }
+    }
+    Ok(())
+}
+
 impl RadialTrimRegion {
     pub fn new(outer: RadialTrimDomain, holes: Vec<RadialTrimDomain>) -> Result<Self, Error> {
+        Self::build(outer,holes,false)
+    }
+
+    /// Admit additional disjoint radial holes using bounded subdivision
+    /// when the original coarse bounding boxes overlap. Unresolved or
+    /// touching boundaries and nested holes fail closed.
+    pub fn new_refined(outer: RadialTrimDomain, holes: Vec<RadialTrimDomain>) -> Result<Self, Error> {
+        Self::build(outer,holes,true)
+    }
+
+    fn build(outer: RadialTrimDomain, holes: Vec<RadialTrimDomain>, refined:bool) -> Result<Self, Error> {
         if holes.len() > 16 || holes.iter().any(|h| h.bounds != outer.bounds) {
             return Err(Error::InvalidInput);
         }
@@ -1279,7 +1325,8 @@ impl RadialTrimRegion {
             return Err(Error::InvalidInput);
         }
         let mut boxes: Vec<[[f64; 2]; 2]> = Vec::new();
-        for h in &holes {
+        let mut budget=65_536usize;
+        for (index,h) in holes.iter().enumerate() {
             let mut bbox = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
             for p in h.curves.iter().flat_map(|c| c.poles.iter().copied()) {
                 let q: Uv = scale(p);
@@ -1291,15 +1338,19 @@ impl RadialTrimRegion {
                     axis[1] = axis[1].max(value);
                 }
             }
-            for previous in &boxes {
-                if !bbox
-                    .iter()
-                    .zip(previous)
-                    .any(|(a, b)| a[1] + EPS < b[0] || b[1] + EPS < a[0])
-                {
+            for (k,previous) in boxes.iter().enumerate() {
+                if boxes_separated(bbox,*previous){continue;}
+                if !refined || holes[k].classify(h.center)?!=TrimLocation::Outside
+                    || h.classify(holes[k].center)?!=TrimLocation::Outside {
                     return Err(Error::InvalidInput);
                 }
+                for a in &h.curves {
+                    for b in &holes[k].curves {
+                        refined_arc_separation(a,b,outer.bounds,&mut budget)?;
+                    }
+                }
             }
+            debug_assert_eq!(boxes.len(),index);
             boxes.push(bbox);
         }
         Ok(Self { outer, holes })
