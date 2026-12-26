@@ -49,31 +49,42 @@ fn uncertified_folded_wrong_orientation_and_rational_surfaces_fail() {
     assert!(certify_projected_normal(&s, [0.0, 0.0, 1.0]).is_err());
 }
 
-
 #[test]
-fn rational_bezier_normal_bound_is_positive_and_conservative(){
+fn rational_bezier_normal_bound_is_positive_and_conservative() {
     use witness_x::differential::certify_rational_bezier_normal;
-    let a=Axis::new(2,vec![0.0,0.0,0.0,1.0,1.0,1.0]).unwrap();
-    let mut poles=Vec::new();
-    let mut weights=Vec::new();
+    let a = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+    let mut poles = Vec::new();
+    let mut weights = Vec::new();
     for j in 0..3 {
         for i in 0..3 {
-            poles.push([50.0*i as f64,50.0*j as f64,5.0*(i as f64-j as f64).powi(2)]);
-            weights.push(0.85+0.02*(i+j) as f64);
+            poles.push([
+                50.0 * i as f64,
+                50.0 * j as f64,
+                5.0 * (i as f64 - j as f64).powi(2),
+            ]);
+            weights.push(0.85 + 0.02 * (i + j) as f64);
         }
     }
-    let s=Surface::new(a.clone(),a,poles,weights).unwrap();
-    let c=certify_rational_bezier_normal(&s,[0.0,0.0,1.0]).unwrap();
-    assert!(c.lower_bound>100.0 && c.pairs>0);
-    for i in 0..=40{
-        for j in 0..=40{
-            let x=s.jet(i as f64/40.0,j as f64/40.0).unwrap();
-            let u=x[1][0];let v=x[0][1];
-            assert!(u[0]*v[1]-u[1]*v[0]>=c.lower_bound-1e-8);
+    let s = Surface::new(a.clone(), a, poles, weights).unwrap();
+    let c = certify_rational_bezier_normal(&s, [0.0, 0.0, 1.0]).unwrap();
+    assert!(c.lower_bound > 100.0 && c.pairs > 0);
+    for i in 0..=40 {
+        for j in 0..=40 {
+            let x = s.jet(i as f64 / 40.0, j as f64 / 40.0).unwrap();
+            let u = x[1][0];
+            let v = x[0][1];
+            assert!(u[0] * v[1] - u[1] * v[0] >= c.lower_bound - 1e-8);
         }
     }
-    assert!(certify_rational_bezier_normal(&s,[0.0,0.0,-1.0]).is_err());
-    let mut p=s.poles().to_vec(); p[1][0] = -50.0;
-    let bad=Surface::new(s.axes().0.clone(),s.axes().1.clone(),p,s.weights().to_vec()).unwrap();
-    assert!(certify_rational_bezier_normal(&bad,[0.0,0.0,1.0]).is_err());
+    assert!(certify_rational_bezier_normal(&s, [0.0, 0.0, -1.0]).is_err());
+    let mut p = s.poles().to_vec();
+    p[1][0] = -50.0;
+    let bad = Surface::new(
+        s.axes().0.clone(),
+        s.axes().1.clone(),
+        p,
+        s.weights().to_vec(),
+    )
+    .unwrap();
+    assert!(certify_rational_bezier_normal(&bad, [0.0, 0.0, 1.0]).is_err());
 }
