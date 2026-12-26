@@ -309,6 +309,34 @@ impl UvCurve {
         Ok(result)
     }
 
+    /// Exact single-span rational position, without evaluating derivatives.
+    pub fn bezier_point(&self, t: f64) -> Result<Uv, Error> {
+        let [lo, hi] = self.axis.domain();
+        if !(lo..=hi).contains(&t) {
+            return Err(Error::InvalidInput);
+        }
+        self.bezier_unit_point((t-lo)/(hi-lo))
+    }
+
+    fn bezier_unit_point(&self, q: f64) -> Result<Uv, Error> {
+        if self.poles.len() != self.axis.degree()+1 || !(0.0..=1.0).contains(&q) {
+            return Err(Error::InvalidInput);
+        }
+        let mut work: Vec<_> = self.poles.iter().copied().zip(self.weights.iter().copied()).collect();
+        for level in 1..work.len() {
+            for i in 0..work.len()-level {
+                let (a,wa)=work[i];
+                let (b,wb)=work[i+1];
+                let x=(1.0-q)*wa;
+                let y=q*wb;
+                let w=x+y;
+                work[i]=(std::array::from_fn(|k|x/w*a[k]+y/w*b[k]),w);
+            }
+        }
+        let point=work[0].0;
+        if point.iter().all(|x|x.is_finite()) {Ok(point)} else {Err(Error::Singular)}
+    }
+
     /// Evaluate the exact composed curve in XYZ without refitting.
     pub fn lifted_jet(&self, surface: &Surface, t: f64) -> Result<[Point; 4], Error> {
         let uv = self.jet(t)?;
@@ -521,6 +549,35 @@ impl UvCurve {
         };
         Ok((make(left, lo, t)?, make(right, t, hi)?))
     }
+
+    /// Reverse the traversal of a single-span arc while retaining its domain.
+    pub fn reversed_bezier(&self) -> Result<Self, Error> {
+        if self.poles.len()!=self.axis.degree()+1 {return Err(Error::InvalidInput);}
+        Self::new(self.axis.clone(),self.poles.iter().rev().copied().collect(),self.weights.iter().rev().copied().collect())
+    }
+
+    /// Exact homogeneous degree elevation, not sampling or refitting.
+    pub fn elevated_bezier(&self) -> Result<Self, Error> {
+        let p=self.axis.degree();
+        if self.poles.len()!=p+1 || p>=12 {return Err(Error::InvalidInput);}
+        let [lo,hi]=self.axis.domain();
+        let mut poles=vec![self.poles[0]];
+        let mut weights=vec![self.weights[0]];
+        for i in 1..=p {
+            let alpha=i as f64/(p+1) as f64;
+            let a=alpha*self.weights[i-1];
+            let b=(1.0-alpha)*self.weights[i];
+            let w=a+b;
+            poles.push(std::array::from_fn(|k|a/w*self.poles[i-1][k]+b/w*self.poles[i][k]));
+            weights.push(w);
+        }
+        poles.push(self.poles[p]);
+        weights.push(self.weights[p]);
+        let mut knots=vec![lo;p+2];
+        knots.extend(vec![hi;p+2]);
+        Self::new(Axis::new(p+1,knots)?,poles,weights)
+    }
+
 }
 
 /// Restricted exact curved outer domain: positive-weight single-span arcs
@@ -608,6 +665,15 @@ impl RadialTrimDomain {
         &self.curves
     }
 
+    /// Refine one arc exactly; revalidate the radial admission contract.
+    pub fn subdivide_arc(&self,index:usize,t:f64)->Result<Self,Error>{
+        let arc=self.curves.get(index).ok_or(Error::InvalidInput)?;
+        let (a,b)=arc.split_bezier(t)?;
+        let mut curves=self.curves.clone();
+        curves.splice(index..=index,[a,b]);
+        Self::new(self.bounds,self.center,curves)
+    }
+
     /// Angular bisection on the exact rational curve, not a tessellated loop.
     /// Boundary tolerance is normalized radial distance, not XYZ distance.
     pub fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
@@ -637,17 +703,15 @@ impl RadialTrimDomain {
             .saturating_sub(1)
             .min(self.curves.len() - 1);
         let c = &self.curves[i];
-        let [mut lo, mut hi] = c.axis.domain();
-        let unit = r.map(|x| x / radius);
+        let (mut lo,mut hi)=(0.0,1.0);
+        let unit=r.map(|x|x/radius);
         for _ in 0..64 {
-            let mid = lo + 0.5 * (hi - lo);
-            if cross(unit, radial(c.jet(mid)?[0])) < 0.0 {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
+            let mid=lo+0.5*(hi-lo);
+            if cross(unit,radial(c.bezier_unit_point(mid)?))<0.0 {lo=mid;}else{hi=mid;}
         }
-        let boundary = length(radial(c.jet(lo + 0.5 * (hi - lo))?[0]));
+        let point=radial(c.bezier_unit_point(lo+0.5*(hi-lo))?);
+        if cross(unit,point).abs()>EPS {return Err(Error::Singular);}
+        let boundary=length(point);
         Ok(if (radius - boundary).abs() <= EPS {
             TrimLocation::Boundary
         } else if radius < boundary {
@@ -1340,11 +1404,8 @@ fn trim_arc(face: &CurvedTrimmedRegion, index: TrimSegment) -> Result<&UvCurve, 
         .ok_or(NetworkError::InvalidInput)
 }
 
-fn arc_uv(curve: &UvCurve, t: f64) -> Result<Uv, NetworkError> {
-    let [lo, hi] = curve.axis.domain();
-    Ok(curve
-        .jet((lo + (hi - lo) * t).clamp(lo, hi))
-        .map_err(NetworkError::Geometry)?[0])
+fn arc_uv(curve:&UvCurve,t:f64)->Result<Uv,NetworkError>{
+    curve.bezier_unit_point(t).map_err(NetworkError::Geometry)
 }
 
 fn same_arc(a: &UvCurve, b: &UvCurve, reverse: bool) -> bool {
@@ -1623,5 +1684,95 @@ impl CurvedTrimNetwork {
             max_edit_residual,
             rank: solved.rank,
         })
+    }
+}
+
+
+#[derive(Debug)]
+pub struct CurvedTrimProposal {
+    document_id: u64,
+    revision: u64,
+    edits: Vec<Edit>,
+    candidate: CurvedTrimCandidate,
+}
+
+impl CurvedTrimProposal {
+    pub fn candidate(&self) -> &CurvedTrimCandidate {
+        &self.candidate
+    }
+}
+
+#[derive(Debug)]
+pub struct CurvedTrimDocument {
+    id: u64,
+    revision: u64,
+    network: CurvedTrimNetwork,
+    undo: Vec<CurvedTrimNetwork>,
+}
+
+impl CurvedTrimDocument {
+    pub fn new(network: CurvedTrimNetwork) -> Result<Self, NetworkError> {
+        let id = crate::NEXT_DOCUMENT
+            .try_update(
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+                |id| id.checked_add(1),
+            )
+            .map_err(|_| NetworkError::RevisionExhausted)?;
+        Ok(Self {
+            id,
+            revision: 0,
+            network,
+            undo: Vec::new(),
+        })
+    }
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    pub fn network(&self) -> &CurvedTrimNetwork {
+        &self.network
+    }
+    pub fn preview(&self, edits: &[Edit]) -> Result<CurvedTrimProposal, NetworkError> {
+        Ok(CurvedTrimProposal {
+            document_id: self.id,
+            revision: self.revision,
+            edits: edits.to_vec(),
+            candidate: self.network.propose(edits)?,
+        })
+    }
+    pub fn commit(&mut self, p: CurvedTrimProposal) -> Result<(), NetworkError> {
+        if p.document_id != self.id || p.revision != self.revision {
+            return Err(NetworkError::StaleProposal);
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(NetworkError::RevisionExhausted)?;
+        let candidate = self.network.propose(&p.edits)?;
+        if candidate != p.candidate {
+            return Err(NetworkError::Validation);
+        }
+        let next = CurvedTrimNetwork::new(
+            candidate.faces,
+            self.network.joins.clone(),
+            self.network.order,
+        )?;
+        let previous = std::mem::replace(&mut self.network, next);
+        if self.undo.len() == 32 {
+            self.undo.remove(0);
+        }
+        self.undo.push(previous);
+        self.revision = revision;
+        Ok(())
+    }
+    pub fn undo(&mut self) -> Result<(), NetworkError> {
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(NetworkError::RevisionExhausted)?;
+        let previous = self.undo.pop().ok_or(NetworkError::NoUndo)?;
+        self.network = previous;
+        self.revision = revision;
+        Ok(())
     }
 }
