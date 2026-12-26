@@ -184,3 +184,8 @@
 - Local Windows rerun at bde8c1c passed 145 native tests (cargo test --all-targets), four Python references and cargo fmt --check. Strict cargo clippy --all-targets -- -D warnings failed under Rust 1.99 at src/differential.rs:287 (needless_range_loop). No source or tolerance changes in this documentation update.
 - Next kernel batch should resolve the lint, verify current Windows and Linux CI and review docs/x04-exit-evidence.md before considering X0.5. No application integration or general Class-A certification claimed.
 - Start with [product vision](MASTER_PLAN.md), [delivery roadmap](ROADMAP.md) and [decisions](DECISIONS.md). PLAN.md retains scope authority.
+
+## Build 1 - isolated guarded kernel candidate
+
+- Base 8125205. Added opt-in curved boundary diagnostics with split rational arc, collapsed support and hole tests. E0599 red then green. Updated guarded benchmark and exit evidence. Iterator fixes preserve indexing and tolerances.
+- Windows local run 147 native and four reference tests passed. Strict Clippy and formatting clean after iterator edits. Verify final commit CI on both systems before the isolated Alpha fixture. No production edits.

@@ -2262,3 +2262,55 @@ pub fn compare_curved_trim_segments_partitioned(
     }
     Ok(out)
 }
+
+/// Sampled diagnostics in world mm and native parameter units.
+#[derive(Debug)]
+pub struct BoundaryAudit {
+    pub samples: usize,
+    pub min_speed: f64,
+    pub max_gap_mm: f64,
+}
+impl CurvedTrimmedRegion {
+    /// Check closure, regularity and nonzero lifted tangents on every loop.
+    /// Sampling cannot exclude singularities between stations.
+    pub fn audit_boundaries(&self) -> Result<BoundaryAudit, Error> {
+        let mut out = BoundaryAudit {
+            samples: 0,
+            min_speed: f64::INFINITY,
+            max_gap_mm: 0.,
+        };
+        for ring in std::iter::once(self.domain.outer()).chain(self.domain.holes()) {
+            let arcs = ring.curves();
+            for (i, arc) in arcs.iter().enumerate() {
+                let [lo, hi] = arc.axis().domain();
+                let next = &arcs[(i + 1) % arcs.len()];
+                let end = next.lifted_jet(&self.surface, next.axis().domain()[0])?[0];
+                for k in 0..=20 {
+                    let t = if k == 20 {
+                        hi
+                    } else {
+                        lo + (hi - lo) * (k as f64 / 20.)
+                    };
+                    let uv = arc.jet(t)?;
+                    let s = self.surface.jet(uv[0][0], uv[0][1])?;
+                    let m = crate::norm(crate::cross(s[1][0], s[0][1]));
+                    let j = lift_jet(&self.surface, &uv)?;
+                    let speed = crate::norm(j[1]);
+                    if !m.is_finite() || m < 1e-8 || !speed.is_finite() || speed < 1e-12 {
+                        return Err(Error::Singular);
+                    }
+                    out.min_speed = out.min_speed.min(speed);
+                    out.samples += 1;
+                    if k == 20 {
+                        let gap = crate::distance(j[0], end);
+                        if !gap.is_finite() || gap > 1e-8 {
+                            return Err(Error::ConstraintViolation);
+                        }
+                        out.max_gap_mm = out.max_gap_mm.max(gap);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+}

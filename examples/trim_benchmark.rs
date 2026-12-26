@@ -65,7 +65,9 @@ fn main() {
     const WARMUP: usize = 3;
     const SAMPLES: usize = 20;
     let start = Instant::now();
-    let network = fixture();
+    let network = fixture()
+        .with_projected_normals(vec![[0., 0., 1.]; 2])
+        .unwrap();
     println!(
         "fixture_setup_ms={:.4}",
         start.elapsed().as_secs_f64() * 1000.0
@@ -187,7 +189,11 @@ fn graph_benchmark() {
         }
     }
     let start = Instant::now();
-    let network = SplineNetwork::new_sparse(surfaces.clone(), seams.clone()).unwrap();
+    let network = SplineNetwork::new_sparse(surfaces.clone(), seams.clone())
+        .unwrap()
+        .with_projected_normals(vec![[0., 0., 1.]; surfaces.len()])
+        .unwrap();
+    println!("projected normal guards enabled for all faces");
     println!(
         "graph_setup_ms={:.4}",
         start.elapsed().as_secs_f64() * 1000.0

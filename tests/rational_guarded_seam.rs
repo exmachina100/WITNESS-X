@@ -93,3 +93,46 @@ fn rational_curved_g3_join_with_lock_and_revision_guard() {
     doc.undo().unwrap();
     assert_eq!(doc.network().faces(), original);
 }
+
+#[test]
+fn audit_split_rational_boundary_and_collapsed_support() {
+    let a = face(false);
+    let split = a.domain().outer().subdivide_arc(0, 0.37).unwrap();
+    let region = RadialTrimRegion::new(split, vec![]).unwrap();
+    let f = CurvedTrimmedRegion::new(a.surface().clone(), region.clone()).unwrap();
+    let report = f.audit_boundaries().unwrap();
+    assert_eq!(report.samples, 105);
+    assert!(report.min_speed > 0. && report.max_gap_mm <= 1e-8);
+    let axis = a.surface().axes().0.clone();
+    let flat = Surface::new(axis.clone(), axis, vec![[0.; 3]; 4], vec![1.; 4]).unwrap();
+    assert!(CurvedTrimmedRegion::new(flat, region)
+        .unwrap()
+        .audit_boundaries()
+        .is_err());
+}
+
+#[test]
+fn audit_includes_curved_hole() {
+    let a = face(false);
+    let outer = a.domain().outer();
+    let arcs = outer
+        .curves()
+        .iter()
+        .map(|c| {
+            UvCurve::new(
+                c.axis().clone(),
+                c.poles()
+                    .iter()
+                    .map(|p| p.map(|v| 0.5 + (v - 0.5) * 0.2))
+                    .collect(),
+                c.weights().to_vec(),
+            )
+            .unwrap()
+        })
+        .collect();
+    let hole = RadialTrimDomain::new([[0., 1.]; 2], [0.5; 2], arcs).unwrap();
+    let region = RadialTrimRegion::new_topological(outer.clone(), vec![hole]).unwrap();
+    let f = CurvedTrimmedRegion::new(a.surface().clone(), region).unwrap();
+    assert_eq!(f.audit_boundaries().unwrap().samples, 168);
+    assert!(f.jet(0.5, 0.5).is_err());
+}
