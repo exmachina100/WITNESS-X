@@ -67,3 +67,40 @@ fn invalid_or_inconsistent_targets_do_not_mutate() {
     assert!(drag.preview(&[[0.0; 3]; 2]).is_ok());
     assert_eq!(doc.revision(), 0);
 }
+
+#[test]
+fn cache_reuses_coefficients_not_reference_or_targets() {
+    let mut doc = document();
+    let original = doc.network().surfaces().to_vec();
+    let drag = doc.prepare_drag(&edits(0.0)).unwrap();
+    assert!(!drag.reused_factors());
+    let proposal = drag.preview(&[[0.0; 3], [5.0, 5.0, 2.0]]).unwrap();
+    drop(drag);
+    doc.commit(proposal).unwrap();
+
+    let drag = doc.prepare_drag(&edits(3.0)).unwrap();
+    assert!(drag.reused_factors());
+    let warm = drag.preview(&[[0.0; 3], [5.0, 5.0, 4.0]]).unwrap();
+    assert_eq!(warm.candidate(), doc.preview(&edits(4.0)).unwrap().candidate());
+    drop(drag);
+    doc.undo().unwrap();
+    assert_eq!(doc.network().surfaces(), original.as_slice());
+
+    let drag = doc.prepare_drag(&edits(0.0)).unwrap();
+    assert!(drag.reused_factors());
+    drop(drag);
+    let mut changed = edits(0.0);
+    changed[1] = Edit::Point {
+        patch: 0,
+        uv: [0.25, 0.5],
+        target: [2.5, 5.0, 1.0],
+    };
+    let drag = doc.prepare_drag(&changed).unwrap();
+    assert!(!drag.reused_factors());
+    let warm = drag.preview(&[[0.0; 3], [2.5, 5.0, 1.0]]).unwrap();
+    assert_eq!(warm.candidate(), doc.preview(&changed).unwrap().candidate());
+    drop(drag);
+    assert!(!doc.prepare_drag(&edits(0.0)).unwrap().reused_factors());
+    assert!(doc.prepare_drag(&edits(0.0)).unwrap().reused_factors());
+    assert!(!document().prepare_drag(&edits(0.0)).unwrap().reused_factors());
+}
