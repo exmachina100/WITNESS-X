@@ -128,82 +128,135 @@ fn main() {
     graph_benchmark();
 }
 
-
 // A larger connected 5 x 4 automotive-scale patch graph. The same
 // analytical plane is represented on separate bicubic supports.
 fn graph_benchmark() {
-    use witness_x::network::{Edge,EdgeRef,Seam};
-    use witness_x::spline_network::{SplineDocument,SplineNetwork};
-    const NX:usize=5;
-    const NY:usize=4;
-    const WIDTH:f64=100.0;
-    let axis=Axis::new(3,vec![0.0,0.0,0.0,0.0,1.0,1.0,1.0,1.0]).unwrap();
-    let mut surfaces=Vec::new();
-    let mut seams=Vec::new();
-    let mut locks=Vec::new();
-    for y in 0..NY{
-        for x in 0..NX{
-            let patch=y*NX+x;
-            let mut poles=Vec::new();
-            for v in 0..4{
-                for u in 0..4{
-                    let point=[WIDTH*(x as f64+u as f64/3.0),WIDTH*(y as f64+v as f64/3.0),0.0];
+    use witness_x::network::{Edge, EdgeRef, Seam};
+    use witness_x::spline_network::{SplineDocument, SplineNetwork};
+    const NX: usize = 5;
+    const NY: usize = 4;
+    const WIDTH: f64 = 100.0;
+    let axis = Axis::new(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]).unwrap();
+    let mut surfaces = Vec::new();
+    let mut seams = Vec::new();
+    let mut locks = Vec::new();
+    for y in 0..NY {
+        for x in 0..NX {
+            let patch = y * NX + x;
+            let mut poles = Vec::new();
+            for v in 0..4 {
+                for u in 0..4 {
+                    let point = [
+                        WIDTH * (x as f64 + u as f64 / 3.0),
+                        WIDTH * (y as f64 + v as f64 / 3.0),
+                        0.0,
+                    ];
                     poles.push(point);
-                    if (x==0&&u==0)||(x==NX-1&&u==3)||(y==0&&v==0)||(y==NY-1&&v==3){
-                        locks.push(Edit::Pole{patch,u,v,target:point});
+                    if (x == 0 && u == 0)
+                        || (x == NX - 1 && u == 3)
+                        || (y == 0 && v == 0)
+                        || (y == NY - 1 && v == 3)
+                    {
+                        locks.push(Edit::Pole {
+                            patch,
+                            u,
+                            v,
+                            target: point,
+                        });
                     }
                 }
             }
-            surfaces.push(Surface::new(axis.clone(),axis.clone(),poles,vec![1.0;16]).unwrap());
-            for (exists,other,a,b) in [(x>0,patch.saturating_sub(1),Edge::UMax,Edge::UMin),(y>0,patch.saturating_sub(NX),Edge::VMax,Edge::VMin)]{
-                if exists{
-                    seams.push(Seam{a:EdgeRef{patch:other,edge:a},b:EdgeRef{patch,edge:b},reverse:false,order:2,widths:[WIDTH;2]});
+            surfaces.push(Surface::new(axis.clone(), axis.clone(), poles, vec![1.0; 16]).unwrap());
+            for (exists, other, a, b) in [
+                (x > 0, patch.saturating_sub(1), Edge::UMax, Edge::UMin),
+                (y > 0, patch.saturating_sub(NX), Edge::VMax, Edge::VMin),
+            ] {
+                if exists {
+                    seams.push(Seam {
+                        a: EdgeRef {
+                            patch: other,
+                            edge: a,
+                        },
+                        b: EdgeRef { patch, edge: b },
+                        reverse: false,
+                        order: 2,
+                        widths: [WIDTH; 2],
+                    });
                 }
             }
         }
     }
-    let start=Instant::now();
-    let network=SplineNetwork::new_sparse(surfaces.clone(),seams.clone()).unwrap();
-    println!("graph_setup_ms={:.4}",start.elapsed().as_secs_f64()*1000.0);
-    println!("graph_fixture={} bicubic supports, {} poles, {} C2 edge joins, {} perimeter pole locks",surfaces.len(),16*surfaces.len(),seams.len(),locks.len());
-    let mut previews=Vec::new();
-    let mut commits=Vec::new();
-    let mut undos=Vec::new();
-    let mut max_gap=0.0_f64;
-    let mut max_edit=0.0_f64;
+    let start = Instant::now();
+    let network = SplineNetwork::new_sparse(surfaces.clone(), seams.clone()).unwrap();
+    println!(
+        "graph_setup_ms={:.4}",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    println!(
+        "graph_fixture={} bicubic supports, {} poles, {} C2 edge joins, {} perimeter pole locks",
+        surfaces.len(),
+        16 * surfaces.len(),
+        seams.len(),
+        locks.len()
+    );
+    let mut previews = Vec::new();
+    let mut commits = Vec::new();
+    let mut undos = Vec::new();
+    let mut max_gap = 0.0_f64;
+    let mut max_edit = 0.0_f64;
     for i in 0..13 {
-        let mut doc=SplineDocument::new(network.clone()).unwrap();
-        let patch=NX+2;
-        let mut target=surfaces[patch].jet(1.0,0.5).unwrap()[0][0];
-        target[2]+=2.0+(i%3) as f64;
-        let mut edits=locks.clone();
-        edits.push(Edit::Point{patch,uv:[1.0,0.5],target});
-        let start=Instant::now();
-        let p=doc.preview(&edits).unwrap();
-        let preview=start.elapsed();
-        max_gap=max_gap.max(p.candidate().max_seam_residual);
-        max_edit=max_edit.max(p.candidate().max_edit_residual);
-        assert_eq!(doc.network().surfaces(),surfaces);
-        let start=Instant::now();
+        let mut doc = SplineDocument::new(network.clone()).unwrap();
+        let patch = NX + 2;
+        let mut target = surfaces[patch].jet(1.0, 0.5).unwrap()[0][0];
+        target[2] += 2.0 + (i % 3) as f64;
+        let mut edits = locks.clone();
+        edits.push(Edit::Point {
+            patch,
+            uv: [1.0, 0.5],
+            target,
+        });
+        let start = Instant::now();
+        let p = doc.preview(&edits).unwrap();
+        let preview = start.elapsed();
+        max_gap = max_gap.max(p.candidate().max_seam_residual);
+        max_edit = max_edit.max(p.candidate().max_edit_residual);
+        assert_eq!(doc.network().surfaces(), surfaces);
+        let start = Instant::now();
         doc.commit(p).unwrap();
-        let commit=start.elapsed();
-        let actual=doc.network().surfaces()[patch+1].jet(0.0,0.5).unwrap()[0][0];
-        assert!(actual.iter().zip(target).all(|(a,b)|(a-b).abs()<=1e-8));
+        let commit = start.elapsed();
+        let actual = doc.network().surfaces()[patch + 1].jet(0.0, 0.5).unwrap()[0][0];
+        assert!(actual
+            .iter()
+            .zip(target)
+            .all(|(a, b)| (a - b).abs() <= 1e-8));
         for edit in &locks {
-            if let Edit::Pole{patch,u,v,target}=*edit{
-                let actual=doc.network().surfaces()[patch].poles()[v*4+u];
-                assert!(actual.iter().zip(target).all(|(a,b)|(a-b).abs()<=1e-8));
+            if let Edit::Pole {
+                patch,
+                u,
+                v,
+                target,
+            } = *edit
+            {
+                let actual = doc.network().surfaces()[patch].poles()[v * 4 + u];
+                assert!(actual
+                    .iter()
+                    .zip(target)
+                    .all(|(a, b)| (a - b).abs() <= 1e-8));
             }
         }
-        let start=Instant::now();
+        let start = Instant::now();
         doc.undo().unwrap();
-        let undo=start.elapsed();
-        assert_eq!(doc.network().surfaces(),surfaces);
-        if i>=3{previews.push(preview);commits.push(commit);undos.push(undo);}
+        let undo = start.elapsed();
+        assert_eq!(doc.network().surfaces(), surfaces);
+        if i >= 3 {
+            previews.push(preview);
+            commits.push(commit);
+            undos.push(undo);
+        }
     }
-    assert!(max_gap<=1e-8&&max_edit<=1e-8);
-    report("graph_preview",&mut previews);
-    report("graph_commit",&mut commits);
-    report("graph_undo",&mut undos);
+    assert!(max_gap <= 1e-8 && max_edit <= 1e-8);
+    report("graph_preview", &mut previews);
+    report("graph_commit", &mut commits);
+    report("graph_undo", &mut undos);
     println!("graph_max_seam_residual={max_gap:.12e} graph_max_edit_mm={max_edit:.12e}");
 }
