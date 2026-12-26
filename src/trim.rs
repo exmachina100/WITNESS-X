@@ -315,26 +315,35 @@ impl UvCurve {
         if !(lo..=hi).contains(&t) {
             return Err(Error::InvalidInput);
         }
-        self.bezier_unit_point((t-lo)/(hi-lo))
+        self.bezier_unit_point((t - lo) / (hi - lo))
     }
 
     fn bezier_unit_point(&self, q: f64) -> Result<Uv, Error> {
-        if self.poles.len() != self.axis.degree()+1 || !(0.0..=1.0).contains(&q) {
+        if self.poles.len() != self.axis.degree() + 1 || !(0.0..=1.0).contains(&q) {
             return Err(Error::InvalidInput);
         }
-        let mut work: Vec<_> = self.poles.iter().copied().zip(self.weights.iter().copied()).collect();
+        let mut work: Vec<_> = self
+            .poles
+            .iter()
+            .copied()
+            .zip(self.weights.iter().copied())
+            .collect();
         for level in 1..work.len() {
-            for i in 0..work.len()-level {
-                let (a,wa)=work[i];
-                let (b,wb)=work[i+1];
-                let x=(1.0-q)*wa;
-                let y=q*wb;
-                let w=x+y;
-                work[i]=(std::array::from_fn(|k|x/w*a[k]+y/w*b[k]),w);
+            for i in 0..work.len() - level {
+                let (a, wa) = work[i];
+                let (b, wb) = work[i + 1];
+                let x = (1.0 - q) * wa;
+                let y = q * wb;
+                let w = x + y;
+                work[i] = (std::array::from_fn(|k| x / w * a[k] + y / w * b[k]), w);
             }
         }
-        let point=work[0].0;
-        if point.iter().all(|x|x.is_finite()) {Ok(point)} else {Err(Error::Singular)}
+        let point = work[0].0;
+        if point.iter().all(|x| x.is_finite()) {
+            Ok(point)
+        } else {
+            Err(Error::Singular)
+        }
     }
 
     /// Evaluate the exact composed curve in XYZ without refitting.
@@ -552,32 +561,41 @@ impl UvCurve {
 
     /// Reverse the traversal of a single-span arc while retaining its domain.
     pub fn reversed_bezier(&self) -> Result<Self, Error> {
-        if self.poles.len()!=self.axis.degree()+1 {return Err(Error::InvalidInput);}
-        Self::new(self.axis.clone(),self.poles.iter().rev().copied().collect(),self.weights.iter().rev().copied().collect())
+        if self.poles.len() != self.axis.degree() + 1 {
+            return Err(Error::InvalidInput);
+        }
+        Self::new(
+            self.axis.clone(),
+            self.poles.iter().rev().copied().collect(),
+            self.weights.iter().rev().copied().collect(),
+        )
     }
 
     /// Exact homogeneous degree elevation, not sampling or refitting.
     pub fn elevated_bezier(&self) -> Result<Self, Error> {
-        let p=self.axis.degree();
-        if self.poles.len()!=p+1 || p>=12 {return Err(Error::InvalidInput);}
-        let [lo,hi]=self.axis.domain();
-        let mut poles=vec![self.poles[0]];
-        let mut weights=vec![self.weights[0]];
+        let p = self.axis.degree();
+        if self.poles.len() != p + 1 || p >= 12 {
+            return Err(Error::InvalidInput);
+        }
+        let [lo, hi] = self.axis.domain();
+        let mut poles = vec![self.poles[0]];
+        let mut weights = vec![self.weights[0]];
         for i in 1..=p {
-            let alpha=i as f64/(p+1) as f64;
-            let a=alpha*self.weights[i-1];
-            let b=(1.0-alpha)*self.weights[i];
-            let w=a+b;
-            poles.push(std::array::from_fn(|k|a/w*self.poles[i-1][k]+b/w*self.poles[i][k]));
+            let alpha = i as f64 / (p + 1) as f64;
+            let a = alpha * self.weights[i - 1];
+            let b = (1.0 - alpha) * self.weights[i];
+            let w = a + b;
+            poles.push(std::array::from_fn(|k| {
+                a / w * self.poles[i - 1][k] + b / w * self.poles[i][k]
+            }));
             weights.push(w);
         }
         poles.push(self.poles[p]);
         weights.push(self.weights[p]);
-        let mut knots=vec![lo;p+2];
-        knots.extend(vec![hi;p+2]);
-        Self::new(Axis::new(p+1,knots)?,poles,weights)
+        let mut knots = vec![lo; p + 2];
+        knots.extend(vec![hi; p + 2]);
+        Self::new(Axis::new(p + 1, knots)?, poles, weights)
     }
-
 }
 
 /// Restricted exact curved outer domain: positive-weight single-span arcs
@@ -666,12 +684,12 @@ impl RadialTrimDomain {
     }
 
     /// Refine one arc exactly; revalidate the radial admission contract.
-    pub fn subdivide_arc(&self,index:usize,t:f64)->Result<Self,Error>{
-        let arc=self.curves.get(index).ok_or(Error::InvalidInput)?;
-        let (a,b)=arc.split_bezier(t)?;
-        let mut curves=self.curves.clone();
-        curves.splice(index..=index,[a,b]);
-        Self::new(self.bounds,self.center,curves)
+    pub fn subdivide_arc(&self, index: usize, t: f64) -> Result<Self, Error> {
+        let arc = self.curves.get(index).ok_or(Error::InvalidInput)?;
+        let (a, b) = arc.split_bezier(t)?;
+        let mut curves = self.curves.clone();
+        curves.splice(index..=index, [a, b]);
+        Self::new(self.bounds, self.center, curves)
     }
 
     /// Angular bisection on the exact rational curve, not a tessellated loop.
@@ -703,15 +721,21 @@ impl RadialTrimDomain {
             .saturating_sub(1)
             .min(self.curves.len() - 1);
         let c = &self.curves[i];
-        let (mut lo,mut hi)=(0.0,1.0);
-        let unit=r.map(|x|x/radius);
+        let (mut lo, mut hi) = (0.0, 1.0);
+        let unit = r.map(|x| x / radius);
         for _ in 0..64 {
-            let mid=lo+0.5*(hi-lo);
-            if cross(unit,radial(c.bezier_unit_point(mid)?))<0.0 {lo=mid;}else{hi=mid;}
+            let mid = lo + 0.5 * (hi - lo);
+            if cross(unit, radial(c.bezier_unit_point(mid)?)) < 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
         }
-        let point=radial(c.bezier_unit_point(lo+0.5*(hi-lo))?);
-        if cross(unit,point).abs()>EPS {return Err(Error::Singular);}
-        let boundary=length(point);
+        let point = radial(c.bezier_unit_point(lo + 0.5 * (hi - lo))?);
+        if cross(unit, point).abs() > EPS {
+            return Err(Error::Singular);
+        }
+        let boundary = length(point);
         Ok(if (radius - boundary).abs() <= EPS {
             TrimLocation::Boundary
         } else if radius < boundary {
@@ -1255,34 +1279,51 @@ pub struct RadialTrimRegion {
 
 // Conservative positive-weight control hull separation with bounded exact
 // subdivision. A false result includes unresolved or touching cases.
-fn arc_box(c:&UvCurve,bounds:[[f64;2];2])->[[f64;2];2]{
-    std::array::from_fn(|k|{
-        let p=c.poles.iter().map(|p|(p[k]-bounds[k][0])/(bounds[k][1]-bounds[k][0]));
-        [p.clone().fold(f64::INFINITY,f64::min),p.fold(f64::NEG_INFINITY,f64::max)]
+fn arc_box(c: &UvCurve, bounds: [[f64; 2]; 2]) -> [[f64; 2]; 2] {
+    std::array::from_fn(|k| {
+        let p = c
+            .poles
+            .iter()
+            .map(|p| (p[k] - bounds[k][0]) / (bounds[k][1] - bounds[k][0]));
+        [
+            p.clone().fold(f64::INFINITY, f64::min),
+            p.fold(f64::NEG_INFINITY, f64::max),
+        ]
     })
 }
-fn boxes_separated(a:[[f64;2];2],b:[[f64;2];2])->bool{
-    a.iter().zip(b).any(|(a,b)|a[1]+EPS<b[0] || b[1]+EPS<a[0])
+fn boxes_separated(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
+    a.iter()
+        .zip(b)
+        .any(|(a, b)| a[1] + EPS < b[0] || b[1] + EPS < a[0])
 }
-fn refined_arc_separation(a:&UvCurve,b:&UvCurve,bounds:[[f64;2];2],budget:&mut usize)->Result<(),Error>{
-    let mut stack=vec![(a.clone(),b.clone(),0usize)];
-    while let Some((a,b,depth))=stack.pop(){
-        *budget=budget.checked_sub(1).ok_or(Error::ConstraintViolation)?;
-        let aa=arc_box(&a,bounds);
-        let bb=arc_box(&b,bounds);
-        if boxes_separated(aa,bb){continue;}
-        if depth>=32{return Err(Error::ConstraintViolation);}
-        let size=|c:[[f64;2];2]|c.iter().map(|x|x[1]-x[0]).fold(0.0,f64::max);
-        if size(aa)>=size(bb){
-            let [lo,hi]=a.axis.domain();
-            let (l,r)=a.split_bezier(lo+(hi-lo)*0.5)?;
-            stack.push((l,b.clone(),depth+1));
-            stack.push((r,b,depth+1));
-        }else{
-            let [lo,hi]=b.axis.domain();
-            let (l,r)=b.split_bezier(lo+(hi-lo)*0.5)?;
-            stack.push((a.clone(),l,depth+1));
-            stack.push((a,r,depth+1));
+fn refined_arc_separation(
+    a: &UvCurve,
+    b: &UvCurve,
+    bounds: [[f64; 2]; 2],
+    budget: &mut usize,
+) -> Result<(), Error> {
+    let mut stack = vec![(a.clone(), b.clone(), 0usize)];
+    while let Some((a, b, depth)) = stack.pop() {
+        *budget = budget.checked_sub(1).ok_or(Error::ConstraintViolation)?;
+        let aa = arc_box(&a, bounds);
+        let bb = arc_box(&b, bounds);
+        if boxes_separated(aa, bb) {
+            continue;
+        }
+        if depth >= 32 {
+            return Err(Error::ConstraintViolation);
+        }
+        let size = |c: [[f64; 2]; 2]| c.iter().map(|x| x[1] - x[0]).fold(0.0, f64::max);
+        if size(aa) >= size(bb) {
+            let [lo, hi] = a.axis.domain();
+            let (l, r) = a.split_bezier(lo + (hi - lo) * 0.5)?;
+            stack.push((l, b.clone(), depth + 1));
+            stack.push((r, b, depth + 1));
+        } else {
+            let [lo, hi] = b.axis.domain();
+            let (l, r) = b.split_bezier(lo + (hi - lo) * 0.5)?;
+            stack.push((a.clone(), l, depth + 1));
+            stack.push((a, r, depth + 1));
         }
     }
     Ok(())
@@ -1290,17 +1331,24 @@ fn refined_arc_separation(a:&UvCurve,b:&UvCurve,bounds:[[f64;2];2],budget:&mut u
 
 impl RadialTrimRegion {
     pub fn new(outer: RadialTrimDomain, holes: Vec<RadialTrimDomain>) -> Result<Self, Error> {
-        Self::build(outer,holes,false)
+        Self::build(outer, holes, false)
     }
 
     /// Admit additional disjoint radial holes using bounded subdivision
     /// when the original coarse bounding boxes overlap. Unresolved or
     /// touching boundaries and nested holes fail closed.
-    pub fn new_refined(outer: RadialTrimDomain, holes: Vec<RadialTrimDomain>) -> Result<Self, Error> {
-        Self::build(outer,holes,true)
+    pub fn new_refined(
+        outer: RadialTrimDomain,
+        holes: Vec<RadialTrimDomain>,
+    ) -> Result<Self, Error> {
+        Self::build(outer, holes, true)
     }
 
-    fn build(outer: RadialTrimDomain, holes: Vec<RadialTrimDomain>, refined:bool) -> Result<Self, Error> {
+    fn build(
+        outer: RadialTrimDomain,
+        holes: Vec<RadialTrimDomain>,
+        refined: bool,
+    ) -> Result<Self, Error> {
         if holes.len() > 16 || holes.iter().any(|h| h.bounds != outer.bounds) {
             return Err(Error::InvalidInput);
         }
@@ -1325,8 +1373,8 @@ impl RadialTrimRegion {
             return Err(Error::InvalidInput);
         }
         let mut boxes: Vec<[[f64; 2]; 2]> = Vec::new();
-        let mut budget=65_536usize;
-        for (index,h) in holes.iter().enumerate() {
+        let mut budget = 65_536usize;
+        for (index, h) in holes.iter().enumerate() {
             let mut bbox = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
             for p in h.curves.iter().flat_map(|c| c.poles.iter().copied()) {
                 let q: Uv = scale(p);
@@ -1338,19 +1386,23 @@ impl RadialTrimRegion {
                     axis[1] = axis[1].max(value);
                 }
             }
-            for (k,previous) in boxes.iter().enumerate() {
-                if boxes_separated(bbox,*previous){continue;}
-                if !refined || holes[k].classify(h.center)?!=TrimLocation::Outside
-                    || h.classify(holes[k].center)?!=TrimLocation::Outside {
+            for (k, previous) in boxes.iter().enumerate() {
+                if boxes_separated(bbox, *previous) {
+                    continue;
+                }
+                if !refined
+                    || holes[k].classify(h.center)? != TrimLocation::Outside
+                    || h.classify(holes[k].center)? != TrimLocation::Outside
+                {
                     return Err(Error::InvalidInput);
                 }
                 for a in &h.curves {
                     for b in &holes[k].curves {
-                        refined_arc_separation(a,b,outer.bounds,&mut budget)?;
+                        refined_arc_separation(a, b, outer.bounds, &mut budget)?;
                     }
                 }
             }
-            debug_assert_eq!(boxes.len(),index);
+            debug_assert_eq!(boxes.len(), index);
             boxes.push(bbox);
         }
         Ok(Self { outer, holes })
@@ -1455,25 +1507,41 @@ fn trim_arc(face: &CurvedTrimmedRegion, index: TrimSegment) -> Result<&UvCurve, 
         .ok_or(NetworkError::InvalidInput)
 }
 
-fn arc_uv(curve:&UvCurve,t:f64)->Result<Uv,NetworkError>{
+fn arc_uv(curve: &UvCurve, t: f64) -> Result<Uv, NetworkError> {
     curve.bezier_unit_point(t).map_err(NetworkError::Geometry)
 }
 
 // A positive-weight Bezier curve is inside its control hull. Restrict
 // each paired arc to a single positive knot cell on each support axis.
-fn require_arc_cell(surface:&Surface,curve:&UvCurve,order:usize)->Result<(),NetworkError>{
-    let (u,v)=surface.axes();
-    for (k,axis) in [u,v].into_iter().enumerate(){
-        let lo=curve.poles.iter().map(|p|p[k]).fold(f64::INFINITY,f64::min);
-        let hi=curve.poles.iter().map(|p|p[k]).fold(f64::NEG_INFINITY,f64::max);
-        if !axis.knots().windows(2).any(|w|w[0]<w[1] && lo>=w[0] && hi<=w[1]){
+fn require_arc_cell(surface: &Surface, curve: &UvCurve, order: usize) -> Result<(), NetworkError> {
+    let (u, v) = surface.axes();
+    for (k, axis) in [u, v].into_iter().enumerate() {
+        let lo = curve
+            .poles
+            .iter()
+            .map(|p| p[k])
+            .fold(f64::INFINITY, f64::min);
+        let hi = curve
+            .poles
+            .iter()
+            .map(|p| p[k])
+            .fold(f64::NEG_INFINITY, f64::max);
+        if !axis
+            .knots()
+            .windows(2)
+            .any(|w| w[0] < w[1] && lo >= w[0] && hi <= w[1])
+        {
             return Err(NetworkError::Unsupported);
         }
-        if order>0{
-            let [a,b]=axis.domain();
-            for &t in axis.knots(){
-                if t>a && t<b && t>=lo && t<=hi &&
-                    axis.knots().iter().filter(|&&x|x==t).count()+order>axis.degree(){
+        if order > 0 {
+            let [a, b] = axis.domain();
+            for &t in axis.knots() {
+                if t > a
+                    && t < b
+                    && t >= lo
+                    && t <= hi
+                    && axis.knots().iter().filter(|&&x| x == t).count() + order > axis.degree()
+                {
                     return Err(NetworkError::Unsupported);
                 }
             }
@@ -1482,40 +1550,59 @@ fn require_arc_cell(surface:&Surface,curve:&UvCurve,order:usize)->Result<(),Netw
     Ok(())
 }
 
-fn axis_map(a:&Axis,b:&Axis)->Option<f64>{
-    if a.degree()!=b.degree() || a.knots().len()!=b.knots().len(){return None;}
-    let [al,ah]=a.domain();
-    let [bl,bh]=b.domain();
-    let scale=(bh-bl)/(ah-al);
-    if !(1e-3..=1e3).contains(&scale) {return None;}
-    if !a.knots().iter().zip(b.knots()).all(|(&x,&y)|
-        (x-al)/(ah-al)==(y-bl)/(bh-bl)){
+fn axis_map(a: &Axis, b: &Axis) -> Option<f64> {
+    if a.degree() != b.degree() || a.knots().len() != b.knots().len() {
+        return None;
+    }
+    let [al, ah] = a.domain();
+    let [bl, bh] = b.domain();
+    let scale = (bh - bl) / (ah - al);
+    if !(1e-3..=1e3).contains(&scale) {
+        return None;
+    }
+    if !a
+        .knots()
+        .iter()
+        .zip(b.knots())
+        .all(|(&x, &y)| (x - al) / (ah - al) == (y - bl) / (bh - bl))
+    {
         return None;
     }
     Some(scale)
 }
 
-fn matched_arc_map(a:&Surface,ca:&UvCurve,b:&Surface,cb:&UvCurve,reverse:bool)->Option<Uv>{
-    if ca.poles.len()!=cb.poles.len() || a.weights()!=b.weights(){return None;}
-    let (au,av)=a.axes();let (bu,bv)=b.axes();
-    let scale=[axis_map(au,bu)?,axis_map(av,bv)?];
-    let ad=[au.domain(),av.domain()];
-    let bd=[bu.domain(),bv.domain()];
-    for (i,p) in ca.poles.iter().enumerate(){
-        let j=if reverse{cb.poles.len()-1-i}else{i};
-        if ca.weights[i]!=cb.weights[j] || (0..2).any(|k|
-            (p[k]-ad[k][0])/(ad[k][1]-ad[k][0]) !=
-            (cb.poles[j][k]-bd[k][0])/(bd[k][1]-bd[k][0])){
+fn matched_arc_map(
+    a: &Surface,
+    ca: &UvCurve,
+    b: &Surface,
+    cb: &UvCurve,
+    reverse: bool,
+) -> Option<Uv> {
+    if ca.poles.len() != cb.poles.len() || a.weights() != b.weights() {
+        return None;
+    }
+    let (au, av) = a.axes();
+    let (bu, bv) = b.axes();
+    let scale = [axis_map(au, bu)?, axis_map(av, bv)?];
+    let ad = [au.domain(), av.domain()];
+    let bd = [bu.domain(), bv.domain()];
+    for (i, p) in ca.poles.iter().enumerate() {
+        let j = if reverse { cb.poles.len() - 1 - i } else { i };
+        if ca.weights[i] != cb.weights[j]
+            || (0..2).any(|k| {
+                (p[k] - ad[k][0]) / (ad[k][1] - ad[k][0])
+                    != (cb.poles[j][k] - bd[k][0]) / (bd[k][1] - bd[k][0])
+            })
+        {
             return None;
         }
     }
     Some(scale)
 }
 
-fn trim_jet_scale(scale:Uv,du:usize,dv:usize)->f64{
-    scale[0].powi(du as i32)*scale[1].powi(dv as i32)
+fn trim_jet_scale(scale: Uv, du: usize, dv: usize) -> f64 {
+    scale[0].powi(du as i32) * scale[1].powi(dv as i32)
 }
-
 
 impl CurvedTrimNetwork {
     pub fn new(
@@ -1529,10 +1616,7 @@ impl CurvedTrimNetwork {
         let mut offsets = vec![0];
         for f in &faces {
             let (u, v) = f.surface.axes();
-            if [u, v]
-                .iter()
-                .any(|a| a.degree() > 3)
-            {
+            if [u, v].iter().any(|a| a.degree() > 3) {
                 return Err(NetworkError::Unsupported);
             }
             let count = offsets.last().copied().unwrap_or(0) + f.surface.poles().len();
@@ -1559,11 +1643,16 @@ impl CurvedTrimNetwork {
             if ca.axis.degree() > 3 || cb.axis.degree() > 3 {
                 return Err(NetworkError::Unsupported);
             }
-            require_arc_cell(&a.surface,ca,order)?;
-            require_arc_cell(&b.surface,cb,order)?;
-            let scale=if order==0{[1.0,1.0]}else{
-                if j.seam.alignment!=NormalAlignment::Same{return Err(NetworkError::Unsupported);}
-                matched_arc_map(&a.surface,ca,&b.surface,cb,j.seam.reverse).ok_or(NetworkError::Unsupported)?
+            require_arc_cell(&a.surface, ca, order)?;
+            require_arc_cell(&b.surface, cb, order)?;
+            let scale = if order == 0 {
+                [1.0, 1.0]
+            } else {
+                if j.seam.alignment != NormalAlignment::Same {
+                    return Err(NetworkError::Unsupported);
+                }
+                matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam.reverse)
+                    .ok_or(NetworkError::Unsupported)?
             };
             // A polynomial tensor-product numerator pulled back along a
             // rational degree-r UV curve has degree <= r*(p+q), after clearing
@@ -1594,9 +1683,10 @@ impl CurvedTrimNetwork {
                 for du in 0..=order {
                     for dv in 0..=order - du {
                         let mut terms = Vec::new();
-                        for (s, offset, sign) in
-                            [(&sa, offsets[j.a], 1.0), (&sb, offsets[j.b], -trim_jet_scale(scale,du,dv))]
-                        {
+                        for (s, offset, sign) in [
+                            (&sa, offsets[j.a], 1.0),
+                            (&sb, offsets[j.b], -trim_jet_scale(scale, du, dv)),
+                        ] {
                             terms.extend(
                                 s.iter()
                                     .filter(|p| p.jet[du][dv] != 0.0)
@@ -1716,8 +1806,11 @@ impl CurvedTrimNetwork {
             let b = &faces[j.b];
             let ca = trim_arc(a, j.seam.a)?;
             let cb = trim_arc(b, j.seam.b)?;
-            let scale=if self.order==0{[1.0,1.0]}else{
-                matched_arc_map(&a.surface,ca,&b.surface,cb,j.seam.reverse).ok_or(NetworkError::Unsupported)?
+            let scale = if self.order == 0 {
+                [1.0, 1.0]
+            } else {
+                matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam.reverse)
+                    .ok_or(NetworkError::Unsupported)?
             };
             for i in 0..=128 {
                 let t = i as f64 / 128.0;
@@ -1733,7 +1826,11 @@ impl CurvedTrimNetwork {
                 if self.order > 0 {
                     for (du, row) in p.iter().enumerate().take(self.order + 1) {
                         for (dv, v) in row.iter().enumerate().take(self.order - du + 1) {
-                            if crate::distance(*v, q[du][dv].map(|x|x*trim_jet_scale(scale,du,dv))) > TRIM_RESIDUAL {
+                            if crate::distance(
+                                *v,
+                                q[du][dv].map(|x| x * trim_jet_scale(scale, du, dv)),
+                            ) > TRIM_RESIDUAL
+                            {
                                 return Err(NetworkError::Validation);
                             }
                         }
@@ -1782,7 +1879,6 @@ impl CurvedTrimNetwork {
         })
     }
 }
-
 
 #[derive(Debug)]
 pub struct CurvedTrimProposal {
@@ -1873,27 +1969,40 @@ impl CurvedTrimDocument {
     }
 }
 
-
 /// Independent sampled world-space G0-G3 diagnostics for explicitly paired
 /// rational curved trim arcs. Fail closed at unsupported knot crossings.
-pub fn compare_curved_trim_segments(a:&CurvedTrimmedRegion,b:&CurvedTrimmedRegion,seam:TrimSeam,subdivisions:usize)->Result<TrimSeamReport,NetworkError>{
-    if !(1..=256).contains(&subdivisions){return Err(NetworkError::InvalidInput);}
-    let ca=trim_arc(a,seam.a)?;
-    let cb=trim_arc(b,seam.b)?;
-    require_arc_cell(&a.surface,ca,3)?;
-    require_arc_cell(&b.surface,cb,3)?;
-    let mut out=TrimSeamReport{max_position_gap_mm:0.0,max_normal_angle_deg:0.0,max_shape_operator_gap:0.0,max_curvature_gradient_gap:0.0,samples:subdivisions+1};
-    for i in 0..=subdivisions{
-        let t=i as f64/subdivisions as f64;
-        let x=arc_uv(ca,t)?;
-        let y=arc_uv(cb,if seam.reverse{1.0-t}else{t})?;
-        let p=a.surface.jet(x[0],x[1]).map_err(NetworkError::Geometry)?;
-        let q=b.surface.jet(y[0],y[1]).map_err(NetworkError::Geometry)?;
-        let r=compare(&p,&q,seam.alignment).map_err(NetworkError::Geometry)?;
-        out.max_position_gap_mm=out.max_position_gap_mm.max(r.position_gap_mm);
-        out.max_normal_angle_deg=out.max_normal_angle_deg.max(r.normal_angle_deg);
-        out.max_shape_operator_gap=out.max_shape_operator_gap.max(r.shape_operator_gap);
-        out.max_curvature_gradient_gap=out.max_curvature_gradient_gap.max(r.curvature_gradient_gap);
+pub fn compare_curved_trim_segments(
+    a: &CurvedTrimmedRegion,
+    b: &CurvedTrimmedRegion,
+    seam: TrimSeam,
+    subdivisions: usize,
+) -> Result<TrimSeamReport, NetworkError> {
+    if !(1..=256).contains(&subdivisions) {
+        return Err(NetworkError::InvalidInput);
+    }
+    let ca = trim_arc(a, seam.a)?;
+    let cb = trim_arc(b, seam.b)?;
+    require_arc_cell(&a.surface, ca, 3)?;
+    require_arc_cell(&b.surface, cb, 3)?;
+    let mut out = TrimSeamReport {
+        max_position_gap_mm: 0.0,
+        max_normal_angle_deg: 0.0,
+        max_shape_operator_gap: 0.0,
+        max_curvature_gradient_gap: 0.0,
+        samples: subdivisions + 1,
+    };
+    for i in 0..=subdivisions {
+        let t = i as f64 / subdivisions as f64;
+        let x = arc_uv(ca, t)?;
+        let y = arc_uv(cb, if seam.reverse { 1.0 - t } else { t })?;
+        let p = a.surface.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
+        let q = b.surface.jet(y[0], y[1]).map_err(NetworkError::Geometry)?;
+        let r = compare(&p, &q, seam.alignment).map_err(NetworkError::Geometry)?;
+        out.max_position_gap_mm = out.max_position_gap_mm.max(r.position_gap_mm);
+        out.max_normal_angle_deg = out.max_normal_angle_deg.max(r.normal_angle_deg);
+        out.max_shape_operator_gap = out.max_shape_operator_gap.max(r.shape_operator_gap);
+        out.max_curvature_gradient_gap =
+            out.max_curvature_gradient_gap.max(r.curvature_gradient_gap);
     }
     Ok(out)
 }
