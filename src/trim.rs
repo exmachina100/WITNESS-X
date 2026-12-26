@@ -692,8 +692,7 @@ impl CurvedTrimmedSurface {
     }
 }
 
-
-use crate::constraints::{solve, pivot_order, Constraint};
+use crate::constraints::{pivot_order, solve, Constraint};
 use crate::network::{Edit, NetworkError};
 
 /// Explicit correspondence between straight UV trim segments of two faces.
@@ -721,197 +720,296 @@ pub struct TrimNetwork {
     rows: Vec<Constraint>,
 }
 
-const TRIM_RESIDUAL: f64=1e-8;
+const TRIM_RESIDUAL: f64 = 1e-8;
 
-fn position_terms(surface:&Surface,uv:Uv,offset:usize,sign:f64)->Result<Vec<(usize,f64)>,NetworkError>{
-    let terms=surface.pole_sensitivities(uv[0],uv[1]).map_err(NetworkError::Geometry)?;
-    Ok(terms.into_iter().filter(|p|p.jet[0][0]!=0.0).map(|p|(offset+p.index,sign*p.jet[0][0])).collect())
+fn position_terms(
+    surface: &Surface,
+    uv: Uv,
+    offset: usize,
+    sign: f64,
+) -> Result<Vec<(usize, f64)>, NetworkError> {
+    let terms = surface
+        .pole_sensitivities(uv[0], uv[1])
+        .map_err(NetworkError::Geometry)?;
+    Ok(terms
+        .into_iter()
+        .filter(|p| p.jet[0][0] != 0.0)
+        .map(|p| (offset + p.index, sign * p.jet[0][0]))
+        .collect())
 }
 
 impl TrimNetwork {
     /// Bounded, fixed-weight, single-span rational support surfaces with
     /// explicit straight trim correspondence. No topology change is allowed.
-    pub fn new(faces:Vec<TrimmedSurface>,joins:Vec<TrimJoin>)->Result<Self,NetworkError>{
-        if faces.is_empty() || faces.len()>16 || joins.len()>32 {
+    pub fn new(faces: Vec<TrimmedSurface>, joins: Vec<TrimJoin>) -> Result<Self, NetworkError> {
+        if faces.is_empty() || faces.len() > 16 || joins.len() > 32 {
             return Err(NetworkError::InvalidInput);
         }
-        let mut offsets=vec![0];
+        let mut offsets = vec![0];
         for face in &faces {
-            let (u,v)=face.surface.axes();
-            if [u,v].iter().any(|a|a.degree()>3 || a.pole_count()!=a.degree()+1) {
+            let (u, v) = face.surface.axes();
+            if [u, v]
+                .iter()
+                .any(|a| a.degree() > 3 || a.pole_count() != a.degree() + 1)
+            {
                 return Err(NetworkError::Unsupported);
             }
-            let count=offsets.last().copied().unwrap_or(0)+face.surface.poles().len();
-            if count>256 {
+            let count = offsets.last().copied().unwrap_or(0) + face.surface.poles().len();
+            if count > 256 {
                 return Err(NetworkError::InvalidInput);
             }
             offsets.push(count);
         }
-        let mut used=std::collections::BTreeSet::new();
-        let mut rows=Vec::new();
+        let mut used = std::collections::BTreeSet::new();
+        let mut rows = Vec::new();
         for join in &joins {
-            if join.a>=faces.len() || join.b>=faces.len() || join.a==join.b
-                || !used.insert((join.a,join.seam.a.loop_index,join.seam.a.segment_index))
-                || !used.insert((join.b,join.seam.b.loop_index,join.seam.b.segment_index))
+            if join.a >= faces.len()
+                || join.b >= faces.len()
+                || join.a == join.b
+                || !used.insert((join.a, join.seam.a.loop_index, join.seam.a.segment_index))
+                || !used.insert((join.b, join.seam.b.loop_index, join.seam.b.segment_index))
             {
                 return Err(NetworkError::InvalidInput);
             }
-            let a=&faces[join.a];
-            let b=&faces[join.b];
-            let ap=a.segment(join.seam.a).map_err(NetworkError::Geometry)?;
-            let bp=b.segment(join.seam.b).map_err(NetworkError::Geometry)?;
-            let degree=|face:&TrimmedSurface| {
-                let (u,v)=face.surface.axes();
-                u.degree()+v.degree()
+            let a = &faces[join.a];
+            let b = &faces[join.b];
+            let ap = a.segment(join.seam.a).map_err(NetworkError::Geometry)?;
+            let bp = b.segment(join.seam.b).map_err(NetworkError::Geometry)?;
+            let degree = |face: &TrimmedSurface| {
+                let (u, v) = face.surface.axes();
+                u.degree() + v.degree()
             };
             // Cross multiplication of the two positive denominators makes
             // each rational position mismatch a polynomial of degree <= da+db.
-            let nodes=degree(a)+degree(b)+1;
+            let nodes = degree(a) + degree(b) + 1;
             for i in 0..nodes {
-                let t=0.5*(1.0-((2*i+1) as f64*std::f64::consts::PI/(2*nodes) as f64).cos());
-                let x=segment_jet(ap,t).map_err(NetworkError::Geometry)?[0];
-                let y=segment_jet(bp,if join.seam.reverse {1.0-t}else{t}).map_err(NetworkError::Geometry)?[0];
-                let mut terms=position_terms(&a.surface,x,offsets[join.a],1.0)?;
-                terms.extend(position_terms(&b.surface,y,offsets[join.b],-1.0)?);
-                rows.push(Constraint{terms,target:[0.0;3]});
+                let t = 0.5
+                    * (1.0
+                        - ((2 * i + 1) as f64 * std::f64::consts::PI / (2 * nodes) as f64).cos());
+                let x = segment_jet(ap, t).map_err(NetworkError::Geometry)?[0];
+                let y = segment_jet(bp, if join.seam.reverse { 1.0 - t } else { t })
+                    .map_err(NetworkError::Geometry)?[0];
+                let mut terms = position_terms(&a.surface, x, offsets[join.a], 1.0)?;
+                terms.extend(position_terms(&b.surface, y, offsets[join.b], -1.0)?);
+                rows.push(Constraint {
+                    terms,
+                    target: [0.0; 3],
+                });
             }
         }
         // Keep every collocation equation but prioritize independent rows.
         pivot_order(&mut rows).map_err(NetworkError::Solve)?;
-        Ok(Self{faces,joins,offsets,rows})
+        Ok(Self {
+            faces,
+            joins,
+            offsets,
+            rows,
+        })
     }
 
-    pub fn faces(&self)->&[TrimmedSurface]{&self.faces}
-    pub fn joins(&self)->&[TrimJoin]{&self.joins}
+    pub fn faces(&self) -> &[TrimmedSurface] {
+        &self.faces
+    }
+    pub fn joins(&self) -> &[TrimJoin] {
+        &self.joins
+    }
 
-    fn edit_row(&self,edit:Edit)->Result<Constraint,NetworkError>{
+    fn edit_row(&self, edit: Edit) -> Result<Constraint, NetworkError> {
         match edit {
-            Edit::Pole{patch,u,v,target}=>{
-                let f=self.faces.get(patch).ok_or(NetworkError::InvalidInput)?;
-                let (a,b)=f.surface.axes();
-                if u>=a.pole_count() || v>=b.pole_count() {
+            Edit::Pole {
+                patch,
+                u,
+                v,
+                target,
+            } => {
+                let f = self.faces.get(patch).ok_or(NetworkError::InvalidInput)?;
+                let (a, b) = f.surface.axes();
+                if u >= a.pole_count() || v >= b.pole_count() {
                     return Err(NetworkError::InvalidInput);
                 }
-                Ok(Constraint{terms:vec![(self.offsets[patch]+v*a.pole_count()+u,1.0)],target})
+                Ok(Constraint {
+                    terms: vec![(self.offsets[patch] + v * a.pole_count() + u, 1.0)],
+                    target,
+                })
             }
-            Edit::Point{patch,uv,target}=>{
-                let f=self.faces.get(patch).ok_or(NetworkError::InvalidInput)?;
-                if f.domain.classify(uv).map_err(NetworkError::Geometry)?==TrimLocation::Outside {
+            Edit::Point { patch, uv, target } => {
+                let f = self.faces.get(patch).ok_or(NetworkError::InvalidInput)?;
+                if f.domain.classify(uv).map_err(NetworkError::Geometry)? == TrimLocation::Outside {
                     return Err(NetworkError::InvalidInput);
                 }
-                Ok(Constraint{terms:position_terms(&f.surface,uv,self.offsets[patch],1.0)?,target})
+                Ok(Constraint {
+                    terms: position_terms(&f.surface, uv, self.offsets[patch], 1.0)?,
+                    target,
+                })
             }
         }
     }
 
-    pub fn propose(&self,edits:&[Edit])->Result<TrimCandidate,NetworkError>{
-        if edits.len()>1024-self.rows.len() {
+    pub fn propose(&self, edits: &[Edit]) -> Result<TrimCandidate, NetworkError> {
+        if edits.len() > 1024 - self.rows.len() {
             return Err(NetworkError::InvalidInput);
         }
-        let reference:Vec<_>=self.faces.iter().flat_map(|f|f.surface.poles().iter().copied()).collect();
-        let mut rows=self.rows.clone();
+        let reference: Vec<_> = self
+            .faces
+            .iter()
+            .flat_map(|f| f.surface.poles().iter().copied())
+            .collect();
+        let mut rows = self.rows.clone();
         for &edit in edits {
             rows.push(self.edit_row(edit)?);
         }
-        let solved=solve(&reference,&rows).map_err(NetworkError::Solve)?;
-        let mut faces=Vec::with_capacity(self.faces.len());
-        for (i,f) in self.faces.iter().enumerate(){
-            let (u,v)=f.surface.axes();
-            let s=Surface::new(u.clone(),v.clone(),solved.points[self.offsets[i]..self.offsets[i+1]].to_vec(),f.surface.weights().to_vec()).map_err(NetworkError::Geometry)?;
+        let solved = solve(&reference, &rows).map_err(NetworkError::Solve)?;
+        let mut faces = Vec::with_capacity(self.faces.len());
+        for (i, f) in self.faces.iter().enumerate() {
+            let (u, v) = f.surface.axes();
+            let s = Surface::new(
+                u.clone(),
+                v.clone(),
+                solved.points[self.offsets[i]..self.offsets[i + 1]].to_vec(),
+                f.surface.weights().to_vec(),
+            )
+            .map_err(NetworkError::Geometry)?;
             // Conservative regularity check on the whole support, including
             // untrimmed portions. Sampling is not a global regularity proof.
-            let [a,b]=u.domain();
-            let [c,d]=v.domain();
+            let [a, b] = u.domain();
+            let [c, d] = v.domain();
             for m in 0..=10 {
                 for n in 0..=10 {
-                    let j=s.jet((a+(b-a)*m as f64/10.0).clamp(a,b),(c+(d-c)*n as f64/10.0).clamp(c,d)).map_err(NetworkError::Geometry)?;
+                    let j = s
+                        .jet(
+                            (a + (b - a) * m as f64 / 10.0).clamp(a, b),
+                            (c + (d - c) * n as f64 / 10.0).clamp(c, d),
+                        )
+                        .map_err(NetworkError::Geometry)?;
                     crate::differential::analyze(&j).map_err(NetworkError::Geometry)?;
                 }
             }
-            faces.push(TrimmedSurface::new(s,f.domain.clone()).map_err(NetworkError::Geometry)?);
+            faces.push(TrimmedSurface::new(s, f.domain.clone()).map_err(NetworkError::Geometry)?);
         }
-        let mut max_position_gap_mm=0.0_f64;
-        for join in &self.joins{
-            let report=compare_trim_segments(&faces[join.a],&faces[join.b],join.seam,64).map_err(NetworkError::Geometry)?;
-            if report.max_position_gap_mm>TRIM_RESIDUAL{
+        let mut max_position_gap_mm = 0.0_f64;
+        for join in &self.joins {
+            let report = compare_trim_segments(&faces[join.a], &faces[join.b], join.seam, 64)
+                .map_err(NetworkError::Geometry)?;
+            if report.max_position_gap_mm > TRIM_RESIDUAL {
                 return Err(NetworkError::Validation);
             }
-            max_position_gap_mm=max_position_gap_mm.max(report.max_position_gap_mm);
+            max_position_gap_mm = max_position_gap_mm.max(report.max_position_gap_mm);
         }
-        let mut max_edit_residual=0.0_f64;
+        let mut max_edit_residual = 0.0_f64;
         for &edit in edits {
-            let (p,target)=match edit {
-                Edit::Pole{patch,u,v,target}=>{
-                    let s=&faces[patch].surface;
-                    (s.poles()[v*s.axes().0.pole_count()+u],target)
+            let (p, target) = match edit {
+                Edit::Pole {
+                    patch,
+                    u,
+                    v,
+                    target,
+                } => {
+                    let s = &faces[patch].surface;
+                    (s.poles()[v * s.axes().0.pole_count() + u], target)
                 }
-                Edit::Point{patch,uv,target}=>{
-                    (faces[patch].jet(uv[0],uv[1]).map_err(NetworkError::Geometry)?[0][0],target)
-                }
+                Edit::Point { patch, uv, target } => (
+                    faces[patch]
+                        .jet(uv[0], uv[1])
+                        .map_err(NetworkError::Geometry)?[0][0],
+                    target,
+                ),
             };
-            let residual=crate::distance(p,target);
-            if !residual.is_finite() || residual>TRIM_RESIDUAL {
+            let residual = crate::distance(p, target);
+            if !residual.is_finite() || residual > TRIM_RESIDUAL {
                 return Err(NetworkError::Validation);
             }
-            max_edit_residual=max_edit_residual.max(residual);
+            max_edit_residual = max_edit_residual.max(residual);
         }
-        Ok(TrimCandidate{faces,max_position_gap_mm,max_edit_residual,rank:solved.rank})
+        Ok(TrimCandidate {
+            faces,
+            max_position_gap_mm,
+            max_edit_residual,
+            rank: solved.rank,
+        })
     }
 }
 
 #[derive(Debug)]
-pub struct TrimProposal{
-    document_id:u64,
-    revision:u64,
-    edits:Vec<Edit>,
-    candidate:TrimCandidate,
+pub struct TrimProposal {
+    document_id: u64,
+    revision: u64,
+    edits: Vec<Edit>,
+    candidate: TrimCandidate,
 }
 
-impl TrimProposal{
-    pub fn candidate(&self)->&TrimCandidate{&self.candidate}
+impl TrimProposal {
+    pub fn candidate(&self) -> &TrimCandidate {
+        &self.candidate
+    }
 }
 
 #[derive(Debug)]
-pub struct TrimDocument{
-    id:u64,
-    revision:u64,
-    network:TrimNetwork,
-    undo:Vec<TrimNetwork>,
+pub struct TrimDocument {
+    id: u64,
+    revision: u64,
+    network: TrimNetwork,
+    undo: Vec<TrimNetwork>,
 }
 
-impl TrimDocument{
-    pub fn new(network:TrimNetwork)->Result<Self,NetworkError>{
-        let id=crate::NEXT_DOCUMENT.try_update(std::sync::atomic::Ordering::Relaxed,std::sync::atomic::Ordering::Relaxed,|id|id.checked_add(1)).map_err(|_|NetworkError::RevisionExhausted)?;
-        Ok(Self{id,revision:0,network,undo:Vec::new()})
+impl TrimDocument {
+    pub fn new(network: TrimNetwork) -> Result<Self, NetworkError> {
+        let id = crate::NEXT_DOCUMENT
+            .try_update(
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+                |id| id.checked_add(1),
+            )
+            .map_err(|_| NetworkError::RevisionExhausted)?;
+        Ok(Self {
+            id,
+            revision: 0,
+            network,
+            undo: Vec::new(),
+        })
     }
-    pub fn revision(&self)->u64{self.revision}
-    pub fn network(&self)->&TrimNetwork{&self.network}
-    pub fn preview(&self,edits:&[Edit])->Result<TrimProposal,NetworkError>{
-        Ok(TrimProposal{document_id:self.id,revision:self.revision,edits:edits.to_vec(),candidate:self.network.propose(edits)?})
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
-    pub fn commit(&mut self,p:TrimProposal)->Result<(),NetworkError>{
-        if p.document_id!=self.id || p.revision!=self.revision {
+    pub fn network(&self) -> &TrimNetwork {
+        &self.network
+    }
+    pub fn preview(&self, edits: &[Edit]) -> Result<TrimProposal, NetworkError> {
+        Ok(TrimProposal {
+            document_id: self.id,
+            revision: self.revision,
+            edits: edits.to_vec(),
+            candidate: self.network.propose(edits)?,
+        })
+    }
+    pub fn commit(&mut self, p: TrimProposal) -> Result<(), NetworkError> {
+        if p.document_id != self.id || p.revision != self.revision {
             return Err(NetworkError::StaleProposal);
         }
-        let revision=self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
-        let candidate=self.network.propose(&p.edits)?;
-        if candidate!=p.candidate{
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(NetworkError::RevisionExhausted)?;
+        let candidate = self.network.propose(&p.edits)?;
+        if candidate != p.candidate {
             return Err(NetworkError::Validation);
         }
-        let next=TrimNetwork::new(candidate.faces,self.network.joins.clone())?;
-        let previous=std::mem::replace(&mut self.network,next);
-        if self.undo.len()==32{
+        let next = TrimNetwork::new(candidate.faces, self.network.joins.clone())?;
+        let previous = std::mem::replace(&mut self.network, next);
+        if self.undo.len() == 32 {
             self.undo.remove(0);
         }
         self.undo.push(previous);
-        self.revision=revision;
+        self.revision = revision;
         Ok(())
     }
-    pub fn undo(&mut self)->Result<(),NetworkError>{
-        let revision=self.revision.checked_add(1).ok_or(NetworkError::RevisionExhausted)?;
-        let previous=self.undo.pop().ok_or(NetworkError::NoUndo)?;
-        self.network=previous;
-        self.revision=revision;
+    pub fn undo(&mut self) -> Result<(), NetworkError> {
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(NetworkError::RevisionExhausted)?;
+        let previous = self.undo.pop().ok_or(NetworkError::NoUndo)?;
+        self.network = previous;
+        self.revision = revision;
         Ok(())
     }
 }
