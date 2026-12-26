@@ -928,3 +928,79 @@ pub(crate) fn pivot_order(rows: &mut [Constraint]) -> Result<(), SolveError> {
     }
     Ok(())
 }
+
+
+/// Bounded direct rank-revealing orthogonal projection for moderately
+/// sized, redundant systems where the sparse Gram matrix is unreliable.
+/// The original normalized rows and target order are retained; no equation
+/// is discarded and the same rank/residual tolerances apply.
+#[derive(Clone, Debug)]
+pub struct PivotedFactorization {
+    factors: Factorization,
+    permutation: Vec<usize>,
+}
+
+impl PivotedFactorization {
+    pub fn new(count: usize, terms: &[Vec<(usize, f64)>]) -> Result<Self, SolveError> {
+        if count == 0 || count > 512 || terms.len() > MAX_ROWS
+            || count.saturating_mul(terms.len()).saturating_mul(count.min(terms.len())) > 80_000_000
+        {
+            return Err(SolveError::InvalidInput);
+        }
+        let mut original = terms.iter().map(|r| normalize_terms(r,count))
+            .collect::<Result<Vec<_>,_>>()?;
+        let mut remaining:Vec<_>=original.iter().map(|(r,_)|r.clone()).collect();
+        let mut permutation:Vec<_>=(0..terms.len()).collect();
+        let mut factors=Factorization{count,rows:Vec::with_capacity(terms.len()),basis:Vec::new()};
+        for i in 0..terms.len() {
+            // All residual rows start at unit norm. Squared norms are safe
+            // for selecting pivots; the rank decision uses the stable norm
+            // on a freshly reorthogonalized original row.
+            let index=(i..remaining.len()).max_by(|&a,&b|
+                dot(&remaining[a],&remaining[a]).total_cmp(&dot(&remaining[b],&remaining[b])))
+                .ok_or(SolveError::InvalidInput)?;
+            remaining.swap(i,index);
+            original.swap(i,index);
+            permutation.swap(i,index);
+            let (coefficients,scale)=&original[i];
+            let mut q=coefficients.clone();
+            for _ in 0..2 {
+                for b in &factors.basis {
+                    let projection=dot(&q,b);
+                    for (x,y) in q.iter_mut().zip(b) {*x-=projection*y;}
+                }
+            }
+            let length=norm(&q);
+            if !length.is_finite(){return Err(SolveError::IllConditioned);}
+            let (direction,pivot)=if length<=DEPENDENT {
+                (None,0.0)
+            } else {
+                if length<AMBIGUOUS || factors.basis.len()==count {
+                    return Err(SolveError::IllConditioned);
+                }
+                for x in &mut q{*x/=length;}
+                let pivot=dot(coefficients,&q);
+                if !pivot.is_finite() || pivot<AMBIGUOUS{return Err(SolveError::IllConditioned);}
+                for row in &mut remaining[i+1..]{
+                    for _ in 0..2{
+                        let projection=dot(row,&q);
+                        for (x,y) in row.iter_mut().zip(&q){*x-=projection*y;}
+                    }
+                }
+                let index=factors.basis.len();
+                factors.basis.push(q);
+                (Some(index),pivot)
+            };
+            factors.rows.push(FactoredRow{coefficients:coefficients.clone(),scale:*scale,direction,pivot});
+        }
+        Ok(Self{factors,permutation})
+    }
+
+    pub fn rank(&self)->usize{self.factors.rank()}
+
+    pub fn project(&self,reference:&[Point],targets:&[Point])->Result<Solution,SolveError>{
+        if targets.len()!=self.permutation.len(){return Err(SolveError::InvalidInput);}
+        let ordered:Vec<_>=self.permutation.iter().map(|&i|targets[i]).collect();
+        self.factors.project(reference,&ordered)
+    }
+}
