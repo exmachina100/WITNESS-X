@@ -1370,8 +1370,8 @@ impl CurvedTrimmedRegion {
     }
 }
 
-/// Curved joins on fixed-weight, single-span rational supports and trim arcs.
-/// Higher orders require identical native correspondence and denominators.
+/// Curved joins on fixed-weight rational supports with each arc inside one knot cell.
+/// Higher orders require matching normalized affine correspondence and denominators.
 #[derive(Clone, Debug)]
 pub struct CurvedTrimNetwork {
     faces: Vec<CurvedTrimmedRegion>,
@@ -1408,19 +1408,63 @@ fn arc_uv(curve:&UvCurve,t:f64)->Result<Uv,NetworkError>{
     curve.bezier_unit_point(t).map_err(NetworkError::Geometry)
 }
 
-fn same_arc(a: &UvCurve, b: &UvCurve, reverse: bool) -> bool {
-    if a.poles.len() != b.poles.len() {
-        return false;
+// A positive-weight Bezier curve is inside its control hull. Restrict
+// each paired arc to a single positive knot cell on each support axis.
+fn require_arc_cell(surface:&Surface,curve:&UvCurve,order:usize)->Result<(),NetworkError>{
+    let (u,v)=surface.axes();
+    for (k,axis) in [u,v].into_iter().enumerate(){
+        let lo=curve.poles.iter().map(|p|p[k]).fold(f64::INFINITY,f64::min);
+        let hi=curve.poles.iter().map(|p|p[k]).fold(f64::NEG_INFINITY,f64::max);
+        if !axis.knots().windows(2).any(|w|w[0]<w[1] && lo>=w[0] && hi<=w[1]){
+            return Err(NetworkError::Unsupported);
+        }
+        if order>0{
+            let [a,b]=axis.domain();
+            for &t in axis.knots(){
+                if t>a && t<b && t>=lo && t<=hi &&
+                    axis.knots().iter().filter(|&&x|x==t).count()+order>axis.degree(){
+                    return Err(NetworkError::Unsupported);
+                }
+            }
+        }
     }
-    a.poles
-        .iter()
-        .zip(&a.weights)
-        .enumerate()
-        .all(|(i, (p, w))| {
-            let j = if reverse { b.poles.len() - 1 - i } else { i };
-            *p == b.poles[j] && *w == b.weights[j]
-        })
+    Ok(())
 }
+
+fn axis_map(a:&Axis,b:&Axis)->Option<f64>{
+    if a.degree()!=b.degree() || a.knots().len()!=b.knots().len(){return None;}
+    let [al,ah]=a.domain();
+    let [bl,bh]=b.domain();
+    let scale=(bh-bl)/(ah-al);
+    if !(1e-3..=1e3).contains(&scale) {return None;}
+    if !a.knots().iter().zip(b.knots()).all(|(&x,&y)|
+        (x-al)/(ah-al)==(y-bl)/(bh-bl)){
+        return None;
+    }
+    Some(scale)
+}
+
+fn matched_arc_map(a:&Surface,ca:&UvCurve,b:&Surface,cb:&UvCurve,reverse:bool)->Option<Uv>{
+    if ca.poles.len()!=cb.poles.len() || a.weights()!=b.weights(){return None;}
+    let (au,av)=a.axes();let (bu,bv)=b.axes();
+    let scale=[axis_map(au,bu)?,axis_map(av,bv)?];
+    let ad=[au.domain(),av.domain()];
+    let bd=[bu.domain(),bv.domain()];
+    for (i,p) in ca.poles.iter().enumerate(){
+        let j=if reverse{cb.poles.len()-1-i}else{i};
+        if ca.weights[i]!=cb.weights[j] || (0..2).any(|k|
+            (p[k]-ad[k][0])/(ad[k][1]-ad[k][0]) !=
+            (cb.poles[j][k]-bd[k][0])/(bd[k][1]-bd[k][0])){
+            return None;
+        }
+    }
+    Some(scale)
+}
+
+fn trim_jet_scale(scale:Uv,du:usize,dv:usize)->f64{
+    scale[0].powi(du as i32)*scale[1].powi(dv as i32)
+}
+
 
 impl CurvedTrimNetwork {
     pub fn new(
@@ -1436,7 +1480,7 @@ impl CurvedTrimNetwork {
             let (u, v) = f.surface.axes();
             if [u, v]
                 .iter()
-                .any(|a| a.degree() > 3 || a.pole_count() != a.degree() + 1)
+                .any(|a| a.degree() > 3)
             {
                 return Err(NetworkError::Unsupported);
             }
@@ -1464,14 +1508,12 @@ impl CurvedTrimNetwork {
             if ca.axis.degree() > 3 || cb.axis.degree() > 3 {
                 return Err(NetworkError::Unsupported);
             }
-            if order > 0
-                && (!same_arc(ca, cb, j.seam.reverse)
-                    || a.surface.axes() != b.surface.axes()
-                    || a.surface.weights() != b.surface.weights()
-                    || j.seam.alignment != NormalAlignment::Same)
-            {
-                return Err(NetworkError::Unsupported);
-            }
+            require_arc_cell(&a.surface,ca,order)?;
+            require_arc_cell(&b.surface,cb,order)?;
+            let scale=if order==0{[1.0,1.0]}else{
+                if j.seam.alignment!=NormalAlignment::Same{return Err(NetworkError::Unsupported);}
+                matched_arc_map(&a.surface,ca,&b.surface,cb,j.seam.reverse).ok_or(NetworkError::Unsupported)?
+            };
             // A polynomial tensor-product numerator pulled back along a
             // rational degree-r UV curve has degree <= r*(p+q), after clearing
             // the curve denominator. For G0 clear both surface denominators.
@@ -1502,7 +1544,7 @@ impl CurvedTrimNetwork {
                     for dv in 0..=order - du {
                         let mut terms = Vec::new();
                         for (s, offset, sign) in
-                            [(&sa, offsets[j.a], 1.0), (&sb, offsets[j.b], -1.0)]
+                            [(&sa, offsets[j.a], 1.0), (&sb, offsets[j.b], -trim_jet_scale(scale,du,dv))]
                         {
                             terms.extend(
                                 s.iter()
@@ -1623,6 +1665,9 @@ impl CurvedTrimNetwork {
             let b = &faces[j.b];
             let ca = trim_arc(a, j.seam.a)?;
             let cb = trim_arc(b, j.seam.b)?;
+            let scale=if self.order==0{[1.0,1.0]}else{
+                matched_arc_map(&a.surface,ca,&b.surface,cb,j.seam.reverse).ok_or(NetworkError::Unsupported)?
+            };
             for i in 0..=128 {
                 let t = i as f64 / 128.0;
                 let x = arc_uv(ca, t)?;
@@ -1637,7 +1682,7 @@ impl CurvedTrimNetwork {
                 if self.order > 0 {
                     for (du, row) in p.iter().enumerate().take(self.order + 1) {
                         for (dv, v) in row.iter().enumerate().take(self.order - du + 1) {
-                            if crate::distance(*v, q[du][dv]) > TRIM_RESIDUAL {
+                            if crate::distance(*v, q[du][dv].map(|x|x*trim_jet_scale(scale,du,dv))) > TRIM_RESIDUAL {
                                 return Err(NetworkError::Validation);
                             }
                         }
@@ -1775,4 +1820,29 @@ impl CurvedTrimDocument {
         self.revision = revision;
         Ok(())
     }
+}
+
+
+/// Independent sampled world-space G0-G3 diagnostics for explicitly paired
+/// rational curved trim arcs. Fail closed at unsupported knot crossings.
+pub fn compare_curved_trim_segments(a:&CurvedTrimmedRegion,b:&CurvedTrimmedRegion,seam:TrimSeam,subdivisions:usize)->Result<TrimSeamReport,NetworkError>{
+    if !(1..=256).contains(&subdivisions){return Err(NetworkError::InvalidInput);}
+    let ca=trim_arc(a,seam.a)?;
+    let cb=trim_arc(b,seam.b)?;
+    require_arc_cell(&a.surface,ca,3)?;
+    require_arc_cell(&b.surface,cb,3)?;
+    let mut out=TrimSeamReport{max_position_gap_mm:0.0,max_normal_angle_deg:0.0,max_shape_operator_gap:0.0,max_curvature_gradient_gap:0.0,samples:subdivisions+1};
+    for i in 0..=subdivisions{
+        let t=i as f64/subdivisions as f64;
+        let x=arc_uv(ca,t)?;
+        let y=arc_uv(cb,if seam.reverse{1.0-t}else{t})?;
+        let p=a.surface.jet(x[0],x[1]).map_err(NetworkError::Geometry)?;
+        let q=b.surface.jet(y[0],y[1]).map_err(NetworkError::Geometry)?;
+        let r=compare(&p,&q,seam.alignment).map_err(NetworkError::Geometry)?;
+        out.max_position_gap_mm=out.max_position_gap_mm.max(r.position_gap_mm);
+        out.max_normal_angle_deg=out.max_normal_angle_deg.max(r.normal_angle_deg);
+        out.max_shape_operator_gap=out.max_shape_operator_gap.max(r.shape_operator_gap);
+        out.max_curvature_gradient_gap=out.max_curvature_gradient_gap.max(r.curvature_gradient_gap);
+    }
+    Ok(out)
 }
