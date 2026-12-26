@@ -490,3 +490,33 @@ fn refined_hole_separation_admits_diagonal_disjoint_control_hulls() {
     )
     .is_err());
 }
+
+
+#[test]
+fn partitioned_curved_joins_cross_support_knots_and_retain_transaction_metadata() {
+    use witness_x::network::{Edit,NetworkError};
+    use witness_x::refine::{insert_knot,Direction};
+    use witness_x::trim::{CurvedTrimDocument,CurvedTrimNetwork,CurvedTrimmedRegion};
+    let (faces,joins)=curved_join_fixture();
+    let uv=faces[0].domain().holes()[0].curves()[0].bezier_point(0.5).unwrap();
+    // Exact representable subdivision parameter supplied by the caller.
+    let faces=faces.iter().map(|f|{
+        let s=insert_knot(f.surface(),Direction::U,uv[0]).unwrap();
+        CurvedTrimmedRegion::new(s,f.domain().clone()).unwrap()
+    }).collect::<Vec<_>>();
+    assert!(matches!(CurvedTrimNetwork::new(faces.clone(),joins.clone(),0),Err(NetworkError::Unsupported)));
+    let n=CurvedTrimNetwork::new_partitioned(faces.clone(),joins.clone(),1,vec![vec![0.5]]).unwrap();
+    let mut doc=CurvedTrimDocument::new(n).unwrap();
+    let mut target=faces[0].jet(uv[0],uv[1]).unwrap()[0][0];target[2]+=1.0;
+    let p=doc.preview(&[Edit::Point{patch:0,uv,target}]).unwrap();
+    assert!(p.candidate().max_position_gap_mm<1e-8);
+    doc.commit(p).unwrap();
+    assert_eq!(doc.network().partitions(), &[vec![0.5]]);
+    assert_eq!(doc.network().faces()[0].domain(),faces[0].domain());
+    doc.undo().unwrap();
+    assert_eq!(doc.network().faces(),faces);
+    assert_eq!(doc.network().partitions(), &[vec![0.5]]);
+    assert!(matches!(CurvedTrimNetwork::new_partitioned(faces.clone(),joins.clone(),3,vec![vec![0.5]]),Err(NetworkError::Unsupported)));
+    assert!(CurvedTrimNetwork::new_partitioned(faces.clone(),joins.clone(),0,vec![vec![0.4]]).is_err());
+    assert!(CurvedTrimNetwork::new_partitioned(faces,joins,0,vec![vec![0.5,0.5]]).is_err());
+}
