@@ -313,5 +313,7 @@ fn graph_benchmark() {
     assert_eq!(doc.network().surfaces(), surfaces);
     assert!(warm_gap <= 1e-8 && warm_edit <= 1e-8);
     report("graph_drag_preview", &mut times);
-    println!("graph_drag_max_seam_residual={warm_gap:.12e} graph_drag_max_edit_mm={warm_edit:.12e}");
+    println!(
+        "graph_drag_max_seam_residual={warm_gap:.12e} graph_drag_max_edit_mm={warm_edit:.12e}"
+    );
 }
