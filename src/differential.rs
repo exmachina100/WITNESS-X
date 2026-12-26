@@ -412,3 +412,93 @@ pub fn certify_projected_normal(
         pairs,
     })
 }
+
+
+// Bernstein product coefficient multiplier. Degrees in this bounded
+// certificate never exceed twelve, so the binomial coefficients are small.
+fn binomial(n:usize,k:usize)->f64{
+    let k=k.min(n-k);
+    (1..=k).fold(1.0,|p,i|p*(n+1-i) as f64/i as f64)
+}
+fn bernstein_product_weight(a:usize,i:usize,b:usize,j:usize)->f64{
+    binomial(a,i)*binomial(b,j)/binomial(a+b,i+j)
+}
+
+// Control vectors for W*dQ - Q*dW, where Q=sum(wP*B), W=sum(w*B).
+// The native derivative scale is included. Q is translated before
+// products to avoid subtracting unnecessarily large world coordinates.
+fn rational_bezier_derivative_controls(
+    h:&[[f64;4]], degrees:[usize;2], extent:f64, axis:usize,
+)->Result<Vec<Point>,Error>{
+    let [p,q]=degrees;
+    let mut d=degrees;
+    d[axis]-=1;
+    let [dp,dq]=d;
+    let mut hd=Vec::with_capacity((dp+1)*(dq+1));
+    let step=if axis==0{1}else{p+1};
+    let scale=degrees[axis] as f64/extent;
+    for j in 0..=dq{
+        for i in 0..=dp{
+            let k=j*(p+1)+i;
+            hd.push(std::array::from_fn::<_,4,_>(|v|scale*(h[k+step][v]-h[k][v])));
+        }
+    }
+    let nu=p+dp+1;
+    let nv=q+dq+1;
+    let mut out=vec![[0.0;3];nu*nv];
+    for (a,ha) in h.iter().enumerate(){
+        let i=a%(p+1);
+        let j=a/(p+1);
+        for (b,hb) in hd.iter().enumerate(){
+            let k=b%(dp+1);
+            let l=b/(dp+1);
+            let coefficient=bernstein_product_weight(p,i,dp,k)*bernstein_product_weight(q,j,dq,l);
+            let point=&mut out[(j+l)*nu+i+k];
+            for (v,x) in point.iter_mut().enumerate(){
+                *x+=coefficient*(ha[3]*hb[v]-ha[v]*hb[3]);
+            }
+        }
+    }
+    if !out.iter().flatten().all(|x|x.is_finite()){return Err(Error::Singular);}
+    Ok(out)
+}
+
+/// Sufficient global projected normal bound for fixed positive rational
+/// Bezier surfaces, in native parameter units. Uses the exact homogeneous
+/// numerator derivative control nets and positive denominator W <= 1.
+/// Not an interval-arithmetic, injectivity or general NURBS certificate.
+pub fn certify_rational_bezier_normal(
+    surface:&crate::nurbs::Surface,direction:Point,
+)->Result<NormalCertificate,Error>{
+    let (u,v)=surface.axes();
+    let degrees=[u.degree(),v.degree()];
+    if [u,v].iter().any(|a|a.degree()>6 || a.pole_count()!=a.degree()+1){
+        return Err(Error::InvalidInput);
+    }
+    let scale=norm(direction);
+    if !scale.is_finite() || scale<=0.0{return Err(Error::InvalidInput);}
+    let axis=direction.map(|x|x/scale);
+    let origin=surface.poles()[0];
+    let h:Vec<[f64;4]>=surface.poles().iter().zip(surface.weights()).map(|(p,&w)|[
+        w*(p[0]-origin[0]),w*(p[1]-origin[1]),w*(p[2]-origin[2]),w
+    ]).collect();
+    if !h.iter().flatten().all(|x|x.is_finite()){return Err(Error::Singular);}
+    let [a,b]=u.domain();
+    let [c,d]=v.domain();
+    let du=rational_bezier_derivative_controls(&h,degrees,b-a,0)?;
+    let dv=rational_bezier_derivative_controls(&h,degrees,d-c,1)?;
+    let pairs=du.len().checked_mul(dv.len()).ok_or(Error::InvalidInput)?;
+    if pairs>65_536{return Err(Error::InvalidInput);}
+    let mut lower=f64::INFINITY;
+    for &a in &du {
+        for &b in &dv{
+            let projected=dot(cross(a,b),axis);
+            let bound=projected-1e-12*norm(a)*norm(b);
+            if !bound.is_finite() || bound<=0.0{return Err(Error::ConstraintViolation);}
+            lower=lower.min(bound);
+        }
+    }
+    // N = (W dQ_u - Q dW_u) x (W dQ_v - Q dW_v) / W^4.
+    // W^4 <= 1 because normalized positive weights have maximum one.
+    Ok(NormalCertificate{lower_bound:lower,pairs})
+}
