@@ -259,4 +259,59 @@ fn graph_benchmark() {
     report("graph_commit", &mut commits);
     report("graph_undo", &mut undos);
     println!("graph_max_seam_residual={max_gap:.12e} graph_max_edit_mm={max_edit:.12e}");
+
+    // Measure the same protected graph without rebuilding factors per drag sample.
+    let mut doc = SplineDocument::new(network).unwrap();
+    let patch = NX + 2;
+    let base = surfaces[patch].jet(1.0, 0.5).unwrap()[0][0];
+    let mut edits = locks.clone();
+    edits.push(Edit::Point {
+        patch,
+        uv: [1.0, 0.5],
+        target: base,
+    });
+    let start = Instant::now();
+    let drag = doc.prepare_drag(&edits).unwrap();
+    println!(
+        "graph_drag_prepare_ms={:.4}",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let mut targets: Vec<_> = edits
+        .iter()
+        .map(|edit| match *edit {
+            Edit::Pole { target, .. } | Edit::Point { target, .. } => target,
+        })
+        .collect();
+    let mut times = Vec::new();
+    let mut warm_gap = 0.0_f64;
+    let mut warm_edit = 0.0_f64;
+    for i in 0..13 {
+        let mut target = base;
+        target[2] += 2.0 + (i % 3) as f64;
+        *targets.last_mut().unwrap() = target;
+        *edits.last_mut().unwrap() = Edit::Point {
+            patch,
+            uv: [1.0, 0.5],
+            target,
+        };
+        let start = Instant::now();
+        let proposal = drag.preview(&targets).unwrap();
+        let elapsed = start.elapsed();
+        let cold = doc.preview(&edits).unwrap();
+        assert_eq!(proposal.candidate(), cold.candidate());
+        warm_gap = warm_gap.max(proposal.candidate().max_seam_residual);
+        warm_edit = warm_edit.max(proposal.candidate().max_edit_residual);
+        assert_eq!(doc.network().surfaces(), surfaces);
+        if i >= 3 {
+            times.push(elapsed);
+        }
+    }
+    let proposal = drag.preview(&targets).unwrap();
+    drop(drag);
+    doc.commit(proposal).unwrap();
+    doc.undo().unwrap();
+    assert_eq!(doc.network().surfaces(), surfaces);
+    assert!(warm_gap <= 1e-8 && warm_edit <= 1e-8);
+    report("graph_drag_preview", &mut times);
+    println!("graph_drag_max_seam_residual={warm_gap:.12e} graph_drag_max_edit_mm={warm_edit:.12e}");
 }
