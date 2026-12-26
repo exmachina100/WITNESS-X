@@ -189,3 +189,10 @@
 
 - Base 8125205. Added opt-in curved boundary diagnostics with split rational arc, collapsed support and hole tests. E0599 red then green. Updated guarded benchmark and exit evidence. Iterator fixes preserve indexing and tolerances.
 - Windows local run 147 native and four reference tests passed. Strict Clippy and formatting clean after iterator edits. Verify final commit CI on both systems before the isolated Alpha fixture. No production edits.
+
+## X0.4 - non-radial topology and mixed solver candidate
+
+- Continued from 587de03 after Windows and Linux CI run 52024462571 passed. Work isolated to WITNESS X. No changes to production or application sources in this batch.
+- Added FreeTrimRegion, rational UV segment and arc intersections, clipping, guarded single-face editing and solve_hybrid_components. See docs/free-trim.md for contracts, numerical thresholds and failure modes.
+- Missing APIs failed first (E0432/E0599). Nine new native tests passed, including analytic and reversed crossings, disjoint and ambiguous contacts, holes, undo and a 600-point component. Local strict Clippy and rustfmt passed. Check the branch CI for final totals.
+- Open work includes multi-face non-radial trim seams, 3D surface intersection tracing, general topology, unrestricted conditioning and STEP interoperability. Previous acceptance gates remain in force.

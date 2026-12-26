@@ -261,6 +261,22 @@ fn root(parent: &mut [usize], mut i: usize) -> usize {
 /// Preserve the verified dense solver's rank and residual checks inside each block.
 /// Unconstrained points are copied exactly. Large connected blocks remain unsupported.
 pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solution, SolveError> {
+    component_projection(reference, rows, false)
+}
+
+/// Project independent blocks, retaining the dense path for small blocks
+/// and using rank-aware sparse projection beyond its size limits.
+pub fn solve_hybrid_components(
+    reference: &[Point],
+    rows: &[Constraint],
+) -> Result<Solution, SolveError> {
+    component_projection(reference, rows, true)
+}
+fn component_projection(
+    reference: &[Point],
+    rows: &[Constraint],
+    hybrid: bool,
+) -> Result<Solution, SolveError> {
     use std::collections::BTreeMap;
 
     let count = reference.len();
@@ -308,7 +324,7 @@ pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solu
                 }
                 parent[b] = a;
                 size[a] += size[b];
-                if size[a] > MAX_POINTS {
+                if !hybrid && size[a] > MAX_POINTS {
                     return Err(SolveError::InvalidInput);
                 }
             }
@@ -360,7 +376,14 @@ pub fn solve_components(reference: &[Point], rows: &[Constraint]) -> Result<Solu
                 }
             })
             .collect();
-        let solved = solve(&local_reference, &local_rows)?;
+        let solved = if hybrid && (indices.len() > MAX_POINTS || local_rows.len() > MAX_ROWS) {
+            let (terms, targets): (Vec<_>, Vec<_>) =
+                local_rows.into_iter().map(|r| (r.terms, r.target)).unzip();
+            SparseFactorization::new_rank_aware(indices.len(), &terms)?
+                .project(&local_reference, &targets)?
+        } else {
+            solve(&local_reference, &local_rows)?
+        };
         rank += solved.rank;
         max_residual = max_residual.max(solved.max_residual);
         for (&i, point) in indices.iter().zip(solved.points) {
