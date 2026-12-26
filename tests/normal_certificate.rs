@@ -73,7 +73,7 @@ fn rational_bezier_normal_bound_is_positive_and_conservative(){
         }
     }
     assert!(certify_rational_bezier_normal(&s,[0.0,0.0,-1.0]).is_err());
-    let mut p=s.poles().to_vec(); p[1][0]=-50.0;
+    let mut p=s.poles().to_vec(); p[1][0] = -50.0;
     let bad=Surface::new(s.axes().0.clone(),s.axes().1.clone(),p,s.weights().to_vec()).unwrap();
     assert!(certify_rational_bezier_normal(&bad,[0.0,0.0,1.0]).is_err());
 }
