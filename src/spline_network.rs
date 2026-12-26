@@ -1253,6 +1253,55 @@ impl SplineProposal {
     }
 }
 
+/// Reuse the fixed hard-row factorization for an interactive sparse-network drag.
+/// The immutable document borrow prevents topology or revision changes during
+/// the session. Each proposal still undergoes ordinary independent validation.
+pub struct PreparedDrag<'a> {
+    document: &'a SplineDocument,
+    edits: Vec<Edit>,
+    reference: Vec<Point>,
+    seam_targets: Vec<Point>,
+    factors: ProjectionFactors,
+}
+
+impl PreparedDrag<'_> {
+    /// Change only target coordinates; edit locations and weights remain fixed.
+    /// Include the original target for each protected pole or point.
+    pub fn preview(&self, targets: &[Point]) -> Result<SplineProposal, NetworkError> {
+        if targets.len() != self.edits.len() || !targets.iter().flatten().all(|x| x.is_finite()) {
+            return Err(NetworkError::InvalidInput);
+        }
+        let mut edits = self.edits.clone();
+        for (edit, &value) in edits.iter_mut().zip(targets) {
+            match edit {
+                Edit::Pole { target, .. } | Edit::Point { target, .. } => *target = value,
+            }
+        }
+        let mut rhs = self.seam_targets.clone();
+        rhs.extend_from_slice(targets);
+        let candidate = match self.factors.project(&self.reference, &rhs) {
+            Err(SolveError::IllConditioned)
+                if matches!(&self.factors, ProjectionFactors::Sparse(_)) =>
+            {
+                // Preserve the ordinary sparse-to-pivoted fallback, including
+                // its bounds and error mapping, rather than relax a tolerance.
+                self.document.network.propose(&edits)?
+            }
+            result => self
+                .document
+                .network
+                .validate_solution(result.map_err(NetworkError::Solve)?, &edits)?,
+        };
+        Ok(SplineProposal {
+            document_id: self.document.id,
+            revision: self.document.revision,
+            edits,
+            candidate,
+            optimization: None,
+        })
+    }
+}
+
 impl SplineDocument {
     pub fn new(network: SplineNetwork) -> Result<Self, NetworkError> {
         use std::sync::atomic::Ordering;
@@ -1273,6 +1322,38 @@ impl SplineDocument {
 
     pub fn network(&self) -> &SplineNetwork {
         &self.network
+    }
+
+    /// Prepare a fixed edit layout on a sparse spline graph. The targets can
+    /// change repeatedly until the session is dropped. Commit recomputes the
+    /// ordinary proposal independently and rejects stale or different results.
+    pub fn prepare_drag(&self, edits: &[Edit]) -> Result<PreparedDrag<'_>, NetworkError> {
+        if !self.network.sparse {
+            return Err(NetworkError::Unsupported);
+        }
+        let reference = flatten(&self.network.surfaces);
+        let rows = self.network.hard_rows(edits)?;
+        let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
+        let factors = match SparseFactorization::new_rank_aware(reference.len(), &terms) {
+            Ok(factors) => ProjectionFactors::Sparse(factors),
+            Err(SolveError::IllConditioned) => ProjectionFactors::Pivoted(
+                PivotedFactorization::new(reference.len(), &terms).map_err(|e| {
+                    NetworkError::Solve(if e == SolveError::InvalidInput {
+                        SolveError::IllConditioned
+                    } else {
+                        e
+                    })
+                })?,
+            ),
+            Err(e) => return Err(NetworkError::Solve(e)),
+        };
+        Ok(PreparedDrag {
+            document: self,
+            edits: edits.to_vec(),
+            reference,
+            seam_targets: self.network.seam_rows.iter().map(|r| r.target).collect(),
+            factors,
+        })
     }
 
     pub fn preview(&self, edits: &[Edit]) -> Result<SplineProposal, NetworkError> {
