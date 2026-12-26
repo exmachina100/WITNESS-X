@@ -33,8 +33,14 @@ fn fixture() -> TrimNetwork {
         })
         .collect();
     let seam = TrimSeam {
-        a: TrimSegment { loop_index: 0, segment_index: 2 },
-        b: TrimSegment { loop_index: 0, segment_index: 0 },
+        a: TrimSegment {
+            loop_index: 0,
+            segment_index: 2,
+        },
+        b: TrimSegment {
+            loop_index: 0,
+            segment_index: 0,
+        },
         reverse: true,
         alignment: NormalAlignment::Same,
     };
@@ -49,7 +55,9 @@ fn report(name: &str, times: &mut [Duration]) {
     let p95 = (95 * n).div_ceil(100) - 1;
     println!(
         "{name}: n={n} min_ms={:.4} median_ms={median:.4} p95_ms={:.4} max_ms={:.4}",
-        ms(times[0]), ms(times[p95]), ms(times[n - 1])
+        ms(times[0]),
+        ms(times[p95]),
+        ms(times[n - 1])
     );
 }
 
@@ -58,8 +66,13 @@ fn main() {
     const SAMPLES: usize = 20;
     let start = Instant::now();
     let network = fixture();
-    println!("fixture_setup_ms={:.4}", start.elapsed().as_secs_f64() * 1000.0);
-    println!("fixture=2 rational bicubic supports, 40 poles, unequal internal U knots, G0 trimmed join");
+    println!(
+        "fixture_setup_ms={:.4}",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    println!(
+        "fixture=2 rational bicubic supports, 40 poles, unequal internal U knots, G0 trimmed join"
+    );
     let original = network.faces().to_vec();
     let mut preview = Vec::new();
     let mut commit = Vec::new();
@@ -71,8 +84,17 @@ fn main() {
         let mut target = original[0].jet(0.5, 0.5).unwrap()[0][0];
         target[2] += 1.0 + (i % 5) as f64;
         let edits = [
-            Edit::Pole { patch: 0, u: 0, v: 0, target: original[0].surface().poles()[0] },
-            Edit::Point { patch: 0, uv: [0.5, 0.5], target },
+            Edit::Pole {
+                patch: 0,
+                u: 0,
+                v: 0,
+                target: original[0].surface().poles()[0],
+            },
+            Edit::Point {
+                patch: 0,
+                uv: [0.5, 0.5],
+                target,
+            },
         ];
         let start = Instant::now();
         let proposal = doc.preview(&edits).unwrap();
@@ -84,7 +106,10 @@ fn main() {
         doc.commit(proposal).unwrap();
         let c = start.elapsed();
         let transferred = doc.network().faces()[1].jet(0.5, 0.5).unwrap()[0][0];
-        assert!(transferred.iter().zip(target).all(|(a, b)| (a - b).abs() <= 1e-8));
+        assert!(transferred
+            .iter()
+            .zip(target)
+            .all(|(a, b)| (a - b).abs() <= 1e-8));
         let start = Instant::now();
         doc.undo().unwrap();
         let u = start.elapsed();
