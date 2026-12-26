@@ -89,23 +89,29 @@ fn rational_bezier_normal_bound_is_positive_and_conservative() {
     assert!(certify_rational_bezier_normal(&bad, [0.0, 0.0, 1.0]).is_err());
 }
 
-
 #[test]
 fn rational_multispan_normal_bounds_cover_native_knot_cells() {
     use witness_x::differential::certify_rational_surface_normal;
     use witness_x::refine::{insert_knot, Direction};
     let source = graph(false);
-    let s = Surface::new(source.axes().0.clone(), source.axes().1.clone(), source.poles().to_vec(), (0..12).map(|i| 0.85 + 0.01 * i as f64).collect()).unwrap();
-    let s=insert_knot(&s,Direction::V,3.1).unwrap();
-    let c=certify_rational_surface_normal(&s,[0.0,0.0,1.0]).unwrap();
-    assert!(c.lower_bound>100.0 && c.pairs>0);
-    for i in 0..=60{
-        for j in 0..=60{
-            let jet=s.jet(i as f64/60.0,2.0+2.0*j as f64/60.0).unwrap();
-            let u=jet[1][0]; let v=jet[0][1];
-            assert!(u[0]*v[1]-u[1]*v[0]>=c.lower_bound-1e-8);
+    let s = Surface::new(
+        source.axes().0.clone(),
+        source.axes().1.clone(),
+        source.poles().to_vec(),
+        (0..12).map(|i| 0.85 + 0.01 * i as f64).collect(),
+    )
+    .unwrap();
+    let s = insert_knot(&s, Direction::V, 3.1).unwrap();
+    let c = certify_rational_surface_normal(&s, [0.0, 0.0, 1.0]).unwrap();
+    assert!(c.lower_bound > 100.0 && c.pairs > 0);
+    for i in 0..=60 {
+        for j in 0..=60 {
+            let jet = s.jet(i as f64 / 60.0, 2.0 + 2.0 * j as f64 / 60.0).unwrap();
+            let u = jet[1][0];
+            let v = jet[0][1];
+            assert!(u[0] * v[1] - u[1] * v[0] >= c.lower_bound - 1e-8);
         }
     }
-    assert!(certify_rational_surface_normal(&s,[0.0,0.0,-1.0]).is_err());
-    assert!(certify_rational_surface_normal(&graph(true),[0.0,0.0,1.0]).is_err());
+    assert!(certify_rational_surface_normal(&s, [0.0, 0.0, -1.0]).is_err());
+    assert!(certify_rational_surface_normal(&graph(true), [0.0, 0.0, 1.0]).is_err());
 }
