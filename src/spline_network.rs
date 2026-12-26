@@ -1177,6 +1177,7 @@ impl SplineNetwork {
     }
 }
 
+#[derive(Debug)]
 enum ProjectionFactors {
     Dense(Factorization),
     Sparse(SparseFactorization),
@@ -1224,6 +1225,14 @@ fn objective(surfaces: &[Surface], options: OptimizationOptions) -> Result<f64, 
     Ok(total)
 }
 
+/// A single-entry cache: only coefficient rows and their factors survive.
+#[derive(Debug)]
+struct DragFactorCache {
+    count: usize,
+    terms: Vec<Vec<(usize, f64)>>,
+    factors: std::sync::Arc<ProjectionFactors>,
+}
+
 /// Revision-safe document for an already refined and compatible spline graph.
 /// Refinement changes pole indexing and must occur before document construction.
 #[derive(Debug)]
@@ -1232,6 +1241,7 @@ pub struct SplineDocument {
     revision: u64,
     network: SplineNetwork,
     undo: Vec<SplineNetwork>,
+    drag_cache: std::sync::Mutex<Option<DragFactorCache>>,
 }
 
 #[derive(Debug)]
@@ -1261,10 +1271,16 @@ pub struct PreparedDrag<'a> {
     edits: Vec<Edit>,
     reference: Vec<Point>,
     seam_targets: Vec<Point>,
-    factors: ProjectionFactors,
+    factors: std::sync::Arc<ProjectionFactors>,
+    reused_factors: bool,
 }
 
 impl PreparedDrag<'_> {
+    /// True when the exact ordered coefficient matrix was already cached.
+    pub fn reused_factors(&self) -> bool {
+        self.reused_factors
+    }
+
     /// Change only target coordinates; edit locations and weights remain fixed.
     /// Include the original target for each protected pole or point.
     pub fn preview(&self, targets: &[Point]) -> Result<SplineProposal, NetworkError> {
@@ -1281,7 +1297,7 @@ impl PreparedDrag<'_> {
         rhs.extend_from_slice(targets);
         let candidate = match self.factors.project(&self.reference, &rhs) {
             Err(SolveError::IllConditioned)
-                if matches!(&self.factors, ProjectionFactors::Sparse(_)) =>
+                if matches!(self.factors.as_ref(), ProjectionFactors::Sparse(_)) =>
             {
                 // Preserve the ordinary sparse-to-pivoted fallback, including
                 // its bounds and error mapping, rather than relax a tolerance.
@@ -1313,6 +1329,7 @@ impl SplineDocument {
             revision: 0,
             network,
             undo: Vec::new(),
+            drag_cache: std::sync::Mutex::new(None),
         })
     }
 
@@ -1334,18 +1351,36 @@ impl SplineDocument {
         let reference = flatten(&self.network.surfaces);
         let rows = self.network.hard_rows(edits)?;
         let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
-        let factors = match SparseFactorization::new_rank_aware(reference.len(), &terms) {
-            Ok(factors) => ProjectionFactors::Sparse(factors),
-            Err(SolveError::IllConditioned) => ProjectionFactors::Pivoted(
-                PivotedFactorization::new(reference.len(), &terms).map_err(|e| {
-                    NetworkError::Solve(if e == SolveError::InvalidInput {
-                        SolveError::IllConditioned
-                    } else {
-                        e
-                    })
-                })?,
-            ),
-            Err(e) => return Err(NetworkError::Solve(e)),
+        let mut cache = self
+            .drag_cache
+            .lock()
+            .map_err(|_| NetworkError::Validation)?;
+        let (factors, reused_factors) = match cache.as_ref() {
+            Some(entry) if entry.count == reference.len() && entry.terms == terms => {
+                (std::sync::Arc::clone(&entry.factors), true)
+            }
+            _ => {
+                let factors = match SparseFactorization::new_rank_aware(reference.len(), &terms) {
+                    Ok(factors) => ProjectionFactors::Sparse(factors),
+                    Err(SolveError::IllConditioned) => ProjectionFactors::Pivoted(
+                        PivotedFactorization::new(reference.len(), &terms).map_err(|e| {
+                            NetworkError::Solve(if e == SolveError::InvalidInput {
+                                SolveError::IllConditioned
+                            } else {
+                                e
+                            })
+                        })?,
+                    ),
+                    Err(e) => return Err(NetworkError::Solve(e)),
+                };
+                let factors = std::sync::Arc::new(factors);
+                *cache = Some(DragFactorCache {
+                    count: reference.len(),
+                    terms,
+                    factors: std::sync::Arc::clone(&factors),
+                });
+                (factors, false)
+            }
         };
         Ok(PreparedDrag {
             document: self,
@@ -1353,6 +1388,7 @@ impl SplineDocument {
             reference,
             seam_targets: self.network.seam_rows.iter().map(|r| r.target).collect(),
             factors,
+            reused_factors,
         })
     }
 
