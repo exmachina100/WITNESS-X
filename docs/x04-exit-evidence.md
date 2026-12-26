@@ -45,3 +45,27 @@ in a separate disposable application fixture. Require revision checks and
 validation before accepting edits. Keep unsupported imports and trims out of
 that fixture. General X0.4 limitations above remain open. Production integration,
 STEP, unrestricted topology, general Class-A and UI performance remain unverified.
+
+Final local rerun on the source tree at f24acf8 after test iterator changes
+passed all 147 native tests. Strict Clippy and formatting passed on Windows.
+The complete measured timings below use milliseconds for all durations.
+
+```text
+fixture_setup_ms=0.4199
+fixture=2 rational bicubic supports, 40 poles, unequal internal U knots, G0 trimmed join
+preview: n=20 min_ms=0.4960 median_ms=0.5150 p95_ms=0.6161 max_ms=0.6903
+commit: n=20 min_ms=0.6556 median_ms=0.6796 p95_ms=0.8096 max_ms=0.8373
+undo: n=20 min_ms=0.0006 median_ms=0.0007 p95_ms=0.0010 max_ms=0.0011
+max_gap_mm=6.074939118913e-14 max_edit_mm=8.881784197001e-16
+projected normal guards enabled for all faces
+graph_setup_ms=0.4628
+graph_fixture=20 bicubic supports, 320 poles, 31 C2 edge joins, 68 perimeter pole locks
+graph_preview: n=10 min_ms=125.1046 median_ms=126.8615 p95_ms=149.3356 max_ms=149.3356
+graph_commit: n=10 min_ms=125.8886 median_ms=127.4874 p95_ms=130.8948 max_ms=130.8948
+graph_undo: n=10 min_ms=0.0065 median_ms=0.0195 p95_ms=0.0257 max_ms=0.0257
+graph_max_seam_residual=1.421085640927e-14 graph_max_edit_mm=5.684341886081e-14
+graph_drag_prepare_ms=123.9838
+graph_drag_reprepare: n=10 min_ms=0.0645 median_ms=0.0929 p95_ms=0.1332 max_ms=0.1332
+graph_drag_preview: n=10 min_ms=1.5441 median_ms=1.6022 p95_ms=1.7176 max_ms=1.7176
+graph_drag_max_seam_residual=1.421085640927e-14 graph_drag_max_edit_mm=5.684341886081e-14
+```
