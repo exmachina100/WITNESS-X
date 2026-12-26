@@ -15,8 +15,7 @@ fn face(swapped: bool) -> CurvedTrimmedRegion {
             poles[i] = [10.0 * u as f64, 10.0 * v as f64, 0.0];
         }
     }
-    let surface = Surface::new(axis.clone(), axis, poles, vec![1.0, 0.75, 0.75, 1.0])
-        .unwrap();
+    let surface = Surface::new(axis.clone(), axis, poles, vec![1.0, 0.75, 0.75, 1.0]).unwrap();
     let curve_axis = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
     let p = [[0.75, 0.5], [0.5, 0.75], [0.25, 0.5], [0.5, 0.25]];
     let q = [[0.75, 0.75], [0.25, 0.75], [0.25, 0.25], [0.75, 0.25]];
@@ -45,8 +44,14 @@ fn rational_curved_g3_join_with_lock_and_revision_guard() {
     let a = face(false);
     let b = face(true);
     let seam = TrimSeam {
-        a: TrimSegment { loop_index: 0, segment_index: 0 },
-        b: TrimSegment { loop_index: 0, segment_index: 3 },
+        a: TrimSegment {
+            loop_index: 0,
+            segment_index: 0,
+        },
+        b: TrimSegment {
+            loop_index: 0,
+            segment_index: 3,
+        },
         reverse: true,
         alignment: NormalAlignment::Opposite,
     };
@@ -54,23 +59,31 @@ fn rational_curved_g3_join_with_lock_and_revision_guard() {
     let mut target = a.jet(uv[0], uv[1]).unwrap()[0][0];
     target[2] += 0.25;
     let original = vec![a.clone(), b.clone()];
-    let network = CurvedTrimNetwork::new(
-        vec![a, b],
-        vec![TrimJoin { a: 0, b: 1, seam }],
-        3,
-    ).unwrap().with_projected_normals(vec![[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]]).unwrap();
+    let network = CurvedTrimNetwork::new(vec![a, b], vec![TrimJoin { a: 0, b: 1, seam }], 3)
+        .unwrap()
+        .with_projected_normals(vec![[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]])
+        .unwrap();
     let mut doc = CurvedTrimDocument::new(network).unwrap();
     let edits = [
-        Edit::Pole { patch: 0, u: 0, v: 0, target: [0.0; 3] },
-        Edit::Point { patch: 0, uv, target },
+        Edit::Pole {
+            patch: 0,
+            u: 0,
+            v: 0,
+            target: [0.0; 3],
+        },
+        Edit::Point {
+            patch: 0,
+            uv,
+            target,
+        },
     ];
     let proposal = doc.preview(&edits).unwrap();
     let stale = doc.preview(&edits).unwrap();
     let candidate = proposal.candidate();
     assert!(candidate.max_edit_residual <= 1e-8);
     assert_eq!(doc.network().faces(), original);
-    let report = compare_curved_trim_segments(&candidate.faces[0], &candidate.faces[1], seam, 128)
-        .unwrap();
+    let report =
+        compare_curved_trim_segments(&candidate.faces[0], &candidate.faces[1], seam, 128).unwrap();
     assert!(report.max_position_gap_mm <= 1e-8);
     assert!(report.max_normal_angle_deg <= 1e-8);
     assert!(report.max_shape_operator_gap <= 1e-8);
