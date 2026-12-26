@@ -741,47 +741,60 @@ fn position_terms(
 
 // Native knot crossings of a straight UV segment, expressed in the
 // canonical paired parameter. For positional joins only C0 is required.
-fn trim_breaks(surface: &Surface, [a,b]: [Uv;2], reverse: bool, out: &mut Vec<f64>) {
-    let (u,v)=surface.axes();
-    for (k,axis) in [u,v].into_iter().enumerate() {
-        if a[k]==b[k] {continue;}
+fn trim_breaks(surface: &Surface, [a, b]: [Uv; 2], reverse: bool, out: &mut Vec<f64>) {
+    let (u, v) = surface.axes();
+    for (k, axis) in [u, v].into_iter().enumerate() {
+        if a[k] == b[k] {
+            continue;
+        }
         for &knot in axis.knots() {
-            let t=(knot-a[k])/(b[k]-a[k]);
-            if t>0.0 && t<1.0 {
-                out.push(if reverse {1.0-t} else {t});
+            let t = (knot - a[k]) / (b[k] - a[k]);
+            if t > 0.0 && t < 1.0 {
+                out.push(if reverse { 1.0 - t } else { t });
             }
         }
     }
 }
 
-fn paired_breaks(a:&Surface,ap:[Uv;2],b:&Surface,bp:[Uv;2],reverse:bool)->Vec<f64>{
-    let mut out=vec![0.0,1.0];
-    trim_breaks(a,ap,false,&mut out);
-    trim_breaks(b,bp,reverse,&mut out);
+fn paired_breaks(a: &Surface, ap: [Uv; 2], b: &Surface, bp: [Uv; 2], reverse: bool) -> Vec<f64> {
+    let mut out = vec![0.0, 1.0];
+    trim_breaks(a, ap, false, &mut out);
+    trim_breaks(b, bp, reverse, &mut out);
     out.sort_by(f64::total_cmp);
-    out.dedup_by(|x,y|*x==*y);
+    out.dedup_by(|x, y| *x == *y);
     out
 }
 
-fn trim_node(span:&[f64],i:usize,n:usize)->f64{
-    let q=0.5*(1.0-((2*i+1) as f64*std::f64::consts::PI/(2*n) as f64).cos());
-    span[0]+q*(span[1]-span[0])
+fn trim_node(span: &[f64], i: usize, n: usize) -> f64 {
+    let q = 0.5 * (1.0 - ((2 * i + 1) as f64 * std::f64::consts::PI / (2 * n) as f64).cos());
+    span[0] + q * (span[1] - span[0])
 }
 
-fn require_trim_order(surface:&Surface,[a,b]:[Uv;2],order:usize)->Result<(),NetworkError>{
-    let (u,v)=surface.axes();
-    for (k,axis) in [u,v].into_iter().enumerate(){
-        let knots=axis.knots();
-        let [lo,hi]=axis.domain();
-        let mut i=0;
-        while i<knots.len(){
-            let value=knots[i];
-            let mut j=i+1;
-            while j<knots.len() && knots[j]==value{j+=1;}
-            if value>lo && value<hi && value>=a[k].min(b[k]) && value<=a[k].max(b[k])
-                && j-i+order>axis.degree()
-            {return Err(NetworkError::Unsupported);}
-            i=j;
+fn require_trim_order(
+    surface: &Surface,
+    [a, b]: [Uv; 2],
+    order: usize,
+) -> Result<(), NetworkError> {
+    let (u, v) = surface.axes();
+    for (k, axis) in [u, v].into_iter().enumerate() {
+        let knots = axis.knots();
+        let [lo, hi] = axis.domain();
+        let mut i = 0;
+        while i < knots.len() {
+            let value = knots[i];
+            let mut j = i + 1;
+            while j < knots.len() && knots[j] == value {
+                j += 1;
+            }
+            if value > lo
+                && value < hi
+                && value >= a[k].min(b[k])
+                && value <= a[k].max(b[k])
+                && j - i + order > axis.degree()
+            {
+                return Err(NetworkError::Unsupported);
+            }
+            i = j;
         }
     }
     Ok(())
@@ -791,24 +804,27 @@ impl TrimNetwork {
     /// Bounded, fixed-weight, multi-span rational support surfaces with
     /// explicit straight trim correspondence. No topology change is allowed.
     pub fn new(faces: Vec<TrimmedSurface>, joins: Vec<TrimJoin>) -> Result<Self, NetworkError> {
-        Self::new_matched_jets(faces,joins,0)
+        Self::new_matched_jets(faces, joins, 0)
     }
 
     /// For positive order, require identical axes, weights, native UV
     /// correspondence and normal orientation. Match all native mixed jets.
     /// This sufficient condition is stronger than geometric continuity.
-    pub fn new_matched_jets(faces: Vec<TrimmedSurface>, joins: Vec<TrimJoin>, order: usize) -> Result<Self, NetworkError> {
-        if order>3 {return Err(NetworkError::InvalidInput);}
+    pub fn new_matched_jets(
+        faces: Vec<TrimmedSurface>,
+        joins: Vec<TrimJoin>,
+        order: usize,
+    ) -> Result<Self, NetworkError> {
+        if order > 3 {
+            return Err(NetworkError::InvalidInput);
+        }
         if faces.is_empty() || faces.len() > 16 || joins.len() > 32 {
             return Err(NetworkError::InvalidInput);
         }
         let mut offsets = vec![0];
         for face in &faces {
             let (u, v) = face.surface.axes();
-            if [u, v]
-                .iter()
-                .any(|a| a.degree() > 3)
-            {
+            if [u, v].iter().any(|a| a.degree() > 3) {
                 return Err(NetworkError::Unsupported);
             }
             let count = offsets.last().copied().unwrap_or(0) + face.surface.poles().len();
@@ -832,13 +848,20 @@ impl TrimNetwork {
             let b = &faces[join.b];
             let ap = a.segment(join.seam.a).map_err(NetworkError::Geometry)?;
             let bp = b.segment(join.seam.b).map_err(NetworkError::Geometry)?;
-            if order>0 {
-                let paired=if join.seam.reverse {[bp[1],bp[0]]}else{bp};
-                if ap!=paired || a.surface.axes()!=b.surface.axes()
-                    || a.surface.weights()!=b.surface.weights()
-                    || join.seam.alignment!=NormalAlignment::Same
-                {return Err(NetworkError::Unsupported);}
-                require_trim_order(&a.surface,ap,order)?;
+            if order > 0 {
+                let paired = if join.seam.reverse {
+                    [bp[1], bp[0]]
+                } else {
+                    bp
+                };
+                if ap != paired
+                    || a.surface.axes() != b.surface.axes()
+                    || a.surface.weights() != b.surface.weights()
+                    || join.seam.alignment != NormalAlignment::Same
+                {
+                    return Err(NetworkError::Unsupported);
+                }
+                require_trim_order(&a.surface, ap, order)?;
             }
             let degree = |face: &TrimmedSurface| {
                 let (u, v) = face.surface.axes();
@@ -846,25 +869,51 @@ impl TrimNetwork {
             };
             // Cross multiplication of the two positive denominators makes
             // each rational position mismatch a polynomial of degree <= da+db.
-            let nodes = if order==0 {degree(a)+degree(b)+1}else{degree(a)+1};
-            let breaks=paired_breaks(&a.surface,ap,&b.surface,bp,join.seam.reverse);
+            let nodes = if order == 0 {
+                degree(a) + degree(b) + 1
+            } else {
+                degree(a) + 1
+            };
+            let breaks = paired_breaks(&a.surface, ap, &b.surface, bp, join.seam.reverse);
             for span in breaks.windows(2) {
                 for i in 0..nodes {
-                    if rows.len()>=1024 {return Err(NetworkError::InvalidInput);}
-                    let t=trim_node(span,i,nodes);
-                    let x=segment_jet(ap,t).map_err(NetworkError::Geometry)?[0];
-                    let y=segment_jet(bp,if join.seam.reverse {1.0-t}else{t}).map_err(NetworkError::Geometry)?[0];
-                    let sa=a.surface.pole_sensitivities(x[0],x[1]).map_err(NetworkError::Geometry)?;
-                    let sb=b.surface.pole_sensitivities(y[0],y[1]).map_err(NetworkError::Geometry)?;
+                    if rows.len() >= 1024 {
+                        return Err(NetworkError::InvalidInput);
+                    }
+                    let t = trim_node(span, i, nodes);
+                    let x = segment_jet(ap, t).map_err(NetworkError::Geometry)?[0];
+                    let y = segment_jet(bp, if join.seam.reverse { 1.0 - t } else { t })
+                        .map_err(NetworkError::Geometry)?[0];
+                    let sa = a
+                        .surface
+                        .pole_sensitivities(x[0], x[1])
+                        .map_err(NetworkError::Geometry)?;
+                    let sb = b
+                        .surface
+                        .pole_sensitivities(y[0], y[1])
+                        .map_err(NetworkError::Geometry)?;
                     for du in 0..=order {
-                        for dv in 0..=order-du {
-                            let mut terms=Vec::new();
-                            for (s,offset,sign) in [(&sa,offsets[join.a],1.0),(&sb,offsets[join.b],-1.0)] {
-                                terms.extend(s.iter().filter(|p|p.jet[du][dv]!=0.0).map(|p|(offset+p.index,sign*p.jet[du][dv])));
+                        for dv in 0..=order - du {
+                            let mut terms = Vec::new();
+                            for (s, offset, sign) in
+                                [(&sa, offsets[join.a], 1.0), (&sb, offsets[join.b], -1.0)]
+                            {
+                                terms.extend(
+                                    s.iter()
+                                        .filter(|p| p.jet[du][dv] != 0.0)
+                                        .map(|p| (offset + p.index, sign * p.jet[du][dv])),
+                                );
                             }
-                            if terms.is_empty(){continue;}
-                            if rows.len()>=1024 {return Err(NetworkError::InvalidInput);}
-                            rows.push(Constraint{terms,target:[0.0;3]});
+                            if terms.is_empty() {
+                                continue;
+                            }
+                            if rows.len() >= 1024 {
+                                return Err(NetworkError::InvalidInput);
+                            }
+                            rows.push(Constraint {
+                                terms,
+                                target: [0.0; 3],
+                            });
                         }
                     }
                 }
@@ -884,7 +933,9 @@ impl TrimNetwork {
     pub fn faces(&self) -> &[TrimmedSurface] {
         &self.faces
     }
-    pub fn matched_order(&self)->usize{self.order}
+    pub fn matched_order(&self) -> usize {
+        self.order
+    }
     pub fn joins(&self) -> &[TrimJoin] {
         &self.joins
     }
@@ -963,34 +1014,46 @@ impl TrimNetwork {
         }
         let mut max_position_gap_mm = 0.0_f64;
         for join in &self.joins {
-            let a=&faces[join.a];
-            let b=&faces[join.b];
-            let ap=a.segment(join.seam.a).map_err(NetworkError::Geometry)?;
-            let bp=b.segment(join.seam.b).map_err(NetworkError::Geometry)?;
-            let breaks=paired_breaks(&a.surface,ap,&b.surface,bp,join.seam.reverse);
-            let mut samples:Vec<_>=(0..=64).map(|i|i as f64/64.0).collect();
+            let a = &faces[join.a];
+            let b = &faces[join.b];
+            let ap = a.segment(join.seam.a).map_err(NetworkError::Geometry)?;
+            let bp = b.segment(join.seam.b).map_err(NetworkError::Geometry)?;
+            let breaks = paired_breaks(&a.surface, ap, &b.surface, bp, join.seam.reverse);
+            let mut samples: Vec<_> = (0..=64).map(|i| i as f64 / 64.0).collect();
             samples.extend(breaks.iter().copied());
-            samples.extend(breaks.windows(2).flat_map(|w|(1..=8).map(move |k|w[0]+(w[1]-w[0])*k as f64/9.0)));
+            samples.extend(
+                breaks
+                    .windows(2)
+                    .flat_map(|w| (1..=8).map(move |k| w[0] + (w[1] - w[0]) * k as f64 / 9.0)),
+            );
             for t in samples {
-                let x=segment_jet(ap,t).map_err(NetworkError::Geometry)?[0];
-                let y=segment_jet(bp,if join.seam.reverse {1.0-t}else{t}).map_err(NetworkError::Geometry)?[0];
-                let p=a.jet(x[0],x[1]).map_err(NetworkError::Geometry)?;
-                let q=b.jet(y[0],y[1]).map_err(NetworkError::Geometry)?;
-                if self.order>0 {
-                    for (du,row) in p.iter().enumerate().take(self.order+1) {
-                        for (dv,v) in row.iter().enumerate().take(self.order-du+1) {
-                            if crate::distance(*v,q[du][dv])>TRIM_RESIDUAL {return Err(NetworkError::Validation);}
+                let x = segment_jet(ap, t).map_err(NetworkError::Geometry)?[0];
+                let y = segment_jet(bp, if join.seam.reverse { 1.0 - t } else { t })
+                    .map_err(NetworkError::Geometry)?[0];
+                let p = a.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
+                let q = b.jet(y[0], y[1]).map_err(NetworkError::Geometry)?;
+                if self.order > 0 {
+                    for (du, row) in p.iter().enumerate().take(self.order + 1) {
+                        for (dv, v) in row.iter().enumerate().take(self.order - du + 1) {
+                            if crate::distance(*v, q[du][dv]) > TRIM_RESIDUAL {
+                                return Err(NetworkError::Validation);
+                            }
                         }
                     }
-                    let report=compare(&p,&q,join.seam.alignment).map_err(NetworkError::Geometry)?;
-                    if report.normal_angle_deg>TRIM_RESIDUAL
-                        || (self.order>=2 && report.shape_operator_gap>TRIM_RESIDUAL)
-                        || (self.order>=3 && report.curvature_gradient_gap>TRIM_RESIDUAL)
-                    {return Err(NetworkError::Validation);}
+                    let report =
+                        compare(&p, &q, join.seam.alignment).map_err(NetworkError::Geometry)?;
+                    if report.normal_angle_deg > TRIM_RESIDUAL
+                        || (self.order >= 2 && report.shape_operator_gap > TRIM_RESIDUAL)
+                        || (self.order >= 3 && report.curvature_gradient_gap > TRIM_RESIDUAL)
+                    {
+                        return Err(NetworkError::Validation);
+                    }
                 }
-                let gap=crate::distance(p[0][0],q[0][0]);
-                if !gap.is_finite() || gap>TRIM_RESIDUAL {return Err(NetworkError::Validation);}
-                max_position_gap_mm=max_position_gap_mm.max(gap);
+                let gap = crate::distance(p[0][0], q[0][0]);
+                if !gap.is_finite() || gap > TRIM_RESIDUAL {
+                    return Err(NetworkError::Validation);
+                }
+                max_position_gap_mm = max_position_gap_mm.max(gap);
             }
         }
         let mut max_edit_residual = 0.0_f64;
@@ -1091,7 +1154,11 @@ impl TrimDocument {
         if candidate != p.candidate {
             return Err(NetworkError::Validation);
         }
-        let next = TrimNetwork::new_matched_jets(candidate.faces, self.network.joins.clone(),self.network.order)?;
+        let next = TrimNetwork::new_matched_jets(
+            candidate.faces,
+            self.network.joins.clone(),
+            self.network.order,
+        )?;
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
             self.undo.remove(0);
@@ -1112,105 +1179,129 @@ impl TrimDocument {
     }
 }
 
-
 /// A conservatively admitted curved region. All loops are individually
 /// radial and CCW; the hole role explicitly subtracts their interiors.
 /// Containment uses an inscribed disk of the outer loop and disjoint
 /// bounding boxes of the holes' control hulls, not sampled intersections.
-#[derive(Clone,Debug,PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RadialTrimRegion {
-    outer:RadialTrimDomain,
-    holes:Vec<RadialTrimDomain>,
+    outer: RadialTrimDomain,
+    holes: Vec<RadialTrimDomain>,
 }
 
 impl RadialTrimRegion {
-    pub fn new(outer:RadialTrimDomain,holes:Vec<RadialTrimDomain>)->Result<Self,Error>{
-        if holes.len()>16 || holes.iter().any(|h|h.bounds!=outer.bounds) {
+    pub fn new(outer: RadialTrimDomain, holes: Vec<RadialTrimDomain>) -> Result<Self, Error> {
+        if holes.len() > 16 || holes.iter().any(|h| h.bounds != outer.bounds) {
             return Err(Error::InvalidInput);
         }
-        let scale=|p:Uv|std::array::from_fn(|k|(p[k]-outer.center[k])/(outer.bounds[k][1]-outer.bounds[k][0]));
-        let mut inner_radius=f64::INFINITY;
+        let scale = |p: Uv| {
+            std::array::from_fn(|k| {
+                (p[k] - outer.center[k]) / (outer.bounds[k][1] - outer.bounds[k][0])
+            })
+        };
+        let mut inner_radius = f64::INFINITY;
         for c in &outer.curves {
-            let a:Uv=scale(c.poles[0]);
-            let b:Uv=scale(*c.poles.last().ok_or(Error::InvalidInput)?);
-            let a=a.map(|x|x/length(a));
-            let b=b.map(|x|x/length(b));
-            let m=[a[0]+b[0],a[1]+b[1]];
-            let unit=m.map(|x|x/length(m));
+            let a: Uv = scale(c.poles[0]);
+            let b: Uv = scale(*c.poles.last().ok_or(Error::InvalidInput)?);
+            let a = a.map(|x| x / length(a));
+            let b = b.map(|x| x / length(b));
+            let m = [a[0] + b[0], a[1] + b[1]];
+            let unit = m.map(|x| x / length(m));
             for &p in &c.poles {
-                inner_radius=inner_radius.min(dot(unit,scale(p)));
+                inner_radius = inner_radius.min(dot(unit, scale(p)));
             }
         }
-        if !inner_radius.is_finite() || inner_radius<=EPS{
+        if !inner_radius.is_finite() || inner_radius <= EPS {
             return Err(Error::InvalidInput);
         }
-        let mut boxes:Vec<[[f64;2];2]>=Vec::new();
+        let mut boxes: Vec<[[f64; 2]; 2]> = Vec::new();
         for h in &holes {
-            let mut bbox=[[f64::INFINITY,f64::NEG_INFINITY];2];
-            for p in h.curves.iter().flat_map(|c|c.poles.iter().copied()){
-                let q:Uv=scale(p);
-                if length(q)>=inner_radius-EPS{
+            let mut bbox = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+            for p in h.curves.iter().flat_map(|c| c.poles.iter().copied()) {
+                let q: Uv = scale(p);
+                if length(q) >= inner_radius - EPS {
                     return Err(Error::InvalidInput);
                 }
-                for (axis,value) in bbox.iter_mut().zip(q){
-                    axis[0]=axis[0].min(value);
-                    axis[1]=axis[1].max(value);
+                for (axis, value) in bbox.iter_mut().zip(q) {
+                    axis[0] = axis[0].min(value);
+                    axis[1] = axis[1].max(value);
                 }
             }
             for previous in &boxes {
-                if !bbox.iter().zip(previous).any(|(a,b)|a[1]+EPS<b[0] || b[1]+EPS<a[0]){
+                if !bbox
+                    .iter()
+                    .zip(previous)
+                    .any(|(a, b)| a[1] + EPS < b[0] || b[1] + EPS < a[0])
+                {
                     return Err(Error::InvalidInput);
                 }
             }
             boxes.push(bbox);
         }
-        Ok(Self{outer,holes})
+        Ok(Self { outer, holes })
     }
 
-    pub fn outer(&self)->&RadialTrimDomain{&self.outer}
-    pub fn holes(&self)->&[RadialTrimDomain]{&self.holes}
+    pub fn outer(&self) -> &RadialTrimDomain {
+        &self.outer
+    }
+    pub fn holes(&self) -> &[RadialTrimDomain] {
+        &self.holes
+    }
 
-    pub fn classify(&self,p:Uv)->Result<TrimLocation,Error>{
-        let location=self.outer.classify(p)?;
-        if location!=TrimLocation::Inside {
+    pub fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
+        let location = self.outer.classify(p)?;
+        if location != TrimLocation::Inside {
             return Ok(location);
         }
         for hole in &self.holes {
-            match hole.classify(p)?{
-                TrimLocation::Inside=>return Ok(TrimLocation::Outside),
-                TrimLocation::Boundary=>return Ok(TrimLocation::Boundary),
-                TrimLocation::Outside=>{}
+            match hole.classify(p)? {
+                TrimLocation::Inside => return Ok(TrimLocation::Outside),
+                TrimLocation::Boundary => return Ok(TrimLocation::Boundary),
+                TrimLocation::Outside => {}
             }
         }
         Ok(TrimLocation::Inside)
     }
 }
 
-#[derive(Clone,Debug,PartialEq)]
-pub struct CurvedTrimmedRegion{
-    surface:Surface,
-    domain:RadialTrimRegion,
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurvedTrimmedRegion {
+    surface: Surface,
+    domain: RadialTrimRegion,
 }
 
-impl CurvedTrimmedRegion{
-    pub fn new(surface:Surface,domain:RadialTrimRegion)->Result<Self,Error>{
-        if domain.outer.bounds()!=[surface.axes().0.domain(),surface.axes().1.domain()]{
+impl CurvedTrimmedRegion {
+    pub fn new(surface: Surface, domain: RadialTrimRegion) -> Result<Self, Error> {
+        if domain.outer.bounds() != [surface.axes().0.domain(), surface.axes().1.domain()] {
             return Err(Error::InvalidInput);
         }
-        Ok(Self{surface,domain})
+        Ok(Self { surface, domain })
     }
-    pub fn surface(&self)->&Surface{&self.surface}
-    pub fn domain(&self)->&RadialTrimRegion{&self.domain}
-    pub fn jet(&self,u:f64,v:f64)->Result<Jet,Error>{
-        if self.domain.classify([u,v])?==TrimLocation::Outside{
+    pub fn surface(&self) -> &Surface {
+        &self.surface
+    }
+    pub fn domain(&self) -> &RadialTrimRegion {
+        &self.domain
+    }
+    pub fn jet(&self, u: f64, v: f64) -> Result<Jet, Error> {
+        if self.domain.classify([u, v])? == TrimLocation::Outside {
             return Err(Error::ConstraintViolation);
         }
-        self.surface.jet(u,v)
+        self.surface.jet(u, v)
     }
-    pub fn boundary_jet(&self,loop_index:usize,arc:usize,t:f64)->Result<[Point;4],Error>{
-        let loop_domain=if loop_index==0{&self.domain.outer}else{
-            self.domain.holes.get(loop_index-1).ok_or(Error::InvalidInput)?
+    pub fn boundary_jet(&self, loop_index: usize, arc: usize, t: f64) -> Result<[Point; 4], Error> {
+        let loop_domain = if loop_index == 0 {
+            &self.domain.outer
+        } else {
+            self.domain
+                .holes
+                .get(loop_index - 1)
+                .ok_or(Error::InvalidInput)?
         };
-        loop_domain.curves.get(arc).ok_or(Error::InvalidInput)?.lifted_jet(&self.surface,t)
+        loop_domain
+            .curves
+            .get(arc)
+            .ok_or(Error::InvalidInput)?
+            .lifted_jet(&self.surface, t)
     }
 }
