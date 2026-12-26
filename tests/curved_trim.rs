@@ -75,3 +75,43 @@ fn curved_trim_surface_evaluates_original_nurbs_and_boundary() {
     );
     assert!(t.boundary_jet(4, 3.1).is_err());
 }
+
+
+fn small_circle(center:[f64;2],radius:f64)->RadialTrimDomain{
+    let points=[[1.0,0.0],[0.0,1.0],[-1.0,0.0],[0.0,-1.0]].map(|p|[center[0]+radius*p[0],center[1]+radius*p[1]]);
+    let arcs=(0..4).map(|i|{
+        let a=points[i];let b=points[(i+1)%4];
+        UvCurve::new(Axis::new(2,vec![0.0,0.0,0.0,1.0,1.0,1.0]).unwrap(),vec![a,[a[0]+b[0]-center[0],a[1]+b[1]-center[1]],b],vec![1.0,0.5_f64.sqrt(),1.0]).unwrap()
+    }).collect();
+    RadialTrimDomain::new([[0.0,1.0];2],center,arcs).unwrap()
+}
+
+#[test]
+fn disjoint_curved_holes_admitted_with_exact_boundary_evaluation(){
+    use witness_x::trim::{RadialTrimRegion,CurvedTrimmedRegion};
+    let outer=small_circle([0.5,0.5],0.4);
+    let a=small_circle([0.4,0.5],0.04);
+    let b=small_circle([0.6,0.5],0.04);
+    let d=RadialTrimRegion::new(outer,vec![a.clone(),b.clone()]).unwrap();
+    assert_eq!(d.classify([0.4,0.5]).unwrap(),TrimLocation::Outside);
+    assert_eq!(d.classify([0.6,0.5]).unwrap(),TrimLocation::Outside);
+    assert_eq!(d.classify([0.5,0.5]).unwrap(),TrimLocation::Inside);
+    let p=a.curves()[0].jet(0.3).unwrap()[0];
+    assert_eq!(d.classify(p).unwrap(),TrimLocation::Boundary);
+    let axis=Axis::new(1,vec![0.0,0.0,1.0,1.0]).unwrap();
+    let s=Surface::new(axis.clone(),axis,vec![[0.0,0.0,0.0],[100.0,0.0,0.0],[0.0,100.0,0.0],[100.0,100.0,10.0]],vec![1.0;4]).unwrap();
+    let face=CurvedTrimmedRegion::new(s.clone(),d).unwrap();
+    assert!(face.jet(0.4,0.5).is_err());
+    assert_eq!(face.jet(0.5,0.5).unwrap(),s.jet(0.5,0.5).unwrap());
+    assert_eq!(face.boundary_jet(1,0,0.3).unwrap(),a.curves()[0].lifted_jet(&s,0.3).unwrap());
+}
+
+#[test]
+fn uncertified_curved_hole_topology_rejected(){
+    use witness_x::trim::RadialTrimRegion;
+    let outer=small_circle([0.5,0.5],0.4);
+    let a=small_circle([0.4,0.5],0.04);
+    assert!(RadialTrimRegion::new(outer.clone(),vec![a.clone(),a]).is_err());
+    assert!(RadialTrimRegion::new(outer.clone(),vec![small_circle([0.85,0.5],0.04)]).is_err());
+    assert!(RadialTrimRegion::new(outer,vec![small_circle([0.5,0.5],0.08),small_circle([0.5,0.5],0.04)]).is_err());
+}
