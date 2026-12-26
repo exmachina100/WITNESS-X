@@ -84,3 +84,24 @@ fn curved_trim_guard_survives_revision_and_rejects_orientation_flip() {
     assert_eq!(doc.network().faces(), original);
     assert!(doc.preview(&poles(true, 0.0)).is_err());
 }
+
+#[test]
+fn straight_trim_guard_survives_commit_and_undo() {
+    use witness_x::trim::{TrimDocument, TrimDomain, TrimNetwork, TrimmedSurface};
+    let domain = TrimDomain::new(
+        [[0.0, 1.0]; 2],
+        vec![[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]],
+        vec![],
+    ).unwrap();
+    let face = TrimmedSurface::new(surface(), domain).unwrap();
+    let network = TrimNetwork::new(vec![face], vec![]).unwrap();
+    let network = network.with_projected_normals(vec![[0.0, 0.0, 1.0]]).unwrap();
+    let mut doc = TrimDocument::new(network).unwrap();
+    let original = doc.network().faces().to_vec();
+    assert!(doc.preview(&poles(true, 0.0)).is_err());
+    let proposal = doc.preview(&poles(false, 2.0)).unwrap();
+    doc.commit(proposal).unwrap();
+    assert!(doc.preview(&poles(true, 0.0)).is_err());
+    doc.undo().unwrap();
+    assert_eq!(doc.network().faces(), original);
+}
