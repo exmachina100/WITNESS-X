@@ -1,5 +1,8 @@
 //! X0.4h: compatible multi-span rational NURBS networks with fixed weights.
-use crate::constraints::{solve, Constraint, Factorization, PivotedFactorization, Solution, SolveError, SparseFactorization};
+use crate::constraints::{
+    solve, Constraint, Factorization, PivotedFactorization, Solution, SolveError,
+    SparseFactorization,
+};
 use crate::differential::{compare, NormalAlignment};
 use crate::energy::{surface_energy, surface_energy_gradient};
 use crate::network::{Edge, EdgeRef, Edit, NetworkError, Seam};
@@ -870,17 +873,17 @@ impl SplineNetwork {
         let solution = if self.sparse {
             let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
             let targets: Vec<_> = rows.iter().map(|r| r.target).collect();
-            let result=SparseFactorization::new_rank_aware(reference.len(), &terms)
+            let result = SparseFactorization::new_rank_aware(reference.len(), &terms)
                 .and_then(|factors| factors.project(&reference, &targets));
             match result {
                 Err(SolveError::IllConditioned) => {
-                    match PivotedFactorization::new(reference.len(),&terms) {
-                        Ok(factors)=>factors.project(&reference,&targets),
-                        Err(SolveError::InvalidInput)=>Err(SolveError::IllConditioned),
-                        Err(e)=>Err(e),
+                    match PivotedFactorization::new(reference.len(), &terms) {
+                        Ok(factors) => factors.project(&reference, &targets),
+                        Err(SolveError::InvalidInput) => Err(SolveError::IllConditioned),
+                        Err(e) => Err(e),
                     }
                 }
-                other=>other,
+                other => other,
             }
         } else {
             solve(&reference, &rows)
@@ -1061,12 +1064,18 @@ impl SplineNetwork {
         let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
         let targets: Vec<_> = rows.iter().map(|r| r.target).collect();
         let factors = if self.sparse {
-            match SparseFactorization::new_rank_aware(reference.len(),&terms) {
-                Ok(f)=>ProjectionFactors::Sparse(f),
-                Err(SolveError::IllConditioned)=>ProjectionFactors::Pivoted(
-                    PivotedFactorization::new(reference.len(),&terms).map_err(|e|
-                        NetworkError::Solve(if e==SolveError::InvalidInput {SolveError::IllConditioned}else{e}))?),
-                Err(e)=>return Err(NetworkError::Solve(e)),
+            match SparseFactorization::new_rank_aware(reference.len(), &terms) {
+                Ok(f) => ProjectionFactors::Sparse(f),
+                Err(SolveError::IllConditioned) => ProjectionFactors::Pivoted(
+                    PivotedFactorization::new(reference.len(), &terms).map_err(|e| {
+                        NetworkError::Solve(if e == SolveError::InvalidInput {
+                            SolveError::IllConditioned
+                        } else {
+                            e
+                        })
+                    })?,
+                ),
+                Err(e) => return Err(NetworkError::Solve(e)),
             }
         } else {
             ProjectionFactors::Dense(
