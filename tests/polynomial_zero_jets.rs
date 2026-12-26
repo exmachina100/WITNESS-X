@@ -6,7 +6,12 @@ fn polynomial_basis_has_exact_zero_above_axis_degree() {
     let s = Surface::new(
         axis.clone(),
         axis,
-        vec![[0.0; 3], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [10.0, 10.0, 1.0]],
+        vec![
+            [0.0; 3],
+            [10.0, 0.0, 0.0],
+            [0.0, 10.0, 0.0],
+            [10.0, 10.0, 1.0],
+        ],
         vec![1.0; 4],
     )
     .unwrap();
