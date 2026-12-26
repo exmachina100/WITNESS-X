@@ -1601,7 +1601,11 @@ fn axis_map(a: &Axis, b: &Axis, flip: bool) -> Option<f64> {
     let n = b.knots().len();
     if !a.knots().iter().enumerate().all(|(i, &x)| {
         let y = b.knots()[if flip { n - 1 - i } else { i }];
-        let t = if flip { (bh - y) / (bh - bl) } else { (y - bl) / (bh - bl) };
+        let t = if flip {
+            (bh - y) / (bh - bl)
+        } else {
+            (y - bl) / (bh - bl)
+        };
         (x - al) / (ah - al) == t
     }) {
         return None;
@@ -1617,7 +1621,11 @@ struct ArcMap {
 
 impl ArcMap {
     fn orders(self, du: usize, dv: usize) -> (usize, usize) {
-        if self.swap { (dv, du) } else { (du, dv) }
+        if self.swap {
+            (dv, du)
+        } else {
+            (du, dv)
+        }
     }
     fn factor(self, du: usize, dv: usize) -> f64 {
         self.scale[0].powi(du as i32) * self.scale[1].powi(dv as i32)
@@ -1668,7 +1676,11 @@ fn matched_arc_map(
                 for u in 0..au.pole_count() {
                     let mut q = [0; 2];
                     for (i, p) in [u, v].into_iter().enumerate() {
-                        q[k[i]] = if flips[i] { aa[i].pole_count() - 1 - p } else { p };
+                        q[k[i]] = if flips[i] {
+                            aa[i].pole_count() - 1 - p
+                        } else {
+                            p
+                        };
                     }
                     if a.weights()[v * au.pole_count() + u]
                         != b.weights()[q[1] * bu.pole_count() + q[0]]
@@ -1681,17 +1693,28 @@ fn matched_arc_map(
                 continue;
             }
             let matches = ca.poles.iter().enumerate().all(|(i, p)| {
-                let j = if seam.reverse { cb.poles.len() - 1 - i } else { i };
+                let j = if seam.reverse {
+                    cb.poles.len() - 1 - i
+                } else {
+                    i
+                };
                 ca.weights[i] == cb.weights[j]
                     && (0..2).all(|d| {
                         let [lo, hi] = bd[k[d]];
                         let y = cb.poles[j][k[d]];
-                        let t = if flips[d] { (hi - y) / (hi - lo) } else { (y - lo) / (hi - lo) };
+                        let t = if flips[d] {
+                            (hi - y) / (hi - lo)
+                        } else {
+                            (y - lo) / (hi - lo)
+                        };
                         (p[d] - ad[d][0]) / (ad[d][1] - ad[d][0]) == t
                     })
             });
             if matches {
-                return Some(ArcMap { swap, scale: [su, sv] });
+                return Some(ArcMap {
+                    swap,
+                    scale: [su, sv],
+                });
             }
         }
     }
@@ -1788,7 +1811,10 @@ impl CurvedTrimNetwork {
             validate_partition(&a.surface, ca, order, breaks, false)?;
             validate_partition(&b.surface, cb, order, breaks, j.seam.reverse)?;
             let map = if order == 0 {
-                ArcMap { swap: false, scale: [1.0, 1.0] }
+                ArcMap {
+                    swap: false,
+                    scale: [1.0, 1.0],
+                }
             } else {
                 matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam)
                     .ok_or(NetworkError::Unsupported)?
@@ -1956,7 +1982,10 @@ impl CurvedTrimNetwork {
             let ca = trim_arc(a, j.seam.a)?;
             let cb = trim_arc(b, j.seam.b)?;
             let map = if self.order == 0 {
-                ArcMap { swap: false, scale: [1.0, 1.0] }
+                ArcMap {
+                    swap: false,
+                    scale: [1.0, 1.0],
+                }
             } else {
                 matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam)
                     .ok_or(NetworkError::Unsupported)?
@@ -1983,10 +2012,8 @@ impl CurvedTrimNetwork {
                     for (du, row) in p.iter().enumerate().take(self.order + 1) {
                         for (dv, v) in row.iter().enumerate().take(self.order - du + 1) {
                             let (mu, mv) = map.orders(du, dv);
-                            if crate::distance(
-                                *v,
-                                q[mu][mv].map(|x| x * map.factor(du, dv)),
-                            ) > TRIM_RESIDUAL
+                            if crate::distance(*v, q[mu][mv].map(|x| x * map.factor(du, dv)))
+                                > TRIM_RESIDUAL
                             {
                                 return Err(NetworkError::Validation);
                             }
@@ -2149,7 +2176,9 @@ pub fn compare_curved_trim_segments_partitioned(
 ) -> Result<TrimSeamReport, NetworkError> {
     if !(1..=256).contains(&subdivisions)
         || breaks.len() > 32
-        || breaks.iter().any(|x| !x.is_finite() || *x <= 0.0 || *x >= 1.0)
+        || breaks
+            .iter()
+            .any(|x| !x.is_finite() || *x <= 0.0 || *x >= 1.0)
         || breaks.windows(2).any(|w| w[1] - w[0] <= 1e-12)
     {
         return Err(NetworkError::InvalidInput);
