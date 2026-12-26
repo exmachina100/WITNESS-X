@@ -718,6 +718,7 @@ pub struct TrimNetwork {
     joins: Vec<TrimJoin>,
     offsets: Vec<usize>,
     rows: Vec<Constraint>,
+    order: usize,
 }
 
 const TRIM_RESIDUAL: f64 = 1e-8;
@@ -767,10 +768,37 @@ fn trim_node(span:&[f64],i:usize,n:usize)->f64{
     span[0]+q*(span[1]-span[0])
 }
 
+fn require_trim_order(surface:&Surface,[a,b]:[Uv;2],order:usize)->Result<(),NetworkError>{
+    let (u,v)=surface.axes();
+    for (k,axis) in [u,v].into_iter().enumerate(){
+        let knots=axis.knots();
+        let [lo,hi]=axis.domain();
+        let mut i=0;
+        while i<knots.len(){
+            let value=knots[i];
+            let mut j=i+1;
+            while j<knots.len() && knots[j]==value{j+=1;}
+            if value>lo && value<hi && value>=a[k].min(b[k]) && value<=a[k].max(b[k])
+                && j-i+order>axis.degree()
+            {return Err(NetworkError::Unsupported);}
+            i=j;
+        }
+    }
+    Ok(())
+}
+
 impl TrimNetwork {
     /// Bounded, fixed-weight, multi-span rational support surfaces with
     /// explicit straight trim correspondence. No topology change is allowed.
     pub fn new(faces: Vec<TrimmedSurface>, joins: Vec<TrimJoin>) -> Result<Self, NetworkError> {
+        Self::new_matched_jets(faces,joins,0)
+    }
+
+    /// For positive order, require identical axes, weights, native UV
+    /// correspondence and normal orientation. Match all native mixed jets.
+    /// This sufficient condition is stronger than geometric continuity.
+    pub fn new_matched_jets(faces: Vec<TrimmedSurface>, joins: Vec<TrimJoin>, order: usize) -> Result<Self, NetworkError> {
+        if order>3 {return Err(NetworkError::InvalidInput);}
         if faces.is_empty() || faces.len() > 16 || joins.len() > 32 {
             return Err(NetworkError::InvalidInput);
         }
@@ -804,13 +832,21 @@ impl TrimNetwork {
             let b = &faces[join.b];
             let ap = a.segment(join.seam.a).map_err(NetworkError::Geometry)?;
             let bp = b.segment(join.seam.b).map_err(NetworkError::Geometry)?;
+            if order>0 {
+                let paired=if join.seam.reverse {[bp[1],bp[0]]}else{bp};
+                if ap!=paired || a.surface.axes()!=b.surface.axes()
+                    || a.surface.weights()!=b.surface.weights()
+                    || join.seam.alignment!=NormalAlignment::Same
+                {return Err(NetworkError::Unsupported);}
+                require_trim_order(&a.surface,ap,order)?;
+            }
             let degree = |face: &TrimmedSurface| {
                 let (u, v) = face.surface.axes();
                 u.degree() + v.degree()
             };
             // Cross multiplication of the two positive denominators makes
             // each rational position mismatch a polynomial of degree <= da+db.
-            let nodes = degree(a) + degree(b) + 1;
+            let nodes = if order==0 {degree(a)+degree(b)+1}else{degree(a)+1};
             let breaks=paired_breaks(&a.surface,ap,&b.surface,bp,join.seam.reverse);
             for span in breaks.windows(2) {
                 for i in 0..nodes {
@@ -818,9 +854,19 @@ impl TrimNetwork {
                     let t=trim_node(span,i,nodes);
                     let x=segment_jet(ap,t).map_err(NetworkError::Geometry)?[0];
                     let y=segment_jet(bp,if join.seam.reverse {1.0-t}else{t}).map_err(NetworkError::Geometry)?[0];
-                    let mut terms=position_terms(&a.surface,x,offsets[join.a],1.0)?;
-                    terms.extend(position_terms(&b.surface,y,offsets[join.b],-1.0)?);
-                    rows.push(Constraint{terms,target:[0.0;3]});
+                    let sa=a.surface.pole_sensitivities(x[0],x[1]).map_err(NetworkError::Geometry)?;
+                    let sb=b.surface.pole_sensitivities(y[0],y[1]).map_err(NetworkError::Geometry)?;
+                    for du in 0..=order {
+                        for dv in 0..=order-du {
+                            let mut terms=Vec::new();
+                            for (s,offset,sign) in [(&sa,offsets[join.a],1.0),(&sb,offsets[join.b],-1.0)] {
+                                terms.extend(s.iter().filter(|p|p.jet[du][dv]!=0.0).map(|p|(offset+p.index,sign*p.jet[du][dv])));
+                            }
+                            if terms.is_empty(){continue;}
+                            if rows.len()>=1024 {return Err(NetworkError::InvalidInput);}
+                            rows.push(Constraint{terms,target:[0.0;3]});
+                        }
+                    }
                 }
             }
         }
@@ -831,12 +877,14 @@ impl TrimNetwork {
             joins,
             offsets,
             rows,
+            order,
         })
     }
 
     pub fn faces(&self) -> &[TrimmedSurface] {
         &self.faces
     }
+    pub fn matched_order(&self)->usize{self.order}
     pub fn joins(&self) -> &[TrimJoin] {
         &self.joins
     }
@@ -926,9 +974,21 @@ impl TrimNetwork {
             for t in samples {
                 let x=segment_jet(ap,t).map_err(NetworkError::Geometry)?[0];
                 let y=segment_jet(bp,if join.seam.reverse {1.0-t}else{t}).map_err(NetworkError::Geometry)?[0];
-                let p=a.jet(x[0],x[1]).map_err(NetworkError::Geometry)?[0][0];
-                let q=b.jet(y[0],y[1]).map_err(NetworkError::Geometry)?[0][0];
-                let gap=crate::distance(p,q);
+                let p=a.jet(x[0],x[1]).map_err(NetworkError::Geometry)?;
+                let q=b.jet(y[0],y[1]).map_err(NetworkError::Geometry)?;
+                if self.order>0 {
+                    for (du,row) in p.iter().enumerate().take(self.order+1) {
+                        for (dv,v) in row.iter().enumerate().take(self.order-du+1) {
+                            if crate::distance(*v,q[du][dv])>TRIM_RESIDUAL {return Err(NetworkError::Validation);}
+                        }
+                    }
+                    let report=compare(&p,&q,join.seam.alignment).map_err(NetworkError::Geometry)?;
+                    if report.normal_angle_deg>TRIM_RESIDUAL
+                        || (self.order>=2 && report.shape_operator_gap>TRIM_RESIDUAL)
+                        || (self.order>=3 && report.curvature_gradient_gap>TRIM_RESIDUAL)
+                    {return Err(NetworkError::Validation);}
+                }
+                let gap=crate::distance(p[0][0],q[0][0]);
                 if !gap.is_finite() || gap>TRIM_RESIDUAL {return Err(NetworkError::Validation);}
                 max_position_gap_mm=max_position_gap_mm.max(gap);
             }
@@ -1031,7 +1091,7 @@ impl TrimDocument {
         if candidate != p.candidate {
             return Err(NetworkError::Validation);
         }
-        let next = TrimNetwork::new(candidate.faces, self.network.joins.clone())?;
+        let next = TrimNetwork::new_matched_jets(candidate.faces, self.network.joins.clone(),self.network.order)?;
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
             self.undo.remove(0);
