@@ -1607,7 +1607,13 @@ fn trim_jet_scale(scale: Uv, du: usize, dv: usize) -> f64 {
 
 // Every supplied normalized break is checked by exact homogeneous
 // subdivision of both arcs. No snapping of a knot crossing is permitted.
-fn validate_partition(surface: &Surface, curve: &UvCurve, order: usize, breaks: &[f64], reverse: bool) -> Result<(), NetworkError> {
+fn validate_partition(
+    surface: &Surface,
+    curve: &UvCurve,
+    order: usize,
+    breaks: &[f64],
+    reverse: bool,
+) -> Result<(), NetworkError> {
     let mut remaining = curve.clone();
     let [lo, hi] = curve.axis.domain();
     let iter = if reverse {
@@ -1616,11 +1622,13 @@ fn validate_partition(surface: &Surface, curve: &UvCurve, order: usize, breaks: 
         breaks.to_vec()
     };
     for x in iter {
-        let (left, right) = remaining.split_bezier(lo + (hi-lo)*x).map_err(NetworkError::Geometry)?;
-        require_arc_cell(surface,&left,order)?;
-        remaining=right;
+        let (left, right) = remaining
+            .split_bezier(lo + (hi - lo) * x)
+            .map_err(NetworkError::Geometry)?;
+        require_arc_cell(surface, &left, order)?;
+        remaining = right;
     }
-    require_arc_cell(surface,&remaining,order)
+    require_arc_cell(surface, &remaining, order)
 }
 
 impl CurvedTrimNetwork {
@@ -1629,8 +1637,8 @@ impl CurvedTrimNetwork {
         joins: Vec<TrimJoin>,
         order: usize,
     ) -> Result<Self, NetworkError> {
-        let partitions=vec![Vec::new();joins.len()];
-        Self::new_partitioned(faces,joins,order,partitions)
+        let partitions = vec![Vec::new(); joins.len()];
+        Self::new_partitioned(faces, joins, order, partitions)
     }
 
     /// Caller-supplied, strictly ordered normalized breaks for each join.
@@ -1642,9 +1650,13 @@ impl CurvedTrimNetwork {
         order: usize,
         partitions: Vec<Vec<f64>>,
     ) -> Result<Self, NetworkError> {
-        if partitions.len()!=joins.len() || partitions.iter().any(|p|p.len()>32 ||
-            p.iter().any(|x|!x.is_finite() || *x<=0.0 || *x>=1.0) ||
-            p.windows(2).any(|w|w[1]-w[0]<=1e-12)) {
+        if partitions.len() != joins.len()
+            || partitions.iter().any(|p| {
+                p.len() > 32
+                    || p.iter().any(|x| !x.is_finite() || *x <= 0.0 || *x >= 1.0)
+                    || p.windows(2).any(|w| w[1] - w[0] <= 1e-12)
+            })
+        {
             return Err(NetworkError::InvalidInput);
         }
         if order > 3 || faces.is_empty() || faces.len() > 16 || joins.len() > 32 {
@@ -1664,7 +1676,7 @@ impl CurvedTrimNetwork {
         }
         let mut rows = Vec::new();
         let mut used = std::collections::BTreeSet::new();
-        for (j,breaks) in joins.iter().zip(&partitions) {
+        for (j, breaks) in joins.iter().zip(&partitions) {
             if j.a >= faces.len()
                 || j.b >= faces.len()
                 || j.a == j.b
@@ -1680,8 +1692,8 @@ impl CurvedTrimNetwork {
             if ca.axis.degree() > 3 || cb.axis.degree() > 3 {
                 return Err(NetworkError::Unsupported);
             }
-            validate_partition(&a.surface,ca,order,breaks,false)?;
-            validate_partition(&b.surface,cb,order,breaks,j.seam.reverse)?;
+            validate_partition(&a.surface, ca, order, breaks, false)?;
+            validate_partition(&b.surface, cb, order, breaks, j.seam.reverse)?;
             let scale = if order == 0 {
                 [1.0, 1.0]
             } else {
@@ -1705,47 +1717,50 @@ impl CurvedTrimNetwork {
                     0
                 }
                 + 1;
-            let bounds: Vec<_>=std::iter::once(0.0).chain(breaks.iter().copied()).chain(std::iter::once(1.0)).collect();
+            let bounds: Vec<_> = std::iter::once(0.0)
+                .chain(breaks.iter().copied())
+                .chain(std::iter::once(1.0))
+                .collect();
             for span in bounds.windows(2) {
-            for i in 0..nodes {
-                let t = trim_node(span, i, nodes);
-                let x = arc_uv(ca, t)?;
-                let y = arc_uv(cb, if j.seam.reverse { 1.0 - t } else { t })?;
-                let sa = a
-                    .surface
-                    .pole_sensitivities(x[0], x[1])
-                    .map_err(NetworkError::Geometry)?;
-                let sb = b
-                    .surface
-                    .pole_sensitivities(y[0], y[1])
-                    .map_err(NetworkError::Geometry)?;
-                for du in 0..=order {
-                    for dv in 0..=order - du {
-                        let mut terms = Vec::new();
-                        for (s, offset, sign) in [
-                            (&sa, offsets[j.a], 1.0),
-                            (&sb, offsets[j.b], -trim_jet_scale(scale, du, dv)),
-                        ] {
-                            terms.extend(
-                                s.iter()
-                                    .filter(|p| p.jet[du][dv] != 0.0)
-                                    .map(|p| (offset + p.index, sign * p.jet[du][dv])),
-                            );
+                for i in 0..nodes {
+                    let t = trim_node(span, i, nodes);
+                    let x = arc_uv(ca, t)?;
+                    let y = arc_uv(cb, if j.seam.reverse { 1.0 - t } else { t })?;
+                    let sa = a
+                        .surface
+                        .pole_sensitivities(x[0], x[1])
+                        .map_err(NetworkError::Geometry)?;
+                    let sb = b
+                        .surface
+                        .pole_sensitivities(y[0], y[1])
+                        .map_err(NetworkError::Geometry)?;
+                    for du in 0..=order {
+                        for dv in 0..=order - du {
+                            let mut terms = Vec::new();
+                            for (s, offset, sign) in [
+                                (&sa, offsets[j.a], 1.0),
+                                (&sb, offsets[j.b], -trim_jet_scale(scale, du, dv)),
+                            ] {
+                                terms.extend(
+                                    s.iter()
+                                        .filter(|p| p.jet[du][dv] != 0.0)
+                                        .map(|p| (offset + p.index, sign * p.jet[du][dv])),
+                                );
+                            }
+                            if terms.is_empty() {
+                                continue;
+                            }
+                            if rows.len() >= 1024 {
+                                return Err(NetworkError::InvalidInput);
+                            }
+                            rows.push(Constraint {
+                                terms,
+                                target: [0.0; 3],
+                            });
                         }
-                        if terms.is_empty() {
-                            continue;
-                        }
-                        if rows.len() >= 1024 {
-                            return Err(NetworkError::InvalidInput);
-                        }
-                        rows.push(Constraint {
-                            terms,
-                            target: [0.0; 3],
-                        });
                     }
                 }
             }
-        }
         }
         pivot_order(&mut rows).map_err(NetworkError::Solve)?;
         Ok(Self {
@@ -1758,7 +1773,9 @@ impl CurvedTrimNetwork {
         })
     }
 
-    pub fn partitions(&self)->&[Vec<f64>]{&self.partitions}
+    pub fn partitions(&self) -> &[Vec<f64>] {
+        &self.partitions
+    }
 
     pub fn faces(&self) -> &[CurvedTrimmedRegion] {
         &self.faces
@@ -1844,7 +1861,7 @@ impl CurvedTrimNetwork {
             );
         }
         let mut max_position_gap_mm = 0.0_f64;
-        for (j,breaks) in self.joins.iter().zip(&self.partitions) {
+        for (j, breaks) in self.joins.iter().zip(&self.partitions) {
             let a = &faces[j.a];
             let b = &faces[j.b];
             let ca = trim_arc(a, j.seam.a)?;
@@ -1855,8 +1872,15 @@ impl CurvedTrimNetwork {
                 matched_arc_map(&a.surface, ca, &b.surface, cb, j.seam.reverse)
                     .ok_or(NetworkError::Unsupported)?
             };
-            let bounds: Vec<_>=std::iter::once(0.0).chain(breaks.iter().copied()).chain(std::iter::once(1.0)).collect();
-            for t in (0..=128).map(|i|i as f64/128.0).chain(bounds.windows(2).flat_map(|w|(0..=16).map(move |i|w[0]+(w[1]-w[0])*i as f64/16.0))) {
+            let bounds: Vec<_> = std::iter::once(0.0)
+                .chain(breaks.iter().copied())
+                .chain(std::iter::once(1.0))
+                .collect();
+            for t in (0..=128).map(|i| i as f64 / 128.0).chain(
+                bounds
+                    .windows(2)
+                    .flat_map(|w| (0..=16).map(move |i| w[0] + (w[1] - w[0]) * i as f64 / 16.0)),
+            ) {
                 let x = arc_uv(ca, t)?;
                 let y = arc_uv(cb, if j.seam.reverse { 1.0 - t } else { t })?;
                 let p = a.surface.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
