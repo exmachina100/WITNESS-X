@@ -319,7 +319,10 @@ fn graph_benchmark() {
         let elapsed = start.elapsed();
         assert!(session.reused_factors());
         let proposal = session.preview(&targets).unwrap();
-        assert_eq!(proposal.candidate(), doc.preview(&edits).unwrap().candidate());
+        assert_eq!(
+            proposal.candidate(),
+            doc.preview(&edits).unwrap().candidate()
+        );
         if i >= 3 {
             preparation.push(elapsed);
         }
