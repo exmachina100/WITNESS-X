@@ -185,6 +185,16 @@ impl Surface {
                 }
             }
         }
+        // With unit weights the denominator is identically one by the
+        // partition of unity. Do not turn roundoff in its derivatives into
+        // fictitious rational derivatives or normalized hard constraints.
+        if self.weights.iter().all(|&w| w == 1.0) {
+            for (a, row) in h.iter_mut().enumerate() {
+                for (b, entry) in row.iter_mut().enumerate().take(4 - a) {
+                    entry[3] = if a + b == 0 { 1.0 } else { 0.0 };
+                }
+            }
+        }
         let w = h[0][0][3];
         if !w.is_finite() || w <= 0.0 {
             return Err(Error::Singular);
@@ -255,6 +265,11 @@ impl Surface {
                     });
                 }
             }
+        }
+        // The constant-weight case is exactly polynomial, not rational.
+        if self.weights.iter().all(|&w| w == 1.0) {
+            denominator = [[0.0; 4]; 4];
+            denominator[0][0] = 1.0;
         }
         let w = denominator[0][0];
         if w <= 0.0 || !denominator.iter().flatten().all(|x| x.is_finite()) {
