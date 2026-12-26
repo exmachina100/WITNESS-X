@@ -72,6 +72,7 @@ pub struct SplineNetwork {
     maps: Option<Vec<TransverseMap>>,
     shears: Option<Vec<f64>>,
     variable_shears: Option<Vec<[f64; 2]>>,
+    projected_normals: Option<Vec<Point>>,
 }
 
 struct Boundary<'a> {
@@ -745,6 +746,7 @@ impl SplineNetwork {
             maps,
             shears,
             variable_shears,
+            projected_normals: None,
         };
         let mut used = BTreeSet::new();
         for (i, seam) in network.seams.iter().enumerate() {
@@ -791,6 +793,24 @@ impl SplineNetwork {
             network.seam_rows.extend(rows);
         }
         Ok(network)
+    }
+
+    /// Opt in to a conservative projected-normal lower bound on every
+    /// support cell, with one explicitly oriented direction per surface.
+    pub fn with_projected_normals(mut self, directions: Vec<Point>) -> Result<Self, NetworkError> {
+        if directions.len() != self.surfaces.len() {
+            return Err(NetworkError::InvalidInput);
+        }
+        for (surface, &direction) in self.surfaces.iter().zip(&directions) {
+            crate::differential::certify_rational_surface_normal(surface, direction)
+                .map_err(NetworkError::Geometry)?;
+        }
+        self.projected_normals = Some(directions);
+        Ok(self)
+    }
+
+    pub fn projected_normals(&self) -> Option<&[Point]> {
+        self.projected_normals.as_deref()
     }
 
     pub fn surfaces(&self) -> &[Surface] {
@@ -922,6 +942,10 @@ impl SplineNetwork {
                         return Err(NetworkError::Validation);
                     }
                 }
+            }
+            if let Some(directions) = &self.projected_normals {
+                crate::differential::certify_rational_surface_normal(&next, directions[i])
+                    .map_err(NetworkError::Geometry)?;
             }
             surfaces.push(next);
         }
@@ -1439,7 +1463,7 @@ impl SplineDocument {
         if verified != proposal.candidate {
             return Err(NetworkError::Validation);
         }
-        let next = SplineNetwork::build(
+        let mut next = SplineNetwork::build(
             verified.surfaces,
             self.network.seams.clone(),
             self.network.sparse,
@@ -1447,6 +1471,7 @@ impl SplineDocument {
             self.network.shears.clone(),
             self.network.variable_shears.clone(),
         )?;
+        next.projected_normals = self.network.projected_normals.clone();
         let previous = std::mem::replace(&mut self.network, next);
         if self.undo.len() == 32 {
             self.undo.remove(0);
