@@ -1,0 +1,24 @@
+name: Trim benchmark evidence
+on:
+  push:
+    branches: [experiment/x04-living-constraints]
+    paths:
+      - examples/trim_benchmark.rs
+      - .github/workflows/trim-benchmark.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - name: Record environment
+        run: |
+          uname -a
+          lscpu
+          rustc +stable --version
+      - name: Measure release-mode trim edits
+        run: cargo +stable run --release --example trim_benchmark
