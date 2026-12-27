@@ -187,3 +187,24 @@ fn order_specific_diagnostics_do_not_claim_higher_continuity() {
     assert_eq!(r.max_normal_angle_deg, None);
     assert!(compare_curved_trim_segments_ordered(&a, &a, seam(0), &[0.5], 3, 16).is_err());
 }
+
+#[test]
+fn automatic_non_dyadic_rational_crossing() {
+    // Knot is the exact floating-point homogeneous split endpoint at t=1/3.
+    let a = curved(2, Some(0.33928571428571425));
+    let breaks = curved_trim_partition(&a, &a, seam(0), 1).unwrap();
+    assert_eq!(breaks.len(), 1);
+    assert!((breaks[0] - 1.0 / 3.0).abs() <= 1e-15);
+    let net = CurvedTrimNetwork::new_auto_partitioned(
+        vec![a.clone(), a],
+        vec![TrimJoin {
+            a: 0,
+            b: 1,
+            seam: seam(0),
+        }],
+        vec![1],
+    )
+    .unwrap();
+    assert_eq!(net.partitions(), &[breaks]);
+    assert!(net.propose(&[]).is_ok());
+}
