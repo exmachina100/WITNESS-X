@@ -254,20 +254,42 @@ pub struct MatchedSurfaceSection<'a> {
 
 impl<'a> MatchedSurfaceSection<'a> {
     pub fn new(a: &'a Surface, b: &'a Surface, varying: Direction) -> Result<Self, Error> {
-        if a.axes() != b.axes() || a.weights() != b.weights()
-            || !a.poles().iter().zip(b.poles()).all(|(p,q)| p[..2] == q[..2])
+        if a.axes() != b.axes()
+            || a.weights() != b.weights()
+            || !a
+                .poles()
+                .iter()
+                .zip(b.poles())
+                .all(|(p, q)| p[..2] == q[..2])
         {
             return Err(Error::InvalidInput);
         }
-        let (u,v) = a.axes();
-        let poles = a.poles().iter().zip(b.poles()).map(|(p,q)| [p[0],p[1],p[2]-q[2]]).collect();
-        let difference = Surface::new(u.clone(),v.clone(),poles,a.weights().to_vec())?;
-        let section = PlaneSection::new(&difference,varying,[0.0;3],[0.0,0.0,1.0],[0.0,0.0,1.0])?;
+        let (u, v) = a.axes();
+        let poles = a
+            .poles()
+            .iter()
+            .zip(b.poles())
+            .map(|(p, q)| [p[0], p[1], p[2] - q[2]])
+            .collect();
+        let difference = Surface::new(u.clone(), v.clone(), poles, a.weights().to_vec())?;
+        let section = PlaneSection::new(
+            &difference,
+            varying,
+            [0.0; 3],
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, 1.0],
+        )?;
         let coefficients = section.coefficients;
-        Ok(Self { a,b,difference,varying,coefficients })
+        Ok(Self {
+            a,
+            b,
+            difference,
+            varying,
+            coefficients,
+        })
     }
 
-    pub fn fixed_domain(&self) -> [f64;2] {
+    pub fn fixed_domain(&self) -> [f64; 2] {
         match self.varying {
             Direction::U => self.a.axes().1.domain(),
             Direction::V => self.a.axes().0.domain(),
@@ -278,21 +300,32 @@ impl<'a> MatchedSurfaceSection<'a> {
         let section = PlaneSection {
             surface: &self.difference,
             varying: self.varying,
-            origin: [0.0;3],
-            normal: [0.0,0.0,1.0],
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
             coefficients: self.coefficients.clone(),
         };
         let uv = section.jet(fixed)?.uv;
-        let xyz = crate::trim::lift_jet(self.a,&uv)?;
-        let other = crate::trim::lift_jet(self.b,&uv)?;
-        let max_position_gap_mm = crate::distance(xyz[0],other[0]);
-        let max_jet_gap = xyz.iter().zip(other).map(|(&p,q)|crate::distance(p,q)).fold(0.0,f64::max);
-        if !max_position_gap_mm.is_finite() || !max_jet_gap.is_finite()
-            || max_position_gap_mm > 1e-8 || max_jet_gap > 1e-8
+        let xyz = crate::trim::lift_jet(self.a, &uv)?;
+        let other = crate::trim::lift_jet(self.b, &uv)?;
+        let max_position_gap_mm = crate::distance(xyz[0], other[0]);
+        let max_jet_gap = xyz
+            .iter()
+            .zip(other)
+            .map(|(&p, q)| crate::distance(p, q))
+            .fold(0.0, f64::max);
+        if !max_position_gap_mm.is_finite()
+            || !max_jet_gap.is_finite()
+            || max_position_gap_mm > 1e-8
+            || max_jet_gap > 1e-8
             || crate::norm(xyz[1]) <= 0.0
         {
             return Err(Error::ConstraintViolation);
         }
-        Ok(SurfacePairJet {uv,xyz,max_position_gap_mm,max_jet_gap})
+        Ok(SurfacePairJet {
+            uv,
+            xyz,
+            max_position_gap_mm,
+            max_jet_gap,
+        })
     }
 }
