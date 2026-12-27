@@ -1805,6 +1805,65 @@ fn validate_partition(
 
 // Generate candidate native-knot crossings for a rational line exactly in
 // algebra, then require the original homogeneous partition validation.
+// Monotone coordinate control poles and positive weights imply a
+// monotone rational coordinate. Search only representable split parameters;
+// never substitute a rounded knot coordinate for the evaluated endpoint.
+fn monotone_arc_breaks(
+    surface: &Surface,
+    curve: &UvCurve,
+    order: usize,
+) -> Result<Vec<f64>, NetworkError> {
+    let mut out = Vec::new();
+    let (u, v) = surface.axes();
+    let [lo, hi] = curve.axis.domain();
+    for (k, axis) in [u, v].into_iter().enumerate() {
+        let min = curve.poles.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min);
+        let max = curve.poles.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max);
+        let increasing = curve.poles.windows(2).all(|w| w[0][k] <= w[1][k]);
+        let decreasing = curve.poles.windows(2).all(|w| w[0][k] >= w[1][k]);
+        let mut previous = None;
+        for &knot in axis.knots() {
+            if knot <= min || knot >= max || previous == Some(knot) {
+                continue;
+            }
+            previous = Some(knot);
+            if (!increasing && !decreasing) || out.len() >= 32 {
+                return Err(NetworkError::Unsupported);
+            }
+            let mut a = 0.0;
+            let mut b = 1.0;
+            let mut root = None;
+            for _ in 0..64 {
+                let t = (a + b) * 0.5;
+                if t <= a || t >= b {
+                    break;
+                }
+                let (left, _) = curve
+                    .split_bezier(lo + (hi - lo) * t)
+                    .map_err(NetworkError::Geometry)?;
+                let value = left.poles.last().ok_or(NetworkError::InvalidInput)?[k];
+                if value == knot {
+                    root = Some(t);
+                    break;
+                }
+                if (value < knot) == increasing {
+                    a = t;
+                } else {
+                    b = t;
+                }
+            }
+            out.push(root.ok_or(NetworkError::Unsupported)?);
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out.dedup();
+    if out.windows(2).any(|w| w[1] - w[0] <= 1e-12) {
+        return Err(NetworkError::Unsupported);
+    }
+    validate_partition(surface, curve, order, &out, false)?;
+    Ok(out)
+}
+
 fn automatic_arc_breaks(
     surface: &Surface,
     curve: &UvCurve,
@@ -1835,6 +1894,9 @@ fn automatic_arc_breaks(
             }
         }
     } else {
+        if let Ok(breaks) = monotone_arc_breaks(surface, curve, order) {
+            return Ok(breaks);
+        }
         // Only accept subdivision that can prove complete knot-cell hull
         // containment. Do not snap a near crossing to a knot.
         let mut stack = vec![(curve.clone(), 0.0, 1.0, 0usize)];
