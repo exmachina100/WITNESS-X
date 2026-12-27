@@ -238,7 +238,7 @@ fn crossing_at(t:f64)->P{lift(uv_at(&outer()[0],t))}
 #[test]fn nonlinear_reversed_bound(){let p:Vec<_>=outer().iter().rev().map(|a|a.iter().rev().copied().collect()).collect();assert!(parse(&fixture(&[p],true,true)).curved_nurbs_face(9000).is_ok());}
 #[test]fn nonlinear_cubic_arc(){let doc=parse(&fixture(&[cubic()],true,false));assert_eq!(doc.curved_nurbs_face(9000).unwrap().domain().outer().curves()[0].axis().degree(),3);}
 #[test]fn nonlinear_cubic_world_degree(){let doc=parse(&fixture(&[cubic()],true,false));assert_eq!(doc.curve(curve_id(&doc,edges(&doc)[0])).unwrap().axis().degree(),6);}
-#[test]fn nonlinear_cubic_world_match(){let p=cubic();let doc=parse(&fixture(&[p.clone()],true,false));let face=doc.curved_nurbs_face(9000).unwrap();for t in [0.25,0.5,0.75]{close(face.boundary_jet_ordered(edges(&doc)[0],t,0).unwrap()[0],lift(uv_at(&p[0],t)));}}
+#[test]fn nonlinear_cubic_world_match(){let p=cubic();let doc=parse(&fixture(std::slice::from_ref(&p),true,false));let face=doc.curved_nurbs_face(9000).unwrap();for t in [0.25,0.5,0.75]{close(face.boundary_jet_ordered(edges(&doc)[0],t,0).unwrap()[0],lift(uv_at(&p[0],t)));}}
 #[test]fn nonlinear_wrong_source_partition(){let s=data().replace("(0.00000000000000000e0,5.00000000000000000e-1,1.00000000000000000e0)","(0.,0.6,1.)");assert_ne!(s,data());assert!(parse(&s).curved_nurbs_face(9000).is_err());}
 #[test]fn nonlinear_mismatched_support(){assert!(parse(&data().replace("(10.,20.,6.)","(10.,20.,7.)")).curved_nurbs_face(9000).is_err());}
 #[test]fn nonlinear_wrong_sense(){assert!(parse(&fixture(&[outer()],false,false)).curved_nurbs_face(9000).is_err());}
