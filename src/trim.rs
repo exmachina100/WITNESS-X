@@ -353,7 +353,8 @@ impl UvCurve {
     /// Endpoint contacts, coincidence, tangency and unresolved cases fail
     /// closed; this does not construct intersection topology.
     pub fn isolate_bezier_line_crossings(&self, a: Uv, b: Uv) -> Result<Vec<[f64; 2]>, Error> {
-        if self.poles.len() != self.axis.degree() + 1 || self.axis.degree() > 3
+        if self.poles.len() != self.axis.degree() + 1
+            || self.axis.degree() > 3
             || !a.iter().chain(&b).all(|x| x.is_finite())
         {
             return Err(Error::InvalidInput);
@@ -365,10 +366,18 @@ impl UvCurve {
         }
         let direction = direction.map(|x| x / norm);
         let signed = |p: Uv| cross(direction, sub(p, a));
-        let scale = self.poles.iter().map(|&p| length(sub(p, a))).fold(0.0, f64::max);
+        let scale = self
+            .poles
+            .iter()
+            .map(|&p| length(sub(p, a)))
+            .fold(0.0, f64::max);
         let margin = 32.0 * f64::EPSILON * scale;
-        let coefficients: Vec<_> = self.poles.iter().zip(&self.weights)
-            .map(|(&p, &w)| w * signed(p)).collect();
+        let coefficients: Vec<_> = self
+            .poles
+            .iter()
+            .zip(&self.weights)
+            .map(|(&p, &w)| w * signed(p))
+            .collect();
         if !margin.is_finite() || !coefficients.iter().all(|x| x.is_finite()) {
             return Err(Error::InvalidInput);
         }
@@ -376,7 +385,13 @@ impl UvCurve {
             let mut prior = 0_i8;
             let mut changes = 0;
             for &x in c {
-                let sign = if x > 0.0 { 1 } else if x < 0.0 { -1 } else { 0 };
+                let sign = if x > 0.0 {
+                    1
+                } else if x < 0.0 {
+                    -1
+                } else {
+                    0
+                };
                 if sign != 0 {
                     if prior != 0 && sign != prior {
                         changes += 1;
@@ -405,9 +420,7 @@ impl UvCurve {
         let mut work = 0;
         while let Some((c, lo, hi, depth)) = stack.pop() {
             work += 1;
-            if work > 256 || depth > 64 || c[0].abs() <= margin
-                || c[c.len() - 1].abs() <= margin
-            {
+            if work > 256 || depth > 64 || c[0].abs() <= margin || c[c.len() - 1].abs() <= margin {
                 return Err(Error::ConstraintViolation);
             }
             let count = variations(&c);
@@ -417,8 +430,11 @@ impl UvCurve {
             if count == 1 && hi - lo <= 1e-10 {
                 let x = signed(self.bezier_unit_point(lo)?);
                 let y = signed(self.bezier_unit_point(hi)?);
-                if !x.is_finite() || !y.is_finite() || x.abs() <= margin
-                    || y.abs() <= margin || x.is_sign_positive() == y.is_sign_positive()
+                if !x.is_finite()
+                    || !y.is_finite()
+                    || x.abs() <= margin
+                    || y.abs() <= margin
+                    || x.is_sign_positive() == y.is_sign_positive()
                 {
                     return Err(Error::ConstraintViolation);
                 }
