@@ -264,3 +264,18 @@ Measure extraction and all evaluations/reference comparisons together
 over ten trials after three warmups. Record median/p95, maximum error
 and RSS. No fitting, no claim of global regularity, no competitor score.
 Run cargo run --release --example wx_k100_ordered_extraction.
+
+## REFINE-001 affine correspondence and reconstructible rational simplification fixture
+Quadratic single-span U [2,4], V [-3,5], poles (10i,5j,ij), weights
+1+0.125(i+j), i,j=0..2. Insert U=3 twice and V=1 once, then remove
+in reverse order. Validate cumulative reinserted coefficient-space world
+bound <=1e-8 mm and the simplified support against original compatible
+basis. Map to [10,14] x [20,24] for all eight signed permutations. Sample
+u=2+2(i+0.5)/16, v=-3+8((7i mod 16)+0.5)/16, i=0..15; pull back mapped
+jets to native source coordinates, require each component error <=1e-8.
+Check positive-weight hull bounds and directional range. Three warmups,
+ten measured trials; report maximum world bound, native jet error,
+median/p95 and RSS. Includes construction, removal, mapping, evaluations
+and comparisons. Reference is original surface, not another kernel.
+Floating-point sufficient bounds, not interval certification. No competitor score.
+Run cargo run --release --example wx_k100_parameter_simplification.
