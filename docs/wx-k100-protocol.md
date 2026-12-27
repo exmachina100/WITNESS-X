@@ -376,3 +376,24 @@ round-trip, not general embedded closed-shell validation or
 external CAD interoperability. No product metadata or AP conformance
 claim, no proximity welding or healing. Explicit pcurves are admitted
 only for planar affine LINE correspondence (tested separately).
+
+## EXCHANGE-004 orthogonal solid boundary exchange
+Eight translations x=10i, i=0..7, of three exact orthogonal solids:
+L-section union of [x,0,0]–[x+4,2,2] and [x,2,0]–[x+2,4,2];
+through-hole difference of a 4 mm cube and [x+1,1,-1]–[x+3,3,5];
+enclosed cavity difference of the same cube and [x+1,1,1]–[x+3,3,3].
+Analytic area/volume pairs: (56 mm^2,24 mm^3), (120,48), (120,56).
+Require one body, shell counts 1/1/2, summed genus 0/1/0, respectively.
+Export native canonical rectangular faces with shared edge/vertex IDs,
+parse, reconstruct signed grid occupancy, independently verify complete
+oriented boundary tiles and native manifold topology, compare exact
+canonical native geometry, and re-export byte-identically. Require
+analytic area/volume residuals <=1e-8 in respective units and interior/
+exterior classification. 24 solid round trips per trial, three warmups/
+ten measured trials. Includes Boolean construction, export self-validation,
+separate import and re-export. Report faces, bytes, median/p95, RSS,
+area/volume residuals, hardware/toolchain. Run:
+cargo run --release --example wx_k100_step_orthogonal
+Bounded axis-aligned rectangle-patch profile only; enclosed voids use
+BREP_WITH_VOIDS and ORIENTED_CLOSED_SHELL(.F.). No curved/oblique solid
+claim, no external CAD or competitor comparison.
