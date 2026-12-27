@@ -1801,7 +1801,118 @@ fn validate_partition(
     require_arc_cell(surface, &remaining, order)
 }
 
+// Generate candidate native-knot crossings for a rational line exactly in
+// algebra, then require the original homogeneous partition validation.
+fn automatic_arc_breaks(
+    surface: &Surface,
+    curve: &UvCurve,
+    order: usize,
+) -> Result<Vec<f64>, NetworkError> {
+    if order > 3 || curve.axis.degree() > 3 {
+        return Err(NetworkError::Unsupported);
+    }
+    if require_arc_cell(surface, curve, order).is_ok() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    if curve.axis.degree() == 1 {
+        let (u, v) = surface.axes();
+        for (k, axis) in [u, v].into_iter().enumerate() {
+            let a = curve.poles[0][k];
+            let b = curve.poles[1][k];
+            for &knot in axis.knots() {
+                if knot > a.min(b) && knot < a.max(b) {
+                    let x = (knot - a).abs() * curve.weights[0];
+                    let y = (b - knot).abs() * curve.weights[1];
+                    let t = x / (x + y);
+                    if !t.is_finite() || t <= 0.0 || t >= 1.0 {
+                        return Err(NetworkError::Unsupported);
+                    }
+                    out.push(t);
+                }
+            }
+        }
+    } else {
+        // Only accept subdivision that can prove complete knot-cell hull
+        // containment. Do not snap a near crossing to a knot.
+        let mut stack = vec![(curve.clone(), 0.0, 1.0, 0usize)];
+        let mut work = 0;
+        while let Some((arc, a, b, depth)) = stack.pop() {
+            work += 1;
+            if work > 256 {
+                return Err(NetworkError::Unsupported);
+            }
+            if require_arc_cell(surface, &arc, order).is_ok() {
+                continue;
+            }
+            if depth >= 16 || out.len() >= 32 {
+                return Err(NetworkError::Unsupported);
+            }
+            let mid = (a + b) * 0.5;
+            let [lo, hi] = arc.axis.domain();
+            let (left, right) = arc
+                .split_bezier(lo + (hi - lo) * 0.5)
+                .map_err(NetworkError::Geometry)?;
+            out.push(mid);
+            stack.push((right, mid, b, depth + 1));
+            stack.push((left, a, mid, depth + 1));
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out.dedup();
+    if out.len() > 32 {
+        return Err(NetworkError::Unsupported);
+    }
+    validate_partition(surface, curve, order, &out, false)?;
+    Ok(out)
+}
+
+/// Find a shared normalized partition when both rational arcs can be
+/// admitted without snapping, fitting or approximate knot intersections.
+pub fn curved_trim_partition(
+    a: &CurvedTrimmedRegion,
+    b: &CurvedTrimmedRegion,
+    seam: TrimSeam,
+    order: usize,
+) -> Result<Vec<f64>, NetworkError> {
+    if order > 3 {
+        return Err(NetworkError::InvalidInput);
+    }
+    let ca = trim_arc(a, seam.a)?;
+    let cb = trim_arc(b, seam.b)?;
+    let mut out = automatic_arc_breaks(&a.surface, ca, order)?;
+    out.extend(automatic_arc_breaks(&b.surface, cb, order)?.into_iter().map(|t| {
+        if seam.reverse { 1.0 - t } else { t }
+    }));
+    out.sort_by(f64::total_cmp);
+    out.dedup();
+    if out.len() > 32 || out.windows(2).any(|w| w[1] - w[0] <= 1e-12) {
+        return Err(NetworkError::Unsupported);
+    }
+    validate_partition(&a.surface, ca, order, &out, false)?;
+    validate_partition(&b.surface, cb, order, &out, seam.reverse)?;
+    Ok(out)
+}
+
 impl CurvedTrimNetwork {
+    /// Construct a mixed network using conservative automatic partitions.
+    pub fn new_auto_partitioned(
+        faces: Vec<CurvedTrimmedRegion>,
+        joins: Vec<TrimJoin>,
+        orders: Vec<usize>,
+    ) -> Result<Self, NetworkError> {
+        if orders.len() != joins.len() || joins.len() > 32 || faces.len() > 16 {
+            return Err(NetworkError::InvalidInput);
+        }
+        let mut partitions = Vec::with_capacity(joins.len());
+        for (join, &order) in joins.iter().zip(&orders) {
+            let a = faces.get(join.a).ok_or(NetworkError::InvalidInput)?;
+            let b = faces.get(join.b).ok_or(NetworkError::InvalidInput)?;
+            partitions.push(curved_trim_partition(a, b, join.seam, order)?);
+        }
+        Self::new_mixed(faces, joins, orders, partitions)
+    }
+
     pub fn new(
         faces: Vec<CurvedTrimmedRegion>,
         joins: Vec<TrimJoin>,
