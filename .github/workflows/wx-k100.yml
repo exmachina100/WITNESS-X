@@ -6,6 +6,7 @@ on:
       - experiment/x04-living-constraints
     paths:
       - 'examples/wx_k100.rs'
+      - 'examples/wx_k100_topology.rs'
       - '.github/workflows/wx-k100.yml'
       - 'src/**'
   workflow_dispatch:
@@ -28,3 +29,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100
       - name: Verify and measure native fixture
         run: /usr/bin/time -v target/release/examples/wx_k100
+      - name: Compile release topology fixture
+        run: cargo +stable build --release --example wx_k100_topology
+      - name: Verify and measure topology fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_topology
