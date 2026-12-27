@@ -77,9 +77,7 @@ impl<'a> PlaneSection<'a> {
             .poles()
             .iter()
             .zip(surface.weights())
-            .map(|(p, &w)| {
-                w * dot(std::array::from_fn(|k| p[k] - origin[k]), normal)
-            })
+            .map(|(p, &w)| w * dot(std::array::from_fn(|k| p[k] - origin[k]), normal))
             .collect();
         if !margin.is_finite() || !coefficients.iter().all(|x| x.is_finite()) {
             return Err(Error::InvalidInput);
@@ -99,9 +97,8 @@ impl<'a> PlaneSection<'a> {
         for j in 0..m {
             if coefficients[index(0, j)] >= -margin
                 || coefficients[index(n - 1, j)] <= margin
-                || (1..n).any(|i| {
-                    coefficients[index(i, j)] - coefficients[index(i - 1, j)] <= margin
-                })
+                || (1..n)
+                    .any(|i| coefficients[index(i, j)] - coefficients[index(i - 1, j)] <= margin)
             {
                 return Err(Error::ConstraintViolation);
             }
@@ -171,10 +168,12 @@ impl<'a> PlaneSection<'a> {
         };
         let [u, v] = uv(root, fixed);
         let j = self.surface.jet(u, v)?;
-        let p = |a: usize, b: usize| -> Point { match self.varying {
-            Direction::U => j[a][b],
-            Direction::V => j[b][a],
-        }};
+        let p = |a: usize, b: usize| -> Point {
+            match self.varying {
+                Direction::U => j[a][b],
+                Direction::V => j[b][a],
+            }
+        };
         let f = |a, b| dot(p(a, b), self.normal);
         let residual = dot(
             std::array::from_fn(|k| j[0][0][k] - self.origin[k]),
@@ -212,7 +211,11 @@ impl<'a> PlaneSection<'a> {
             }),
         ];
         let uv = [uv(root, fixed), uv(a, 1.0), uv(b, 0.0), uv(c, 0.0)];
-        if !uv.iter().flatten().chain(xyz.iter().flatten()).all(|x| x.is_finite())
+        if !uv
+            .iter()
+            .flatten()
+            .chain(xyz.iter().flatten())
+            .all(|x| x.is_finite())
             || crate::norm(xyz[1]) <= 0.0
         {
             return Err(Error::Singular);
