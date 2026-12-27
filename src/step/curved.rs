@@ -15,6 +15,28 @@ fn choose(n: usize, k: usize) -> f64 {
     (0..k).fold(1.0, |v, i| v * (n - i) as f64 / (i + 1) as f64)
 }
 
+// Duplicate the UV row to reuse native rational knot insertion.
+fn uv_strip(pc: &UvCurve) -> R<Surface> {
+    let row: Vec<_> = pc.poles().iter().map(|&[u, v]| [u, v, 0.]).collect();
+    Ok(Surface::new(
+        pc.axis().clone(),
+        crate::nurbs::Axis::new(1, vec![0., 0., 1., 1.])?,
+        row.repeat(2),
+        pc.weights().repeat(2),
+    )?)
+}
+
+fn uv_span(strip: &Surface, start: f64, end: f64) -> R<UvCurve> {
+    let part = crate::refine::restrict_surface(strip, [[start, end], [0., 1.]])?;
+    let axis = part.axes().0;
+    let n = axis.pole_count();
+    Ok(UvCurve::new(
+        axis.clone(),
+        part.poles()[..n].iter().map(|q| [q[0], q[1]]).collect(),
+        part.weights()[..n].to_vec(),
+    )?)
+}
+
 fn bezier_arc(c: &UvCurve) -> bool {
     let n = c.axis().degree();
     (1..=3).contains(&n) && c.poles().len() == n + 1
@@ -189,19 +211,21 @@ fn cell_for(s: &Surface, pc: &UvCurve) -> R<Option<Surface>> {
     Ok(Some(crate::refine::restrict_surface(s, [ur, vr])?))
 }
 
-/// Validate a single-span UV Bézier arc against the original 3D curve.
-/// For crossings, the source 3D internal knots supply explicit candidate
+/// Validate a rational UV spline against the original 3D curve.
+/// For crossings, both source knot vectors supply explicit candidate
 /// parameters. Rational de Casteljau subdivision and positive-weight
 /// control-hull containment certify each subarc belongs to one knot cell.
 /// This avoids root guessing, approximate snapping, or sampled matching.
 pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
     let pc = p.curve();
     let unsupported = StepError::UnsupportedEntity(p.curve_id());
-    if !bezier_arc(pc) || pc.axis().domain() != c.axis().domain() {
+    if !(1..=3).contains(&pc.axis().degree()) || pc.axis().domain() != c.axis().domain() {
         return Err(unsupported);
     }
-    if let Some(cell) = cell_for(s, pc)? {
-        return check_cell(&cell, pc, c, p.curve_id());
+    if bezier_arc(pc) {
+        if let Some(cell) = cell_for(s, pc)? {
+            return check_cell(&cell, pc, c, p.curve_id());
+        }
     }
     let (u, v) = s.axes();
     if !(1..=3).contains(&u.degree()) || !(1..=3).contains(&v.degree()) {
@@ -215,15 +239,21 @@ pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &Step
     }
     let [lo, hi] = pc.axis().domain();
     let mut cuts: Vec<_> = c.axis().knots().iter().copied().filter(|&t| lo < t && t < hi).collect();
+    // Work on the common refinement without changing either source curve.
+    cuts.extend(pc.axis().knots().iter().copied().filter(|&t| lo < t && t < hi));
+    cuts.sort_by(f64::total_cmp);
     cuts.dedup();
     if cuts.is_empty() || cuts.len() > 63 {
         return Err(unsupported);
     }
     cuts.push(hi);
+    let strip = (!bezier_arc(pc)).then(|| uv_strip(pc)).transpose()?;
     let mut remaining = pc.clone();
     let mut start = lo;
     for end in cuts {
-        let arc = if end == hi {
+        let arc = if let Some(strip) = &strip {
+            uv_span(strip, start, end)?
+        } else if end == hi {
             remaining.clone()
         } else {
             let (left, right) = remaining.split_bezier(end)?;
@@ -345,7 +375,7 @@ pub struct CurvedNurbsFace {
     same_sense: bool,
     surface: Surface,
     domain: MonotoneTrimRegion,
-    edges: BTreeMap<u64, UvCurve>,
+    edges: BTreeMap<u64, (UvCurve, bool)>,
 }
 impl CurvedNurbsFace {
     pub fn id(&self) -> u64 {
@@ -387,13 +417,15 @@ impl CurvedNurbsFace {
         if !(0.0..=1.0).contains(&t) || order > 3 {
             return Err(StepError::Malformed);
         }
-        let c = self
+        let (c, reversed) = self
             .edges
             .get(&edge)
             .ok_or(StepError::MissingReference(edge))?;
         let [a, b] = c.axis().domain();
+        let (a, b) = if *reversed { (b, a) } else { (a, b) };
         let h = b - a;
         let u = if t == 1.0 { b } else { a + t * h };
+        knot_guard(c.axis(), u, order)?;
         let uv = c.jet(u)?[0];
         let (ua, va) = self.surface.axes();
         for (k, axis) in [ua, va].into_iter().enumerate() {
@@ -480,18 +512,27 @@ impl StepFile {
                 }
                 let p = pc.ok_or(StepError::UnsupportedEntity(edge.geometry))?;
                 let c = p.curve();
-                if !bezier_arc(c) {
-                    return Err(StepError::UnsupportedEntity(p.curve_id()));
-                }
-                let c = if edge.same_sense == e.orientation {
-                    c.clone()
-                } else {
-                    c.reversed_bezier()?
-                };
-                if edges.insert(e.edge, c.clone()).is_some() {
+                let reversed = edge.same_sense != e.orientation;
+                if edges.insert(e.edge, (c.clone(), reversed)).is_some() {
                     return Err(StepError::Malformed);
                 }
-                arcs.push(c);
+                if bezier_arc(c) {
+                    arcs.push(if reversed { c.reversed_bezier()? } else { c.clone() });
+                    continue;
+                }
+                let spans: Vec<_> = c.axis().knots().windows(2).filter(|w| w[0] < w[1]).collect();
+                if !(1..=3).contains(&c.axis().degree()) || spans.len() > 64 {
+                    return Err(StepError::UnsupportedEntity(p.curve_id()));
+                }
+                let strip = uv_strip(c)?;
+                let first = arcs.len();
+                for span in spans {
+                    let arc = uv_span(&strip, span[0], span[1])?;
+                    arcs.push(if reversed { arc.reversed_bezier()? } else { arc });
+                }
+                if reversed {
+                    arcs[first..].reverse();
+                }
             }
             let loop_ = MonotoneTrimLoop::new(domains, arcs)?;
             if ccw(&loop_)? != (is_outer == same_sense) {

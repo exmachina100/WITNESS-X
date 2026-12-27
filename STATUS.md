@@ -319,3 +319,9 @@
 ## X0.4 native STEP — batch 11 checkpoint
 - Batch 10: 623 native tests including 330 STEP regression cases passed on Windows/Linux and strict Clippy; formatting applied at 2293b0b3e9cc4fa465f8a7be9a72ad8bdbcd6354, full green CI 52143378517.
 - Batch 11: 40 test-first cases bb4e432159177a97e34fef0ee9f576ae03c991d9, red CI 52143574098. Candidate a5b748bdd8ed1cb41f85a9aaa753c72d2955f9e1, CI 52143631643. Generalized crossing validation to explicit original 3D knot partitions, rational de Casteljau subdivision, complete UV subarc hull containment and native homogeneous coefficient checks per cell. Quadratic/cubic rational UV crossing fixtures, original source knot identity, exact point/jet correspondence, orientation, holes and export/re-admission. No sampled roots or snapped trims. Arbitrary unpartitioned nonlinear crossings, multi-span UV curves, curved solids and external industrial CAD exchange remain open. No changes to thresholds, main or production Witness 3D. See docs/x04-step-nonlinear-crossing.md.
+
+## X0.4 native STEP — local multi-span UV candidate
+
+Branch local/kernel-dev from experiment/x04-native-step 51f6d65. The edge and face fixtures first failed with UnsupportedEntity(113). Shared refinement of the source UV and world knots now checks at most 64 intervals with existing hull and coefficient guards. Loop checks use individual rational spans while boundary evaluation retains the source edge parameter and orientation. Tests cover a quadratic crossing, changed pole rejection, knot evaluation and reversed STEP round trip. No inferred crossing roots or tolerance changes.
+
+Windows local checks passed 667 native tests across all targets, 44 focused nonlinear tests (included in the native count) and four Python references. Windows denied access during rustfmt and strict Clippy. CI pending. Unpartitioned crossings remain unsupported when no source cut separates support cells.

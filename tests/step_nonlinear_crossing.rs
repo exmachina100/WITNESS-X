@@ -92,6 +92,10 @@ fn uv_at(p:&[U],t:f64)->U{
     q.map(|x|x/den)
 }
 fn fixture(loops: &[Vec<Vec<U>>], sense: bool, flip: bool) -> String {
+    build_fixture(loops, sense, flip, None)
+}
+
+fn build_fixture(loops: &[Vec<Vec<U>>], sense: bool, flip: bool, offset: Option<f64>) -> String {
     let mut s = BASE.to_owned();
     let mut next = 100_u64;
     let mut add = |name: String| {
@@ -131,7 +135,20 @@ fn fixture(loops: &[Vec<Vec<U>>], sense: bool, flip: bool) -> String {
                 let m=m.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
                 format!("(BOUNDED_CURVE() B_SPLINE_CURVE({d},({}),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS(({m}),{},.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE({}) REPRESENTATION_ITEM(''))",ids(v),xyz(k),xyz(w))
             };
-            let pc=add(curve(n,&uv,&w,&[n+1,n+1],&[0.,1.]));
+            let pc = if let Some(delta) = offset.filter(|_| li == 0 && i == 0) {
+                // Insert one knot into the quadratic UV arc in homogeneous coordinates.
+                assert_eq!(n, 2);
+                let (left, right) = half(p, &w);
+                let mut ids = vec![uv[0]];
+                for [u, v, h] in [left[1], right[1]] {
+                    let q = [u / h, v / h + if u / h > 0.5 { delta } else { 0. }];
+                    ids.push(add(format!("CARTESIAN_POINT('',{})", xyz(&q))));
+                }
+                ids.push(uv[2]);
+                add(curve(2, &ids, &[1., 0.75, 0.75, 1.], &[3, 1, 3], &[0., 0.5, 1.]))
+            } else {
+                add(curve(n, &uv, &w, &[n + 1, n + 1], &[0., 1.]))
+            };
             let mut wp=Vec::new();
             for (q,_) in &world {wp.push(add(format!("CARTESIAN_POINT('',{})",xyz(q))));}
             let wc=add(curve(2*n,&wp,&world.iter().map(|(_,w)|*w).collect::<Vec<_>>(),&mult,&knots));
@@ -248,3 +265,47 @@ fn crossing_at(t:f64)->P{lift(uv_at(&outer()[0],t))}
 #[test]fn nonlinear_export_edges(){assert_eq!(edges(&round(&d())),edges(&d()));}
 #[test]fn nonlinear_export_idempotent(){let doc=d();assert_eq!(doc.export_curved_face(9000).unwrap(),round(&doc).export_curved_face(9000).unwrap());}
 #[test]fn nonlinear_export_invalid(){let doc=parse(&fixture(&[outer()],false,false));assert!(doc.export_curved_face(9000).is_err());}
+
+fn multi_span_edge(delta: f64) -> Result<(), witness_x::step::StepError> {
+    let doc = parse(&build_fixture(&[outer()], true, false, Some(delta)));
+    let id = doc.edge(edges(&doc)[0])?.geometry;
+    doc.surface_curve(id).map(|_| ())
+}
+
+#[test]
+fn multi_span_uv_crossing() {
+    multi_span_edge(0.).unwrap();
+}
+
+#[test]
+fn multi_span_uv_rejects_changed_pole() {
+    assert!(multi_span_edge(0.001).is_err());
+}
+
+#[test]
+fn multi_span_face_preserves_edge_parameter() {
+    let doc = parse(&build_fixture(&[outer()], true, false, Some(0.)));
+    let face = doc.curved_nurbs_face(9000).unwrap();
+    let edge = edges(&doc)[0];
+    for t in [0., 0.25, 0.5, 0.75, 1.] {
+        close(
+            face.boundary_jet_ordered(edge, t, 0).unwrap()[0],
+            lift(uv_at(&outer()[0], t)),
+        );
+    }
+    assert!(face.boundary_jet(edge, 0.5).is_err());
+}
+
+#[test]
+fn multi_span_reversed_bound_round_trip() {
+    let doc = parse(&build_fixture(&[outer()], false, true, Some(0.)));
+    let edge = edges(&doc)[0];
+    let expected = doc.curve(curve_id(&doc, edge)).unwrap().jet(0.75).unwrap();
+    for source in [&doc, &round(&doc)] {
+        let face = source.curved_nurbs_face(9000).unwrap();
+        let actual = face.boundary_jet(edge, 0.25).unwrap();
+        for k in 0..=3 {
+            close(actual[k], expected[k].map(|x| if k % 2 == 0 { x } else { -x }));
+        }
+    }
+}
