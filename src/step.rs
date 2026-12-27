@@ -7,8 +7,8 @@ use std::fmt::Write as _;
 
 mod analytic_edges;
 pub use analytic_edges::{
-    AnalyticCurve, AnalyticSurface, OrientedStepEdge, StepEdge, StepEdgeLoop, StepVertex,
-    export_box, PlanarStepEdge, PlanarStepFace, PlanarStepShell,
+    export_box, AnalyticCurve, AnalyticSurface, OrientedStepEdge, PlanarStepEdge, PlanarStepFace,
+    PlanarStepShell, StepEdge, StepEdgeLoop, StepVertex,
 };
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
