@@ -2,9 +2,9 @@
 use super::{
     enum_is, list, num, positive, reference, unit_vector, Placement, StepError, StepFile, Value, R,
 };
+use crate::trim::{TrimDomain, TrimLocation};
 use crate::Point;
 use std::collections::{BTreeMap, BTreeSet};
-use crate::trim::{TrimDomain, TrimLocation};
 
 const EDGE_GAP_MM: f64 = 0.001;
 
@@ -240,9 +240,19 @@ impl StepFile {
         let p = self.vertex(start)?.point;
         let q = self.vertex(end)?.point;
         let support = self.edge_support_id(geometry)?;
-        if self.get(support)?.args("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
+        if self
+            .get(support)?
+            .args("B_SPLINE_CURVE_WITH_KNOTS")
+            .is_some()
+        {
             self.validate_spline_edge(support, p, q, same_sense)?;
-            return Ok(Edge { id, start, end, geometry, same_sense });
+            return Ok(Edge {
+                id,
+                start,
+                end,
+                geometry,
+                same_sense,
+            });
         }
         let line = self.simple(support, "LINE", 3)?;
         let origin = self.point(reference(&line[1])?)?;
@@ -328,7 +338,6 @@ impl StepFile {
     }
 }
 
-
 // Tighter geometric agreement is required before converting a face boundary
 // into a planar UV segment. This is not a healing tolerance.
 const FACE_GAP_MM: f64 = 1e-9;
@@ -351,28 +360,44 @@ pub struct PlanarFace {
 }
 
 impl PlanarFace {
-    pub fn id(&self) -> u64 { self.id }
-    pub fn support_id(&self) -> u64 { self.support_id }
-    pub fn same_sense(&self) -> bool { self.same_sense }
-    pub fn domain(&self) -> &TrimDomain { &self.domain }
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+    pub fn support_id(&self) -> u64 {
+        self.support_id
+    }
+    pub fn same_sense(&self) -> bool {
+        self.same_sense
+    }
+    pub fn domain(&self) -> &TrimDomain {
+        &self.domain
+    }
     pub fn normal(&self) -> Point {
-        self.support.frame.z.map(|x| if self.same_sense { x } else { -x })
+        self.support
+            .frame
+            .z
+            .map(|x| if self.same_sense { x } else { -x })
     }
     pub fn point(&self, u: f64, v: f64) -> R<Point> {
-        if self.domain.classify([u,v])? == TrimLocation::Outside {
+        if self.domain.classify([u, v])? == TrimLocation::Outside {
             return Err(StepError::Malformed);
         }
-        self.support.point(u,v)
+        self.support.point(u, v)
     }
     /// Derived exact affine planar pcurve in face-bound traversal direction.
-    pub fn boundary_uv(&self, edge: u64, t: f64) -> R<[f64;2]> {
-        if !(0.0..=1.0).contains(&t) { return Err(StepError::Malformed); }
-        let e = self.edges.get(&edge).ok_or(StepError::MissingReference(edge))?;
-        Ok(std::array::from_fn(|i| e.a[i] + t*(e.b[i]-e.a[i])))
+    pub fn boundary_uv(&self, edge: u64, t: f64) -> R<[f64; 2]> {
+        if !(0.0..=1.0).contains(&t) {
+            return Err(StepError::Malformed);
+        }
+        let e = self
+            .edges
+            .get(&edge)
+            .ok_or(StepError::MissingReference(edge))?;
+        Ok(std::array::from_fn(|i| e.a[i] + t * (e.b[i] - e.a[i])))
     }
     pub fn boundary_point(&self, edge: u64, t: f64) -> R<Point> {
-        let [u,v] = self.boundary_uv(edge,t)?;
-        self.support.point(u,v)
+        let [u, v] = self.boundary_uv(edge, t)?;
+        self.support.point(u, v)
     }
 }
 
@@ -393,79 +418,105 @@ impl StepFile {
         // Positive weights and a strictly monotone projected single-span
         // control polygon give an injective regular chord coordinate.
         // Reject arbitrary sub-intervals, periodic and multi-span edges here.
-        if n != axis.degree()+1 {
+        if n != axis.degree() + 1 {
             return Err(StepError::UnsupportedEntity(geometry));
         }
         let poles = &c.surface.poles()[..n];
-        if poles.iter().flatten().chain(start.iter()).chain(end.iter()).any(|x| x.abs()>1e6) {
+        if poles
+            .iter()
+            .flatten()
+            .chain(start.iter())
+            .chain(end.iter())
+            .any(|x| x.abs() > 1e6)
+        {
             return Err(StepError::Limit);
         }
         let a = poles[0];
-        let b = poles[n-1];
-        let chord = unit_vector(sub(b,a))?;
-        let (p,q) = if sense { (start,end) } else { (end,start) };
-        if norm(sub(p,a)) > FACE_GAP_MM || norm(sub(q,b)) > FACE_GAP_MM {
+        let b = poles[n - 1];
+        let chord = unit_vector(sub(b, a))?;
+        let (p, q) = if sense { (start, end) } else { (end, start) };
+        if norm(sub(p, a)) > FACE_GAP_MM || norm(sub(q, b)) > FACE_GAP_MM {
             return Err(StepError::Malformed);
         }
-        if poles.windows(2).any(|w| dot(sub(w[1],w[0]),chord) <= FACE_GAP_MM) {
+        if poles
+            .windows(2)
+            .any(|w| dot(sub(w[1], w[0]), chord) <= FACE_GAP_MM)
+        {
             return Err(StepError::Malformed);
         }
         Ok(())
     }
 
     /// Source parameter domain for an admitted full-domain spline edge.
-    pub fn edge_curve_domain(&self, id:u64) -> R<[f64;2]> {
+    pub fn edge_curve_domain(&self, id: u64) -> R<[f64; 2]> {
         let e = self.edge(id)?;
-        Ok(self.curve(self.edge_support_id(e.geometry)?)?.axis().domain())
+        Ok(self
+            .curve(self.edge_support_id(e.geometry)?)?
+            .axis()
+            .domain())
     }
 
     /// Evaluate on the source support, oriented from topological start to end.
-    pub fn edge_point(&self, id:u64, t:f64) -> R<Point> {
-        if !(0.0..=1.0).contains(&t) { return Err(StepError::Malformed); }
+    pub fn edge_point(&self, id: u64, t: f64) -> R<Point> {
+        if !(0.0..=1.0).contains(&t) {
+            return Err(StepError::Malformed);
+        }
         let e = self.edge(id)?;
         let support = self.edge_support_id(e.geometry)?;
-        if self.get(support)?.args("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
+        if self
+            .get(support)?
+            .args("B_SPLINE_CURVE_WITH_KNOTS")
+            .is_some()
+        {
             let c = self.curve(support)?;
-            let [a,b] = c.axis().domain();
-            let t = if e.same_sense { t } else { 1.0-t };
-            let u = if t==1.0 { b } else { a+t*(b-a) };
+            let [a, b] = c.axis().domain();
+            let t = if e.same_sense { t } else { 1.0 - t };
+            let u = if t == 1.0 { b } else { a + t * (b - a) };
             return Ok(c.jet(u)?[0]);
         }
-        let line = self.simple(e.geometry,"LINE",3)?;
+        let line = self.simple(e.geometry, "LINE", 3)?;
         let origin = self.point(reference(&line[1])?)?;
-        let vector = self.simple(reference(&line[2])?,"VECTOR",3)?;
-        let d = unit_vector(self.xyz(reference(&vector[1])?,"DIRECTION",1.)?)?;
-        let a = dot(sub(self.vertex(e.start)?.point,origin),d);
-        let b = dot(sub(self.vertex(e.end)?.point,origin),d);
-        let s = a+t*(b-a);
-        let q = std::array::from_fn(|i| origin[i]+s*d[i]);
-        if q.iter().all(|x|x.is_finite()) { Ok(q) } else { Err(StepError::Malformed) }
+        let vector = self.simple(reference(&line[2])?, "VECTOR", 3)?;
+        let d = unit_vector(self.xyz(reference(&vector[1])?, "DIRECTION", 1.)?)?;
+        let a = dot(sub(self.vertex(e.start)?.point, origin), d);
+        let b = dot(sub(self.vertex(e.end)?.point, origin), d);
+        let s = a + t * (b - a);
+        let q = std::array::from_fn(|i| origin[i] + s * d[i]);
+        if q.iter().all(|x| x.is_finite()) {
+            Ok(q)
+        } else {
+            Err(StepError::Malformed)
+        }
     }
 
-    pub fn oriented_edge_point(&self, id:u64, t:f64) -> R<Point> {
-        if !(0.0..=1.0).contains(&t) { return Err(StepError::Malformed); }
+    pub fn oriented_edge_point(&self, id: u64, t: f64) -> R<Point> {
+        if !(0.0..=1.0).contains(&t) {
+            return Err(StepError::Malformed);
+        }
         let e = self.oriented_edge(id)?;
-        self.edge_point(e.edge,if e.orientation {t} else {1.0-t})
+        self.edge_point(e.edge, if e.orientation { t } else { 1.0 - t })
     }
 
-    pub fn planar_face(&self, id:u64) -> R<PlanarFace> {
-        let a = self.simple(id,"ADVANCED_FACE",4)?;
+    pub fn planar_face(&self, id: u64) -> R<PlanarFace> {
+        let a = self.simple(id, "ADVANCED_FACE", 4)?;
         let support_id = reference(&a[2])?;
         let support = self.analytic_surface(support_id)?;
-        if !matches!(support.support,Support::Plane) {
+        if !matches!(support.support, Support::Plane) {
             return Err(StepError::UnsupportedEntity(id));
         }
         let same_sense = flag(&a[3])?;
         let items = list(&a[1])?;
-        if items.is_empty() || items.len()>32 { return Err(StepError::Limit); }
+        if items.is_empty() || items.len() > 32 {
+            return Err(StepError::Limit);
+        }
         let frame = &support.frame;
-        let uv = |p:Point| -> R<[f64;2]> {
-            if p.into_iter().chain(frame.origin).any(|v|v.abs()>1e6) {
+        let uv = |p: Point| -> R<[f64; 2]> {
+            if p.into_iter().chain(frame.origin).any(|v| v.abs() > 1e6) {
                 return Err(StepError::Limit);
             }
-            let q = sub(p,frame.origin);
-            let uv = [dot(q,frame.x),dot(q,frame.y)];
-            if norm(sub(p,frame.transform([uv[0],uv[1],0.])?))>FACE_GAP_MM {
+            let q = sub(p, frame.origin);
+            let uv = [dot(q, frame.x), dot(q, frame.y)];
+            if norm(sub(p, frame.transform([uv[0], uv[1], 0.])?)) > FACE_GAP_MM {
                 return Err(StepError::Malformed);
             }
             Ok(uv)
@@ -474,103 +525,136 @@ impl StepFile {
         let mut holes = Vec::new();
         let mut edges = BTreeMap::new();
         for item in items {
-            let bound_id=reference(item)?;
-            let bound=self.get(bound_id)?;
-            let is_outer=bound.args("FACE_OUTER_BOUND").is_some();
-            let name=if is_outer {"FACE_OUTER_BOUND"} else {"FACE_BOUND"};
-            let b=self.simple(bound_id,name,3)?;
-            let mut loop_edges=self.edge_loop(reference(&b[1])?)?;
+            let bound_id = reference(item)?;
+            let bound = self.get(bound_id)?;
+            let is_outer = bound.args("FACE_OUTER_BOUND").is_some();
+            let name = if is_outer {
+                "FACE_OUTER_BOUND"
+            } else {
+                "FACE_BOUND"
+            };
+            let b = self.simple(bound_id, name, 3)?;
+            let mut loop_edges = self.edge_loop(reference(&b[1])?)?;
             if !flag(&b[2])? {
                 loop_edges.reverse();
                 for e in &mut loop_edges {
-                    std::mem::swap(&mut e.start,&mut e.end);
+                    std::mem::swap(&mut e.start, &mut e.end);
                     e.orientation = !e.orientation;
                 }
             }
-            let mut polygon=Vec::new();
+            let mut polygon = Vec::new();
             for e in loop_edges {
-                if edges.len()>=256 { return Err(StepError::Limit); }
-                let support_id=self.edge(e.edge)?.geometry;
-                self.simple(support_id,"LINE",3)?;
-                let start=self.vertex(e.start)?.point;
-                let end=self.vertex(e.end)?.point;
-                let t=if e.orientation {0.} else {1.};
-                if norm(sub(self.edge_point(e.edge,t)?,start))>FACE_GAP_MM
-                    || norm(sub(self.edge_point(e.edge,1.-t)?,end))>FACE_GAP_MM {
+                if edges.len() >= 256 {
+                    return Err(StepError::Limit);
+                }
+                let support_id = self.edge(e.edge)?.geometry;
+                self.simple(support_id, "LINE", 3)?;
+                let start = self.vertex(e.start)?.point;
+                let end = self.vertex(e.end)?.point;
+                let t = if e.orientation { 0. } else { 1. };
+                if norm(sub(self.edge_point(e.edge, t)?, start)) > FACE_GAP_MM
+                    || norm(sub(self.edge_point(e.edge, 1. - t)?, end)) > FACE_GAP_MM
+                {
                     return Err(StepError::Malformed);
                 }
-                let a=uv(start)?;
-                let b=uv(end)?;
+                let a = uv(start)?;
+                let b = uv(end)?;
                 polygon.push(a);
-                if edges.insert(e.edge,FaceEdge{edge:e,a,b}).is_some() {
+                if edges.insert(e.edge, FaceEdge { edge: e, a, b }).is_some() {
                     return Err(StepError::Malformed);
                 }
             }
             // TrimDomain expects UV outer CCW and holes CW relative to the
             // support; reverse only that normalized view for reversed faces.
-            if !same_sense { polygon.reverse(); }
+            if !same_sense {
+                polygon.reverse();
+            }
             if is_outer {
-                if outer.replace(polygon).is_some() { return Err(StepError::Malformed); }
+                if outer.replace(polygon).is_some() {
+                    return Err(StepError::Malformed);
+                }
             } else {
                 holes.push(polygon);
             }
         }
-        let outer=outer.ok_or(StepError::Malformed)?;
-        let mut bounds=[[f64::INFINITY,f64::NEG_INFINITY];2];
+        let outer = outer.ok_or(StepError::Malformed)?;
+        let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
         for p in &outer {
             for i in 0..2 {
-                bounds[i][0]=bounds[i][0].min(p[i]);
-                bounds[i][1]=bounds[i][1].max(p[i]);
+                bounds[i][0] = bounds[i][0].min(p[i]);
+                bounds[i][1] = bounds[i][1].max(p[i]);
             }
         }
-        let domain=TrimDomain::new(bounds,outer,holes)?;
-        Ok(PlanarFace{id,support_id,same_sense,support,domain,edges})
+        let domain = TrimDomain::new(bounds, outer, holes)?;
+        Ok(PlanarFace {
+            id,
+            support_id,
+            same_sense,
+            support,
+            domain,
+            edges,
+        })
     }
 
     /// Check distinct connected faces and opposite shared-edge incidence.
     /// Does not certify vertex links, inter-face collisions or enclosed volume.
-    pub fn planar_shell(&self,id:u64) -> R<PlanarShellReport> {
-        let e=self.get(id)?;
-        let closed=e.args("CLOSED_SHELL").is_some();
-        let name=if closed {"CLOSED_SHELL"} else {"OPEN_SHELL"};
-        let a=self.simple(id,name,2)?;
-        let items=list(&a[1])?;
-        if items.is_empty() || items.len()>256 { return Err(StepError::Limit); }
-        let mut faces=BTreeSet::new();
-        let mut incidence:BTreeMap<u64,Vec<(u64,bool)>>=BTreeMap::new();
+    pub fn planar_shell(&self, id: u64) -> R<PlanarShellReport> {
+        let e = self.get(id)?;
+        let closed = e.args("CLOSED_SHELL").is_some();
+        let name = if closed { "CLOSED_SHELL" } else { "OPEN_SHELL" };
+        let a = self.simple(id, name, 2)?;
+        let items = list(&a[1])?;
+        if items.is_empty() || items.len() > 256 {
+            return Err(StepError::Limit);
+        }
+        let mut faces = BTreeSet::new();
+        let mut incidence: BTreeMap<u64, Vec<(u64, bool)>> = BTreeMap::new();
         for item in items {
-            let f=reference(item)?;
-            if !faces.insert(f) { return Err(StepError::Malformed); }
-            let face=self.planar_face(f)?;
+            let f = reference(item)?;
+            if !faces.insert(f) {
+                return Err(StepError::Malformed);
+            }
+            let face = self.planar_face(f)?;
             for e in face.edges.values() {
-                let uses=incidence.entry(e.edge.edge).or_default();
-                if uses.len()>=2 { return Err(StepError::Malformed); }
-                uses.push((f,e.edge.orientation));
+                let uses = incidence.entry(e.edge.edge).or_default();
+                if uses.len() >= 2 {
+                    return Err(StepError::Malformed);
+                }
+                uses.push((f, e.edge.orientation));
             }
         }
-        let mut graph:BTreeMap<u64,Vec<u64>>=BTreeMap::new();
-        let mut boundary=0;
+        let mut graph: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+        let mut boundary = 0;
         for uses in incidence.values() {
             match uses.as_slice() {
-                [(_,_)] => boundary+=1,
-                [(a,oa),(b,ob)] if oa!=ob => {
+                [(_, _)] => boundary += 1,
+                [(a, oa), (b, ob)] if oa != ob => {
                     graph.entry(*a).or_default().push(*b);
                     graph.entry(*b).or_default().push(*a);
                 }
                 _ => return Err(StepError::Malformed),
             }
         }
-        if (closed && boundary!=0) || (!closed && boundary==0) {
+        if (closed && boundary != 0) || (!closed && boundary == 0) {
             return Err(StepError::Malformed);
         }
-        let mut seen=BTreeSet::new();
-        let mut work=vec![*faces.first().ok_or(StepError::Malformed)?];
-        while let Some(f)=work.pop() {
+        let mut seen = BTreeSet::new();
+        let mut work = vec![*faces.first().ok_or(StepError::Malformed)?];
+        while let Some(f) = work.pop() {
             if seen.insert(f) {
-                if let Some(adj)=graph.get(&f) { work.extend(adj); }
+                if let Some(adj) = graph.get(&f) {
+                    work.extend(adj);
+                }
             }
         }
-        if seen!=faces { return Err(StepError::Malformed); }
-        Ok(PlanarShellReport{closed,face_count:faces.len(),edge_count:incidence.len(),boundary_edges:boundary})
+        if seen != faces {
+            return Err(StepError::Malformed);
+        }
+        Ok(PlanarShellReport {
+            closed,
+            face_count: faces.len(),
+            edge_count: incidence.len(),
+            boundary_edges: boundary,
+        })
     }
 }

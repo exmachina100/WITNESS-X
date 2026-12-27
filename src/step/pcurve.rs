@@ -77,7 +77,10 @@ impl NurbsFace {
         if !(0.0..=1.0).contains(&t) {
             return Err(StepError::Malformed);
         }
-        let [a, b] = self.edges.get(&edge).ok_or(StepError::MissingReference(edge))?;
+        let [a, b] = self
+            .edges
+            .get(&edge)
+            .ok_or(StepError::MissingReference(edge))?;
         if t == 1.0 {
             return Ok(*b);
         }
@@ -102,14 +105,23 @@ fn gap(a: Point, b: Point) -> f64 {
 impl StepFile {
     fn uv_curve(&self, id: u64) -> R<UvCurve> {
         let e = self.get(id)?;
-        let k = e.args("B_SPLINE_CURVE_WITH_KNOTS").ok_or(StepError::UnsupportedEntity(id))?;
+        let k = e
+            .args("B_SPLINE_CURVE_WITH_KNOTS")
+            .ok_or(StepError::UnsupportedEntity(id))?;
         let (b, k) = if e.components.len() == 1 && k.len() == 9 {
             (&k[1..6], &k[6..])
         } else {
             validate_components(
                 e,
-                &["BOUNDED_CURVE", "B_SPLINE_CURVE", "B_SPLINE_CURVE_WITH_KNOTS", "CURVE",
-                    "GEOMETRIC_REPRESENTATION_ITEM", "RATIONAL_B_SPLINE_CURVE", "REPRESENTATION_ITEM"],
+                &[
+                    "BOUNDED_CURVE",
+                    "B_SPLINE_CURVE",
+                    "B_SPLINE_CURVE_WITH_KNOTS",
+                    "CURVE",
+                    "GEOMETRIC_REPRESENTATION_ITEM",
+                    "RATIONAL_B_SPLINE_CURVE",
+                    "REPRESENTATION_ITEM",
+                ],
                 id,
             )?;
             (e.args("B_SPLINE_CURVE").ok_or(StepError::Malformed)?, k)
@@ -157,7 +169,11 @@ impl StepFile {
         }
         let curve_id = reference(&items[0])?;
         let curve = self.uv_curve(curve_id)?;
-        Ok(ImportedPcurve { support_id, curve_id, curve })
+        Ok(ImportedPcurve {
+            support_id,
+            curve_id,
+            curve,
+        })
     }
 
     // Certify an affine identity map along one full native support axis.
@@ -188,10 +204,19 @@ impl StepFile {
             return Err(StepError::Malformed);
         }
         let poles = &c.surface.poles()[..n];
-        if poles.iter().flatten().chain(iso.poles().iter().flatten()).any(|x| x.abs() > 1e6) {
+        if poles
+            .iter()
+            .flatten()
+            .chain(iso.poles().iter().flatten())
+            .any(|x| x.abs() > 1e6)
+        {
             return Err(StepError::Limit);
         }
-        if poles.iter().zip(iso.poles()).any(|(&a, &b)| gap(a, b) > MATCH_MM) {
+        if poles
+            .iter()
+            .zip(iso.poles())
+            .any(|(&a, &b)| gap(a, b) > MATCH_MM)
+        {
             return Err(StepError::Malformed);
         }
         Ok(())
@@ -220,7 +245,11 @@ impl StepFile {
             self.check_iso(&p, &curve)?;
             ids.push(pid);
         }
-        Ok(ImportedSurfaceCurve { curve_id, pcurve_ids: ids, curve })
+        Ok(ImportedSurfaceCurve {
+            curve_id,
+            pcurve_ids: ids,
+            curve,
+        })
     }
 
     pub(super) fn edge_support_id(&self, id: u64) -> R<u64> {
@@ -269,19 +298,31 @@ impl StepFile {
                 }
             }
             let p = matched.ok_or(StepError::UnsupportedEntity(edge.geometry))?;
-            let [a,b] = [p.curve().poles()[0],p.curve().poles()[1]];
-            let (a,b) = if edge.same_sense == e.orientation { (a,b) } else { (b,a) };
-            for point in [a,b] {
-                if !domains.iter().zip(point).all(|(d,x)| x == d[0] || x == d[1]) {
+            let [a, b] = [p.curve().poles()[0], p.curve().poles()[1]];
+            let (a, b) = if edge.same_sense == e.orientation {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            for point in [a, b] {
+                if !domains
+                    .iter()
+                    .zip(point)
+                    .all(|(d, x)| x == d[0] || x == d[1])
+                {
                     return Err(StepError::UnsupportedEntity(id));
                 }
             }
-            if edges.insert(e.edge,[a,b]).is_some() {
+            if edges.insert(e.edge, [a, b]).is_some() {
                 return Err(StepError::Malformed);
             }
-            polygon.push([a,b]);
+            polygon.push([a, b]);
         }
-        if polygon.iter().zip(polygon.iter().cycle().skip(1)).any(|(a,b)| a[1] != b[0]) {
+        if polygon
+            .iter()
+            .zip(polygon.iter().cycle().skip(1))
+            .any(|(a, b)| a[1] != b[0])
+        {
             return Err(StepError::Malformed);
         }
         let mut outer: Vec<_> = polygon.into_iter().map(|p| p[0]).collect();
@@ -289,6 +330,11 @@ impl StepFile {
             outer.reverse();
         }
         let domain = TrimDomain::new(domains, outer, Vec::new())?;
-        Ok(NurbsFace { support_id, surface, domain, edges })
+        Ok(NurbsFace {
+            support_id,
+            surface,
+            domain,
+            edges,
+        })
     }
 }
