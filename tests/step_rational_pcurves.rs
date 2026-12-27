@@ -614,7 +614,7 @@ fn replace_ref(b:&mut B,id:u64,old:u64,new:u64){
 }
 
 fn multi_support(b:&mut B,uk:Option<f64>,vk:Option<f64>){
-    let axis=|k:Option<f64>|match k{Some(k)=>(2,vec![0.,k/2.,(1.+k)/2.,1.],"(3,1,3)".into(),format!("(0.,{},1.)",real(k))),None=>(1,vec![0.,1.],"(2,2)".into(),"(0.,1.)".into())};
+    let axis=|k:Option<f64>|->(usize,Vec<f64>,String,String){match k{Some(k)=>(2,vec![0.,k/2.,(1.+k)/2.,1.],"(3,1,3)".into(),format!("(0.,{},1.)",real(k))),None=>(1,vec![0.,1.],"(2,2)".into(),"(0.,1.)".into())}};
     let (du,us,um,uk)=axis(uk);let(dv,vs,vm,vk)=axis(vk);
     let mut rows=Vec::new();
     for u in us{let row=vs.iter().map(|&v|format!("#{}",b.point(&xyz([u,v])))).collect::<Vec<_>>().join(",");rows.push(format!("({row})"));}
