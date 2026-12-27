@@ -92,7 +92,12 @@ impl StepFile {
             return Err(StepError::UnsupportedEntity(id));
         }
         let line = reference(&a[1], id)?;
-        self.entity(line)?.simple("LINE", 3)?;
+        let geometry = self.entity(line)?;
+        if geometry.component("LINE").is_some() {
+            geometry.simple("LINE", 3)?;
+        } else if geometry.component("B_SPLINE_CURVE_WITH_KNOTS").is_none() {
+            return Err(StepError::UnsupportedEntity(line));
+        }
         let mut ids = Vec::new();
         let mut surfaces = BTreeSet::new();
         let refs = list(&a[2], id)?;
