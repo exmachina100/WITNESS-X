@@ -110,22 +110,43 @@ impl StepFile {
         for (reversed, uv) in [(false, original), (true, flipped)] {
             // Eliminate the wrong traversal before attempting its partition.
             let mut matches = true;
-            for (q, vertex) in [uv.poles()[0], *uv.poles().last().ok_or(Error::InvalidInput)?].into_iter().zip(edge.vertices) {
-                let [u,v] = q;
-                let j = support.jet_ordered(u,v,0)?;
+            for (q, vertex) in [
+                uv.poles()[0],
+                *uv.poles().last().ok_or(Error::InvalidInput)?,
+            ]
+            .into_iter()
+            .zip(edge.vertices)
+            {
+                let [u, v] = q;
+                let j = support.jet_ordered(u, v, 0)?;
                 let gap = distance(j[0][0], vertex.point);
-                if !gap.is_finite() || gap > ENDPOINT_MM { matches = false; }
+                if !gap.is_finite() || gap > ENDPOINT_MM {
+                    matches = false;
+                }
             }
-            if !matches { continue; }
-            let (u,v)=support.axes();
-            let simple = [u,v,uv.axis()].iter().all(|a|span_count(a)==1)
-                && match &edge.curve {EdgeGeometry::Line(_)=>true,EdgeGeometry::Spline(c)=>span_count(c.axis())==1};
-            let PiecewiseBound {degree,bound,parts} = if simple {
-                let lifted=compose_homogeneous(&support,&uv,origin)?;
-                let target=edge_coefficients(edge,origin)?;
-                PiecewiseBound{degree:lifted[3].len()-1,bound:position_bound(&lifted,&target)?,parts:vec![[0.,1.]]}
+            if !matches {
+                continue;
+            }
+            let (u, v) = support.axes();
+            let simple = [u, v, uv.axis()].iter().all(|a| span_count(a) == 1)
+                && match &edge.curve {
+                    EdgeGeometry::Line(_) => true,
+                    EdgeGeometry::Spline(c) => span_count(c.axis()) == 1,
+                };
+            let PiecewiseBound {
+                degree,
+                bound,
+                parts,
+            } = if simple {
+                let lifted = compose_homogeneous(&support, &uv, origin)?;
+                let target = edge_coefficients(edge, origin)?;
+                PiecewiseBound {
+                    degree: lifted[3].len() - 1,
+                    bound: position_bound(&lifted, &target)?,
+                    parts: vec![[0., 1.]],
+                }
             } else {
-                piecewise_bound(&support,&uv,edge)?
+                piecewise_bound(&support, &uv, edge)?
             };
             if bound <= ENDPOINT_MM {
                 accepted.push(NurbsStepPcurve {
@@ -145,7 +166,10 @@ impl StepFile {
             return Err(Error::ConstraintViolation.into());
         }
         let out = accepted.pop().ok_or(Error::ConstraintViolation)?;
-        for part in &out.parts { out.jet(part[0],0)?; out.jet(part[1],0)?; }
+        for part in &out.parts {
+            out.jet(part[0], 0)?;
+            out.jet(part[1], 0)?;
+        }
         Ok(out)
     }
 
@@ -156,9 +180,7 @@ impl StepFile {
 
 fn admit_support(s: &Surface) -> Result<(), StepError> {
     let (u, v) = s.axes();
-    if [u, v].iter().any(|a| a.degree() > 3)
-        || span_count(u)*span_count(v)>128
-    {
+    if [u, v].iter().any(|a| a.degree() > 3) || span_count(u) * span_count(v) > 128 {
         return Err(Error::InvalidInput.into());
     }
     ProjectedGraph::new(s)?;
@@ -335,7 +357,7 @@ pub struct NurbsStepPcurve {
     reversed: bool,
     degree: usize,
     bound: f64,
-    parts: Vec<[f64;2]>,
+    parts: Vec<[f64; 2]>,
 }
 impl NurbsStepPcurve {
     pub fn pcurve_id(&self) -> u64 {
@@ -354,7 +376,9 @@ impl NurbsStepPcurve {
         self.degree
     }
     /// Normalized complete coverage, including native knot and support crossings.
-    pub fn partitions(&self) -> &[[f64;2]] { &self.parts }
+    pub fn partitions(&self) -> &[[f64; 2]] {
+        &self.parts
+    }
     pub fn position_bound_mm(&self) -> f64 {
         self.bound
     }
@@ -387,7 +411,7 @@ struct NurbsBound {
     id: u64,
     outer: bool,
     edges: Vec<(NurbsStepPcurve, bool)>,
-    arc_map: Vec<(usize,[f64;2])>,
+    arc_map: Vec<(usize, [f64; 2])>,
     domain: MonotoneTrimLoop,
 }
 
@@ -494,21 +518,39 @@ impl NurbsStepFace {
         Ok(n.map(|x| if self.same_sense { x / l } else { -x / l }))
     }
     /// Resolve a classified Bezier trim arc back to its original STEP edge.
-    pub fn trim_arc_edge(&self, loop_index:usize, arc:usize)->Result<u64,StepError>{
-        let l=self.loops.get(loop_index).ok_or(Error::InvalidInput)?;
-        let (e,_)=*l.arc_map.get(arc).ok_or(Error::InvalidInput)?;
+    pub fn trim_arc_edge(&self, loop_index: usize, arc: usize) -> Result<u64, StepError> {
+        let l = self.loops.get(loop_index).ok_or(Error::InvalidInput)?;
+        let (e, _) = *l.arc_map.get(arc).ok_or(Error::InvalidInput)?;
         Ok(l.edges[e].0.edge_id())
     }
 
     /// Derivatives in normalized classified trim-arc fraction, on the original edge.
-    pub fn trim_arc_boundary_jet(&self,loop_index:usize,arc:usize,s:f64,order:usize)->Result<[Point;4],StepError>{
-        if !(0.0..=1.0).contains(&s)||order>3{return Err(Error::InvalidInput.into());}
-        let l=self.loops.get(loop_index).ok_or(Error::InvalidInput)?;
-        let (e,[a,b])=*l.arc_map.get(arc).ok_or(Error::InvalidInput)?;
-        let t=if s==0.0{a}else if s==1.0{b}else{a+(b-a)*s};
-        let mut j=self.boundary_jet(loop_index,e,t,order)?;
-        for (k,p) in j.iter_mut().enumerate().take(order+1).skip(1){*p=p.map(|x|x*(b-a).powi(k as i32));}
-        if !j.iter().flatten().all(|x|x.is_finite()){return Err(Error::Singular.into());}
+    pub fn trim_arc_boundary_jet(
+        &self,
+        loop_index: usize,
+        arc: usize,
+        s: f64,
+        order: usize,
+    ) -> Result<[Point; 4], StepError> {
+        if !(0.0..=1.0).contains(&s) || order > 3 {
+            return Err(Error::InvalidInput.into());
+        }
+        let l = self.loops.get(loop_index).ok_or(Error::InvalidInput)?;
+        let (e, [a, b]) = *l.arc_map.get(arc).ok_or(Error::InvalidInput)?;
+        let t = if s == 0.0 {
+            a
+        } else if s == 1.0 {
+            b
+        } else {
+            a + (b - a) * s
+        };
+        let mut j = self.boundary_jet(loop_index, e, t, order)?;
+        for (k, p) in j.iter_mut().enumerate().take(order + 1).skip(1) {
+            *p = p.map(|x| x * (b - a).powi(k as i32));
+        }
+        if !j.iter().flatten().all(|x| x.is_finite()) {
+            return Err(Error::Singular.into());
+        }
         Ok(j)
     }
 
@@ -582,7 +624,7 @@ impl StepFile {
             }
             let mut curves = Vec::new();
             let mut mapped = Vec::new();
-            let mut arc_map=Vec::new();
+            let mut arc_map = Vec::new();
             for e in &edges {
                 if !edges_used.insert(e.edge_id()) || !vertices_used.insert(e.vertices()[0]) {
                     return Err(invalid(bid));
@@ -600,12 +642,18 @@ impl StepFile {
                     }
                 }
                 let pc = found.ok_or(invalid(e.edge.curve_id))?;
-                let oriented=if e.forward{pc.uv.clone()}else{pc.uv.reversed()?};
-                let [lo,hi]=oriented.axis().domain();
+                let oriented = if e.forward {
+                    pc.uv.clone()
+                } else {
+                    pc.uv.reversed()?
+                };
+                let [lo, hi] = oriented.axis().domain();
                 for arc in oriented.bezier_spans()? {
-                    let interval=arc.axis().domain().map(|t| (t-lo)/(hi-lo));
-                    if interval[1]<=interval[0]||curves.len()>=64{return Err(StepError::Limit);}
-                    arc_map.push((mapped.len(),interval));
+                    let interval = arc.axis().domain().map(|t| (t - lo) / (hi - lo));
+                    if interval[1] <= interval[0] || curves.len() >= 64 {
+                        return Err(StepError::Limit);
+                    }
+                    arc_map.push((mapped.len(), interval));
                     curves.push(arc);
                 }
                 mapped.push((pc, e.forward));
