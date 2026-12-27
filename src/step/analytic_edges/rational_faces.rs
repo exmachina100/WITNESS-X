@@ -690,27 +690,52 @@ impl StepFile {
     }
 }
 
-impl NurbsStepFace{
-    pub(super) fn shell_uses(&self)->Vec<super::StepFaceEdgeUse>{
-        let mut out=Vec::new();
-        for (li,l) in self.loops.iter().enumerate(){
-            for (ei,(p,forward)) in l.edges.iter().enumerate(){
-                let mut vertices=p.edge.vertices();
-                if !forward{vertices.reverse();}
-                out.push(super::StepFaceEdgeUse{face:self.id,bound:l.id,loop_index:li,edge_index:ei,edge:p.edge_id(),vertices,bound_mm:p.position_bound_mm()});
+impl NurbsStepFace {
+    pub(super) fn shell_uses(&self) -> Vec<super::StepFaceEdgeUse> {
+        let mut out = Vec::new();
+        for (li, l) in self.loops.iter().enumerate() {
+            for (ei, (p, forward)) in l.edges.iter().enumerate() {
+                let mut vertices = p.edge.vertices();
+                if !forward {
+                    vertices.reverse();
+                }
+                out.push(super::StepFaceEdgeUse {
+                    face: self.id,
+                    bound: l.id,
+                    loop_index: li,
+                    edge_index: ei,
+                    edge: p.edge_id(),
+                    vertices,
+                    bound_mm: p.position_bound_mm(),
+                });
             }
         }
         out
     }
-    pub(super) fn shell_sample(&self,li:usize,ei:usize,t:f64,order:usize)->Result<([Point;4],Point),StepError>{
-        let (p,_)=self.loops.get(li).and_then(|l|l.edges.get(ei)).ok_or(Error::InvalidInput)?;
+    pub(super) fn shell_sample(
+        &self,
+        li: usize,
+        ei: usize,
+        t: f64,
+        order: usize,
+    ) -> Result<([Point; 4], Point), StepError> {
+        let (p, _) = self
+            .loops
+            .get(li)
+            .and_then(|l| l.edges.get(ei))
+            .ok_or(Error::InvalidInput)?;
         // Canonical original edge fraction, independent of coedge orientation.
-        let j=p.jet(t,order)?;
-        let [u,v]=p.uv_jet(t,0)?[0];
-        let sj=self.support.jet_ordered(u,v,1)?;
-        let n=crate::cross(sj[1][0],sj[0][1]);
-        let len=crate::norm(n);
-        if !len.is_finite()||len<=0.0{return Err(Error::Singular.into());}
-        Ok((j,n.map(|x|if self.same_sense{x/len}else{-x/len})))
+        let j = p.jet(t, order)?;
+        let [u, v] = p.uv_jet(t, 0)?[0];
+        let sj = self.support.jet_ordered(u, v, 1)?;
+        let n = crate::cross(sj[1][0], sj[0][1]);
+        let len = crate::norm(n);
+        if !len.is_finite() || len <= 0.0 {
+            return Err(Error::Singular.into());
+        }
+        Ok((
+            j,
+            n.map(|x| if self.same_sense { x / len } else { -x / len }),
+        ))
     }
 }
