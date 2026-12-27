@@ -335,3 +335,24 @@ other than doubled apostrophes are retained as raw text, not decoded.
 Part 21 and schema names are a restricted profile, not AP conformance.
 No B-rep topology, pcurves, colours/layers, assemblies, external CAD
 round-trip or authorized automotive fixture claim. No competitor score.
+
+## EXCHANGE-002 elementary STEP geometry and oriented edge fixture
+32 synthetic Part 21 files, i=0..31, mm units, analytic cylinder radius
+100+i mm with identity placement, and a closed 6/8/10 mm triangular
+edge loop with original shared vertex IDs. The last edge uses a reversed
+ORIENTED_EDGE. Parse, translate, validate edge endpoint geometry against
+1e-8 mm, check ID closure and evaluate the three normalized oriented
+edge jets at s=0.5, requiring second derivatives zero and analytic
+perimeter 24 mm within 1e-8. Evaluate the cylinder at 33 evenly spaced
+angles [0,2pi] at z=15 mm, require radial error <=1e-8 mm and principal
+curvature error <=1e-12 inverse mm. 1056 cylinder samples and 96 edge
+evaluations per trial, 3 warmups/10 measured. Timing includes fixture
+construction, parsing, translation, topology admission and reference
+checks. Report median/p95, residuals, memory and hardware/toolchain.
+Run cargo run --release --example wx_k100_step_analytic_edges.
+Native analytic API uses mm and radians; STEP LINE keeps dimensionless
+parameter relative to VECTOR magnitude. Cone semi-angle import requires
+unambiguous SI radians. Full-domain spline edges and nonperiodic lines
+only; periodic conic edges are unsupported. Closed loops here are
+combinatorial, not trimmed faces or geometric self-intersection proof.
+No external CAD or competitor comparison.
