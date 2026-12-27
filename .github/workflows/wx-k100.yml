@@ -25,6 +25,7 @@ on:
       - 'examples/wx_k100_step_analytic_edges.rs'
       - 'examples/wx_k100_step_boxes.rs'
       - 'examples/wx_k100_step_orthogonal.rs'
+      - 'examples/wx_k100_step_rational_pcurve.rs'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
       - 'src/**'
@@ -128,3 +129,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_step_orthogonal
       - name: Verify and measure STEP orthogonal boundary fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_step_orthogonal
+      - name: Compile STEP rational pcurve fixture
+        run: cargo +stable build --release --example wx_k100_step_rational_pcurve
+      - name: Verify and measure STEP rational pcurve fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_step_rational_pcurve
