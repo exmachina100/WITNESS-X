@@ -1383,6 +1383,245 @@ fn refined_arc_separation(
     Ok(())
 }
 
+/// Simple, possibly non-star-shaped loop of positive-weight rational
+/// Bezier arcs. Every arc must be monotone in Y, or horizontal and
+/// monotone in X. Adjacent hulls must separate at their common endpoint;
+/// all other arc pairs must pass bounded hull subdivision.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MonotoneTrimLoop {
+    bounds: [[f64; 2]; 2],
+    curves: Vec<UvCurve>,
+}
+
+fn adjacent_hulls_separate(a: &UvCurve, b: &UvCurve, bounds: [[f64; 2]; 2]) -> bool {
+    let end = a.poles[a.poles.len() - 1];
+    let relative = |p: Uv| {
+        std::array::from_fn(|k| (p[k] - end[k]) / (bounds[k][1] - bounds[k][0]))
+    };
+    let left: Vec<_> = a.poles[..a.poles.len() - 1]
+        .iter().copied().map(relative).collect();
+    let right: Vec<_> = b.poles[1..].iter().copied().map(relative).collect();
+    let Some(&x) = left.last() else { return false };
+    let Some(&y) = right.first() else { return false };
+    if length(x) <= EPS || length(y) <= EPS {
+        return false;
+    }
+    let axis = sub(x.map(|v| v / length(x)), y.map(|v| v / length(y)));
+    if length(axis) <= EPS {
+        return false;
+    }
+    let axis = axis.map(|v| v / length(axis));
+    [axis, [1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]]
+        .into_iter()
+        .any(|n| left.iter().all(|&v| dot(n, v) > EPS)
+            && right.iter().all(|&v| dot(n, v) < -EPS))
+}
+
+impl MonotoneTrimLoop {
+    pub fn new(bounds: [[f64; 2]; 2], curves: Vec<UvCurve>) -> Result<Self, Error> {
+        if !(3..=64).contains(&curves.len()) || !bounds.iter().all(|b| {
+            b.iter().all(|x| x.is_finite()) && (b[1] - b[0]).is_finite() && b[1] > b[0]
+        }) {
+            return Err(Error::InvalidInput);
+        }
+        for (i, arc) in curves.iter().enumerate() {
+            if arc.poles.len() != arc.axis.degree() + 1
+                || arc.poles.last() != curves[(i + 1) % curves.len()].poles.first()
+                || !arc.poles.iter().all(|p| p.iter().zip(bounds).all(|(&x,b)| x >= b[0] && x <= b[1]))
+            {
+                return Err(Error::InvalidInput);
+            }
+            let first = arc.poles[0];
+            let last = arc.poles[arc.poles.len() - 1];
+            let k = usize::from(first[1] != last[1]);
+            let monotone = arc.poles.windows(2).all(|w| w[0][k] <= w[1][k])
+                || arc.poles.windows(2).all(|w| w[0][k] >= w[1][k]);
+            if !monotone || (first[k] - last[k]).abs() / (bounds[k][1] - bounds[k][0]) <= EPS
+                || (k == 0 && arc.poles.iter().any(|p| p[1] != first[1]))
+            {
+                return Err(Error::InvalidInput);
+            }
+        }
+        let mut budget = 65_536;
+        for i in 0..curves.len() {
+            if !adjacent_hulls_separate(&curves[i], &curves[(i + 1) % curves.len()], bounds) {
+                return Err(Error::ConstraintViolation);
+            }
+            for j in i + 1..curves.len() {
+                if j == i + 1 || (i == 0 && j == curves.len() - 1) {
+                    continue;
+                }
+                refined_arc_separation(&curves[i], &curves[j], bounds, &mut budget)?;
+            }
+        }
+        Ok(Self { bounds, curves })
+    }
+
+    pub fn bounds(&self) -> [[f64; 2]; 2] {
+        self.bounds
+    }
+
+    pub fn curves(&self) -> &[UvCurve] {
+        &self.curves
+    }
+
+    /// Half-open ray parity on monotone rational arcs; no polygon sampling.
+    /// Loop traversal orientation is immaterial to classification.
+    pub fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
+        if !p.iter().all(|x| x.is_finite()) {
+            return Err(Error::InvalidInput);
+        }
+        if p.iter().zip(self.bounds).any(|(&x,b)| x < b[0] || x > b[1]) {
+            return Ok(TrimLocation::Outside);
+        }
+        let normalize = |q: Uv| -> Uv {
+            std::array::from_fn(|k| (q[k] - self.bounds[k][0]) / (self.bounds[k][1] - self.bounds[k][0]))
+        };
+        let p = normalize(p);
+        let mut inside = false;
+        for arc in &self.curves {
+            let a = normalize(arc.poles[0]);
+            let b = normalize(arc.poles[arc.poles.len() - 1]);
+            if length(sub(a,p)) <= EPS || length(sub(b,p)) <= EPS {
+                return Ok(TrimLocation::Boundary);
+            }
+            if a[1] == b[1] {
+                if (p[1] - a[1]).abs() <= EPS && p[0] >= a[0].min(b[0]) && p[0] <= a[0].max(b[0]) {
+                    return Ok(TrimLocation::Boundary);
+                }
+                continue;
+            }
+            if p[1] < a[1].min(b[1]) || p[1] > a[1].max(b[1]) {
+                continue;
+            }
+            let increasing = b[1] > a[1];
+            let (mut lo, mut hi) = (0.0, 1.0);
+            for _ in 0..64 {
+                let mid = lo + (hi - lo) * 0.5;
+                let q = normalize(arc.bezier_unit_point(mid)?);
+                if (q[1] < p[1]) == increasing {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let q = normalize(arc.bezier_unit_point(lo + (hi - lo) * 0.5)?);
+            if (q[1] - p[1]).abs() > EPS {
+                return Err(Error::Singular);
+            }
+            if (q[0] - p[0]).abs() <= EPS {
+                return Ok(TrimLocation::Boundary);
+            }
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < q[0] {
+                inside = !inside;
+            }
+        }
+        Ok(if inside { TrimLocation::Inside } else { TrimLocation::Outside })
+    }
+}
+
+/// Explicit outer/hole roles for admitted monotone rational loops.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MonotoneTrimRegion {
+    outer: MonotoneTrimLoop,
+    holes: Vec<MonotoneTrimLoop>,
+}
+
+impl MonotoneTrimRegion {
+    pub fn new(outer: MonotoneTrimLoop, holes: Vec<MonotoneTrimLoop>) -> Result<Self, Error> {
+        if holes.len() > 16 || holes.iter().any(|h| h.bounds != outer.bounds) {
+            return Err(Error::InvalidInput);
+        }
+        let mut budget = 65_536;
+        for (i, hole) in holes.iter().enumerate() {
+            if outer.classify(hole.curves[0].poles[0])? != TrimLocation::Inside {
+                return Err(Error::InvalidInput);
+            }
+            for a in &outer.curves {
+                for b in &hole.curves {
+                    refined_arc_separation(a, b, outer.bounds, &mut budget)?;
+                }
+            }
+            for prior in &holes[..i] {
+                if prior.classify(hole.curves[0].poles[0])? != TrimLocation::Outside
+                    || hole.classify(prior.curves[0].poles[0])? != TrimLocation::Outside
+                {
+                    return Err(Error::InvalidInput);
+                }
+                for a in &prior.curves {
+                    for b in &hole.curves {
+                        refined_arc_separation(a, b, outer.bounds, &mut budget)?;
+                    }
+                }
+            }
+        }
+        Ok(Self { outer, holes })
+    }
+
+    pub fn outer(&self) -> &MonotoneTrimLoop {
+        &self.outer
+    }
+
+    pub fn holes(&self) -> &[MonotoneTrimLoop] {
+        &self.holes
+    }
+
+    pub fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
+        let location = self.outer.classify(p)?;
+        if location != TrimLocation::Inside {
+            return Ok(location);
+        }
+        for hole in &self.holes {
+            match hole.classify(p)? {
+                TrimLocation::Inside => return Ok(TrimLocation::Outside),
+                TrimLocation::Boundary => return Ok(TrimLocation::Boundary),
+                TrimLocation::Outside => {}
+            }
+        }
+        Ok(TrimLocation::Inside)
+    }
+}
+
+/// Exact NURBS support evaluation on the admitted non-radial region.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MonotoneTrimmedSurface {
+    surface: Surface,
+    domain: MonotoneTrimRegion,
+}
+
+impl MonotoneTrimmedSurface {
+    pub fn new(surface: Surface, domain: MonotoneTrimRegion) -> Result<Self, Error> {
+        if domain.outer.bounds != [surface.axes().0.domain(), surface.axes().1.domain()] {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self { surface, domain })
+    }
+
+    pub fn surface(&self) -> &Surface {
+        &self.surface
+    }
+
+    pub fn domain(&self) -> &MonotoneTrimRegion {
+        &self.domain
+    }
+
+    pub fn jet(&self, u: f64, v: f64) -> Result<Jet, Error> {
+        if self.domain.classify([u, v])? == TrimLocation::Outside {
+            return Err(Error::ConstraintViolation);
+        }
+        self.surface.jet(u, v)
+    }
+
+    pub fn boundary_jet(&self, loop_index: usize, arc: usize, t: f64) -> Result<[Point; 4], Error> {
+        let domain = if loop_index == 0 {
+            &self.domain.outer
+        } else {
+            self.domain.holes.get(loop_index - 1).ok_or(Error::InvalidInput)?
+        };
+        domain.curves.get(arc).ok_or(Error::InvalidInput)?.lifted_jet(&self.surface, t)
+    }
+}
+
 impl RadialTrimRegion {
     pub fn new(outer: RadialTrimDomain, holes: Vec<RadialTrimDomain>) -> Result<Self, Error> {
         Self::build(outer, holes, false)
