@@ -238,3 +238,13 @@ hardware/toolchain. Run cargo run --release --example wx_k100_guarded_solid.
 Protection is exact regularized orthogonal material containment and
 positive-volume clearance exclusion, not a general curved collision or
 production adapter. Contact-only clearance is allowed. No competitor runs.
+
+## CONT-001 fixed local continuity and offset fixture
+ACC-001 cylinder radius 100 mm, length 200 mm; 128 evenly spaced U
+samples at v=0.5. Compare each exact jet to itself at orders 0–3,
+require zero requested residuals and absent higher metrics. Evaluate
+normal offsets -20 and +25 mm, radius 80/125 mm, principal curvatures
+-1/radius and zero, z=100 mm. Radial and axial residual <=1e-8 mm,
+principal error <=1e-12 inverse mm. Three warmups, ten timed trials;
+timing includes evaluation/reference checks. Report median/p95/RSS.
+Local offsets only; no offset reconstruction or competitor scores.
