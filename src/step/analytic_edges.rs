@@ -10,10 +10,10 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 mod planar_faces;
 mod rational_faces;
-pub use rational_faces::{NurbsStepFace, NurbsStepPcurve};
 pub use planar_faces::{
     export_box, export_orthogonal, PlanarStepEdge, PlanarStepFace, PlanarStepShell,
 };
+pub use rational_faces::{NurbsStepFace, NurbsStepPcurve};
 
 const ENDPOINT_MM: f64 = 1e-8;
 const MAX_LOOP_EDGES: usize = 256;
