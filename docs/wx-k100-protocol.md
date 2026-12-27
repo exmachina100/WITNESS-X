@@ -1,0 +1,41 @@
+# WX-K100 benchmark protocol v0.1
+
+Scope and category weights are fixed by PLAN.md owner-approved commit
+14ecf124ffa8360177a16afcde417c3cb3ecb773. This is an initial harness,
+not the complete acceptance suite. No aggregate score is assigned.
+
+| Category | Weight | Initial native evidence | Comparative status |
+|---|---:|---|---|
+| Mathematical accuracy | 10 | ACC-001 rational cylinder; analytic radius, axial, tangency and curvature residuals | untested |
+| Surface continuity/fairness | 15 | existing sampled G0–G3 regressions | untested |
+| Topology | 15 | bounded trim and hole validation | untested |
+| Booleans | 10 | general solid Boolean suite not implemented | unsupported |
+| Blending/offsetting/trimming | 10 | admitted trim fixtures; blending and offsets untested | untested |
+| Performance | 10 | ACC-001 latency; existing connected graph benchmarks | untested |
+| Numerical stability | 10 | typed rejection and regression tests | untested |
+| Design intent/constraints | 10 | protected poles, seam residuals, revision-safe edits | untested |
+| Interoperability | 5 | WXNS; STEP not implemented | untested |
+| Memory/scalability | 5 | process peak RSS for ACC-001; bounded graph tests | untested |
+
+## ACC-001 fixed public fixture
+Exact rational quarter cylinder, radius 100 mm, axial length 200 mm,
+degree (2,1), native domains [0,1] x [0,1], clamped knots, row-major poles
+at each axial endpoint: (100,0,z), (100,100,z), (0,100,z). Weights
+(1,1/sqrt(2),1) at both rows. Evaluate 32 x 32 uniform parameter samples
+including boundaries. Verify radial and axial error <= 1e-8 mm,
+radial dot angular tangent magnitude <= 1e-8 mm^2 per unit parameter,
+absolute principal curvature magnitudes {0,0.01} within 1e-8 inverse mm.
+All 13 trials must be correct; report median/p95 of 10 measured batches
+after three warmups. Each batch includes evaluation through order 3,
+differential analysis and correctness checks. Compare only identical
+operations and sampling, with matched hardware and version. Linux process
+peak RSS is whole-process memory, not allocation-only kernel memory.
+No speed credit for failed geometry. The synthetic case is not an
+automotive Class-A benchmark or a representative commercial kernel workload.
+
+Run cargo run --release --example wx_k100. CI records commit, rustc,
+CPU, native residuals and timing, and /usr/bin/time -v process RSS.
+Competitor adapters need identical fixtures and legally authorized access.
+No scoring, ranking, or claim of Parasolid superiority before matched
+comparative runs. Preserve all fifteen design-intelligence objectives;
+WX-D100 requires a separate frozen measurable suite and weights.
