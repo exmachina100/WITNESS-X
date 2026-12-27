@@ -1785,15 +1785,63 @@ impl RadialTrimRegion {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct CurvedTrimmedRegion {
-    surface: Surface,
-    domain: RadialTrimRegion,
+// Sealed: only topology-validated native domain types may enter a network.
+mod sealed_trim_domain {
+    pub trait Sealed {}
 }
 
-impl CurvedTrimmedRegion {
-    pub fn new(surface: Surface, domain: RadialTrimRegion) -> Result<Self, Error> {
-        if domain.outer.bounds() != [surface.axes().0.domain(), surface.axes().1.domain()] {
+/// Immutable admitted rational trim topology used by connected editing.
+pub trait CurvedTrimDomain: sealed_trim_domain::Sealed + Clone + std::fmt::Debug + PartialEq {
+    fn bounds(&self) -> [[f64; 2]; 2];
+    fn classify(&self, p: [f64; 2]) -> Result<TrimLocation, Error>;
+    fn arc(&self, loop_index: usize, segment_index: usize) -> Result<&UvCurve, Error>;
+}
+
+impl sealed_trim_domain::Sealed for RadialTrimRegion {}
+impl CurvedTrimDomain for RadialTrimRegion {
+    fn bounds(&self) -> [[f64; 2]; 2] {
+        self.outer.bounds()
+    }
+    fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
+        RadialTrimRegion::classify(self, p)
+    }
+    fn arc(&self, loop_index: usize, segment_index: usize) -> Result<&UvCurve, Error> {
+        let domain = if loop_index == 0 {
+            &self.outer
+        } else {
+            self.holes.get(loop_index - 1).ok_or(Error::InvalidInput)?
+        };
+        domain.curves.get(segment_index).ok_or(Error::InvalidInput)
+    }
+}
+
+impl sealed_trim_domain::Sealed for MonotoneTrimRegion {}
+impl CurvedTrimDomain for MonotoneTrimRegion {
+    fn bounds(&self) -> [[f64; 2]; 2] {
+        self.outer.bounds()
+    }
+    fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
+        MonotoneTrimRegion::classify(self, p)
+    }
+    fn arc(&self, loop_index: usize, segment_index: usize) -> Result<&UvCurve, Error> {
+        let domain = if loop_index == 0 {
+            &self.outer
+        } else {
+            self.holes.get(loop_index - 1).ok_or(Error::InvalidInput)?
+        };
+        domain.curves.get(segment_index).ok_or(Error::InvalidInput)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurvedTrimmedRegion<D: CurvedTrimDomain = RadialTrimRegion> {
+    surface: Surface,
+    domain: D,
+}
+
+impl<D: CurvedTrimDomain> CurvedTrimmedRegion<D> {
+    pub fn new(surface: Surface, domain: D) -> Result<Self, Error> {
+        if domain.bounds() != [surface.axes().0.domain(), surface.axes().1.domain()] {
             return Err(Error::InvalidInput);
         }
         Ok(Self { surface, domain })
@@ -1801,7 +1849,7 @@ impl CurvedTrimmedRegion {
     pub fn surface(&self) -> &Surface {
         &self.surface
     }
-    pub fn domain(&self) -> &RadialTrimRegion {
+    pub fn domain(&self) -> &D {
         &self.domain
     }
     pub fn jet(&self, u: f64, v: f64) -> Result<Jet, Error> {
@@ -1811,28 +1859,16 @@ impl CurvedTrimmedRegion {
         self.surface.jet(u, v)
     }
     pub fn boundary_jet(&self, loop_index: usize, arc: usize, t: f64) -> Result<[Point; 4], Error> {
-        let loop_domain = if loop_index == 0 {
-            &self.domain.outer
-        } else {
-            self.domain
-                .holes
-                .get(loop_index - 1)
-                .ok_or(Error::InvalidInput)?
-        };
-        loop_domain
-            .curves
-            .get(arc)
-            .ok_or(Error::InvalidInput)?
-            .lifted_jet(&self.surface, t)
+        self.domain.arc(loop_index, arc)?.lifted_jet(&self.surface, t)
     }
 }
 
 /// Curved joins on fixed-weight rational supports with each arc inside one knot cell.
 /// Higher orders require matching normalized affine correspondence and denominators.
 #[derive(Clone, Debug)]
-pub struct CurvedTrimNetwork {
+pub struct CurvedTrimNetwork<D: CurvedTrimDomain = RadialTrimRegion> {
     projected_normals: Option<Vec<Point>>,
-    faces: Vec<CurvedTrimmedRegion>,
+    faces: Vec<CurvedTrimmedRegion<D>>,
     joins: Vec<TrimJoin>,
     offsets: Vec<usize>,
     rows: Vec<Constraint>,
@@ -1842,26 +1878,15 @@ pub struct CurvedTrimNetwork {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct CurvedTrimCandidate {
-    pub faces: Vec<CurvedTrimmedRegion>,
+pub struct CurvedTrimCandidate<D: CurvedTrimDomain = RadialTrimRegion> {
+    pub faces: Vec<CurvedTrimmedRegion<D>>,
     pub max_position_gap_mm: f64,
     pub max_edit_residual: f64,
     pub rank: usize,
 }
 
-fn trim_arc(face: &CurvedTrimmedRegion, index: TrimSegment) -> Result<&UvCurve, NetworkError> {
-    let domain = if index.loop_index == 0 {
-        &face.domain.outer
-    } else {
-        face.domain
-            .holes
-            .get(index.loop_index - 1)
-            .ok_or(NetworkError::InvalidInput)?
-    };
-    domain
-        .curves
-        .get(index.segment_index)
-        .ok_or(NetworkError::InvalidInput)
+fn trim_arc<D: CurvedTrimDomain>(face: &CurvedTrimmedRegion<D>, index: TrimSegment) -> Result<&UvCurve, NetworkError> {
+    face.domain.arc(index.loop_index, index.segment_index).map_err(NetworkError::Geometry)
 }
 
 fn arc_uv(curve: &UvCurve, t: f64) -> Result<Uv, NetworkError> {
@@ -2204,9 +2229,9 @@ fn automatic_arc_breaks(
 
 /// Find a shared normalized partition when both rational arcs can be
 /// admitted without snapping, fitting or approximate knot intersections.
-pub fn curved_trim_partition(
-    a: &CurvedTrimmedRegion,
-    b: &CurvedTrimmedRegion,
+pub fn curved_trim_partition<D: CurvedTrimDomain>(
+    a: &CurvedTrimmedRegion<D>,
+    b: &CurvedTrimmedRegion<D>,
     seam: TrimSeam,
     order: usize,
 ) -> Result<Vec<f64>, NetworkError> {
@@ -2231,10 +2256,10 @@ pub fn curved_trim_partition(
     Ok(out)
 }
 
-impl CurvedTrimNetwork {
+impl<D: CurvedTrimDomain> CurvedTrimNetwork<D> {
     /// Construct a mixed network using conservative automatic partitions.
     pub fn new_auto_partitioned(
-        faces: Vec<CurvedTrimmedRegion>,
+        faces: Vec<CurvedTrimmedRegion<D>>,
         joins: Vec<TrimJoin>,
         orders: Vec<usize>,
     ) -> Result<Self, NetworkError> {
@@ -2251,7 +2276,7 @@ impl CurvedTrimNetwork {
     }
 
     pub fn new(
-        faces: Vec<CurvedTrimmedRegion>,
+        faces: Vec<CurvedTrimmedRegion<D>>,
         joins: Vec<TrimJoin>,
         order: usize,
     ) -> Result<Self, NetworkError> {
@@ -2263,7 +2288,7 @@ impl CurvedTrimNetwork {
     /// Each exact subarc must fit a knot cell, and touched knots must
     /// support the requested derivative order. Original trim IDs persist.
     pub fn new_partitioned(
-        faces: Vec<CurvedTrimmedRegion>,
+        faces: Vec<CurvedTrimmedRegion<D>>,
         joins: Vec<TrimJoin>,
         order: usize,
         partitions: Vec<Vec<f64>>,
@@ -2274,7 +2299,7 @@ impl CurvedTrimNetwork {
 
     /// Assign independent matched-jet orders and explicit partitions.
     pub fn new_mixed(
-        faces: Vec<CurvedTrimmedRegion>,
+        faces: Vec<CurvedTrimmedRegion<D>>,
         joins: Vec<TrimJoin>,
         orders: Vec<usize>,
         partitions: Vec<Vec<f64>>,
@@ -2284,7 +2309,7 @@ impl CurvedTrimNetwork {
     }
 
     fn build_mixed(
-        faces: Vec<CurvedTrimmedRegion>,
+        faces: Vec<CurvedTrimmedRegion<D>>,
         joins: Vec<TrimJoin>,
         orders: Vec<usize>,
         order: usize,
@@ -2437,7 +2462,7 @@ impl CurvedTrimNetwork {
         self.projected_normals.as_deref()
     }
 
-    pub fn faces(&self) -> &[CurvedTrimmedRegion] {
+    pub fn faces(&self) -> &[CurvedTrimmedRegion<D>] {
         &self.faces
     }
     pub fn joins(&self) -> &[TrimJoin] {
@@ -2483,7 +2508,7 @@ impl CurvedTrimNetwork {
         }
     }
 
-    pub fn propose(&self, edits: &[Edit]) -> Result<CurvedTrimCandidate, NetworkError> {
+    pub fn propose(&self, edits: &[Edit]) -> Result<CurvedTrimCandidate<D>, NetworkError> {
         if edits.len() > 1024 - self.rows.len() {
             return Err(NetworkError::InvalidInput);
         }
@@ -2619,29 +2644,29 @@ impl CurvedTrimNetwork {
 }
 
 #[derive(Debug)]
-pub struct CurvedTrimProposal {
+pub struct CurvedTrimProposal<D: CurvedTrimDomain = RadialTrimRegion> {
     document_id: u64,
     revision: u64,
     edits: Vec<Edit>,
-    candidate: CurvedTrimCandidate,
+    candidate: CurvedTrimCandidate<D>,
 }
 
-impl CurvedTrimProposal {
-    pub fn candidate(&self) -> &CurvedTrimCandidate {
+impl<D: CurvedTrimDomain> CurvedTrimProposal<D> {
+    pub fn candidate(&self) -> &CurvedTrimCandidate<D> {
         &self.candidate
     }
 }
 
 #[derive(Debug)]
-pub struct CurvedTrimDocument {
+pub struct CurvedTrimDocument<D: CurvedTrimDomain = RadialTrimRegion> {
     id: u64,
     revision: u64,
-    network: CurvedTrimNetwork,
-    undo: Vec<CurvedTrimNetwork>,
+    network: CurvedTrimNetwork<D>,
+    undo: Vec<CurvedTrimNetwork<D>>,
 }
 
-impl CurvedTrimDocument {
-    pub fn new(network: CurvedTrimNetwork) -> Result<Self, NetworkError> {
+impl<D: CurvedTrimDomain> CurvedTrimDocument<D> {
+    pub fn new(network: CurvedTrimNetwork<D>) -> Result<Self, NetworkError> {
         let id = crate::NEXT_DOCUMENT
             .try_update(
                 std::sync::atomic::Ordering::Relaxed,
@@ -2659,10 +2684,10 @@ impl CurvedTrimDocument {
     pub fn revision(&self) -> u64 {
         self.revision
     }
-    pub fn network(&self) -> &CurvedTrimNetwork {
+    pub fn network(&self) -> &CurvedTrimNetwork<D> {
         &self.network
     }
-    pub fn preview(&self, edits: &[Edit]) -> Result<CurvedTrimProposal, NetworkError> {
+    pub fn preview(&self, edits: &[Edit]) -> Result<CurvedTrimProposal<D>, NetworkError> {
         Ok(CurvedTrimProposal {
             document_id: self.id,
             revision: self.revision,
@@ -2670,7 +2695,7 @@ impl CurvedTrimDocument {
             candidate: self.network.propose(edits)?,
         })
     }
-    pub fn commit(&mut self, p: CurvedTrimProposal) -> Result<(), NetworkError> {
+    pub fn commit(&mut self, p: CurvedTrimProposal<D>) -> Result<(), NetworkError> {
         if p.document_id != self.id || p.revision != self.revision {
             return Err(NetworkError::StaleProposal);
         }
@@ -2712,9 +2737,9 @@ impl CurvedTrimDocument {
 
 /// Independent sampled world-space G0-G3 diagnostics for explicitly paired
 /// rational curved trim arcs. Fail closed at unsupported knot crossings.
-pub fn compare_curved_trim_segments(
-    a: &CurvedTrimmedRegion,
-    b: &CurvedTrimmedRegion,
+pub fn compare_curved_trim_segments<D: CurvedTrimDomain>(
+    a: &CurvedTrimmedRegion<D>,
+    b: &CurvedTrimmedRegion<D>,
     seam: TrimSeam,
     subdivisions: usize,
 ) -> Result<TrimSeamReport, NetworkError> {
@@ -2723,9 +2748,9 @@ pub fn compare_curved_trim_segments(
 
 /// Independent G0-G3 diagnostics on explicitly partitioned rational arcs.
 /// Each subarc must be admitted to a native knot cell, with C3 at touched knots.
-pub fn compare_curved_trim_segments_partitioned(
-    a: &CurvedTrimmedRegion,
-    b: &CurvedTrimmedRegion,
+pub fn compare_curved_trim_segments_partitioned<D: CurvedTrimDomain>(
+    a: &CurvedTrimmedRegion<D>,
+    b: &CurvedTrimmedRegion<D>,
     seam: TrimSeam,
     breaks: &[f64],
     subdivisions: usize,
@@ -2757,9 +2782,9 @@ pub struct OrderedTrimSeamReport {
     pub samples: usize,
 }
 
-pub fn compare_curved_trim_segments_ordered(
-    a: &CurvedTrimmedRegion,
-    b: &CurvedTrimmedRegion,
+pub fn compare_curved_trim_segments_ordered<D: CurvedTrimDomain>(
+    a: &CurvedTrimmedRegion<D>,
+    b: &CurvedTrimmedRegion<D>,
     seam: TrimSeam,
     breaks: &[f64],
     order: usize,
