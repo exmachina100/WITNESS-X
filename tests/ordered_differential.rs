@@ -39,7 +39,7 @@ fn g3_retains_legacy_and_detects_gradient() {
 }
 #[test]
 fn invalid_order_and_orientation() {
-    let a=plane();let mut b=a;b[0][1][1]=-1.0;
+    let a=plane();let mut b=a;b[0][1][1] = -1.0;
     assert!(compare_ordered(&a,&b,NormalAlignment::Same,4).is_err());
     assert_eq!(compare_ordered(&a,&b,NormalAlignment::Same,1).unwrap().normal_angle_deg,Some(180.0));
     assert_eq!(compare_ordered(&a,&b,NormalAlignment::Opposite,1).unwrap().normal_angle_deg,Some(0.0));
