@@ -56,3 +56,22 @@ warmups and ten measured trials; report median/p95 and whole-process RSS.
 Run cargo run --release --example wx_k100_topology.
 This is a restricted planar UV topology fixture, not a 3D B-rep Boolean
 or general curved intersection benchmark. Competitor results remain untested.
+
+## PERF-001 fixed guarded connected editing fixture
+
+Use the existing public planar graph fixture from examples/trim_benchmark.rs:
+5 x 4 bicubic patches, each 100 x 100 mm, 320 poles, 31 C2 edge joins and 68
+protected perimeter poles. For each of 13 trials (3 warmups, 10 measured),
+lift the shared interior-edge midpoint on patch 7 by 2, 3 or 4 mm, in cyclic
+order. Require projected-normal bounds in the +Z direction on all 20
+supports throughout preview and commit. Assert the transferred point and
+every protected pole are within 1e-8 mm, seam/edit residuals <= 1e-8,
+nonmutating preview, identical prepared/cold candidates, exact undo, and
+factor reuse for the identical ordered layout. Report cold preview, commit,
+undo, warm preview and repeated preparation separately, median/p95, with
+whole-process peak RSS and hardware/toolchain identity. A failed assertion
+invalidates timing credit. Run cargo run --release --example trim_benchmark
+-- --guarded-graph. The unguarded original fixture remains available;
+compare only the same guard semantics on matched hardware. This is a
+native-kernel fixture, not measured application frame rate, and not a
+competitive ranking.
