@@ -231,10 +231,15 @@ impl TrimmedSurface {
     }
 
     pub fn jet(&self, u: f64, v: f64) -> Result<Jet, Error> {
+        self.jet_ordered(u, v, 3)
+    }
+
+    /// Evaluate the requested derivative order while retaining trim admission.
+    pub fn jet_ordered(&self, u: f64, v: f64, order: usize) -> Result<Jet, Error> {
         if self.domain.classify([u, v])? == TrimLocation::Outside {
             return Err(Error::ConstraintViolation);
         }
-        self.surface.jet(u, v)
+        self.surface.jet_ordered(u, v, order)
     }
 }
 
@@ -1411,8 +1416,8 @@ impl TrimNetwork {
                 let x = segment_jet(ap, t).map_err(NetworkError::Geometry)?[0];
                 let y = segment_jet(bp, if join.seam.reverse { 1.0 - t } else { t })
                     .map_err(NetworkError::Geometry)?[0];
-                let p = a.surface.jet_ordered(x[0], x[1], order).map_err(NetworkError::Geometry)?;
-                let q = b.surface.jet_ordered(y[0], y[1], order).map_err(NetworkError::Geometry)?;
+                let p = a.jet_ordered(x[0], x[1], order).map_err(NetworkError::Geometry)?;
+                let q = b.jet_ordered(y[0], y[1], order).map_err(NetworkError::Geometry)?;
                 if order > 0 {
                     for (du, row) in p.iter().enumerate().take(order + 1) {
                         for (dv, v) in row.iter().enumerate().take(order - du + 1) {
