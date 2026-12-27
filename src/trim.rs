@@ -247,6 +247,14 @@ pub struct UvCurve {
     weights: Vec<f64>,
 }
 
+/// Isolated transverse intersection with a finite UV segment.
+/// Both parameter brackets are normalized to their respective domains.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CurveSegmentCrossing {
+    pub curve_parameter: [f64; 2],
+    pub segment_parameter: [f64; 2],
+}
+
 impl UvCurve {
     pub fn new(axis: Axis, poles: Vec<Uv>, weights: Vec<f64>) -> Result<Self, Error> {
         if poles.len() != axis.pole_count()
@@ -514,6 +522,49 @@ impl UvCurve {
             }
         }
         Ok(roots)
+    }
+
+    /// Restrict isolated supporting-line crossings to a finite segment.
+    /// The positive-weight subarc hull bounds the segment parameter;
+    /// unresolved endpoint contacts fail closed rather than being snapped.
+    pub fn isolate_bezier_segment_crossings(
+        &self,
+        a: Uv,
+        b: Uv,
+    ) -> Result<Vec<CurveSegmentCrossing>, Error> {
+        let roots = self.isolate_bezier_line_crossings(a, b)?;
+        let d = sub(b, a);
+        let norm = length(d);
+        let unit = d.map(|v| v / norm);
+        let project = |p: Uv| dot(sub(p,a),unit) / norm;
+        let [start,end] = self.axis.domain();
+        let mut hits = Vec::new();
+        for [lo,hi] in roots {
+            let low = start + (end-start)*lo;
+            let high = start + (end-start)*hi;
+            let (_,right) = self.split_bezier(low)?;
+            let (cell,_) = right.split_bezier(high)?;
+            let min = cell.poles.iter().map(|&p| project(p)).fold(f64::INFINITY,f64::min);
+            let max = cell.poles.iter().map(|&p| project(p)).fold(f64::NEG_INFINITY,f64::max);
+            if !min.is_finite() || !max.is_finite() {
+                return Err(Error::ConstraintViolation);
+            }
+            // Small outward floating-point safety pad; this is not a
+            // rigorous interval arithmetic enclosure.
+            let pad = 64.0 * f64::EPSILON * min.abs().max(max.abs()).max(1.0);
+            let bounds = [min-pad,max+pad];
+            if bounds[1] < -EPS || bounds[0] > 1.0+EPS {
+                continue;
+            }
+            if bounds[0] <= EPS || bounds[1] >= 1.0-EPS {
+                return Err(Error::ConstraintViolation);
+            }
+            hits.push(CurveSegmentCrossing {
+                curve_parameter: [lo,hi],
+                segment_parameter: bounds,
+            });
+        }
+        Ok(hits)
     }
 
     /// Evaluate the exact composed curve in XYZ without refitting.
