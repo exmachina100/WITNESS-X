@@ -104,3 +104,16 @@ fn malformed_exchange_is_rejected() {
     let mut bad=bytes.clone();bad.push(0);assert!(OrthogonalSolid::decode_wxos(&bad).is_err());
     assert_eq!(OrthogonalSolid::decode_wxos(&bytes).unwrap().classify([1.5;3]).unwrap(),PointLocation::Outside);
 }
+
+#[test]
+fn decoder_rejects_point_contact_nonmanifold_payload() {
+    let mut bytes=b"WXOS".to_vec();
+    bytes.extend_from_slice(&[1,1,1,0,3,3,3,0]);
+    for _ in 0..3 {
+        for x in [0.0_f64,1.0,2.0] {
+            bytes.extend_from_slice(&x.to_le_bytes());
+        }
+    }
+    bytes.extend_from_slice(&[1,0,0,0,0,0,0,1]);
+    assert!(OrthogonalSolid::decode_wxos(&bytes).is_err());
+}
