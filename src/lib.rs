@@ -10,6 +10,7 @@ pub mod exchange;
 pub mod network;
 pub mod nurbs;
 pub mod optimize;
+pub mod orthogonal;
 pub mod refine;
 pub mod section;
 pub mod spline_network;
