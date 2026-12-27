@@ -132,3 +132,23 @@ This is isoparametric curve-plane isolation, not complete surface-plane
 intersection tracing, arbitrary surface-surface intersection or Boolean
 construction. Roots at knot/endpoint contacts, coincidences and
 unresolved tangencies fail closed. Competitor comparison remains untested.
+
+## INT-004 fixed continuous plane-section fixture
+
+Bilinear surface S(u,v)=(10u,10v,10u+5v+5uv), unit domains and weights.
+Plane z=8 mm, varying U, projected-normal guard +Z. Strict edge signs
+and monotone homogeneous plane numerator establish a unique root for
+every v. Evaluate at v=i/128 for i=0..128, including endpoints.
+Independent section x=10(8-5v)/(10+5v), y=10v, z=8. Its first three
+x derivatives are -900/d^2, 9000/d^3 and -135000/d^4, d=10+5v;
+all z derivatives vanish and only the first y derivative is nonzero.
+Require componentwise XYZ jet residual <=1e-8 in the native unit
+parameter and plane residual <=1e-8 mm. Report per-order maximum
+residual, median/p95 over ten trials after three warmups, and process RSS.
+Timing includes evaluation and reference validation, excludes admission.
+Run cargo run --release --example wx_k100_plane_section.
+The admitted graph is continuous across the full fixed domain, with
+C1 support knots; higher derivatives at interior knots are one-sided.
+Admission is conservative floating-point, not interval certification.
+No closed loops, branching, tangential or arbitrary surface-plane
+intersection construction, no competitor comparison.
