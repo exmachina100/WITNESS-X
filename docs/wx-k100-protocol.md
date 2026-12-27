@@ -279,3 +279,20 @@ median/p95 and RSS. Includes construction, removal, mapping, evaluations
 and comparisons. Reference is original surface, not another kernel.
 Floating-point sufficient bounds, not interval certification. No competitor score.
 Run cargo run --release --example wx_k100_parameter_simplification.
+
+## MAP-001 fixed nonlinear rational graph correspondence fixture
+Both unit-domain bilinear supports have poles (10i,10j,10i+20j),
+i,j=0..1. A has unit weights, B weights 0.5 at i=0 and 1 at i=1.
+The exact map from A to B is (u/(2-u),v). The first three u derivatives
+of target U are 2/(2-u)^2, 4/(2-u)^3, 12/(2-u)^4. Evaluate at
+u=(i+0.5)/64, v=((37i mod 64)+0.5)/64, i=0..63. Require map
+derivative component errors <=1e-8, original and composed target
+XYZ jets through total order 3 within 1e-8 per component, projected
+position residual <=1e-8 mm. Measure 64 full mapped-jet evaluations
+and analytic comparisons per trial, excluding graph admission.
+Ten measured trials after three warmups; report median/p95, maximum
+map and jet deviations, projected residual, process RSS and toolchain.
+Run cargo run --release --example wx_k100_nonlinear_correspondence.
+This tests a sufficient rectangular graph class and sampled local
+correspondence, not arbitrary nonlinear mapping, global XYZ equality,
+interval certification or a production seam-constraint solver.
