@@ -39,3 +39,17 @@ fn reject_tangency_coincidence_and_endpoint_ambiguity() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn finite_segment_filters_supporting_line_crossings_and_bounds_both_parameters() {
+    let c = quadratic([0.59375, 0.1875, 0.59375], vec![1.0, 0.5, 1.0]);
+    let hits = c.isolate_bezier_segment_crossings([0.125,0.5],[0.375,0.5]).unwrap();
+    assert_eq!(hits.len(),1);
+    let hit = &hits[0];
+    assert!(hit.curve_parameter[0]<=0.25 && 0.25<=hit.curve_parameter[1]);
+    let s = (5.0/26.0-0.125)/0.25;
+    assert!(hit.segment_parameter[0]<=s && s<=hit.segment_parameter[1]);
+    assert!(hit.segment_parameter[1]-hit.segment_parameter[0]<=1e-8);
+    assert!(c.isolate_bezier_segment_crossings([0.375,0.5],[0.625,0.5]).unwrap().is_empty());
+    assert!(c.isolate_bezier_segment_crossings([5.0/26.0,0.5],[0.375,0.5]).is_err());
+}
