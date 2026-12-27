@@ -62,10 +62,15 @@ fn third(j: &Jet, a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Point {
 /// Use a locally orthonormal tangent frame to avoid treating parameter speed as curvature.
 /// The third-order tensor is the covariant derivative of the second fundamental form.
 pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
-    if !jet
-        .iter()
-        .enumerate()
-        .all(|(a, row)| row.iter().take(4 - a).flatten().all(|x| x.is_finite()))
+    analyze_through(jet, 3)
+}
+
+fn finite_through(jet: &Jet, order: usize) -> bool {
+    order <= 3 && jet.iter().enumerate().take(order + 1).all(|(a,row)| row.iter().take(order + 1 - a).flatten().all(|x| x.is_finite()))
+}
+
+fn analyze_through(jet: &Jet, order: usize) -> Result<Differential, Error> {
+    if !finite_through(jet, order)
     {
         return Err(Error::InvalidInput);
     }
@@ -98,7 +103,7 @@ pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
     let gamma: [[[f64; 2]; 2]; 2] = std::array::from_fn(|i| {
         std::array::from_fn(|j| std::array::from_fn(|k| dot(frame[k], d2[i][j])))
     });
-    let cov: [[[f64; 2]; 2]; 2] = std::array::from_fn(|i| {
+    let cov: [[[f64; 2]; 2]; 2] = if order == 3 { std::array::from_fn(|i| {
         std::array::from_fn(|j| {
             std::array::from_fn(|k| {
                 let mut value = dot(
@@ -113,7 +118,7 @@ pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
                 value
             })
         })
-    });
+    }) } else { [[[0.0; 2]; 2]; 2] };
     let shape_operator: Matrix = std::array::from_fn(|x| {
         std::array::from_fn(|y| {
             h.iter()
@@ -246,11 +251,7 @@ pub struct LocalMap {
 pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error> {
     const TOL: f64 = 1e-8;
     if !(1..=3).contains(&order)
-        || ![a, b].iter().all(|j| {
-            j.iter()
-                .enumerate()
-                .all(|(i, row)| row.iter().take(4 - i).flatten().all(|x| x.is_finite()))
-        })
+        || ![a, b].iter().all(|j| finite_through(j, order))
     {
         return Err(Error::InvalidInput);
     }
@@ -615,4 +616,113 @@ pub fn certify_rational_surface_normal(
         lower_bound: lower,
         pairs,
     })
+}
+
+/// Pointwise continuity residuals through the requested order.
+/// Unrequested metrics are absent and their jet entries are not inspected.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrderedSeamReport {
+    pub position_gap_mm: f64,
+    pub normal_angle_deg: Option<f64>,
+    pub shape_operator_gap: Option<f64>,
+    pub curvature_gradient_gap: Option<f64>,
+}
+
+fn unit_normal(jet: &Jet) -> Result<Point, Error> {
+    let u = jet[1][0];
+    let v = jet[0][1];
+    let lu = norm(u);
+    let lv = norm(v);
+    if !lu.is_finite() || !lv.is_finite() || lu <= 0.0 || lv <= 0.0 {
+        return Err(Error::Singular);
+    }
+    let n = cross(u.map(|x| x/lu), v.map(|x| x/lv));
+    let sine = norm(n);
+    if !sine.is_finite() || sine < 1e-10 {
+        return Err(Error::Singular);
+    }
+    Ok(n.map(|x| x/sine))
+}
+
+pub fn compare_ordered(a: &Jet, b: &Jet, alignment: NormalAlignment, order: usize) -> Result<OrderedSeamReport, Error> {
+    if !finite_through(a,order) || !finite_through(b,order) {
+        return Err(Error::InvalidInput);
+    }
+    let gap = distance(a[0][0],b[0][0]);
+    if !gap.is_finite() {
+        return Err(Error::Singular);
+    }
+    let mut report = OrderedSeamReport { position_gap_mm: gap, normal_angle_deg: None, shape_operator_gap: None, curvature_gradient_gap: None };
+    if order == 0 {
+        return Ok(report);
+    }
+    if order == 3 {
+        let full = compare(a,b,alignment)?;
+        report.normal_angle_deg = Some(full.normal_angle_deg);
+        report.shape_operator_gap = Some(full.shape_operator_gap);
+        report.curvature_gradient_gap = Some(full.curvature_gradient_gap);
+        return Ok(report);
+    }
+    let sign = if alignment == NormalAlignment::Same { 1.0 } else { -1.0 };
+    let x = unit_normal(a)?;
+    let y = unit_normal(b)?.map(|n| n*sign);
+    let angle = norm(cross(x,y)).atan2(dot(x,y)).to_degrees();
+    if !angle.is_finite() {
+        return Err(Error::Singular);
+    }
+    report.normal_angle_deg = Some(angle);
+    if order == 2 {
+        let x = analyze_through(a,2)?;
+        let y = analyze_through(b,2)?;
+        let gap = x.shape_operator.iter().flatten().zip(y.shape_operator.iter().flatten()).fold(0.0_f64,|n,(a,b)|n.hypot(a-sign*b));
+        if !gap.is_finite() {
+            return Err(Error::Singular);
+        }
+        report.shape_operator_gap = Some(gap);
+    }
+    Ok(report)
+}
+
+/// Local offset differential sample. Principal curvatures follow the
+/// original normal orientation. Not a global offset or injectivity proof.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OffsetSample {
+    pub point: Point,
+    pub du: Point,
+    pub dv: Point,
+    pub normal: Point,
+    pub principal: [f64; 2],
+}
+
+pub fn offset_sample(jet: &Jet, distance_mm: f64) -> Result<OffsetSample, Error> {
+    if !distance_mm.is_finite() {
+        return Err(Error::InvalidInput);
+    }
+    let d = analyze_through(jet,2)?;
+    let factors = d.principal.map(|k| 1.0-distance_mm*k);
+    // Reject focal singularities and passage through them, not merely
+    // the final local Jacobian sign.
+    if factors.iter().any(|x| !x.is_finite() || *x <= 1e-10) {
+        return Err(Error::ConstraintViolation);
+    }
+    let transform = |t: Point| -> Point {
+        std::array::from_fn(|i| t[i] - distance_mm*dot(d.shape_operator[i],t))
+    };
+    let out = OffsetSample {
+        point: std::array::from_fn(|i| jet[0][0][i]+distance_mm*d.normal[i]),
+        du: transform(jet[1][0]),
+        dv: transform(jet[0][1]),
+        normal: d.normal,
+        principal: std::array::from_fn(|i| d.principal[i]/factors[i]),
+    };
+    if !out.point.iter().chain(&out.du).chain(&out.dv).chain(&out.principal).all(|x|x.is_finite()) {
+        return Err(Error::Singular);
+    }
+    let mut offset_jet = [[[0.0;3];4];4];
+    offset_jet[1][0] = out.du;
+    offset_jet[0][1] = out.dv;
+    if dot(unit_normal(&offset_jet)?,out.normal) <= 0.0 {
+        return Err(Error::ConstraintViolation);
+    }
+    Ok(out)
 }
