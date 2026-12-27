@@ -7,13 +7,13 @@ use std::fmt::Write as _;
 
 mod analytic_edges;
 mod selection;
-pub use selection::StepSelection;
 pub use analytic_edges::{
     export_box, export_orthogonal, AnalyticCurve, AnalyticSurface, NurbsStepFace, NurbsStepPcurve,
     OrientedStepEdge, PlanarStepEdge, PlanarStepFace, PlanarStepShell, StepEdge, StepEdgeLoop,
     StepFaceEdgeUse, StepSeamReport, StepShellEdge, StepShellFace, StepVertex,
     TopologicalStepShell,
 };
+pub use selection::StepSelection;
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ENTITIES: usize = 100_000;
