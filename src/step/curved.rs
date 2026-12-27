@@ -54,12 +54,11 @@ fn homogeneous_basis(low: &[f64], high: &[f64], degree: usize) -> Vec<Vec<f64>> 
 /// Compose a single-span rational tensor surface with a rational UV
 /// Bézier arc. A bounded homogeneous coefficient comparison establishes
 /// a pointwise world-space discrepancy bound; no samples or refitting.
-pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
+fn check_cell(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id: u64) -> R<()> {
     let (u, v) = s.axes();
-    let pc = p.curve();
     let n = pc.axis().degree();
     let (du, dv) = (u.degree(), v.degree());
-    let unsupported = StepError::UnsupportedEntity(p.curve_id());
+    let unsupported = StepError::UnsupportedEntity(curve_id);
     if !(1..=3).contains(&du)
         || !(1..=3).contains(&dv)
         || u.pole_count() != du + 1
@@ -156,6 +155,86 @@ pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &Step
     let bound = pole_gap + radius * ((max_ratio - min_ratio) / min_ratio);
     if !bound.is_finite() || bound > MATCH_MM {
         return Err(StepError::Malformed);
+    }
+    Ok(())
+}
+
+// Select a native knot rectangle containing the entire positive-weight
+// UV control hull. No inference from samples.
+fn containing_span(axis: &crate::nurbs::Axis, pc: &UvCurve, k: usize) -> Option<[f64;2]> {
+    let lo = pc.poles().iter().map(|p|p[k]).fold(f64::INFINITY,f64::min);
+    let hi = pc.poles().iter().map(|p|p[k]).fold(f64::NEG_INFINITY,f64::max);
+    axis.knots().windows(2).find(|w|w[0]<w[1] && w[0]<=lo && hi<=w[1]).map(|w|[w[0],w[1]])
+}
+
+fn cell_for(s: &Surface, pc: &UvCurve) -> R<Option<Surface>> {
+    let (u,v) = s.axes();
+    let Some(ur)=containing_span(u,pc,0) else {return Ok(None)};
+    let Some(vr)=containing_span(v,pc,1) else {return Ok(None)};
+    Ok(Some(crate::refine::restrict_surface(s,[ur,vr])?))
+}
+
+/// For an affine UV crossing, each crossing parameter must be an exactly
+/// reconstructible internal knot coordinate, with a source 3D curve partition
+/// at the same parameter. Bound the work and reject nonlinear crossings.
+pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
+    let pc = p.curve();
+    let unsupported = StepError::UnsupportedEntity(p.curve_id());
+    if !bezier_arc(pc) {return Err(unsupported);}
+    if let Some(cell)=cell_for(s,pc)? {
+        return check_cell(&cell,pc,c,p.curve_id());
+    }
+    if pc.axis().degree()!=1 || pc.weights()!=[1.,1.] || pc.axis().domain()!=c.axis().domain() {
+        return Err(unsupported);
+    }
+    let (u,v)=s.axes();
+    if !(1..=3).contains(&u.degree()) || !(1..=3).contains(&v.degree()) {
+        return Err(unsupported);
+    }
+    let [lo,hi]=pc.axis().domain();
+    let a=pc.poles()[0];
+    let b=pc.poles()[1];
+    let uv_at=|t:f64| -> [f64;2] {
+        if t==lo {a} else if t==hi {b} else {
+            let q=(t-lo)/(hi-lo);
+            std::array::from_fn(|i|a[i]+q*(b[i]-a[i]))
+        }
+    };
+    let mut cuts=vec![lo,hi];
+    for (k,axis) in [u,v].into_iter().enumerate() {
+        let [l,h]=axis.domain();
+        if a[k].min(b[k])<l || a[k].max(b[k])>h {return Err(StepError::Malformed);}
+        for &knot in axis.knots() {
+            if knot>a[k].min(b[k]) && knot<a[k].max(b[k]) {
+                let t=lo+(hi-lo)*(knot-a[k])/(b[k]-a[k]);
+                if !(lo<t && t<hi) || uv_at(t)[k]!=knot || !c.axis().knots().contains(&t) {
+                    return Err(unsupported);
+                }
+                cuts.push(t);
+            }
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup();
+    if !(3..=65).contains(&cuts.len()) {return Err(unsupported);}
+    for pair in cuts.windows(2) {
+        let [a,b]=[pair[0],pair[1]];
+        let uv=UvCurve::new(crate::nurbs::Axis::new(1,vec![a,a,b,b])?,vec![uv_at(a),uv_at(b)],vec![1.;2])?;
+        let cell=cell_for(s,&uv)?.ok_or(StepError::UnsupportedEntity(p.curve_id()))?;
+        let world=StepCurve{surface:crate::refine::restrict_surface(&c.surface,[[a,b],[0.,1.]])?};
+        check_cell(&cell,&uv,&world,p.curve_id())?;
+    }
+    Ok(())
+}
+
+// Native partial derivative order is not certified at an interior knot
+// whose continuity is below that order. Point evaluation remains valid.
+fn knot_guard(axis: &crate::nurbs::Axis,t:f64,order:usize)->R<()> {
+    let [a,b]=axis.domain();
+    if order>3 || !(a..=b).contains(&t) {return Err(StepError::Malformed);}
+    if t>a && t<b {
+        let m=axis.knots().iter().filter(|&&k|k==t).count();
+        if m>0 && axis.degree()-m<order {return Err(StepError::Malformed);}
     }
     Ok(())
 }
@@ -268,35 +347,48 @@ impl CurvedNurbsFace {
         &self.domain
     }
     pub fn jet(&self, u: f64, v: f64) -> R<Jet> {
-        if self.domain.classify([u, v])? == TrimLocation::Outside {
-            return Err(StepError::Malformed);
-        }
-        Ok(self.surface.jet(u, v)?)
+        self.jet_ordered(u,v,3)
     }
-    pub fn point(&self, u: f64, v: f64) -> R<Point> {
-        Ok(self.jet(u, v)?[0][0])
+    pub fn jet_ordered(&self,u:f64,v:f64,order:usize)->R<Jet>{
+        if self.domain.classify([u,v])?==TrimLocation::Outside {
+            return Err(StepError::Malformed);
+        }
+        let (ua,va)=self.surface.axes();
+        knot_guard(ua,u,order)?;
+        knot_guard(va,v,order)?;
+        Ok(self.surface.jet_ordered(u,v,order)?)
     }
-    /// Lift the original pcurve with derivatives in normalized face traversal.
-    pub fn boundary_jet(&self, edge: u64, t: f64) -> R<[Point; 4]> {
-        if !(0.0..=1.0).contains(&t) {
+    pub fn point(&self,u:f64,v:f64)->R<Point>{
+        Ok(self.jet_ordered(u,v,0)?[0][0])
+    }
+    /// Lift in normalized traversal; refuse ambiguous derivative orders
+    /// at internal support knots, while retaining exact point evaluation.
+    pub fn boundary_jet(&self,edge:u64,t:f64)->R<[Point;4]>{
+        self.boundary_jet_ordered(edge,t,3)
+    }
+    pub fn boundary_jet_ordered(&self,edge:u64,t:f64,order:usize)->R<[Point;4]>{
+        if !(0.0..=1.0).contains(&t) || order>3 {
             return Err(StepError::Malformed);
         }
-        let c = self
-            .edges
-            .get(&edge)
-            .ok_or(StepError::MissingReference(edge))?;
-        let [a, b] = c.axis().domain();
-        let h = b - a;
-        let u = if t == 1.0 { b } else { a + t * h };
-        let mut j = c.lifted_jet(&self.surface, u)?;
-        for (k, p) in j.iter_mut().enumerate().skip(1) {
-            for x in p {
-                *x *= h.powi(k as i32);
-            }
+        let c=self.edges.get(&edge).ok_or(StepError::MissingReference(edge))?;
+        let [a,b]=c.axis().domain();
+        let h=b-a;
+        let u=if t==1.0{b}else{a+t*h};
+        let uv=c.jet(u)?[0];
+        let (ua,va)=self.surface.axes();
+        for (k,axis) in [ua,va].into_iter().enumerate(){
+            let constant=c.poles().iter().all(|p|p[k]==c.poles()[0][k]);
+            knot_guard(axis,uv[k],if constant{0}else{order})?;
         }
-        if !j.iter().flatten().all(|x| x.is_finite()) {
-            return Err(StepError::Malformed);
+        if order==0 {
+            return Ok([self.surface.jet_ordered(uv[0],uv[1],0)?[0][0],[0.;3],[0.;3],[0.;3]]);
         }
+        let mut j=c.lifted_jet(&self.surface,u)?;
+        for (k,p) in j.iter_mut().enumerate().skip(1){
+            if k>order {*p=[0.;3];continue;}
+            for x in p {*x*=h.powi(k as i32);}
+        }
+        if !j.iter().flatten().all(|x|x.is_finite()){return Err(StepError::Malformed);}
         Ok(j)
     }
 }

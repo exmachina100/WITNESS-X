@@ -245,7 +245,13 @@ impl StepFile {
             .args("B_SPLINE_CURVE_WITH_KNOTS")
             .is_some()
         {
-            self.validate_spline_edge(support, p, q, same_sense)?;
+            self.validate_spline_edge(
+                support,
+                p,
+                q,
+                same_sense,
+                self.get(geometry)?.args("SURFACE_CURVE").is_some(),
+            )?;
             return Ok(Edge {
                 id,
                 start,
@@ -411,14 +417,14 @@ pub struct PlanarShellReport {
 }
 
 impl StepFile {
-    fn validate_spline_edge(&self, geometry: u64, start: Point, end: Point, sense: bool) -> R<()> {
+    fn validate_spline_edge(&self, geometry: u64, start: Point, end: Point, sense: bool, matched_uv: bool) -> R<()> {
         let c = self.curve(geometry)?;
         let axis = c.axis();
         let n = axis.pole_count();
         // Positive weights and a strictly monotone projected single-span
         // control polygon give an injective regular chord coordinate.
-        // Reject arbitrary sub-intervals, periodic and multi-span edges here.
-        if n != axis.degree() + 1 {
+        // Multi-span edges require separately validated wrapped UV composition.
+        if n != axis.degree() + 1 && !matched_uv {
             return Err(StepError::UnsupportedEntity(geometry));
         }
         let poles = &c.surface.poles()[..n];
