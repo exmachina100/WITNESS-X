@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 mod analytic_edges;
+mod selection;
+pub use selection::StepSelection;
 pub use analytic_edges::{
     export_box, export_orthogonal, AnalyticCurve, AnalyticSurface, NurbsStepFace, NurbsStepPcurve,
     OrientedStepEdge, PlanarStepEdge, PlanarStepFace, PlanarStepShell, StepEdge, StepEdgeLoop,
@@ -371,10 +373,11 @@ impl Parser<'_> {
 #[derive(Debug)]
 pub struct StepFile {
     schema: Schema,
+    schema_name: String,
     entities: BTreeMap<u64, Entity>,
 }
 
-fn schema_of(args: &[Value]) -> Result<Schema, StepError> {
+fn schema_of(args: &[Value]) -> Result<(Schema, String), StepError> {
     let [Value::List(names)] = args else {
         return Err(StepError::UnsupportedSchema);
     };
@@ -385,7 +388,7 @@ fn schema_of(args: &[Value]) -> Result<Schema, StepError> {
         .split_ascii_whitespace()
         .next()
         .ok_or(StepError::UnsupportedSchema)?;
-    match base {
+    let schema = match base {
         "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF" => Ok(Schema::Ap242),
         "CONFIG_CONTROL_DESIGN"
         | "AP203_CONFIGURATION_CONTROLLED_3D_DESIGN_OF_MECHANICAL_PARTS_AND_ASSEMBLIES_MIM_LF" => {
@@ -393,7 +396,8 @@ fn schema_of(args: &[Value]) -> Result<Schema, StepError> {
         }
         "AUTOMOTIVE_DESIGN" => Ok(Schema::Ap214),
         _ => Err(StepError::UnsupportedSchema),
-    }
+    }?;
+    Ok((schema, name.clone()))
 }
 
 impl StepFile {
@@ -438,7 +442,7 @@ impl StepFile {
         if !header.contains("FILE_DESCRIPTION") || !header.contains("FILE_NAME") {
             return Err(p.syntax());
         }
-        let schema = schema.ok_or(StepError::UnsupportedSchema)?;
+        let (schema, schema_name) = schema.ok_or(StepError::UnsupportedSchema)?;
         p.keyword("DATA")?;
         let mut entities = BTreeMap::new();
         while p.peek()? == Some(b'#') {
@@ -456,7 +460,11 @@ impl StepFile {
         if p.peek()?.is_some() {
             return Err(p.syntax());
         }
-        let out = Self { schema, entities };
+        let out = Self {
+            schema,
+            schema_name,
+            entities,
+        };
         for entity in out.entities.values() {
             for id in entity.references() {
                 out.entity(id)?;
@@ -476,30 +484,31 @@ impl StepFile {
 
     /// Bounded dependency validation for a selected geometry root.
     pub fn validate_dependencies(&self, id: u64) -> Result<(), StepError> {
-        fn visit(
-            file: &StepFile,
-            id: u64,
-            active: &mut BTreeSet<u64>,
-            done: &mut BTreeSet<u64>,
-        ) -> Result<(), StepError> {
-            if done.contains(&id) {
-                return Ok(());
-            }
-            if active.contains(&id) {
-                return Err(StepError::CyclicReference(id));
-            }
-            if active.len() >= 64 {
-                return Err(StepError::Limit);
-            }
-            active.insert(id);
-            for r in file.entity(id)?.references() {
-                visit(file, r, active, done)?;
-            }
-            active.remove(&id);
-            done.insert(id);
-            Ok(())
+        self.collect_dependencies(id, &mut BTreeSet::new(), &mut BTreeSet::new())
+    }
+
+    fn collect_dependencies(
+        &self,
+        id: u64,
+        active: &mut BTreeSet<u64>,
+        done: &mut BTreeSet<u64>,
+    ) -> Result<(), StepError> {
+        if done.contains(&id) {
+            return Ok(());
         }
-        visit(self, id, &mut BTreeSet::new(), &mut BTreeSet::new())
+        if active.contains(&id) {
+            return Err(StepError::CyclicReference(id));
+        }
+        if active.len() >= 64 {
+            return Err(StepError::Limit);
+        }
+        active.insert(id);
+        for r in self.entity(id)?.references() {
+            self.collect_dependencies(r, active, done)?;
+        }
+        active.remove(&id);
+        done.insert(id);
+        Ok(())
     }
 
     /// Inventory of records outside the implemented geometry/context profile.
