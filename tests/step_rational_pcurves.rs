@@ -1367,3 +1367,19 @@ fn shell_deterministic_inventory(){let(b,s)=sheet(false);assert_eq!(b.done().top
 
 #[test]
 fn shell_analytic_seam_sweep(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();for i in 0..=32{let t=i as f64/32.;let r=sh.seam_report(s.shared.edge,t,3).unwrap();for &gap in r.jet_gaps(){close(gap,0.);}let u=2.*t/(1.+t);let n=[-4.*u,-4.*u,10.];let z=[-4.*u-2.,-4.*u+2.,10.];let d=(n[0]*z[0]+n[1]*z[1]+n[2]*z[2])/(n[0].hypot(n[1]).hypot(n[2])*z[0].hypot(z[1]).hypot(z[2]));close(r.normal_angle_degrees(),d.clamp(-1.,1.).acos().to_degrees());}}
+
+#[test]
+fn shell_mixed_planar_nurbs_associations(){
+    let d=StepFile::parse(include_str!("fixtures/mixed_shell.stp")).unwrap();
+    let s=d.topological_shell(122).unwrap();
+    assert_eq!((s.faces().len(),s.edges().len(),s.vertices().len()),(3,8,6));
+    assert_eq!(s.euler_characteristic(),1);
+    assert_eq!(s.boundary_cycles()[0].len(),6);
+    assert!(matches!(s.face(121).unwrap(),witness_x::step::StepShellFace::Planar(_)));
+    for i in 0..=16{
+        let t=i as f64/16.;
+        let j=s.seam_report(38,t,3).unwrap();
+        for &v in j.jet_gaps(){close(v,0.);}
+        close(j.normal_angle_degrees(),(0.4*t).atan().to_degrees());
+    }
+}
