@@ -258,3 +258,45 @@ fn non_radial_connected_g3_edit_with_hole_and_undo() {
     doc.undo().unwrap();
     assert_eq!(doc.network().faces(), original);
 }
+
+#[test]
+fn mixed_radial_and_nonradial_domains_preserve_topology_during_g3_edit() {
+    use witness_x::differential::NormalAlignment;
+    use witness_x::network::{Edit, NetworkError};
+    use witness_x::trim::{
+        compare_curved_trim_segments_ordered, CurvedTrimDocument, CurvedTrimNetwork,
+        CurvedTrimmedRegion, MixedTrimRegion, RadialTrimDomain, RadialTrimRegion,
+        TrimJoin, TrimSeam, TrimSegment,
+    };
+    let mono = MonotoneTrimRegion::new(u_loop(), vec![]).unwrap();
+    let mut arcs = polygon(&[[0.125,0.125],[0.875,0.125],[0.875,0.875],[0.125,0.875]]);
+    arcs[0] = mono.outer().curves()[0].clone();
+    let radial = RadialTrimRegion::new(RadialTrimDomain::new(B,[0.5;2],arcs).unwrap(),vec![]).unwrap();
+    let axis = Axis::new(1,vec![0.0,0.0,1.0,1.0]).unwrap();
+    let s = Surface::new(axis.clone(),axis,vec![[0.0,0.0,0.0],[10.0,0.0,0.0],[0.0,10.0,0.0],[10.0,10.0,0.0]],vec![1.0;4]).unwrap();
+    let original = vec![
+        CurvedTrimmedRegion::new(s.clone(), MixedTrimRegion::from(radial)).unwrap(),
+        CurvedTrimmedRegion::new(s, MixedTrimRegion::from(mono)).unwrap(),
+    ];
+    let segment = TrimSegment { loop_index: 0, segment_index: 0 };
+    let seam = TrimSeam { a:segment,b:segment,reverse:false,alignment:NormalAlignment::Same };
+    let network = CurvedTrimNetwork::new_auto_partitioned(original.clone(),vec![TrimJoin{a:0,b:1,seam}],vec![3]).unwrap()
+        .with_projected_normals(vec![[0.0,0.0,1.0];2]).unwrap();
+    let mut doc = CurvedTrimDocument::new(network).unwrap();
+    assert!(doc.preview(&[Edit::Point{patch:1,uv:[0.5,0.75],target:[5.0,7.5,0.5]}]).is_err());
+    let edits = [Edit::Pole{patch:0,u:0,v:0,target:[0.0;3]},Edit::Point{patch:1,uv:[0.5,0.125],target:[5.0,1.25,0.5]}];
+    let proposal = doc.preview(&edits).unwrap();
+    let stale = doc.preview(&edits).unwrap();
+    let c = proposal.candidate();
+    let report = compare_curved_trim_segments_ordered(&c.faces[0],&c.faces[1],seam,&[],3,128).unwrap();
+    assert!(report.max_position_gap_mm <= 1e-8);
+    assert!(report.max_curvature_gradient_gap.unwrap() <= 1e-8);
+    assert!(c.max_edit_residual <= 1e-8);
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.commit(stale),Err(NetworkError::StaleProposal));
+    for (face,old) in doc.network().faces().iter().zip(&original) {
+        assert_eq!(face.domain(),old.domain());
+    }
+    doc.undo().unwrap();
+    assert_eq!(doc.network().faces(),original);
+}
