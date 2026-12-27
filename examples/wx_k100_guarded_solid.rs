@@ -1,6 +1,8 @@
 //! WX-K100 INTENT-001: protected solid edit previews, replay commits and history.
 use std::time::Instant;
-use witness_x::orthogonal::{BooleanOp, Box3, OrthogonalSolid, SolidDocument, SolidEdit, SolidGuards};
+use witness_x::orthogonal::{
+    BooleanOp, Box3, OrthogonalSolid, SolidDocument, SolidEdit, SolidGuards,
+};
 use witness_x::Error;
 
 fn solid(min: [f64; 3], max: [f64; 3]) -> OrthogonalSolid {
@@ -33,8 +35,12 @@ fn main() {
             assert_eq!(doc.solid(), &expected);
             assert_eq!(doc.commit(stale), Err(Error::StaleProposal));
             assert!(doc.resolve_face(reference).is_err());
-            assert!(doc.preview(&[SolidEdit::new(BooleanOp::Difference, material)]).is_err());
-            assert!(doc.preview(&[SolidEdit::new(BooleanOp::Union, clearance)]).is_err());
+            assert!(doc
+                .preview(&[SolidEdit::new(BooleanOp::Difference, material)])
+                .is_err());
+            assert!(doc
+                .preview(&[SolidEdit::new(BooleanOp::Union, clearance)])
+                .is_err());
             assert_eq!(doc.solid(), &expected);
             doc.undo().unwrap();
             assert_eq!(doc.solid(), &initial);
