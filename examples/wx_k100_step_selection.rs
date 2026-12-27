@@ -52,7 +52,9 @@ fn main() {
     }
     times.sort_by(f64::total_cmp);
     println!("fixture=WX-K100-EXCHANGE-008 status=pass selections=32 bytes={bytes}");
-    println!("max_position_gap_mm={max_gap:.12e} seam_reports=1056 mismatches=0 warmups=3 trials=10");
+    println!(
+        "max_position_gap_mm={max_gap:.12e} seam_reports=1056 mismatches=0 warmups=3 trials=10"
+    );
     println!(
         "median_ms={:.6} p95_ms={:.6} external_cad_comparison=untested",
         (times[4] + times[5]) * 0.5,
