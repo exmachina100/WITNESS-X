@@ -42,7 +42,13 @@ fn main() {
             ];
             let j = section.jet(v).unwrap();
             for (k, x) in expected.into_iter().enumerate() {
-                let y = if k == 0 { 10.0 * v } else if k == 1 { 10.0 } else { 0.0 };
+                let y = if k == 0 {
+                    10.0 * v
+                } else if k == 1 {
+                    10.0
+                } else {
+                    0.0
+                };
                 let z = if k == 0 { 8.0 } else { 0.0 };
                 let e = (j.xyz[k][0] - x)
                     .abs()
