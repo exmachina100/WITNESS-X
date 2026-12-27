@@ -9,7 +9,8 @@ mod analytic_edges;
 pub use analytic_edges::{
     export_box, export_orthogonal, AnalyticCurve, AnalyticSurface, NurbsStepFace, NurbsStepPcurve,
     OrientedStepEdge, PlanarStepEdge, PlanarStepFace, PlanarStepShell, StepEdge, StepEdgeLoop,
-    StepVertex, StepFaceEdgeUse, StepSeamReport, StepShellEdge, StepShellFace, TopologicalStepShell,
+    StepFaceEdgeUse, StepSeamReport, StepShellEdge, StepShellFace, StepVertex,
+    TopologicalStepShell,
 };
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
