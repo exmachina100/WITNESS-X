@@ -1,7 +1,7 @@
 //! Exact straight-segment trim loops in native surface parameter coordinates.
 //! Normalized UV tolerances govern admission; no polygonal approximation of
 //! curved trims or topology operations is implied.
-use crate::differential::{compare, NormalAlignment};
+use crate::differential::{compare, compare_ordered, NormalAlignment};
 use crate::nurbs::{Axis, Surface};
 use crate::{Error, Jet, Point, CHOOSE};
 
@@ -1422,10 +1422,10 @@ impl TrimNetwork {
                         }
                     }
                     let report =
-                        compare(&p, &q, join.seam.alignment).map_err(NetworkError::Geometry)?;
-                    if report.normal_angle_deg > TRIM_RESIDUAL
-                        || (order >= 2 && report.shape_operator_gap > TRIM_RESIDUAL)
-                        || (order >= 3 && report.curvature_gradient_gap > TRIM_RESIDUAL)
+                        compare_ordered(&p, &q, join.seam.alignment, order).map_err(NetworkError::Geometry)?;
+                    if report.normal_angle_deg.is_some_and(|x| x > TRIM_RESIDUAL)
+                        || report.shape_operator_gap.is_some_and(|x| x > TRIM_RESIDUAL)
+                        || report.curvature_gradient_gap.is_some_and(|x| x > TRIM_RESIDUAL)
                     {
                         return Err(NetworkError::Validation);
                     }
@@ -2893,10 +2893,10 @@ impl<D: CurvedTrimDomain> CurvedTrimNetwork<D> {
                         }
                     }
                     let report =
-                        compare(&p, &q, j.seam.alignment).map_err(NetworkError::Geometry)?;
-                    if report.normal_angle_deg > TRIM_RESIDUAL
-                        || (order >= 2 && report.shape_operator_gap > TRIM_RESIDUAL)
-                        || (order >= 3 && report.curvature_gradient_gap > TRIM_RESIDUAL)
+                        compare_ordered(&p, &q, j.seam.alignment, order).map_err(NetworkError::Geometry)?;
+                    if report.normal_angle_deg.is_some_and(|x| x > TRIM_RESIDUAL)
+                        || report.shape_operator_gap.is_some_and(|x| x > TRIM_RESIDUAL)
+                        || report.curvature_gradient_gap.is_some_and(|x| x > TRIM_RESIDUAL)
                     {
                         return Err(NetworkError::Validation);
                     }
@@ -3122,15 +3122,15 @@ pub fn compare_curved_trim_segments_ordered<D: CurvedTrimDomain>(
         }
         out.max_position_gap_mm = out.max_position_gap_mm.max(gap);
         if order > 0 {
-            let r = compare(&p, &q, seam.alignment).map_err(NetworkError::Geometry)?;
-            if let Some(value) = &mut out.max_normal_angle_deg {
-                *value = value.max(r.normal_angle_deg);
+            let r = compare_ordered(&p, &q, seam.alignment, order).map_err(NetworkError::Geometry)?;
+            if let (Some(value), Some(x)) = (&mut out.max_normal_angle_deg, r.normal_angle_deg) {
+                *value = value.max(x);
             }
-            if let Some(value) = &mut out.max_shape_operator_gap {
-                *value = value.max(r.shape_operator_gap);
+            if let (Some(value), Some(x)) = (&mut out.max_shape_operator_gap, r.shape_operator_gap) {
+                *value = value.max(x);
             }
-            if let Some(value) = &mut out.max_curvature_gradient_gap {
-                *value = value.max(r.curvature_gradient_gap);
+            if let (Some(value), Some(x)) = (&mut out.max_curvature_gradient_gap, r.curvature_gradient_gap) {
+                *value = value.max(x);
             }
         }
     }
