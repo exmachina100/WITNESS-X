@@ -75,3 +75,22 @@ invalidates timing credit. Run cargo run --release --example trim_benchmark
 compare only the same guard semantics on matched hardware. This is a
 native-kernel fixture, not measured application frame rate, and not a
 competitive ranking.
+
+## INT-001 fixed public rational intersection fixture
+
+Quadratic rational Bezier curve with native unit domain, poles (0,0.59375),
+(0.5,0.1875),(1,0.59375), weights (1,0.5,1). The infinite horizontal UV
+lines have height h = 0.475 + 0.09*i/63 for i=0..63. Independently,
+the rational ordinate is (0.59375-t+t^2)/(1-t+t^2), so two simple
+roots are (1 +/- sqrt(1-4*(0.59375-h)/(1-h)))/2.
+Require exactly two ordered brackets per line containing the analytic
+roots, each width <= 1e-10 in normalized parameter. Separately validate
+strict opposite endpoint signs on the original rational curve in the
+solver; reject coincidence, endpoint ambiguity and unresolved tangency.
+Report 64 lines/128 roots per trial, max bracket width and midpoint
+parameter error, median/p95 across ten trials after three warmups,
+hardware/toolchain and whole-process RSS. Timing includes reference
+validation. Run cargo run --release --example wx_k100_intersections.
+This is a bounded floating-point simple curve-line intersection fixture,
+not general curve-curve or surface-surface intersection, exact interval
+arithmetic, Boolean topology construction, or competitive ranking.
