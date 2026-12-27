@@ -227,3 +227,72 @@ impl<'a> PlaneSection<'a> {
         })
     }
 }
+
+/// A continuous intersection of two surfaces along their matched UV graph.
+/// The UV derivatives use the shared native fixed parameter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SurfacePairJet {
+    pub uv: [[f64; 2]; 4],
+    pub xyz: [Point; 4],
+    pub max_position_gap_mm: f64,
+    pub max_jet_gap: f64,
+}
+
+/// Restricted surface-pair intersection: equal native knot vectors, weights
+/// and XY control coordinates. The Z difference is a rational support with
+/// the same denominator. Its admitted plane section gives the common-UV
+/// intersection. Not a general surface-pair solver: other UV pairings and
+/// projection injectivity are not established by this operation.
+#[derive(Debug)]
+pub struct MatchedSurfaceSection<'a> {
+    a: &'a Surface,
+    b: &'a Surface,
+    difference: Surface,
+    varying: Direction,
+    coefficients: Vec<f64>,
+}
+
+impl<'a> MatchedSurfaceSection<'a> {
+    pub fn new(a: &'a Surface, b: &'a Surface, varying: Direction) -> Result<Self, Error> {
+        if a.axes() != b.axes() || a.weights() != b.weights()
+            || !a.poles().iter().zip(b.poles()).all(|(p,q)| p[..2] == q[..2])
+        {
+            return Err(Error::InvalidInput);
+        }
+        let (u,v) = a.axes();
+        let poles = a.poles().iter().zip(b.poles()).map(|(p,q)| [p[0],p[1],p[2]-q[2]]).collect();
+        let difference = Surface::new(u.clone(),v.clone(),poles,a.weights().to_vec())?;
+        let section = PlaneSection::new(&difference,varying,[0.0;3],[0.0,0.0,1.0],[0.0,0.0,1.0])?;
+        let coefficients = section.coefficients;
+        Ok(Self { a,b,difference,varying,coefficients })
+    }
+
+    pub fn fixed_domain(&self) -> [f64;2] {
+        match self.varying {
+            Direction::U => self.a.axes().1.domain(),
+            Direction::V => self.a.axes().0.domain(),
+        }
+    }
+
+    pub fn jet(&self, fixed: f64) -> Result<SurfacePairJet, Error> {
+        let section = PlaneSection {
+            surface: &self.difference,
+            varying: self.varying,
+            origin: [0.0;3],
+            normal: [0.0,0.0,1.0],
+            coefficients: self.coefficients.clone(),
+        };
+        let uv = section.jet(fixed)?.uv;
+        let xyz = crate::trim::lift_jet(self.a,&uv)?;
+        let other = crate::trim::lift_jet(self.b,&uv)?;
+        let max_position_gap_mm = crate::distance(xyz[0],other[0]);
+        let max_jet_gap = xyz.iter().zip(other).map(|(&p,q)|crate::distance(p,q)).fold(0.0,f64::max);
+        if !max_position_gap_mm.is_finite() || !max_jet_gap.is_finite()
+            || max_position_gap_mm > 1e-8 || max_jet_gap > 1e-8
+            || crate::norm(xyz[1]) <= 0.0
+        {
+            return Err(Error::ConstraintViolation);
+        }
+        Ok(SurfacePairJet {uv,xyz,max_position_gap_mm,max_jet_gap})
+    }
+}
