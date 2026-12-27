@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 mod planar_faces;
+mod rational_faces;
+pub use rational_faces::{NurbsStepFace, NurbsStepPcurve};
 pub use planar_faces::{
     export_box, export_orthogonal, PlanarStepEdge, PlanarStepFace, PlanarStepShell,
 };
@@ -402,7 +404,13 @@ impl StepFile {
             }
         }
         for id in pcurves {
-            self.explicit_pcurve(id, &edge)?;
+            let pc = self.entity(id)?.simple("PCURVE", 3)?;
+            let surface = self.entity(reference(&pc[1], id)?)?;
+            if surface.component("B_SPLINE_SURFACE_WITH_KNOTS").is_some() {
+                self.explicit_nurbs_pcurve(id, &edge)?;
+            } else {
+                self.explicit_pcurve(id, &edge)?;
+            }
         }
         Ok(edge)
     }
