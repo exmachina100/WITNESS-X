@@ -18,6 +18,7 @@ on:
       - 'examples/wx_k100_guarded_solid.rs'
       - 'examples/wx_k100_continuity_offset.rs'
       - 'examples/wx_k100_ordered_extraction.rs'
+      - 'examples/wx_k100_parameter_simplification.rs'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
       - 'src/**'
@@ -93,3 +94,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_ordered_extraction
       - name: Verify and measure ordered extraction fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_ordered_extraction
+      - name: Compile parameter simplification fixture
+        run: cargo +stable build --release --example wx_k100_parameter_simplification
+      - name: Verify and measure parameter simplification fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_parameter_simplification
