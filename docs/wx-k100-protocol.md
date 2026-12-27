@@ -296,3 +296,20 @@ Run cargo run --release --example wx_k100_nonlinear_correspondence.
 This tests a sufficient rectangular graph class and sampled local
 correspondence, not arbitrary nonlinear mapping, global XYZ equality,
 interval certification or a production seam-constraint solver.
+
+## INT-006 nonlinear world-graph section fixture
+Use two unit-domain bilinear supports with corners at X,Y in {0,10} mm.
+A height is z=x+0.1y+0.05xy, weights all one; B height is z=4+0.2y,
+weights 0.5 on the low X edge, 1 on the high X edge. The world
+intersection is x=(4+0.1y)/(1+0.05y), z=4+0.2y. For d=1+0.05y,
+the first three x derivatives are -0.1/d^2, 0.01/d^3, -0.0015/d^4.
+At 17 evenly spaced y points including both endpoints require
+analytic XYZ jet component residual and independently lifted pair
+jet norm gap <=1e-8 through order 3. Measure section evaluations,
+native inverse maps, derivative composition and comparisons together,
+excluding admission. Three warmups and ten measured trials; report
+median/p95, residuals, RSS, hardware and toolchain.
+Run cargo run --release --example wx_k100_graph_section.
+Admission requires conservative whole-domain slope separation and
+opposite edge height hull signs. No arbitrary curved B-rep, global
+interval proof, exported trim topology or competitor comparison.
