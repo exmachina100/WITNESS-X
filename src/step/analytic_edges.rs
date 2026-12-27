@@ -8,6 +8,8 @@ use crate::{distance, Error, Jet, Point};
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
+mod mixed_shell;
+pub use mixed_shell::{StepFaceEdgeUse, StepSeamReport, StepShellEdge, StepShellFace, TopologicalStepShell};
 mod planar_faces;
 mod rational_faces;
 pub use planar_faces::{
