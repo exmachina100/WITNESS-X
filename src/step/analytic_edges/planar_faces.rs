@@ -464,7 +464,10 @@ impl StepFile {
     pub fn solid_ids(&self) -> Vec<u64> {
         self.entities
             .values()
-            .filter(|e| e.component("MANIFOLD_SOLID_BREP").is_some() || e.component("BREP_WITH_VOIDS").is_some())
+            .filter(|e| {
+                e.component("MANIFOLD_SOLID_BREP").is_some()
+                    || e.component("BREP_WITH_VOIDS").is_some()
+            })
             .map(|e| e.id)
             .collect()
     }
@@ -545,82 +548,140 @@ impl StepFile {
     pub fn solid(&self, id: u64) -> Result<OrthogonalSolid, StepError> {
         let entity = self.entity(id)?;
         let has_voids = entity.component("BREP_WITH_VOIDS").is_some();
-        let a = entity.simple(if has_voids { "BREP_WITH_VOIDS" } else { "MANIFOLD_SOLID_BREP" }, if has_voids { 3 } else { 2 })?;
-        name(&a[0],id)?;
-        let outer_id = reference(&a[1],id)?;
+        let a = entity.simple(
+            if has_voids {
+                "BREP_WITH_VOIDS"
+            } else {
+                "MANIFOLD_SOLID_BREP"
+            },
+            if has_voids { 3 } else { 2 },
+        )?;
+        name(&a[0], id)?;
+        let outer_id = reference(&a[1], id)?;
         let mut shell_ids = BTreeSet::from([outer_id]);
         let outer = self.shell(outer_id)?;
         let mut all_points = BTreeSet::new();
         let mut rectangles = self.shell_rectangles(&outer, &mut all_points)?;
         let outside = OrthogonalSolid::from_oriented_rectangles(&rectangles)?;
-        if outside.body_count()!=1 || outside.shell_count()!=1 {return Err(invalid(id));}
+        if outside.body_count() != 1 || outside.shell_count() != 1 {
+            return Err(invalid(id));
+        }
         let mut void_regions = Vec::<OrthogonalSolid>::new();
         if has_voids {
-            let refs = list(&a[2],id)?;
-            if !(1..=16).contains(&refs.len()) {return Err(invalid(id));}
+            let refs = list(&a[2], id)?;
+            if !(1..=16).contains(&refs.len()) {
+                return Err(invalid(id));
+            }
             for v in refs {
-                let oid=reference(v,id)?;
-                let o=self.entity(oid)?.simple("ORIENTED_CLOSED_SHELL",4)?;
-                name(&o[0],oid)?;
-                if o[1]!=Value::Derived || boolean(&o[3],oid)? {return Err(invalid(oid));}
-                let sid=reference(&o[2],oid)?;
-                if !shell_ids.insert(sid){return Err(invalid(sid));}
-                let shell=self.shell(sid)?;
-                let mut quads=self.shell_rectangles(&shell,&mut all_points)?;
-                let void=OrthogonalSolid::from_oriented_rectangles(&quads)?;
-                if void.body_count()!=1 || void.shell_count()!=1 || !outside.contains_solid(&void)? {
+                let oid = reference(v, id)?;
+                let o = self.entity(oid)?.simple("ORIENTED_CLOSED_SHELL", 4)?;
+                name(&o[0], oid)?;
+                if o[1] != Value::Derived || boolean(&o[3], oid)? {
+                    return Err(invalid(oid));
+                }
+                let sid = reference(&o[2], oid)?;
+                if !shell_ids.insert(sid) {
+                    return Err(invalid(sid));
+                }
+                let shell = self.shell(sid)?;
+                let mut quads = self.shell_rectangles(&shell, &mut all_points)?;
+                let void = OrthogonalSolid::from_oriented_rectangles(&quads)?;
+                if void.body_count() != 1
+                    || void.shell_count() != 1
+                    || !outside.contains_solid(&void)?
+                {
                     return Err(invalid(sid));
                 }
                 for prior in &void_regions {
-                    if prior.overlaps_volume(&void)? {return Err(invalid(sid));}
+                    if prior.overlaps_volume(&void)? {
+                        return Err(invalid(sid));
+                    }
                 }
-                for q in &mut quads {q.reverse();}
+                for q in &mut quads {
+                    q.reverse();
+                }
                 rectangles.extend(quads);
-                if rectangles.len()>4096 {return Err(StepError::Limit);}
+                if rectangles.len() > 4096 {
+                    return Err(StepError::Limit);
+                }
                 void_regions.push(void);
             }
         }
-        let result=OrthogonalSolid::from_oriented_rectangles(&rectangles)?;
-        if result.body_count()!=1 || result.shell_count()!=1+void_regions.len() {return Err(invalid(id));}
-        let topology=result.topology()?;
-        if topology.shells.iter().filter(|s|s.signed_volume_mm3>0.0).count()!=1 {return Err(invalid(id));}
+        let result = OrthogonalSolid::from_oriented_rectangles(&rectangles)?;
+        if result.body_count() != 1 || result.shell_count() != 1 + void_regions.len() {
+            return Err(invalid(id));
+        }
+        let topology = result.topology()?;
+        if topology
+            .shells
+            .iter()
+            .filter(|s| s.signed_volume_mm3 > 0.0)
+            .count()
+            != 1
+        {
+            return Err(invalid(id));
+        }
         // Independently reconstruct set subtraction using native Booleans.
-        let mut expected=outside;
-        for void in void_regions {expected=expected.boolean(&void,crate::orthogonal::BooleanOp::Difference)?;}
-        if expected.compact()?!=result.compact()? {return Err(Error::ConstraintViolation.into());}
+        let mut expected = outside;
+        for void in void_regions {
+            expected = expected.boolean(&void, crate::orthogonal::BooleanOp::Difference)?;
+        }
+        if expected.compact()? != result.compact()? {
+            return Err(Error::ConstraintViolation.into());
+        }
         Ok(result.compact()?)
     }
 
-    fn shell_rectangles(&self, shell:&PlanarStepShell, all_points:&mut BTreeSet<[u64;3]>) -> Result<Vec<[Point;4]>,StepError>{
-        if !shell.closed {return Err(invalid(shell.id));}
-        let mut ids=BTreeMap::<u64,Point>::new();
-        let mut coord_ids=BTreeMap::<[u64;3],u64>::new();
-        let mut rectangles=Vec::new();
+    fn shell_rectangles(
+        &self,
+        shell: &PlanarStepShell,
+        all_points: &mut BTreeSet<[u64; 3]>,
+    ) -> Result<Vec<[Point; 4]>, StepError> {
+        if !shell.closed {
+            return Err(invalid(shell.id));
+        }
+        let mut ids = BTreeMap::<u64, Point>::new();
+        let mut coord_ids = BTreeMap::<[u64; 3], u64>::new();
+        let mut rectangles = Vec::new();
         for f in &shell.faces {
-            if f.loops.len()!=1 || f.loops[0].edges.len()!=4 {return Err(StepError::UnsupportedEntity(f.id));}
-            let normal=f.normal();
-            let k=(0..3).find(|&k|normal[k].abs()==1.0&&(0..3).all(|i|i==k||normal[i]==0.0)).ok_or(invalid(f.id))?;
-            let mut q=[[0.0;3];4];
-            for (i,e) in f.loops[0].edges.iter().enumerate(){
-                let v=e.vertices()[0];
-                let point=self.vertex(v)?.point.map(|x|if x==0.0{0.0}else{x});
-                let key=point.map(f64::to_bits);
-                if coord_ids.insert(key,v).is_some_and(|old|old!=v) {return Err(invalid(v));}
-                ids.insert(v,point);
-                q[i]=point;
+            if f.loops.len() != 1 || f.loops[0].edges.len() != 4 {
+                return Err(StepError::UnsupportedEntity(f.id));
             }
-            if !q.iter().all(|p|p[k]==q[0][k]) {return Err(invalid(f.id));}
-            let n=crate::cross(sub3(q[1],q[0]),sub3(q[3],q[0]));
-            if !n[k].is_finite() || n[k]*normal[k]<=0.0 {return Err(invalid(f.id));}
-            check_gap((n[k].abs()-f.area).abs())?;
+            let normal = f.normal();
+            let k = (0..3)
+                .find(|&k| normal[k].abs() == 1.0 && (0..3).all(|i| i == k || normal[i] == 0.0))
+                .ok_or(invalid(f.id))?;
+            let mut q = [[0.0; 3]; 4];
+            for (i, e) in f.loops[0].edges.iter().enumerate() {
+                let v = e.vertices()[0];
+                let point = self
+                    .vertex(v)?
+                    .point
+                    .map(|x| if x == 0.0 { 0.0 } else { x });
+                let key = point.map(f64::to_bits);
+                if coord_ids.insert(key, v).is_some_and(|old| old != v) {
+                    return Err(invalid(v));
+                }
+                ids.insert(v, point);
+                q[i] = point;
+            }
+            if !q.iter().all(|p| p[k] == q[0][k]) {
+                return Err(invalid(f.id));
+            }
+            let n = crate::cross(sub3(q[1], q[0]), sub3(q[3], q[0]));
+            if !n[k].is_finite() || n[k] * normal[k] <= 0.0 {
+                return Err(invalid(f.id));
+            }
+            check_gap((n[k].abs() - f.area).abs())?;
             rectangles.push(q);
         }
-        for p in ids.values(){
-            if !all_points.insert(p.map(f64::to_bits)){return Err(invalid(shell.id));}
+        for p in ids.values() {
+            if !all_points.insert(p.map(f64::to_bits)) {
+                return Err(invalid(shell.id));
+            }
         }
         Ok(rectangles)
     }
-
 }
 
 struct Writer {
@@ -743,67 +804,92 @@ pub fn export_box(solid: &OrthogonalSolid) -> Result<String, StepError> {
 /// Deterministic native orthogonal boundary exchange. Uses shared
 /// rectangle patches and one material body, including separate void shells.
 /// No general STEP topology or product metadata claim.
-pub fn export_orthogonal(solid:&OrthogonalSolid)->Result<String,StepError>{
-    let candidate=solid.compact()?;
-    if candidate.body_count()!=1 {return Err(Error::InvalidInput.into());}
-    let topology=candidate.topology()?;
-    if topology.shells.len()>17 || topology.shells.iter().any(|s|s.faces.len()>128) {
+pub fn export_orthogonal(solid: &OrthogonalSolid) -> Result<String, StepError> {
+    let candidate = solid.compact()?;
+    if candidate.body_count() != 1 {
+        return Err(Error::InvalidInput.into());
+    }
+    let topology = candidate.topology()?;
+    if topology.shells.len() > 17 || topology.shells.iter().any(|s| s.faces.len() > 128) {
         return Err(StepError::Limit);
     }
     let mut w=Writer{data:String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X orthogonal topology'),'2;1');\nFILE_NAME('orthogonal.stp','1970-01-01T00:00:00',(''),(''),'WX','WX','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n"),next:4};
-    let point_ids:Vec<_>=topology.vertices.iter().map(|&p|w.point(p)).collect();
-    let vertex_ids:Vec<_>=point_ids.iter().map(|id|w.add(format!("VERTEX_POINT('',#{id})"))).collect();
-    let mut edges=BTreeMap::new();
+    let point_ids: Vec<_> = topology.vertices.iter().map(|&p| w.point(p)).collect();
+    let vertex_ids: Vec<_> = point_ids
+        .iter()
+        .map(|id| w.add(format!("VERTEX_POINT('',#{id})")))
+        .collect();
+    let mut edges = BTreeMap::new();
     for e in &topology.edges {
-        let [i,j]=e.vertices;
-        let delta=sub3(topology.vertices[j],topology.vertices[i]);
-        let magnitude=crate::norm(delta);
-        if !magnitude.is_finite() || magnitude<=ENDPOINT_MM {return Err(Error::InvalidInput.into());}
-        let d=w.direction(delta.map(|x|x/magnitude));
-        let v=w.add(format!("VECTOR('',#{d},{})",real(magnitude)));
-        let l=w.add(format!("LINE('',#{},#{v})",point_ids[i]));
-        let id=w.add(format!("EDGE_CURVE('',#{},#{},#{l},.T.)",vertex_ids[i],vertex_ids[j]));
-        edges.insert((i,j),id);
+        let [i, j] = e.vertices;
+        let delta = sub3(topology.vertices[j], topology.vertices[i]);
+        let magnitude = crate::norm(delta);
+        if !magnitude.is_finite() || magnitude <= ENDPOINT_MM {
+            return Err(Error::InvalidInput.into());
+        }
+        let d = w.direction(delta.map(|x| x / magnitude));
+        let v = w.add(format!("VECTOR('',#{d},{})", real(magnitude)));
+        let l = w.add(format!("LINE('',#{},#{v})", point_ids[i]));
+        let id = w.add(format!(
+            "EDGE_CURVE('',#{},#{},#{l},.T.)",
+            vertex_ids[i], vertex_ids[j]
+        ));
+        edges.insert((i, j), id);
     }
-    let mut outer=None;
-    let mut voids=Vec::new();
+    let mut outer = None;
+    let mut voids = Vec::new();
     for shell in &topology.shells {
-        let reverse=shell.signed_volume_mm3<0.0;
-        let mut faces=Vec::new();
+        let reverse = shell.signed_volume_mm3 < 0.0;
+        let mut faces = Vec::new();
         for &fid in &shell.faces {
-            let mut ids=topology.faces[fid];
-            if reverse {ids.reverse();}
-            let p=ids.map(|i|topology.vertices[i]);
-            let a=sub3(p[1],p[0]);
-            let b=sub3(p[3],p[0]);
-            let n=crate::cross(a,b);
-            let normal=w.direction(n.map(|x|x.signum()*(if x==0.0{0.0}else{1.0})));
-            let x=w.direction(a.map(|x|if x==0.0{0.0}else{x.signum()}));
-            let place=w.add(format!("AXIS2_PLACEMENT_3D('',#{},#{normal},#{x})",point_ids[ids[0]]));
-            let plane=w.add(format!("PLANE('',#{place})"));
-            let mut oriented=Vec::new();
-            for (&i,&j) in ids.iter().zip(ids.iter().cycle().skip(1)){
-                let edge=edges[&(i.min(j),i.max(j))];
-                let id=w.add(format!("ORIENTED_EDGE('',*,*,#{edge},.{}.)",if i<j{"T"}else{"F"}));
+            let mut ids = topology.faces[fid];
+            if reverse {
+                ids.reverse();
+            }
+            let p = ids.map(|i| topology.vertices[i]);
+            let a = sub3(p[1], p[0]);
+            let b = sub3(p[3], p[0]);
+            let n = crate::cross(a, b);
+            let normal = w.direction(n.map(|x| x.signum() * (if x == 0.0 { 0.0 } else { 1.0 })));
+            let x = w.direction(a.map(|x| if x == 0.0 { 0.0 } else { x.signum() }));
+            let place = w.add(format!(
+                "AXIS2_PLACEMENT_3D('',#{},#{normal},#{x})",
+                point_ids[ids[0]]
+            ));
+            let plane = w.add(format!("PLANE('',#{place})"));
+            let mut oriented = Vec::new();
+            for (&i, &j) in ids.iter().zip(ids.iter().cycle().skip(1)) {
+                let edge = edges[&(i.min(j), i.max(j))];
+                let id = w.add(format!(
+                    "ORIENTED_EDGE('',*,*,#{edge},.{}.)",
+                    if i < j { "T" } else { "F" }
+                ));
                 oriented.push(format!("#{id}"));
             }
-            let l=w.add(format!("EDGE_LOOP('',({}))",oriented.join(",")));
-            let b=w.add(format!("FACE_OUTER_BOUND('',#{l},.T.)"));
-            let f=w.add(format!("ADVANCED_FACE('',(#{b}),#{plane},.T.)"));
+            let l = w.add(format!("EDGE_LOOP('',({}))", oriented.join(",")));
+            let b = w.add(format!("FACE_OUTER_BOUND('',#{l},.T.)"));
+            let f = w.add(format!("ADVANCED_FACE('',(#{b}),#{plane},.T.)"));
             faces.push(format!("#{f}"));
         }
-        let sid=w.add(format!("CLOSED_SHELL('',({}))",faces.join(",")));
+        let sid = w.add(format!("CLOSED_SHELL('',({}))", faces.join(",")));
         if reverse {
-            let id=w.add(format!("ORIENTED_CLOSED_SHELL('',*,#{sid},.F.)"));
+            let id = w.add(format!("ORIENTED_CLOSED_SHELL('',*,#{sid},.F.)"));
             voids.push(format!("#{id}"));
-        }else if outer.replace(sid).is_some(){return Err(Error::ConstraintViolation.into());}
+        } else if outer.replace(sid).is_some() {
+            return Err(Error::ConstraintViolation.into());
+        }
     }
-    let sid=outer.ok_or(Error::ConstraintViolation)?;
-    let id=if voids.is_empty(){w.add(format!("MANIFOLD_SOLID_BREP('',#{sid})"))}
-        else{w.add(format!("BREP_WITH_VOIDS('',#{sid},({}))",voids.join(",")))};
+    let sid = outer.ok_or(Error::ConstraintViolation)?;
+    let id = if voids.is_empty() {
+        w.add(format!("MANIFOLD_SOLID_BREP('',#{sid})"))
+    } else {
+        w.add(format!("BREP_WITH_VOIDS('',#{sid},({}))", voids.join(",")))
+    };
     w.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{id}),#4)"));
     w.data.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
-    let f=StepFile::parse(&w.data)?;
-    if f.solid(id)?!=candidate {return Err(Error::ConstraintViolation.into());}
+    let f = StepFile::parse(&w.data)?;
+    if f.solid(id)? != candidate {
+        return Err(Error::ConstraintViolation.into());
+    }
     Ok(w.data)
 }
