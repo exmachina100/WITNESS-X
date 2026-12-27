@@ -552,6 +552,8 @@ pub struct CurvedNurbsFace {
     surface: Surface,
     domain: MonotoneTrimRegion,
     edges: BTreeMap<u64, (UvCurve, bool)>,
+    /// Source vertices ordered by effective face traversal.
+    pub(super) endpoints: BTreeMap<u64, (u64, u64)>,
 }
 impl CurvedNurbsFace {
     pub fn id(&self) -> u64 {
@@ -633,6 +635,32 @@ impl CurvedNurbsFace {
     }
 }
 
+pub(super) fn compare_edge(
+    a: &CurvedNurbsFace,
+    b: &CurvedNurbsFace,
+    edge_id: u64,
+) -> R<([bool; 2], f64, f64)> {
+    if a.support_id == b.support_id {
+        return Err(StepError::UnsupportedEntity(b.id));
+    }
+    let reversed = [a.edges[&edge_id].1, b.edges[&edge_id].1];
+    if reversed[0] == reversed[1] {
+        return Err(StepError::Malformed);
+    }
+    let gap_bound_mm = 2. * MATCH_MM;
+    let mut max_sample_gap_mm = 0_f64;
+    for i in 0..=20 {
+        let p = a.boundary_jet_ordered(edge_id, f64::from(i) / 20., 0)?[0];
+        let q = b.boundary_jet_ordered(edge_id, f64::from(20 - i) / 20., 0)?[0];
+        let gap = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
+        if !gap.is_finite() || gap > gap_bound_mm {
+            return Err(StepError::Malformed);
+        }
+        max_sample_gap_mm = max_sample_gap_mm.max(gap);
+    }
+    Ok((reversed, gap_bound_mm, max_sample_gap_mm))
+}
+
 /// One common source edge. This positional check makes no G1-G3 claim.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurvedAdjacency {
@@ -664,21 +692,7 @@ impl StepFile {
         if shared.next().is_some() {
             return Err(StepError::UnsupportedEntity(second));
         }
-        let reversed = [a.edges[&edge_id].1, b.edges[&edge_id].1];
-        if reversed[0] == reversed[1] {
-            return Err(StepError::Malformed);
-        }
-        let gap_bound_mm = 2. * MATCH_MM;
-        let mut max_sample_gap_mm = 0_f64;
-        for i in 0..=20 {
-            let p = a.boundary_jet_ordered(edge_id, f64::from(i) / 20., 0)?[0];
-            let q = b.boundary_jet_ordered(edge_id, f64::from(20 - i) / 20., 0)?[0];
-            let gap = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
-            if !gap.is_finite() || gap > gap_bound_mm {
-                return Err(StepError::Malformed);
-            }
-            max_sample_gap_mm = max_sample_gap_mm.max(gap);
-        }
+        let (reversed, gap_bound_mm, max_sample_gap_mm) = compare_edge(&a, &b, edge_id)?;
         Ok(CurvedAdjacency {
             face_ids: [first, second],
             support_ids: [a.support_id, b.support_id],
@@ -707,6 +721,7 @@ impl StepFile {
         let mut outer = None;
         let mut holes = Vec::new();
         let mut edges = BTreeMap::new();
+        let mut endpoints = BTreeMap::new();
         for bound in bounds {
             let bid = reference(bound)?;
             let is_outer = self.get(bid)?.args("FACE_OUTER_BOUND").is_some();
@@ -735,6 +750,14 @@ impl StepFile {
                     return Err(StepError::Limit);
                 }
                 let edge = self.edge(e.edge)?;
+                endpoints.insert(
+                    e.edge,
+                    if e.orientation {
+                        (edge.start, edge.end)
+                    } else {
+                        (edge.end, edge.start)
+                    },
+                );
                 let sc = self.surface_curve(edge.geometry)?;
                 let mut pc = None;
                 for &pid in sc.pcurve_ids() {
@@ -800,6 +823,7 @@ impl StepFile {
             surface,
             domain,
             edges,
+            endpoints,
         })
     }
 }

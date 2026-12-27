@@ -347,3 +347,9 @@ StepFile::curved_adjacency(first, second) requires distinct supports and one sha
 Ten adjacency regressions reuse the nonlinear fixture generator. The positive pair uses [0,1]^2 and [0,2]^2 domains with two cells versus one along the same rational edge. The measured maximum was below 1e-12 mm on the nominal pair. A perturbed fixture checks nonzero gap reporting. Negative cases include unchanged endpoints with a damaged interior, duplicate supports, inconsistent winding, equal traversal, multiple shared edges and coincident edges with different IDs.
 
 Initial red E0599 confirmed missing adjacency API. Windows offline all-target tests passed 698 cases including 71 nonlinear integration cases. Four Python reference checks, formatting and strict all-target Clippy passed. Remote CI pending at commit. Next gate is restricted shell connectivity and vertex-link validation.
+
+## X0.4 native STEP — Batch 16
+
+Added StepFile::curved_shell for connected open and closed trimmed NURBS shells. Deterministic reports preserve source identities, list paired edges and ordered boundary loops, and measure positional gaps. The restricted profile checks vertex links, opposite traversal, connectivity, free-edge incidence and source-curve correspondence. See docs/x04-step-curved-shells.md for limits. No solid admission changes.
+
+Red E0432/E0599 confirmed the missing report and method. Windows offline all-target suite passed 738 Rust tests including 40 new cases (32 shell, four nonlinear, four vertex-link). Four Python references, strict all-target Clippy and formatting passed. Remote CI pending at commit. Next planned work is independent AP242 exchange verification.

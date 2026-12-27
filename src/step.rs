@@ -1,4 +1,4 @@
-//! Bounded, geometry-only ISO 10303-21 subset. No topology admission.
+//! Bounded ISO 10303-21 subset with restricted geometry and topology profiles.
 use crate::nurbs::{Axis, Surface};
 use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
@@ -7,6 +7,8 @@ mod curved;
 mod export;
 pub use curved::{CurvedAdjacency, CurvedNurbsFace, TrimAudit, TrimIssue, TrimTrace};
 mod pcurve;
+mod shell;
+pub use shell::CurvedShellReport;
 mod solid;
 mod topology;
 pub use pcurve::{ImportedPcurve, ImportedSurfaceCurve, NurbsFace};

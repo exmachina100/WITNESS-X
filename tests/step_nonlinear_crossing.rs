@@ -992,3 +992,41 @@ fn adjacent_validates_independent_trim_partitions() {
     assert_eq!(audit.trims[1].checked_cells, 1);
     assert_eq!(result, doc.curved_adjacency(9000, 9001).unwrap());
 }
+
+fn open_shell(source: String, members: &str) -> StepFile {
+    parse(&format!("{source}#9100=OPEN_SHELL('',({members}));"))
+}
+
+#[test]
+fn shell_nonlinear_pair() {
+    let doc = open_shell(adjacent_source(0.), "#9000,#9001");
+    let r = doc.curved_shell(9100).unwrap();
+    assert_eq!(
+        r.shared_edges,
+        [doc.curved_adjacency(9000, 9001).unwrap().edge_id]
+    );
+    assert_eq!(r.boundary_loops[0].len(), 6);
+}
+
+#[test]
+fn shell_measured_gap_matches_pair() {
+    let doc = open_shell(adjacent_source(1e-11), "#9000,#9001");
+    assert_eq!(
+        doc.curved_shell(9100).unwrap().max_sample_gap_mm,
+        Some(doc.curved_adjacency(9000, 9001).unwrap().max_sample_gap_mm)
+    );
+}
+
+#[test]
+fn shell_rejects_interior_damage() {
+    assert!(open_shell(adjacent_source(0.001), "#9000,#9001")
+        .curved_shell(9100)
+        .is_err());
+}
+
+#[test]
+fn shell_keeps_hole_cycles() {
+    let r = open_shell(data(), "#9000").curved_shell(9100).unwrap();
+    assert_eq!(r.boundary_loops.len(), 3);
+    assert_eq!(r.boundary_edges.len(), r.edge_count);
+}
