@@ -13,6 +13,7 @@ on:
       - 'examples/wx_k100_plane_section.rs'
       - 'examples/wx_k100_surface_pair.rs'
       - 'examples/wx_k100_face_partition.rs'
+      - 'examples/wx_k100_orthogonal_boolean.rs'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
       - 'src/**'
@@ -68,3 +69,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_face_partition
       - name: Verify and measure face partition fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_face_partition
+      - name: Compile orthogonal Boolean fixture
+        run: cargo +stable build --release --example wx_k100_orthogonal_boolean
+      - name: Verify and measure orthogonal Boolean fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_orthogonal_boolean
