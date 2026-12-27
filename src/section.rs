@@ -290,15 +290,27 @@ impl<'a> MatchedSurfaceSection<'a> {
             let [lo, hi] = x.domain();
             let [bl, bh] = y.domain();
             let ratio = (bh - bl) / (hi - lo);
-            if x.degree() != y.degree() || x.knots().len() != y.knots().len()
-                || !ratio.is_finite() || !(1e-3..=1e3).contains(&ratio)
+            if x.degree() != y.degree()
+                || x.knots().len() != y.knots().len()
+                || !ratio.is_finite()
+                || !(1e-3..=1e3).contains(&ratio)
             {
                 return Err(Error::InvalidInput);
             }
             for (i, &t) in x.knots().iter().enumerate() {
                 let q = (t - lo) / (hi - lo);
-                let expected = if !reverse[k] && [lo, hi] == [bl, bh] { t } else if reverse[k] { bh - (bh - bl) * q } else { bl + (bh - bl) * q };
-                let index = if reverse[k] { y.knots().len() - 1 - i } else { i };
+                let expected = if !reverse[k] && [lo, hi] == [bl, bh] {
+                    t
+                } else if reverse[k] {
+                    bh - (bh - bl) * q
+                } else {
+                    bl + (bh - bl) * q
+                };
+                let index = if reverse[k] {
+                    y.knots().len() - 1 - i
+                } else {
+                    i
+                };
                 if expected != y.knots()[index] {
                     return Err(Error::InvalidInput);
                 }
@@ -311,7 +323,11 @@ impl<'a> MatchedSurfaceSection<'a> {
             let uv = [i % nu, i / nu];
             let index: [usize; 2] = std::array::from_fn(|k| {
                 let j = if swap { 1 - k } else { k };
-                if reverse[k] { bb[k].pole_count() - 1 - uv[j] } else { uv[j] }
+                if reverse[k] {
+                    bb[k].pole_count() - 1 - uv[j]
+                } else {
+                    uv[j]
+                }
             });
             let j = index[1] * nb + index[0];
             let q = b.poles()[j];
@@ -322,10 +338,22 @@ impl<'a> MatchedSurfaceSection<'a> {
         }
         let difference = Surface::new(aa[0].clone(), aa[1].clone(), poles, a.weights().to_vec())?;
         let section = PlaneSection::new(
-            &difference, varying, [0.0; 3], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0],
+            &difference,
+            varying,
+            [0.0; 3],
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, 1.0],
         )?;
         let coefficients = section.coefficients;
-        Ok(Self { a, b, difference, varying, coefficients, swap, reverse })
+        Ok(Self {
+            a,
+            b,
+            difference,
+            varying,
+            coefficients,
+            swap,
+            reverse,
+        })
     }
 
     /// Map a native UV jet on A to B, preserving the derivative parameter.
@@ -341,7 +369,13 @@ impl<'a> MatchedSurfaceSection<'a> {
                 return Err(Error::InvalidInput);
             }
             let q = (uv[0][j] - lo) / (hi - lo);
-            out[0][k] = if !self.reverse[k] && [lo, hi] == [bl, bh] { uv[0][j] } else if self.reverse[k] { bh - (bh - bl) * q } else { bl + (bh - bl) * q };
+            out[0][k] = if !self.reverse[k] && [lo, hi] == [bl, bh] {
+                uv[0][j]
+            } else if self.reverse[k] {
+                bh - (bh - bl) * q
+            } else {
+                bl + (bh - bl) * q
+            };
             let scale = (bh - bl) / (hi - lo) * if self.reverse[k] { -1.0 } else { 1.0 };
             for order in 1..4 {
                 out[order][k] = uv[order][j] * scale;
