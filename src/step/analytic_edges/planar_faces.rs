@@ -902,35 +902,55 @@ pub fn export_orthogonal(solid: &OrthogonalSolid) -> Result<String, StepError> {
 }
 
 impl PlanarStepFace {
-    pub(super) fn shell_uses(&self)->Result<Vec<super::StepFaceEdgeUse>,StepError>{
-        let mut out=Vec::new();
-        for (li,l) in self.loops.iter().enumerate(){
-            for (ei,e) in l.edges.iter().enumerate(){
+    pub(super) fn shell_uses(&self) -> Result<Vec<super::StepFaceEdgeUse>, StepError> {
+        let mut out = Vec::new();
+        for (li, l) in self.loops.iter().enumerate() {
+            for (ei, e) in l.edges.iter().enumerate() {
                 // Independent original plane projection of the affine
                 // source edge, bounded over its full segment by endpoints.
-                let mut bound=0.0_f64;
-                for t in [0.0,1.0]{
-                    let q=e.edge.jet(t,0)?[0];
-                    let uv=self.support.plane_uv(q)?;
-                    let p=self.support.jet(uv[0],uv[1],0)?[0][0];
-                    bound=bound.max(distance(q,p));
+                let mut bound = 0.0_f64;
+                for t in [0.0, 1.0] {
+                    let q = e.edge.jet(t, 0)?[0];
+                    let uv = self.support.plane_uv(q)?;
+                    let p = self.support.jet(uv[0], uv[1], 0)?[0][0];
+                    bound = bound.max(distance(q, p));
                 }
-                out.push(super::StepFaceEdgeUse{face:self.id,bound:l.id,loop_index:li,edge_index:ei,edge:e.edge_id(),vertices:e.vertices(),bound_mm:bound});
+                out.push(super::StepFaceEdgeUse {
+                    face: self.id,
+                    bound: l.id,
+                    loop_index: li,
+                    edge_index: ei,
+                    edge: e.edge_id(),
+                    vertices: e.vertices(),
+                    bound_mm: bound,
+                });
             }
         }
         Ok(out)
     }
-    pub(super) fn shell_sample(&self,li:usize,ei:usize,t:f64,order:usize)->Result<([Point;4],Point),StepError>{
-        let e=self.loops.get(li).and_then(|l|l.edges.get(ei)).ok_or(Error::InvalidInput)?;
-        let raw=e.edge.jet(t,order)?;
-        let uv=self.support.plane_uv(raw[0])?;
-        let mut j=[[0.0;3];4];
-        j[0]=self.support.jet(uv[0],uv[1],0)?[0][0];
-        let p=self.support.placement();
-        for k in 1..=order{
-            j[k]=std::array::from_fn(|i|dot(raw[k],p.x)*p.x[i]+dot(raw[k],p.y)*p.y[i]);
+    pub(super) fn shell_sample(
+        &self,
+        li: usize,
+        ei: usize,
+        t: f64,
+        order: usize,
+    ) -> Result<([Point; 4], Point), StepError> {
+        let e = self
+            .loops
+            .get(li)
+            .and_then(|l| l.edges.get(ei))
+            .ok_or(Error::InvalidInput)?;
+        let raw = e.edge.jet(t, order)?;
+        let uv = self.support.plane_uv(raw[0])?;
+        let mut j = [[0.0; 3]; 4];
+        j[0] = self.support.jet(uv[0], uv[1], 0)?[0][0];
+        let p = self.support.placement();
+        for k in 1..=order {
+            j[k] = std::array::from_fn(|i| dot(raw[k], p.x) * p.x[i] + dot(raw[k], p.y) * p.y[i]);
         }
-        for (x,y) in j.iter().zip(raw).take(order+1){check_gap(distance(*x,y))?;}
-        Ok((j,self.normal()))
+        for (x, y) in j.iter().zip(raw).take(order + 1) {
+            check_gap(distance(*x, y))?;
+        }
+        Ok((j, self.normal()))
     }
 }
