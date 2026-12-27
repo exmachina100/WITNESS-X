@@ -3,6 +3,7 @@ use crate::nurbs::{Axis, Surface};
 use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod export;
 mod pcurve;
 mod solid;
 mod topology;

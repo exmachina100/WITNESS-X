@@ -1,4 +1,4 @@
-//! Strict convex triangular planar solid admission and native mass properties.
+//! Strict convex polygonal planar solid admission and native mass properties.
 use super::{list, reference, StepError, StepFile, Value, R};
 use crate::Point;
 use std::collections::{BTreeMap, BTreeSet};
@@ -119,7 +119,7 @@ fn validate_links(links: &BTreeMap<u64, Vec<(u64, u64)>>) -> R<()> {
 }
 
 impl StepFile {
-    /// Closed, connected, strictly convex triangular planar shell only.
+    /// Closed, connected, strictly convex polygonal planar shell only.
     /// Does not admit coplanar adjacent facets, cavities or curved supports.
     pub fn convex_solid(&self, id: u64) -> R<ConvexSolid> {
         let a = self.simple(id, "MANIFOLD_SOLID_BREP", 2)?;
@@ -136,7 +136,7 @@ impl StepFile {
 
         let mut vertices = BTreeMap::new();
         let mut links: BTreeMap<u64, Vec<(u64, u64)>> = BTreeMap::new();
-        let mut triangles = Vec::new();
+        let mut facets = Vec::new();
         for item in items {
             let face_id = reference(item)?;
             let face = self.planar_face(face_id)?;
@@ -147,7 +147,7 @@ impl StepFile {
             }
             let b = self.simple(reference(&bounds[0])?, "FACE_OUTER_BOUND", 3)?;
             let mut edges = self.edge_loop(reference(&b[1])?)?;
-            if edges.len() != 3 {
+            if !(3..=32).contains(&edges.len()) {
                 return Err(StepError::UnsupportedEntity(face_id));
             }
             match &b[2] {
@@ -160,37 +160,43 @@ impl StepFile {
                 }
                 _ => return Err(StepError::Malformed),
             }
-            let ids = [edges[0].start, edges[1].start, edges[2].start];
-            let points = [
-                self.vertex(ids[0])?.point,
-                self.vertex(ids[1])?.point,
-                self.vertex(ids[2])?.point,
-            ];
-            if !points.into_iter().all(bounded) {
+            let ids: Vec<_> = edges.iter().map(|e| e.start).collect();
+            let points = ids.iter().map(|&v| self.vertex(v).map(|v| v.point)).collect::<R<Vec<_>>>()?;
+            if !points.iter().copied().all(bounded) {
                 return Err(StepError::Limit);
             }
-            let c = cross(sub(points[1], points[0]), sub(points[2], points[0]));
-            let len = norm(c);
-            if !len.is_finite() || len <= PLANE_GUARD * PLANE_GUARD {
-                return Err(StepError::Malformed);
-            }
-            let n = c.map(|x| x / len);
-            if dot(n, face.normal()) < 1.0 - 1e-12 {
-                return Err(StepError::Malformed);
-            }
-            for i in 0..3 {
+            let n = face.normal();
+            // Every non-endpoint lies strictly on the interior side of
+            // each polygon edge. This rejects reflex, collinear and
+            // zero-length sides without inferring or changing topology.
+            let count = ids.len();
+            for i in 0..count {
+                let j = (i + 1) % count;
+                let d = sub(points[j], points[i]);
+                let len = norm(d);
+                if !len.is_finite() || len <= VERTEX_GUARD {
+                    return Err(StepError::Malformed);
+                }
+                for (k, &p) in points.iter().enumerate() {
+                    if dot(sub(p, points[0]), n).abs() > PLANE_GUARD {
+                        return Err(StepError::Malformed);
+                    }
+                    if k != i && k != j {
+                        let side = dot(cross(d, sub(p, points[i])), n) / len;
+                        if !side.is_finite() || side <= PLANE_GUARD {
+                            return Err(StepError::Malformed);
+                        }
+                    }
+                }
                 vertices.insert(ids[i], points[i]);
-                links
-                    .entry(ids[i])
-                    .or_default()
-                    .push((ids[(i + 1) % 3], ids[(i + 2) % 3]));
+                links.entry(ids[i]).or_default().push((ids[j], ids[(i + count - 1) % count]));
             }
-            triangles.push((ids, points, n, len * 0.5));
+            facets.push((ids, points, n));
         }
         validate_links(&links)?;
         let vertex_count = vertices.len();
         let edge_count = shell_report.edge_count;
-        let face_count = triangles.len();
+        let face_count = facets.len();
         let euler_characteristic = vertex_count as i64 - edge_count as i64 + face_count as i64;
         if euler_characteristic != 2 || vertex_count < 4 {
             return Err(StepError::Malformed);
@@ -215,8 +221,8 @@ impl StepFile {
         let mut volume = 0.0;
         let mut area = 0.0;
         let mut moment = [0.; 3];
-        for (ids, p, n, face_area) in triangles {
-            // Strict supporting-plane test: the triangle is a genuine
+        for (ids, p, n) in facets {
+            // Strict supporting-plane test: the polygon is a genuine
             // exposed convex hull facet, not a coplanar subdivision.
             for (&vid, &q) in &vertices {
                 if !ids.contains(&vid) {
@@ -230,15 +236,22 @@ impl StepFile {
                 return Err(StepError::Malformed);
             }
             planes.push((p[0], n));
-            let [a, b, c] = p.map(|x| sub(x, origin));
-            let v = dot(a, cross(b, c)) / 6.0;
-            if !v.is_finite() || v <= 0.0 {
-                return Err(StepError::Malformed);
-            }
-            volume += v;
-            area += face_area;
-            for i in 0..3 {
-                moment[i] += v * (a[i] + b[i] + c[i]) / 4.0;
+            // Internal planar fan integration only; the source polygon
+            // and all edge/face IDs remain untouched.
+            let a = sub(p[0], origin);
+            for pair in p[1..].windows(2) {
+                let b = sub(pair[0], origin);
+                let c = sub(pair[1], origin);
+                let v = dot(a, cross(b, c)) / 6.0;
+                let face_area = norm(cross(sub(b, a), sub(c, a))) * 0.5;
+                if !v.is_finite() || v <= 0.0 || !face_area.is_finite() || face_area <= 0.0 {
+                    return Err(StepError::Malformed);
+                }
+                volume += v;
+                area += face_area;
+                for i in 0..3 {
+                    moment[i] += v * (a[i] + b[i] + c[i]) / 4.0;
+                }
             }
         }
         if !volume.is_finite() || volume <= 0.0 || !area.is_finite() {
