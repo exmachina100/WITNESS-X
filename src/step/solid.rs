@@ -161,7 +161,10 @@ impl StepFile {
                 _ => return Err(StepError::Malformed),
             }
             let ids: Vec<_> = edges.iter().map(|e| e.start).collect();
-            let points = ids.iter().map(|&v| self.vertex(v).map(|v| v.point)).collect::<R<Vec<_>>>()?;
+            let points = ids
+                .iter()
+                .map(|&v| self.vertex(v).map(|v| v.point))
+                .collect::<R<Vec<_>>>()?;
             if !points.iter().copied().all(bounded) {
                 return Err(StepError::Limit);
             }
@@ -189,7 +192,10 @@ impl StepFile {
                     }
                 }
                 vertices.insert(ids[i], points[i]);
-                links.entry(ids[i]).or_default().push((ids[j], ids[(i + count - 1) % count]));
+                links
+                    .entry(ids[i])
+                    .or_default()
+                    .push((ids[j], ids[(i + count - 1) % count]));
             }
             facets.push((ids, points, n));
         }

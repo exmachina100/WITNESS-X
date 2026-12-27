@@ -41,7 +41,7 @@ fn mesh(points: &[P], faces: &[&[usize]]) -> String {
     let mut edges = BTreeMap::new();
     let mut face_ids = Vec::new();
     for face in faces {
-        let [a,b,c] = [face[0],face[1],face[2]];
+        let [a, b, c] = [face[0], face[1], face[2]];
         let mut oe = Vec::new();
         for (&i, &j) in face.iter().zip(face.iter().cycle().skip(1)) {
             let key = (i.min(j), i.max(j));
@@ -67,7 +67,11 @@ fn mesh(points: &[P], faces: &[&[usize]]) -> String {
         let x = add(format!("DIRECTION('',{})", xyz(sub(points[b], points[a]))));
         let pl = add(format!("AXIS2_PLACEMENT_3D('',#{},#{d},#{x})", coords[a]));
         let plane = add(format!("PLANE('',#{pl})"));
-        let edge_ids = oe.iter().map(|id|format!("#{id}")).collect::<Vec<_>>().join(",");
+        let edge_ids = oe
+            .iter()
+            .map(|id| format!("#{id}"))
+            .collect::<Vec<_>>()
+            .join(",");
         let loop_id = add(format!("EDGE_LOOP('',({edge_ids}))"));
         let bound = add(format!("FACE_OUTER_BOUND('',#{loop_id},.T.)"));
         face_ids.push(add(format!("ADVANCED_FACE('',(#{bound}),#{plane},.T.)")));
@@ -83,7 +87,10 @@ fn mesh(points: &[P], faces: &[&[usize]]) -> String {
     s
 }
 fn tetra() -> StepFile {
-    parse(&mesh(&TETRA, &FACES.iter().map(|f|f.as_slice()).collect::<Vec<_>>()))
+    parse(&mesh(
+        &TETRA,
+        &FACES.iter().map(|f| f.as_slice()).collect::<Vec<_>>(),
+    ))
 }
 fn near(a: f64, b: f64) {
     assert!(
@@ -97,50 +104,287 @@ fn point_near(a: P, b: P) {
     }
 }
 
-const BOX: [P;8]=[[0.,0.,0.],[10.,0.,0.],[10.,20.,0.],[0.,20.,0.],[0.,0.,30.],[10.,0.,30.],[10.,20.,30.],[0.,20.,30.]];
-const BF: [&[usize];6]=[&[0,3,2,1],&[4,5,6,7],&[0,1,5,4],&[1,2,6,5],&[2,3,7,6],&[3,0,4,7]];
-fn cube()->StepFile { parse(&mesh(&BOX,&BF)) }
-fn report(d:&StepFile)->witness_x::step::ConvexSolidReport { *d.convex_solid(9001).unwrap().report() }
-fn round(d:&StepFile)->StepFile { StepFile::parse(&d.export_convex_solid(9001).unwrap()).unwrap() }
-#[test]fn box_vertex_count(){assert_eq!(report(&cube()).vertex_count,8);}
-#[test]fn box_edge_count(){assert_eq!(report(&cube()).edge_count,12);}
-#[test]fn box_face_count(){assert_eq!(report(&cube()).face_count,6);}
-#[test]fn box_euler(){assert_eq!(report(&cube()).euler_characteristic,2);}
-#[test]fn box_volume(){near(report(&cube()).volume_mm3,6000.);}
-#[test]fn box_area(){near(report(&cube()).area_mm2,2200.);}
-#[test]fn box_centroid(){point_near(report(&cube()).centroid_mm,[5.,10.,15.]);}
-#[test]fn box_bounds(){assert_eq!(report(&cube()).bounds_mm,[[0.,10.],[0.,20.],[0.,30.]]);}
-#[test]fn box_inside(){assert_eq!(cube().convex_solid(9001).unwrap().classify([5.,10.,15.]).unwrap(),SolidLocation::Inside);}
-#[test]fn box_outside(){assert_eq!(cube().convex_solid(9001).unwrap().classify([5.,21.,15.]).unwrap(),SolidLocation::Outside);}
-#[test]fn box_quad_face_boundary(){assert_eq!(cube().convex_solid(9001).unwrap().classify([5.,10.,30.]).unwrap(),SolidLocation::Boundary);}
-#[test]fn box_edge_boundary(){assert_eq!(cube().convex_solid(9001).unwrap().classify([0.,10.,30.]).unwrap(),SolidLocation::Boundary);}
-#[test]fn box_translation(){let p=BOX.map(|p|[p[0]+100.,p[1]-20.,p[2]+400.]);let r=report(&parse(&mesh(&p,&BF)));near(r.volume_mm3,6000.);point_near(r.centroid_mm,[105.,-10.,415.]);}
-#[test]fn box_rotation(){let p=BOX.map(|p|[-p[1],p[0],p[2]]);let r=report(&parse(&mesh(&p,&BF)));near(r.volume_mm3,6000.);point_near(r.centroid_mm,[-10.,5.,15.]);}
-#[test]fn box_reversed_winding_rejected(){let f:Vec<Vec<usize>>=BF.iter().map(|p|p.iter().copied().rev().collect()).collect();assert!(parse(&mesh(&BOX,&f.iter().map(Vec::as_slice).collect::<Vec<_>>())).convex_solid(9001).is_err());}
-#[test]fn box_nonplanar_face_rejected(){let mut p=BOX;p[6][2]+=1.;assert!(parse(&mesh(&p,&BF)).convex_solid(9001).is_err());}
-#[test]fn box_missing_face_rejected(){assert!(parse(&mesh(&BOX,&BF[..5])).convex_solid(9001).is_err());}
-#[test]fn coplanar_split_rejected(){let f:[&[usize];7]=[&[0,3,2],&[0,2,1],BF[1],BF[2],BF[3],BF[4],BF[5]];assert!(parse(&mesh(&BOX,&f)).convex_solid(9001).is_err());}
-const PRISM:[P;6]=[[0.,0.,0.],[6.,0.,0.],[0.,8.,0.],[0.,0.,10.],[6.,0.,10.],[0.,8.,10.]];
-const PF:[&[usize];5]=[&[0,2,1],&[3,4,5],&[0,1,4,3],&[1,2,5,4],&[2,0,3,5]];
-#[test]fn mixed_prism_volume(){near(report(&parse(&mesh(&PRISM,&PF))).volume_mm3,240.);}
-#[test]fn mixed_prism_area_centroid(){let r=report(&parse(&mesh(&PRISM,&PF)));near(r.area_mm2,288.);point_near(r.centroid_mm,[2.,8./3.,5.]);}
-#[test]fn solid_export_deterministic(){let d=cube();assert_eq!(d.export_convex_solid(9001).unwrap(),d.export_convex_solid(9001).unwrap());}
-#[test]fn solid_export_ap242(){assert_eq!(round(&cube()).schema(),witness_x::step::Schema::Ap242);}
-#[test]fn solid_export_preserves_root(){assert_eq!(round(&cube()).convex_solid(9001).unwrap().id(),9001);}
-#[test]fn solid_export_preserves_shell(){assert_eq!(round(&cube()).convex_solid(9001).unwrap().shell_id(),9000);}
-#[test]fn solid_export_preserves_face_count(){assert_eq!(report(&round(&cube())).face_count,6);}
-#[test]fn solid_export_preserves_edges(){assert_eq!(report(&round(&cube())).edge_count,12);}
-#[test]fn solid_export_preserves_vertices(){assert_eq!(report(&round(&cube())).vertex_count,8);}
-#[test]fn solid_export_preserves_volume(){near(report(&round(&cube())).volume_mm3,6000.);}
-#[test]fn solid_export_preserves_area(){near(report(&round(&cube())).area_mm2,2200.);}
-#[test]fn solid_export_preserves_centroid(){point_near(report(&round(&cube())).centroid_mm,[5.,10.,15.]);}
-#[test]fn solid_export_preserves_bounds(){assert_eq!(report(&round(&cube())).bounds_mm,report(&cube()).bounds_mm);}
-#[test]fn solid_export_preserves_vertex_id(){assert_eq!(round(&cube()).vertex(101).unwrap(),cube().vertex(101).unwrap());}
-#[test]fn solid_export_tetra(){assert_eq!(report(&round(&tetra())),report(&tetra()));}
-#[test]fn solid_export_prism(){let d=parse(&mesh(&PRISM,&PF));assert_eq!(report(&round(&d)),report(&d));}
-#[test]fn solid_export_retains_metre_context(){let data=mesh(&BOX,&BF);let d=StepFile::parse(&format!("{HEADER}{}{data}ENDSEC;END-ISO-10303-21;",UNITS.replace(".MILLI.","$"))).unwrap();let r=round(&d);near(r.length_scale_mm().unwrap(),1000.);near(report(&r).volume_mm3,6e12);}
-#[test]fn solid_export_omits_unrelated_geometry(){let d=parse(&format!("{}#9999=CARTESIAN_POINT('',(1.,2.,3.));",mesh(&BOX,&BF)));assert!(round(&d).entity(9999).is_none());}
-#[test]fn solid_export_retains_escaped_names(){let d=parse(&mesh(&BOX,&BF).replace("MANIFOLD_SOLID_BREP(''","MANIFOLD_SOLID_BREP('designer''s box'"));let r=round(&d);assert_eq!(r.entity(9001).unwrap().components[0].args[0],witness_x::step::Value::Text("designer's box".into()));}
-#[test]fn solid_export_rejects_invalid_shell(){assert!(parse(&mesh(&BOX,&BF[..5])).export_convex_solid(9001).is_err());}
-#[test]fn solid_export_rejects_wrong_root(){assert!(cube().export_convex_solid(9000).is_err());}
-#[test]fn solid_export_is_idempotent(){let d=cube();assert_eq!(d.export_convex_solid(9001).unwrap(),round(&d).export_convex_solid(9001).unwrap());}
+const BOX: [P; 8] = [
+    [0., 0., 0.],
+    [10., 0., 0.],
+    [10., 20., 0.],
+    [0., 20., 0.],
+    [0., 0., 30.],
+    [10., 0., 30.],
+    [10., 20., 30.],
+    [0., 20., 30.],
+];
+const BF: [&[usize]; 6] = [
+    &[0, 3, 2, 1],
+    &[4, 5, 6, 7],
+    &[0, 1, 5, 4],
+    &[1, 2, 6, 5],
+    &[2, 3, 7, 6],
+    &[3, 0, 4, 7],
+];
+fn cube() -> StepFile {
+    parse(&mesh(&BOX, &BF))
+}
+fn report(d: &StepFile) -> witness_x::step::ConvexSolidReport {
+    *d.convex_solid(9001).unwrap().report()
+}
+fn round(d: &StepFile) -> StepFile {
+    StepFile::parse(&d.export_convex_solid(9001).unwrap()).unwrap()
+}
+#[test]
+fn box_vertex_count() {
+    assert_eq!(report(&cube()).vertex_count, 8);
+}
+#[test]
+fn box_edge_count() {
+    assert_eq!(report(&cube()).edge_count, 12);
+}
+#[test]
+fn box_face_count() {
+    assert_eq!(report(&cube()).face_count, 6);
+}
+#[test]
+fn box_euler() {
+    assert_eq!(report(&cube()).euler_characteristic, 2);
+}
+#[test]
+fn box_volume() {
+    near(report(&cube()).volume_mm3, 6000.);
+}
+#[test]
+fn box_area() {
+    near(report(&cube()).area_mm2, 2200.);
+}
+#[test]
+fn box_centroid() {
+    point_near(report(&cube()).centroid_mm, [5., 10., 15.]);
+}
+#[test]
+fn box_bounds() {
+    assert_eq!(report(&cube()).bounds_mm, [[0., 10.], [0., 20.], [0., 30.]]);
+}
+#[test]
+fn box_inside() {
+    assert_eq!(
+        cube()
+            .convex_solid(9001)
+            .unwrap()
+            .classify([5., 10., 15.])
+            .unwrap(),
+        SolidLocation::Inside
+    );
+}
+#[test]
+fn box_outside() {
+    assert_eq!(
+        cube()
+            .convex_solid(9001)
+            .unwrap()
+            .classify([5., 21., 15.])
+            .unwrap(),
+        SolidLocation::Outside
+    );
+}
+#[test]
+fn box_quad_face_boundary() {
+    assert_eq!(
+        cube()
+            .convex_solid(9001)
+            .unwrap()
+            .classify([5., 10., 30.])
+            .unwrap(),
+        SolidLocation::Boundary
+    );
+}
+#[test]
+fn box_edge_boundary() {
+    assert_eq!(
+        cube()
+            .convex_solid(9001)
+            .unwrap()
+            .classify([0., 10., 30.])
+            .unwrap(),
+        SolidLocation::Boundary
+    );
+}
+#[test]
+fn box_translation() {
+    let p = BOX.map(|p| [p[0] + 100., p[1] - 20., p[2] + 400.]);
+    let r = report(&parse(&mesh(&p, &BF)));
+    near(r.volume_mm3, 6000.);
+    point_near(r.centroid_mm, [105., -10., 415.]);
+}
+#[test]
+fn box_rotation() {
+    let p = BOX.map(|p| [-p[1], p[0], p[2]]);
+    let r = report(&parse(&mesh(&p, &BF)));
+    near(r.volume_mm3, 6000.);
+    point_near(r.centroid_mm, [-10., 5., 15.]);
+}
+#[test]
+fn box_reversed_winding_rejected() {
+    let f: Vec<Vec<usize>> = BF
+        .iter()
+        .map(|p| p.iter().copied().rev().collect())
+        .collect();
+    assert!(parse(&mesh(
+        &BOX,
+        &f.iter().map(Vec::as_slice).collect::<Vec<_>>()
+    ))
+    .convex_solid(9001)
+    .is_err());
+}
+#[test]
+fn box_nonplanar_face_rejected() {
+    let mut p = BOX;
+    p[6][2] += 1.;
+    assert!(parse(&mesh(&p, &BF)).convex_solid(9001).is_err());
+}
+#[test]
+fn box_missing_face_rejected() {
+    assert!(parse(&mesh(&BOX, &BF[..5])).convex_solid(9001).is_err());
+}
+#[test]
+fn coplanar_split_rejected() {
+    let f: [&[usize]; 7] = [&[0, 3, 2], &[0, 2, 1], BF[1], BF[2], BF[3], BF[4], BF[5]];
+    assert!(parse(&mesh(&BOX, &f)).convex_solid(9001).is_err());
+}
+const PRISM: [P; 6] = [
+    [0., 0., 0.],
+    [6., 0., 0.],
+    [0., 8., 0.],
+    [0., 0., 10.],
+    [6., 0., 10.],
+    [0., 8., 10.],
+];
+const PF: [&[usize]; 5] = [
+    &[0, 2, 1],
+    &[3, 4, 5],
+    &[0, 1, 4, 3],
+    &[1, 2, 5, 4],
+    &[2, 0, 3, 5],
+];
+#[test]
+fn mixed_prism_volume() {
+    near(report(&parse(&mesh(&PRISM, &PF))).volume_mm3, 240.);
+}
+#[test]
+fn mixed_prism_area_centroid() {
+    let r = report(&parse(&mesh(&PRISM, &PF)));
+    near(r.area_mm2, 288.);
+    point_near(r.centroid_mm, [2., 8. / 3., 5.]);
+}
+#[test]
+fn solid_export_deterministic() {
+    let d = cube();
+    assert_eq!(
+        d.export_convex_solid(9001).unwrap(),
+        d.export_convex_solid(9001).unwrap()
+    );
+}
+#[test]
+fn solid_export_ap242() {
+    assert_eq!(round(&cube()).schema(), witness_x::step::Schema::Ap242);
+}
+#[test]
+fn solid_export_preserves_root() {
+    assert_eq!(round(&cube()).convex_solid(9001).unwrap().id(), 9001);
+}
+#[test]
+fn solid_export_preserves_shell() {
+    assert_eq!(round(&cube()).convex_solid(9001).unwrap().shell_id(), 9000);
+}
+#[test]
+fn solid_export_preserves_face_count() {
+    assert_eq!(report(&round(&cube())).face_count, 6);
+}
+#[test]
+fn solid_export_preserves_edges() {
+    assert_eq!(report(&round(&cube())).edge_count, 12);
+}
+#[test]
+fn solid_export_preserves_vertices() {
+    assert_eq!(report(&round(&cube())).vertex_count, 8);
+}
+#[test]
+fn solid_export_preserves_volume() {
+    near(report(&round(&cube())).volume_mm3, 6000.);
+}
+#[test]
+fn solid_export_preserves_area() {
+    near(report(&round(&cube())).area_mm2, 2200.);
+}
+#[test]
+fn solid_export_preserves_centroid() {
+    point_near(report(&round(&cube())).centroid_mm, [5., 10., 15.]);
+}
+#[test]
+fn solid_export_preserves_bounds() {
+    assert_eq!(report(&round(&cube())).bounds_mm, report(&cube()).bounds_mm);
+}
+#[test]
+fn solid_export_preserves_vertex_id() {
+    assert_eq!(
+        round(&cube()).vertex(101).unwrap(),
+        cube().vertex(101).unwrap()
+    );
+}
+#[test]
+fn solid_export_tetra() {
+    assert_eq!(report(&round(&tetra())), report(&tetra()));
+}
+#[test]
+fn solid_export_prism() {
+    let d = parse(&mesh(&PRISM, &PF));
+    assert_eq!(report(&round(&d)), report(&d));
+}
+#[test]
+fn solid_export_retains_metre_context() {
+    let data = mesh(&BOX, &BF);
+    let d = StepFile::parse(&format!(
+        "{HEADER}{}{data}ENDSEC;END-ISO-10303-21;",
+        UNITS.replace(".MILLI.", "$")
+    ))
+    .unwrap();
+    let r = round(&d);
+    near(r.length_scale_mm().unwrap(), 1000.);
+    near(report(&r).volume_mm3, 6e12);
+}
+#[test]
+fn solid_export_omits_unrelated_geometry() {
+    let d = parse(&format!(
+        "{}#9999=CARTESIAN_POINT('',(1.,2.,3.));",
+        mesh(&BOX, &BF)
+    ));
+    assert!(round(&d).entity(9999).is_none());
+}
+#[test]
+fn solid_export_retains_escaped_names() {
+    let d = parse(&mesh(&BOX, &BF).replace(
+        "MANIFOLD_SOLID_BREP(''",
+        "MANIFOLD_SOLID_BREP('designer''s box'",
+    ));
+    let r = round(&d);
+    assert_eq!(
+        r.entity(9001).unwrap().components[0].args[0],
+        witness_x::step::Value::Text("designer's box".into())
+    );
+}
+#[test]
+fn solid_export_rejects_invalid_shell() {
+    assert!(parse(&mesh(&BOX, &BF[..5]))
+        .export_convex_solid(9001)
+        .is_err());
+}
+#[test]
+fn solid_export_rejects_wrong_root() {
+    assert!(cube().export_convex_solid(9000).is_err());
+}
+#[test]
+fn solid_export_is_idempotent() {
+    let d = cube();
+    assert_eq!(
+        d.export_convex_solid(9001).unwrap(),
+        round(&d).export_convex_solid(9001).unwrap()
+    );
+}
