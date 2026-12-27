@@ -113,3 +113,22 @@ Run cargo run --release --example wx_k100_curve_pairs.
 This measures matched monotone rational graphs and finite UV line
 segments only; no general curve-curve intersection or Boolean topology
 construction, no certified interval arithmetic, no comparative ranking.
+
+## INT-003 fixed public rational iso-plane fixture
+
+Use the ACC-001 cylinder (radius 100 mm, length 200 mm), but with native
+U domain [2,4], V domain [-3,5], and insert one U knot at 2.5 without
+changing shape. For i=0..63 fix v=-3+8*(i+0.5)/64 and intersect the
+U-isoparametric curve with the plane x=10+70*i/63. Require exactly one
+native parameter bracket of width <=2e-10. Its midpoint evaluated on
+the original surface must agree componentwise to 1e-8 mm with
+(x,sqrt(10000-x*x),25*(v+3)). The solver independently checks opposite
+signs at the native bracket endpoints. Timing includes extraction,
+refinement, isolation and independent midpoint validation. Report
+median/p95 of ten trials after three warmups, maximum residual,
+bracket width, hardware/toolchain and process RSS. Run
+cargo run --release --example wx_k100_surface_plane.
+This is isoparametric curve-plane isolation, not complete surface-plane
+intersection tracing, arbitrary surface-surface intersection or Boolean
+construction. Roots at knot/endpoint contacts, coincidences and
+unresolved tangencies fail closed. Competitor comparison remains untested.
