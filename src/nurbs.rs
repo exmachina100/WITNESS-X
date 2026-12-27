@@ -299,3 +299,113 @@ impl Surface {
         Ok(terms)
     }
 }
+
+impl Surface {
+    /// Isolate simple intersections of a native isoparametric surface
+    /// curve with a world-space plane. Returns brackets in the original
+    /// varying parameter domain. Internally refine that axis into exact
+    /// positive-weight Bezier spans; no tessellation or surface fitting.
+    /// Contacts at knots/endpoints, coincident spans and unresolved
+    /// tangencies fail closed. This is not full surface-plane tracing.
+    pub fn isolate_iso_plane_crossings(
+        &self,
+        varying: crate::refine::Direction,
+        fixed: f64,
+        origin: Point,
+        normal: Point,
+    ) -> Result<Vec<[f64; 2]>, Error> {
+        use crate::refine::{insert_knot, Direction};
+        use crate::trim::UvCurve;
+        if !origin.iter().chain(&normal).all(|x| x.is_finite()) {
+            return Err(Error::InvalidInput);
+        }
+        let norm = crate::norm(normal);
+        if !norm.is_finite() || norm <= 0.0 {
+            return Err(Error::InvalidInput);
+        }
+        let n = normal.map(|x| x / norm);
+        let signed = |p: Point| -> f64 {
+            p.iter().zip(origin).zip(n).map(|((&x, o), d)| (x - o) * d).sum()
+        };
+        let along = |s: &Surface| match varying {
+            Direction::U => s.axes().0.clone(),
+            Direction::V => s.axes().1.clone(),
+        };
+        let axis = along(self);
+        let degree = axis.degree();
+        if degree > 3 {
+            return Err(Error::InvalidInput);
+        }
+        let fixed_axis = match varying {
+            Direction::U => &self.v,
+            Direction::V => &self.u,
+        };
+        let basis = fixed_axis.basis_jet(fixed)?;
+        let [start, end] = axis.domain();
+        let mut interior: Vec<_> = axis.knots().iter().copied()
+            .filter(|&x| x > start && x < end).collect();
+        interior.dedup();
+        if interior.len() > 32 {
+            return Err(Error::InvalidInput);
+        }
+        let mut refined = self.clone();
+        for knot in interior {
+            while along(&refined).knots().iter().filter(|&&x| x == knot).count() < degree {
+                refined = insert_knot(&refined, varying, knot)?;
+            }
+        }
+        let axis = along(&refined);
+        let count = axis.pole_count();
+        let mut poles = Vec::with_capacity(count);
+        let mut weights = Vec::with_capacity(count);
+        for i in 0..count {
+            let mut numerator = 0.0;
+            let mut denominator = 0.0;
+            for (j, b) in basis.iter().enumerate() {
+                let k = match varying {
+                    Direction::U => j * refined.u.count + i,
+                    Direction::V => i * refined.u.count + j,
+                };
+                let w = b[0] * refined.weights[k];
+                numerator += w * signed(refined.poles[k]);
+                denominator += w;
+            }
+            if !denominator.is_finite() || denominator <= 0.0 || !numerator.is_finite() {
+                return Err(Error::Singular);
+            }
+            poles.push([0.0, numerator / denominator]);
+            weights.push(denominator);
+        }
+        let mut hits = Vec::new();
+        for span in degree..count {
+            let lo = axis.knots()[span];
+            let hi = axis.knots()[span + 1];
+            if lo == hi {
+                continue;
+            }
+            let range = span - degree..=span;
+            let cell_axis = Axis::new(degree, vec![lo; degree + 1].into_iter()
+                .chain(vec![hi; degree + 1]).collect())?;
+            let curve = UvCurve::new(cell_axis, poles[range.clone()].to_vec(), weights[range].to_vec())?;
+            for [a,b] in curve.isolate_bezier_line_crossings([0.0,0.0],[1.0,0.0])? {
+                let native = [lo + (hi-lo)*a,lo+(hi-lo)*b];
+                let value = |t| -> Result<f64,Error> {
+                    let p = match varying {
+                        Direction::U => self.jet(t,fixed)?[0][0],
+                        Direction::V => self.jet(fixed,t)?[0][0],
+                    };
+                    Ok(signed(p))
+                };
+                let x = value(native[0])?;
+                let y = value(native[1])?;
+                if !x.is_finite() || !y.is_finite() || x == 0.0 || y == 0.0
+                    || x.is_sign_positive() == y.is_sign_positive()
+                {
+                    return Err(Error::ConstraintViolation);
+                }
+                hits.push(native);
+            }
+        }
+        Ok(hits)
+    }
+}
