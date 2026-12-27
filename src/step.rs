@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 mod analytic_edges;
-pub use analytic_edges::{AnalyticCurve, AnalyticSurface, OrientedStepEdge, StepEdge, StepEdgeLoop, StepVertex};
+pub use analytic_edges::{
+    AnalyticCurve, AnalyticSurface, OrientedStepEdge, StepEdge, StepEdgeLoop, StepVertex,
+};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ENTITIES: usize = 100_000;
