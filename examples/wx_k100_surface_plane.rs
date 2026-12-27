@@ -27,19 +27,17 @@ fn main() {
             let x = 10.0 + 70.0 * i as f64 / 63.0;
             let v = -3.0 + 8.0 * (i as f64 + 0.5) / 64.0;
             let hits = refined
-                .isolate_iso_plane_crossings(
-                    Direction::U,
-                    v,
-                    [x, 0.0, 0.0],
-                    [1.0, 0.0, 0.0],
-                )
+                .isolate_iso_plane_crossings(Direction::U, v, [x, 0.0, 0.0], [1.0, 0.0, 0.0])
                 .unwrap();
             assert_eq!(hits.len(), 1);
             let [lo, hi] = hits[0];
             let p = s.jet((lo + hi) * 0.5, v).unwrap()[0][0];
             let expected_y = (10000.0 - x * x).sqrt();
             let expected_z = 25.0 * (v + 3.0);
-            let residual = (p[0] - x).abs().max((p[1] - expected_y).abs()).max((p[2] - expected_z).abs());
+            let residual = (p[0] - x)
+                .abs()
+                .max((p[1] - expected_y).abs())
+                .max((p[2] - expected_z).abs());
             assert!(residual <= 1e-8 && hi - lo <= 2e-10);
             max_residual = max_residual.max(residual);
             max_width = max_width.max(hi - lo);
