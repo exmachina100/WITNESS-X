@@ -55,6 +55,11 @@ fn main() {
     println!("fixture=WX-K100-ACC-001 radius_mm={RADIUS} length_mm={LENGTH}");
     println!("kernel=WITNESS-X status=pass samples_per_trial={SAMPLES} warmups=3 trials={TRIALS}");
     println!("radial_mm={radial:.12e} axial_mm={axial:.12e} tangency_mm2={tangent:.12e} curvature_inv_mm={curvature:.12e}");
-    println!("median_ms={median:.6} p95_ms={:.6} min_ms={:.6} max_ms={:.6}", times[9], times[0], times[9]);
-    println!("timed_operation=jet_plus_differential_plus_validation competitor_comparison=untested");
+    println!(
+        "median_ms={median:.6} p95_ms={:.6} min_ms={:.6} max_ms={:.6}",
+        times[9], times[0], times[9]
+    );
+    println!(
+        "timed_operation=jet_plus_differential_plus_validation competitor_comparison=untested"
+    );
 }
