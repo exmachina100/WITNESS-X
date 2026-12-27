@@ -759,3 +759,63 @@ pub fn offset_sample(jet: &Jet, distance_mm: f64) -> Result<OffsetSample, Error>
     }
     Ok(out)
 }
+
+/// Sufficient bounds on world height derivatives dz/dx and dz/dy
+/// wherever the XY projection is regular. For each rational Bezier cell,
+/// the homogeneous derivative cross product is a positive combination
+/// of pairwise control-vector cross products. Bound the normal ratios
+/// -Nx/Nz and -Ny/Nz by those pairs with a common strict denominator sign.
+/// Floating-point guard margins are conservative, not interval arithmetic.
+/// This is not by itself a global projection injectivity certificate.
+pub fn projected_height_gradient_bounds(
+    surface: &crate::nurbs::Surface,
+) -> Result<[[f64; 2]; 2], Error> {
+    let (u, v) = surface.axes();
+    let (p, q) = (u.degree(), v.degree());
+    if p > 6 || q > 6 {
+        return Err(Error::InvalidInput);
+    }
+    let spans = |a: &crate::nurbs::Axis| a.knots().windows(2).filter(|w| w[0] < w[1]).count();
+    let pairs = spans(u) * spans(v) * 2 * p * (2*q+1) * (2*p+1) * 2*q;
+    if pairs > 262_144 {
+        return Err(Error::InvalidInput);
+    }
+    let mut range = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+    let mut orientation = 0.0_f64;
+    for cell in crate::refine::bezier_cells(surface)? {
+        let origin = cell.poles()[0];
+        let h: Vec<[f64;4]> = cell.poles().iter().zip(cell.weights()).map(|(p,&w)| [
+            w*(p[0]-origin[0]),w*(p[1]-origin[1]),w*(p[2]-origin[2]),w,
+        ]).collect();
+        let [a,b]=cell.axes().0.domain();
+        let [c,d]=cell.axes().1.domain();
+        let du=rational_bezier_derivative_controls(&h,[p,q],b-a,0)?;
+        let dv=rational_bezier_derivative_controls(&h,[p,q],d-c,1)?;
+        for &x in &du {
+            for &y in &dv {
+                let n=cross(x,y);
+                let margin=1e-12*norm(x)*norm(y);
+                if !n.iter().all(|x|x.is_finite()) || !margin.is_finite() || n[2].abs()<=margin {
+                    return Err(Error::ConstraintViolation);
+                }
+                let sign=n[2].signum();
+                if orientation==0.0 {orientation=sign;}
+                if sign!=orientation {return Err(Error::ConstraintViolation);}
+                let denominator=[sign*n[2]-margin,sign*n[2]+margin];
+                for (k,r) in range.iter_mut().enumerate() {
+                    let numerator=-sign*n[k];
+                    for a in [numerator-margin,numerator+margin] {
+                        for b in denominator {
+                            let slope=a/b;
+                            if !slope.is_finite() {return Err(Error::Singular);}
+                            r[0]=r[0].min(slope);
+                            r[1]=r[1].max(slope);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if orientation==0.0 {return Err(Error::ConstraintViolation);}
+    Ok(range)
+}
