@@ -1835,6 +1835,50 @@ impl CurvedTrimDomain for MonotoneTrimRegion {
     }
 }
 
+/// A validated radial or monotone region in a single connected network.
+/// Each variant retains its original topology admission and classification.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MixedTrimRegion {
+    Radial(RadialTrimRegion),
+    Monotone(MonotoneTrimRegion),
+}
+
+impl From<RadialTrimRegion> for MixedTrimRegion {
+    fn from(region: RadialTrimRegion) -> Self {
+        Self::Radial(region)
+    }
+}
+
+impl From<MonotoneTrimRegion> for MixedTrimRegion {
+    fn from(region: MonotoneTrimRegion) -> Self {
+        Self::Monotone(region)
+    }
+}
+
+impl sealed_trim_domain::Sealed for MixedTrimRegion {}
+impl CurvedTrimDomain for MixedTrimRegion {
+    fn bounds(&self) -> [[f64; 2]; 2] {
+        match self {
+            Self::Radial(d) => d.bounds(),
+            Self::Monotone(d) => d.bounds(),
+        }
+    }
+
+    fn classify(&self, p: Uv) -> Result<TrimLocation, Error> {
+        match self {
+            Self::Radial(d) => d.classify(p),
+            Self::Monotone(d) => d.classify(p),
+        }
+    }
+
+    fn arc(&self, loop_index: usize, segment_index: usize) -> Result<&UvCurve, Error> {
+        match self {
+            Self::Radial(d) => d.arc(loop_index, segment_index),
+            Self::Monotone(d) => d.arc(loop_index, segment_index),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct CurvedTrimmedRegion<D: CurvedTrimDomain = RadialTrimRegion> {
     surface: Surface,
