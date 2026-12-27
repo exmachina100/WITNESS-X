@@ -5,6 +5,9 @@ use crate::{cross, norm, Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+mod analytic_edges;
+pub use analytic_edges::{AnalyticCurve, AnalyticSurface, OrientedStepEdge, StepEdge, StepEdgeLoop, StepVertex};
+
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ENTITIES: usize = 100_000;
 const MAX_VALUES: usize = 1_000_000;
@@ -499,6 +502,19 @@ impl StepFile {
     pub fn untranslated_entity_ids(&self) -> Vec<u64> {
         const KNOWN: &[&str] = &[
             "CARTESIAN_POINT",
+            "PLANE",
+            "CYLINDRICAL_SURFACE",
+            "CONICAL_SURFACE",
+            "SPHERICAL_SURFACE",
+            "TOROIDAL_SURFACE",
+            "VECTOR",
+            "LINE",
+            "CIRCLE",
+            "ELLIPSE",
+            "VERTEX_POINT",
+            "EDGE_CURVE",
+            "ORIENTED_EDGE",
+            "EDGE_LOOP",
             "DIRECTION",
             "AXIS2_PLACEMENT_3D",
             "BOUNDED_CURVE",
