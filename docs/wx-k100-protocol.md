@@ -94,3 +94,22 @@ validation. Run cargo run --release --example wx_k100_intersections.
 This is a bounded floating-point simple curve-line intersection fixture,
 not general curve-curve or surface-surface intersection, exact interval
 arithmetic, Boolean topology construction, or competitive ranking.
+
+## INT-002 fixed public matched curve-pair and finite-edge fixture
+
+Both rational graphs use degree 2, unit native domain, X control coordinates
+(0,0.5,1) and weights (1,0.5,1). A has ordinates
+(0.71875,0.4375,0.96875); B has ordinates (0.125+h,0.25+h,0.375+h)
+where h=0.46875+i/1024 for i=0..63. The homogeneous difference reduces to
+the INT-001 analytic root formula. Require two ordered brackets containing
+both analytic roots with width <=1e-10. Separately evaluate the INT-001
+curve against finite segments from (0.0625+i/4096,0.5) to
+(0.375+i/4096,0.5). Require exactly one hit, containing curve parameter
+0.25 and segment parameter (5/26-lo)/(hi-lo), segment width <=1e-8.
+Measure graph pairs and edge pairs separately, each 64 per trial, three
+warmups and ten measured trials. Report median/p95, maximum widths,
+whole-process RSS, hardware and toolchain. No speed credit for failure.
+Run cargo run --release --example wx_k100_curve_pairs.
+This measures matched monotone rational graphs and finite UV line
+segments only; no general curve-curve intersection or Boolean topology
+construction, no certified interval arithmetic, no comparative ranking.
