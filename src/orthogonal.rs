@@ -1011,46 +1011,57 @@ impl OrthogonalSolid {
         for q in rectangles {
             for p in q {
                 for k in 0..3 {
-                    if !p[k].is_finite() { return Err(Error::InvalidInput); }
+                    if !p[k].is_finite() {
+                        return Err(Error::InvalidInput);
+                    }
                     cuts[k].push(if p[k] == 0.0 { 0.0 } else { p[k] });
                 }
             }
         }
         sort_cuts(&mut cuts)?;
         let d = dimensions(&cuts);
-        if d.contains(&0) { return Err(Error::InvalidInput); }
+        if d.contains(&0) {
+            return Err(Error::InvalidInput);
+        }
         let mut tiles = BTreeMap::<[usize; 4], bool>::new();
         for q in rectangles {
             let mut v = [[0_usize; 3]; 4];
             for (i, p) in q.iter().enumerate() {
                 for k in 0..3 {
                     let x = if p[k] == 0.0 { 0.0 } else { p[k] };
-                    v[i][k] = cuts[k].binary_search_by(|a| a.total_cmp(&x))
+                    v[i][k] = cuts[k]
+                        .binary_search_by(|a| a.total_cmp(&x))
                         .map_err(|_| Error::InvalidInput)?;
                 }
             }
             let lo: GridPoint = std::array::from_fn(|k| v.iter().map(|p| p[k]).min().unwrap_or(0));
             let hi: GridPoint = std::array::from_fn(|k| v.iter().map(|p| p[k]).max().unwrap_or(0));
             let fixed: Vec<_> = (0..3).filter(|&k| lo[k] == hi[k]).collect();
-            if fixed.len() != 1 { return Err(Error::InvalidInput); }
+            if fixed.len() != 1 {
+                return Err(Error::InvalidInput);
+            }
             let k = fixed[0];
-            let a = (k+1)%3;
-            let b = (k+2)%3;
+            let a = (k + 1) % 3;
+            let b = (k + 2) % 3;
             let mut corners = BTreeSet::new();
             for i in 0..4 {
                 let p = v[i];
-                if !corners.insert(p) || (0..3).any(|j| p[j] != lo[j] && p[j] != hi[j])
-                    || (0..3).filter(|&j| p[j] != v[(i+1)%4][j]).count()!=1 {
+                if !corners.insert(p)
+                    || (0..3).any(|j| p[j] != lo[j] && p[j] != hi[j])
+                    || (0..3).filter(|&j| p[j] != v[(i + 1) % 4][j]).count() != 1
+                {
                     return Err(Error::InvalidInput);
                 }
             }
-            let ab = |i:usize,j:usize| v[i][j] as i32 - v[0][j] as i32;
-            let sign = ab(1,a)*ab(3,b)-ab(1,b)*ab(3,a);
-            if sign == 0 { return Err(Error::InvalidInput); }
+            let ab = |i: usize, j: usize| v[i][j] as i32 - v[0][j] as i32;
+            let sign = ab(1, a) * ab(3, b) - ab(1, b) * ab(3, a);
+            if sign == 0 {
+                return Err(Error::InvalidInput);
+            }
             let upper = sign > 0;
             for i in lo[a]..hi[a] {
                 for j in lo[b]..hi[b] {
-                    if tiles.insert([k,lo[k],i,j],upper).is_some() {
+                    if tiles.insert([k, lo[k], i, j], upper).is_some() {
                         return Err(Error::ConstraintViolation);
                     }
                 }
@@ -1058,39 +1069,53 @@ impl OrthogonalSolid {
         }
         // Sweep each open YZ cell column. A negative-X face enters
         // material, a positive-X face exits. Check oriented crossings.
-        let mut occupied=vec![false;d.iter().product()];
+        let mut occupied = vec![false; d.iter().product()];
         for z in 0..d[2] {
             for y in 0..d[1] {
-                let mut inside=false;
+                let mut inside = false;
                 for x in 0..=d[0] {
-                    if let Some(&upper)=tiles.get(&[0,x,y,z]) {
-                        if upper != inside { return Err(Error::ConstraintViolation); }
+                    if let Some(&upper) = tiles.get(&[0, x, y, z]) {
+                        if upper != inside {
+                            return Err(Error::ConstraintViolation);
+                        }
                         inside = !inside;
                     }
-                    if x<d[0] {
-                        occupied[index([x,y,z],d)] = inside;
+                    if x < d[0] {
+                        occupied[index([x, y, z], d)] = inside;
                     }
                 }
-                if inside { return Err(Error::ConstraintViolation); }
-            }
-        }
-        if !occupied.iter().any(|&v| v) { return Err(Error::ConstraintViolation); }
-        // Independent complete boundary inventory in all three axes.
-        // Reject internal, missing, reversed and extraneous input tiles.
-        for (i,&active) in occupied.iter().enumerate() {
-            if !active { continue; }
-            let p=point(i,d);
-            for k in 0..3 {
-                for upper in [false,true] {
-                    if neighbor(p,d,k,upper).is_some_and(|q|occupied[index(q,d)]) { continue; }
-                    let key=[k,p[k]+usize::from(upper),p[(k+1)%3],p[(k+2)%3]];
-                    if tiles.remove(&key)!=Some(upper) { return Err(Error::ConstraintViolation); }
+                if inside {
+                    return Err(Error::ConstraintViolation);
                 }
             }
         }
-        if !tiles.is_empty() { return Err(Error::ConstraintViolation); }
+        if !occupied.iter().any(|&v| v) {
+            return Err(Error::ConstraintViolation);
+        }
+        // Independent complete boundary inventory in all three axes.
+        // Reject internal, missing, reversed and extraneous input tiles.
+        for (i, &active) in occupied.iter().enumerate() {
+            if !active {
+                continue;
+            }
+            let p = point(i, d);
+            for k in 0..3 {
+                for upper in [false, true] {
+                    if neighbor(p, d, k, upper).is_some_and(|q| occupied[index(q, d)]) {
+                        continue;
+                    }
+                    let key = [k, p[k] + usize::from(upper), p[(k + 1) % 3], p[(k + 2) % 3]];
+                    if tiles.remove(&key) != Some(upper) {
+                        return Err(Error::ConstraintViolation);
+                    }
+                }
+            }
+        }
+        if !tiles.is_empty() {
+            return Err(Error::ConstraintViolation);
+        }
         // The native builder additionally checks exact edge incidence
         // and cyclic vertex links, including point/edge-only contacts.
-        Self::build(cuts,occupied)
+        Self::build(cuts, occupied)
     }
 }
