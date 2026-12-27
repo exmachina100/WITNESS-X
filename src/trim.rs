@@ -1883,9 +1883,11 @@ pub fn curved_trim_partition(
     let ca = trim_arc(a, seam.a)?;
     let cb = trim_arc(b, seam.b)?;
     let mut out = automatic_arc_breaks(&a.surface, ca, order)?;
-    out.extend(automatic_arc_breaks(&b.surface, cb, order)?.into_iter().map(|t| {
-        if seam.reverse { 1.0 - t } else { t }
-    }));
+    out.extend(
+        automatic_arc_breaks(&b.surface, cb, order)?
+            .into_iter()
+            .map(|t| if seam.reverse { 1.0 - t } else { t }),
+    );
     out.sort_by(f64::total_cmp);
     out.dedup();
     if out.len() > 32 || out.windows(2).any(|w| w[1] - w[0] <= 1e-12) {
@@ -2398,8 +2400,12 @@ pub fn compare_curved_trim_segments_partitioned(
     let result = compare_curved_trim_segments_ordered(a, b, seam, breaks, 3, subdivisions)?;
     Ok(TrimSeamReport {
         max_position_gap_mm: result.max_position_gap_mm,
-        max_normal_angle_deg: result.max_normal_angle_deg.ok_or(NetworkError::Validation)?,
-        max_shape_operator_gap: result.max_shape_operator_gap.ok_or(NetworkError::Validation)?,
+        max_normal_angle_deg: result
+            .max_normal_angle_deg
+            .ok_or(NetworkError::Validation)?,
+        max_shape_operator_gap: result
+            .max_shape_operator_gap
+            .ok_or(NetworkError::Validation)?,
         max_curvature_gradient_gap: result
             .max_curvature_gradient_gap
             .ok_or(NetworkError::Validation)?,
