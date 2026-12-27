@@ -476,6 +476,24 @@ pub struct IsoCurve {
 }
 
 impl IsoCurve {
+    /// Construct a native nonperiodic rational 3D curve with a clamped
+    /// axis and strictly positive weights. Also used by STEP translation.
+    pub fn new(axis: Axis, poles: Vec<Point>, weights: Vec<f64>) -> Result<Self, Error> {
+        if poles.len() != axis.pole_count()
+            || weights.len() != poles.len()
+            || !poles.iter().flatten().all(|x| x.is_finite())
+            || !weights.iter().all(|w| w.is_finite() && *w > 0.0)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let max = weights.iter().copied().fold(0.0_f64, f64::max);
+        let weights: Vec<f64> = weights.into_iter().map(|w| w / max).collect();
+        if weights.iter().any(|w| *w < 1e-12) {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self { axis, poles, weights })
+    }
+
     pub fn axis(&self) -> &Axis {
         &self.axis
     }
