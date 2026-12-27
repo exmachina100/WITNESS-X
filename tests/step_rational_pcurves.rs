@@ -1181,3 +1181,189 @@ fn multi_analytic_evaluation() {
         close(j[3][2], 0.);
     }
 }
+
+
+#[derive(Clone,Copy)]
+struct Sheet{shell:u64,faces:[u64;2],shared:E,vertices:[u64;4],second_support:u64,second_pc:u64}
+fn shell_record(b:&mut B,faces:&[u64],closed:bool)->u64{
+    b.add(format!("{}('',({}))",if closed{"CLOSED_SHELL"}else{"OPEN_SHELL"},faces.iter().map(|i|format!("#{i}")).collect::<Vec<_>>().join(",")))
+}
+fn oriented(b:&mut B,e:E,forward:bool)->u64{
+    b.add(format!("ORIENTED_EDGE('',*,*,#{},.{}.)",e.edge,if forward{"T"}else{"F"}))
+}
+fn face_edges(b:&mut B,edges:&[u64],sid:u64,sense:bool)->u64{
+    let l=b.add(format!("EDGE_LOOP('',({}))",edges.iter().map(|x|format!("#{x}")).collect::<Vec<_>>().join(",")));
+    let bound=b.add(format!("FACE_OUTER_BOUND('',#{l},.T.)"));
+    b.add(format!("ADVANCED_FACE('',(#{bound}),#{sid},.{}.)",if sense{"T"}else{"F"}))
+}
+fn sheet(crease:bool)->(B,Sheet){
+    let mut b=B::new();
+    let c=if crease{2.}else{0.};
+    let points=[[0.,0.,0.],[0.,10.,-c],[10.,0.,c],[10.,10.,4.]];
+    let ids=points.map(|p|b.point(&p));
+    let sid=b.add(format!("B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#{},#{}),(#{},#{})),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)",ids[0],ids[1],ids[2],ids[3]));
+    let a=b.vertex([0.,0.]);let z=b.vertex([1.,1.]);let m=b.vertex([1.,0.]);
+    let d=b.add(format!("VERTEX_POINT('',#{})",ids[1]));
+    let ab=b.edge(&[[0.,0.],[1.,0.]],&[1.,1.],[a,m],false,false);
+    let bc=b.edge(&[[1.,0.],[1.,1.]],&[1.,1.],[m,z],false,false);
+    let shared=b.edge(&DIAG,&[0.5,1.],[a,z],false,false);
+    let back=oriented(&mut b,shared,false);
+    let f1=face_edges(&mut b,&[ab.oriented,bc.oriented,back],7,true);
+    let mut refs=Vec::new();
+    for (p,q,vs) in [([1.,1.],[0.,1.],[z,d]),([0.,1.],[0.,0.],[d,a])]{
+        let e=b.edge(&[p,q],&[1.,1.],vs,false,false);
+        let pt=|uv:Uv|{let mut x=xyz(uv);x[2]+=c*(uv[0]-uv[1]);x};
+        let world=b.spline(&[pt(p).to_vec(),pt(q).to_vec()],&[1.,1.],[-3.,5.]);
+        replace_ref(&mut b,e.wrapper,e.world,world);
+        b.replace_record(e.pc,|s|s.replace(",#7,", &format!(",#{sid},")));
+        refs.push(e.oriented);
+    }
+    let rep=b.add(format!("DEFINITIONAL_REPRESENTATION('',(#{}),#8)",shared.uv));
+    let pc=b.add(format!("PCURVE('',#{sid},#{rep})"));
+    b.replace_record(shared.wrapper,|s|s.replace(&format!("(#{})",shared.pc),&format!("(#{},#{pc})",shared.pc)));
+    let f2=face_edges(&mut b,&[shared.oriented,refs[0],refs[1]],sid,true);
+    let sh=shell_record(&mut b,&[f1,f2],false);
+    (b,Sheet{shell:sh,faces:[f1,f2],shared,vertices:[a,m,z,d],second_support:sid,second_pc:pc})
+}
+fn box_shell()->(StepFile,u64){
+    use witness_x::orthogonal::{Box3,OrthogonalSolid};
+    let s=OrthogonalSolid::from_boxes(&[Box3::new([0.;3],[2.,3.,4.]).unwrap()]).unwrap();
+    let d=StepFile::parse(&witness_x::step::export_box(&s).unwrap()).unwrap();
+    let id=d.shell_ids()[0];(d,id)
+}
+fn annulus()->(B,u64){
+    let(mut b,id)=face(true);let sh=shell_record(&mut b,&[id],false);(b,sh)
+}
+fn closed_duplicate()->(B,u64){
+    // Deliberately coincident opposite faces: combinatorial closure
+    // only, not a geometric solid. Explicitly verify solid rejection.
+    let(mut b,id)=face(false);
+    let a=b.data.find("=ADVANCED_FACE(").unwrap();
+    let bound=b.data[a..].split("('',(#").nth(1).unwrap().split(')').next().unwrap().parse::<u64>().unwrap();
+    let needle=format!("#{bound}=");
+    let st=b.data.find(&needle).unwrap();
+    let loop_id=b.data[st..].split("'',#").nth(1).unwrap().split(',').next().unwrap().parse::<u64>().unwrap();
+    let ob=b.add(format!("FACE_OUTER_BOUND('',#{loop_id},.F.)"));
+    let opposite=b.face(&[ob],false);
+    let sh=shell_record(&mut b,&[id,opposite],true);(b,sh)
+}
+
+#[test]
+fn shell_mixed_identity(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.id(),s.shell);assert!(!sh.is_closed());}
+
+#[test]
+fn shell_original_face_ids(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.faces().iter().map(|f|f.id()).collect::<Vec<_>>(),s.faces);}
+
+#[test]
+fn shell_original_supports(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.faces()[0].surface_id(),7);assert_eq!(sh.faces()[1].surface_id(),s.second_support);}
+
+#[test]
+fn shell_nurbs_face_variant(){let(b,s)=sheet(false);assert!(matches!(b.done().topological_shell(s.shell).unwrap().faces()[0],witness_x::step::StepShellFace::Nurbs(_)));}
+
+#[test]
+fn shell_planar_variant(){let(d,id)=box_shell();assert!(matches!(d.topological_shell(id).unwrap().faces()[0],witness_x::step::StepShellFace::Planar(_)));}
+
+#[test]
+fn shell_edge_identity(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.edge(s.shared.edge).unwrap().uses().len(),2);}
+
+#[test]
+fn shell_bound_identity(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();let e=sh.edge(s.shared.edge).unwrap();for u in e.uses(){assert!(sh.face(u.face_id()).unwrap().bound_ids().contains(&u.bound_id()));}}
+
+#[test]
+fn shell_vertex_inventory(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.vertices().len(),4);for id in s.vertices{assert!(sh.vertex(id).is_some());}}
+
+#[test]
+fn shell_unique_edge_count(){let(b,s)=sheet(false);assert_eq!(b.done().topological_shell(s.shell).unwrap().edges().len(),5);}
+
+#[test]
+fn shell_opposite_traversal(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();let u=sh.edge(s.shared.edge).unwrap().uses();assert_eq!(u[0].vertices(),[u[1].vertices()[1],u[1].vertices()[0]]);}
+
+#[test]
+fn shell_reject_duplicate_face(){let(mut b,s)=sheet(false);b.replace_record(s.shell,|_|format!("#{}=OPEN_SHELL('',(#{},#{}));",s.shell,s.faces[0],s.faces[0]));assert!(b.done().topological_shell(s.shell).is_err());}
+
+#[test]
+fn shell_reject_third_edge_use(){let(mut b,s)=sheet(false);let a=b.vertex([0.25,0.75]);let x=b.edge(&[[1.,1.],[0.25,0.75]],&[1.,1.],[s.vertices[2],a],false,false);let y=b.edge(&[[0.25,0.75],[0.,0.]],&[1.,1.],[a,s.vertices[0]],false,false);let f=face_edges(&mut b,&[s.shared.oriented,x.oriented,y.oriented],7,true);assert!(b.done().nurbs_face(f).is_ok());let id=shell_record(&mut b,&[s.faces[0],s.faces[1],f],false);assert!(b.done().topological_shell(id).is_err());}
+
+#[test]
+fn shell_reject_disconnected_faces(){let(mut b,s)=sheet(false);let l=b.bound(&HOLE,false,true,false);let f=b.face(&[l],true);let id=shell_record(&mut b,&[s.faces[0],f],false);assert!(b.done().topological_shell(id).is_err());}
+
+#[test]
+fn shell_open_vertex_links(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.vertex_faces(s.vertices[0]).unwrap().len(),2);assert_eq!(sh.vertex_faces(s.vertices[1]).unwrap().len(),1);}
+
+#[test]
+fn shell_closed_vertex_links(){let(d,id)=box_shell();let sh=d.topological_shell(id).unwrap();for v in sh.vertices(){assert_eq!(sh.vertex_faces(v.id()).unwrap().len(),3);}}
+
+#[test]
+fn shell_missing_vertex_lookup(){let(b,s)=sheet(false);assert!(b.done().topological_shell(s.shell).unwrap().vertex_faces(999999).is_none());}
+
+#[test]
+fn shell_free_boundary_count(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.boundary_cycles().len(),1);assert_eq!(sh.boundary_cycles()[0].len(),4);}
+
+#[test]
+fn shell_free_boundary_edges(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.edges().iter().filter(|e|e.uses().len()==1).count(),4);assert!(!sh.boundary_cycles()[0].contains(&s.shared.edge));}
+
+#[test]
+fn shell_boundary_order(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();let l=&sh.boundary_cycles()[0];for i in 0..l.len(){let a=sh.edge(l[i]).unwrap().uses()[0].vertices();let z=sh.edge(l[(i+1)%l.len()]).unwrap().uses()[0].vertices();assert_eq!(a[1],z[0]);}assert_eq!(l[0],*l.iter().min().unwrap());}
+
+#[test]
+fn shell_disk_euler(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.euler_characteristic(),1);assert_eq!(sh.genus(),0);}
+
+#[test]
+fn shell_annulus_euler(){let(b,id)=annulus();let sh=b.done().topological_shell(id).unwrap();assert_eq!(sh.euler_characteristic(),0);assert_eq!(sh.genus(),0);assert_eq!(sh.boundary_cycles().len(),2);}
+
+#[test]
+fn shell_closed_euler(){let(d,id)=box_shell();let sh=d.topological_shell(id).unwrap();assert_eq!(sh.euler_characteristic(),2);assert_eq!(sh.genus(),0);assert!(sh.boundary_cycles().is_empty());}
+
+#[test]
+fn shell_reject_closed_with_boundary(){let(mut b,s)=sheet(false);b.replace_record(s.shell,|v|v.replace("OPEN_SHELL","CLOSED_SHELL"));assert!(b.done().topological_shell(s.shell).is_err());}
+
+#[test]
+fn shell_reject_coincident_distinct_vertices(){let(mut b,s)=sheet(false);let p=b.point(&[0.,0.,0.]);b.replace_record(s.vertices[3],|_|format!("#{}=VERTEX_POINT('',#{p});",s.vertices[3]));assert!(b.done().topological_shell(s.shell).is_err());}
+
+#[test]
+fn shell_shared_edge_query(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert!(sh.edge(999999).is_none());assert!(sh.face(999999).is_none());}
+
+#[test]
+fn shell_shared_lift_positions(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();let r=sh.seam_report(s.shared.edge,0.5,0).unwrap();close(r.jet_gaps()[0],0.);}
+
+#[test]
+fn shell_shared_jet_order(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();let r=sh.seam_report(s.shared.edge,0.25,3).unwrap();for &g in r.jet_gaps(){close(g,0.);}}
+
+#[test]
+fn shell_shared_normal_angle(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();close(sh.seam_report(s.shared.edge,0.5,1).unwrap().normal_angle_degrees(),0.);}
+
+#[test]
+fn shell_crease_preservation(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();let r=sh.seam_report(s.shared.edge,0.5,1).unwrap();assert!(r.normal_angle_degrees()>5.);assert!(r.normal_angle_degrees()<30.);}
+
+#[test]
+fn shell_bound_sum(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();let r=sh.edge(s.shared.edge).unwrap();assert!(r.position_bound_mm().unwrap()<=2e-8);}
+
+#[test]
+fn shell_bad_fraction(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert!(sh.seam_report(s.shared.edge,f64::NAN,1).is_err());assert!(sh.seam_report(s.shared.edge,-0.1,1).is_err());}
+
+#[test]
+fn shell_bad_order(){let(b,s)=sheet(false);assert!(b.done().topological_shell(s.shell).unwrap().seam_report(s.shared.edge,0.5,4).is_err());}
+
+#[test]
+fn shell_distinct_pcurve_rejection(){let(mut b,s)=sheet(true);b.replace_record(s.second_pc,|v|v.replace(&format!("#{}",s.second_support),"#7"));assert!(b.done().topological_shell(s.shell).is_err());}
+
+#[test]
+fn shell_reversed_use_derivatives(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();let j=sh.seam_report(s.shared.edge,0.5,3).unwrap();close(j.jet_gaps()[1],0.);close(j.jet_gaps()[3],0.);}
+
+#[test]
+fn shell_open_boundary_report_rejected(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert!(sh.seam_report(sh.boundary_cycles()[0][0],0.5,1).is_err());}
+
+#[test]
+fn shell_annulus_cycle_sizes(){let(b,id)=annulus();let sh=b.done().topological_shell(id).unwrap();assert_eq!(sh.boundary_cycles().iter().map(Vec::len).collect::<Vec<_>>(),vec![4,4]);}
+
+#[test]
+fn shell_closed_nurbs_topology_only(){let(b,id)=closed_duplicate();let sh=b.done().topological_shell(id).unwrap();assert!(sh.is_closed());assert_eq!(sh.euler_characteristic(),2);assert_eq!(sh.faces().len(),2);assert!(!sh.enclosure_verified());}
+
+#[test]
+fn shell_no_solid_inference(){let(mut b,id)=closed_duplicate();let solid=b.add(format!("MANIFOLD_SOLID_BREP('',#{id})"));let d=b.done();assert!(d.topological_shell(id).is_ok());assert!(d.solid(solid).is_err());}
+
+#[test]
+fn shell_deterministic_inventory(){let(b,s)=sheet(false);assert_eq!(b.done().topological_shell(s.shell).unwrap(),b.done().topological_shell(s.shell).unwrap());}
+
+#[test]
+fn shell_analytic_seam_sweep(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();for i in 0..=32{let t=i as f64/32.;let r=sh.seam_report(s.shared.edge,t,3).unwrap();for &gap in r.jet_gaps(){close(gap,0.);}let u=2.*t/(1.+t);let n=[-4.*u,-4.*u,10.];let z=[-4.*u-2.,-4.*u+2.,10.];let d=(n[0]*z[0]+n[1]*z[1]+n[2]*z[2])/(n[0].hypot(n[1]).hypot(n[2])*z[0].hypot(z[1]).hypot(z[2]));close(r.normal_angle_degrees(),d.clamp(-1.,1.).acos().to_degrees());}}}
