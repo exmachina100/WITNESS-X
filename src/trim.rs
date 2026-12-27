@@ -1395,14 +1395,17 @@ pub struct MonotoneTrimLoop {
 
 fn adjacent_hulls_separate(a: &UvCurve, b: &UvCurve, bounds: [[f64; 2]; 2]) -> bool {
     let end = a.poles[a.poles.len() - 1];
-    let relative = |p: Uv| {
-        std::array::from_fn(|k| (p[k] - end[k]) / (bounds[k][1] - bounds[k][0]))
-    };
+    let relative = |p: Uv| std::array::from_fn(|k| (p[k] - end[k]) / (bounds[k][1] - bounds[k][0]));
     let left: Vec<_> = a.poles[..a.poles.len() - 1]
-        .iter().copied().map(relative).collect();
+        .iter()
+        .copied()
+        .map(relative)
+        .collect();
     let right: Vec<_> = b.poles[1..].iter().copied().map(relative).collect();
     let Some(&x) = left.last() else { return false };
-    let Some(&y) = right.first() else { return false };
+    let Some(&y) = right.first() else {
+        return false;
+    };
     if length(x) <= EPS || length(y) <= EPS {
         return false;
     }
@@ -1413,21 +1416,25 @@ fn adjacent_hulls_separate(a: &UvCurve, b: &UvCurve, bounds: [[f64; 2]; 2]) -> b
     let axis = axis.map(|v| v / length(axis));
     [axis, [1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]]
         .into_iter()
-        .any(|n| left.iter().all(|&v| dot(n, v) > EPS)
-            && right.iter().all(|&v| dot(n, v) < -EPS))
+        .any(|n| left.iter().all(|&v| dot(n, v) > EPS) && right.iter().all(|&v| dot(n, v) < -EPS))
 }
 
 impl MonotoneTrimLoop {
     pub fn new(bounds: [[f64; 2]; 2], curves: Vec<UvCurve>) -> Result<Self, Error> {
-        if !(3..=64).contains(&curves.len()) || !bounds.iter().all(|b| {
-            b.iter().all(|x| x.is_finite()) && (b[1] - b[0]).is_finite() && b[1] > b[0]
-        }) {
+        if !(3..=64).contains(&curves.len())
+            || !bounds.iter().all(|b| {
+                b.iter().all(|x| x.is_finite()) && (b[1] - b[0]).is_finite() && b[1] > b[0]
+            })
+        {
             return Err(Error::InvalidInput);
         }
         for (i, arc) in curves.iter().enumerate() {
             if arc.poles.len() != arc.axis.degree() + 1
                 || arc.poles.last() != curves[(i + 1) % curves.len()].poles.first()
-                || !arc.poles.iter().all(|p| p.iter().zip(bounds).all(|(&x,b)| x >= b[0] && x <= b[1]))
+                || !arc
+                    .poles
+                    .iter()
+                    .all(|p| p.iter().zip(bounds).all(|(&x, b)| x >= b[0] && x <= b[1]))
             {
                 return Err(Error::InvalidInput);
             }
@@ -1436,7 +1443,8 @@ impl MonotoneTrimLoop {
             let k = usize::from(first[1] != last[1]);
             let monotone = arc.poles.windows(2).all(|w| w[0][k] <= w[1][k])
                 || arc.poles.windows(2).all(|w| w[0][k] >= w[1][k]);
-            if !monotone || (first[k] - last[k]).abs() / (bounds[k][1] - bounds[k][0]) <= EPS
+            if !monotone
+                || (first[k] - last[k]).abs() / (bounds[k][1] - bounds[k][0]) <= EPS
                 || (k == 0 && arc.poles.iter().any(|p| p[1] != first[1]))
             {
                 return Err(Error::InvalidInput);
@@ -1471,18 +1479,23 @@ impl MonotoneTrimLoop {
         if !p.iter().all(|x| x.is_finite()) {
             return Err(Error::InvalidInput);
         }
-        if p.iter().zip(self.bounds).any(|(&x,b)| x < b[0] || x > b[1]) {
+        if p.iter()
+            .zip(self.bounds)
+            .any(|(&x, b)| x < b[0] || x > b[1])
+        {
             return Ok(TrimLocation::Outside);
         }
         let normalize = |q: Uv| -> Uv {
-            std::array::from_fn(|k| (q[k] - self.bounds[k][0]) / (self.bounds[k][1] - self.bounds[k][0]))
+            std::array::from_fn(|k| {
+                (q[k] - self.bounds[k][0]) / (self.bounds[k][1] - self.bounds[k][0])
+            })
         };
         let p = normalize(p);
         let mut inside = false;
         for arc in &self.curves {
             let a = normalize(arc.poles[0]);
             let b = normalize(arc.poles[arc.poles.len() - 1]);
-            if length(sub(a,p)) <= EPS || length(sub(b,p)) <= EPS {
+            if length(sub(a, p)) <= EPS || length(sub(b, p)) <= EPS {
                 return Ok(TrimLocation::Boundary);
             }
             if a[1] == b[1] {
@@ -1516,7 +1529,11 @@ impl MonotoneTrimLoop {
                 inside = !inside;
             }
         }
-        Ok(if inside { TrimLocation::Inside } else { TrimLocation::Outside })
+        Ok(if inside {
+            TrimLocation::Inside
+        } else {
+            TrimLocation::Outside
+        })
     }
 }
 
@@ -1616,9 +1633,16 @@ impl MonotoneTrimmedSurface {
         let domain = if loop_index == 0 {
             &self.domain.outer
         } else {
-            self.domain.holes.get(loop_index - 1).ok_or(Error::InvalidInput)?
+            self.domain
+                .holes
+                .get(loop_index - 1)
+                .ok_or(Error::InvalidInput)?
         };
-        domain.curves.get(arc).ok_or(Error::InvalidInput)?.lifted_jet(&self.surface, t)
+        domain
+            .curves
+            .get(arc)
+            .ok_or(Error::InvalidInput)?
+            .lifted_jet(&self.surface, t)
     }
 }
 
