@@ -202,3 +202,20 @@ Run cargo run --release --example wx_k100_orthogonal_boolean.
 Exact-coordinate orthogonal regularized cells, not arbitrary curved
 B-rep operations or interval-certified measure arithmetic. No speed
 credit for invalid geometry. Competitor comparison untested.
+
+## TOP-003 fixed native solid topology and exchange fixture
+
+Translate a 3 mm cube by (4i,0,0), i=0..63, and subtract the concentric
+1 mm cube. Compact redundant cuts, extract indexed boundary topology,
+validate two genus-zero shells with signed volumes -1 and 27 mm^3,
+volume 26 mm^3, area 60 mm^2, centroid (4i+1.5,1.5,1.5) mm, and occupied
+bounds. Encode the exact native WXOS v1 cell representation and decode;
+require identical solid, encoded bytes and topology. Also union a
+contained [0.5,2.5]^3 cube with the outer cube and require exact equality
+after compaction. All 64 fixtures per trial must pass; ten measured
+trials after three warmups. Measure full construction, compaction,
+topology, centroid, exchange and independent checks, not isolated
+encoding throughput. Report median/p95, total exchange bytes, peak RSS
+and hardware/toolchain. Run cargo run --release --example
+wx_k100_solid_topology. WXOS is a bounded native research format,
+not STEP. No competitor results.
