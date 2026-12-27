@@ -1791,7 +1791,9 @@ mod sealed_trim_domain {
 }
 
 /// Immutable admitted rational trim topology used by connected editing.
-pub trait CurvedTrimDomain: sealed_trim_domain::Sealed + Clone + std::fmt::Debug + PartialEq {
+pub trait CurvedTrimDomain:
+    sealed_trim_domain::Sealed + Clone + std::fmt::Debug + PartialEq
+{
     fn bounds(&self) -> [[f64; 2]; 2];
     fn classify(&self, p: [f64; 2]) -> Result<TrimLocation, Error>;
     fn arc(&self, loop_index: usize, segment_index: usize) -> Result<&UvCurve, Error>;
@@ -1859,7 +1861,9 @@ impl<D: CurvedTrimDomain> CurvedTrimmedRegion<D> {
         self.surface.jet(u, v)
     }
     pub fn boundary_jet(&self, loop_index: usize, arc: usize, t: f64) -> Result<[Point; 4], Error> {
-        self.domain.arc(loop_index, arc)?.lifted_jet(&self.surface, t)
+        self.domain
+            .arc(loop_index, arc)?
+            .lifted_jet(&self.surface, t)
     }
 }
 
@@ -1885,8 +1889,13 @@ pub struct CurvedTrimCandidate<D: CurvedTrimDomain = RadialTrimRegion> {
     pub rank: usize,
 }
 
-fn trim_arc<D: CurvedTrimDomain>(face: &CurvedTrimmedRegion<D>, index: TrimSegment) -> Result<&UvCurve, NetworkError> {
-    face.domain.arc(index.loop_index, index.segment_index).map_err(NetworkError::Geometry)
+fn trim_arc<D: CurvedTrimDomain>(
+    face: &CurvedTrimmedRegion<D>,
+    index: TrimSegment,
+) -> Result<&UvCurve, NetworkError> {
+    face.domain
+        .arc(index.loop_index, index.segment_index)
+        .map_err(NetworkError::Geometry)
 }
 
 fn arc_uv(curve: &UvCurve, t: f64) -> Result<Uv, NetworkError> {
