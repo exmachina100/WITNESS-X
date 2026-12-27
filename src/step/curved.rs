@@ -20,31 +20,68 @@ fn bezier_arc(c: &UvCurve) -> bool {
     (1..=3).contains(&n) && c.poles().len() == n + 1
 }
 
-/// Compose the original rational bilinear surface with a rational UV
-/// Bézier arc in homogeneous Bernstein coefficients. Positive weights
-/// allow a global coefficient-based world-space discrepancy bound.
-pub(super) fn check_bilinear(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
+// Multiply two Bernstein polynomials, without changing basis or
+// sampling. All degrees are bounded by the caller to at most twelve.
+fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let m = a.len() - 1;
+    let n = b.len() - 1;
+    let mut out = vec![0.0; m + n + 1];
+    for (i, &x) in a.iter().enumerate() {
+        for (j, &y) in b.iter().enumerate() {
+            out[i + j] += x * y * choose(m, i) * choose(n, j) / choose(m + n, i + j);
+        }
+    }
+    out
+}
+
+// The degree-p tensor basis evaluated in homogeneous rational UV
+// coordinates: binomial(p,i) U^i (W-U)^(p-i), and likewise for V.
+fn homogeneous_basis(low: &[f64], high: &[f64], degree: usize) -> Vec<Vec<f64>> {
+    (0..=degree)
+        .map(|i| {
+            let mut poly = vec![choose(degree, i)];
+            for _ in 0..i {
+                poly = product(&poly, high);
+            }
+            for _ in i..degree {
+                poly = product(&poly, low);
+            }
+            poly
+        })
+        .collect()
+}
+
+/// Compose a single-span rational tensor surface with a rational UV
+/// Bézier arc. A bounded homogeneous coefficient comparison establishes
+/// a pointwise world-space discrepancy bound; no samples or refitting.
+pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
     let (u, v) = s.axes();
     let pc = p.curve();
     let n = pc.axis().degree();
+    let (du, dv) = (u.degree(), v.degree());
     let unsupported = StepError::UnsupportedEntity(p.curve_id());
-    if u.degree() != 1
-        || v.degree() != 1
-        || u.pole_count() != 2
-        || v.pole_count() != 2
+    if !(1..=3).contains(&du)
+        || !(1..=3).contains(&dv)
+        || u.pole_count() != du + 1
+        || v.pole_count() != dv + 1
         || !bezier_arc(pc)
     {
         return Err(unsupported);
     }
-    let count = 2 * n + 1;
-    if c.axis().degree() != 2 * n
-        || c.axis().pole_count() != count
+    let degree = (du + dv) * n;
+    if degree > 12
+        || c.axis().degree() != degree
+        || c.axis().pole_count() != degree + 1
         || c.axis().domain() != pc.axis().domain()
     {
         return Err(unsupported);
     }
+    let count = degree + 1;
     let domains = [u.domain(), v.domain()];
-    let mut uv = Vec::new();
+    let mut u_low = Vec::new();
+    let mut u_high = Vec::new();
+    let mut v_low = Vec::new();
+    let mut v_high = Vec::new();
     for (&point, &w) in pc.poles().iter().zip(pc.weights()) {
         if !point
             .iter()
@@ -55,9 +92,13 @@ pub(super) fn check_bilinear(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> 
         }
         let q: [f64; 2] =
             std::array::from_fn(|i| (point[i] - domains[i][0]) / (domains[i][1] - domains[i][0]));
-        // Two nonnegative homogeneous Bernstein coordinate pairs.
-        uv.push(([w * (1.0 - q[0]), w * q[0]], [w * (1.0 - q[1]), w * q[1]]));
+        u_low.push(w * (1.0 - q[0]));
+        u_high.push(w * q[0]);
+        v_low.push(w * (1.0 - q[1]));
+        v_high.push(w * q[1]);
     }
+    let ub = homogeneous_basis(&u_low, &u_high, du);
+    let vb = homogeneous_basis(&v_low, &v_high, dv);
     let poles = s.poles();
     let world = &c.surface.poles()[..count];
     if poles
@@ -69,28 +110,33 @@ pub(super) fn check_bilinear(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> 
         return Err(StepError::Limit);
     }
     let origin = poles[0];
+    let mut numerators = vec![[0.0; 3]; count];
+    let mut denominators = vec![0.0; count];
+    for (j, v_poly) in vb.iter().enumerate() {
+        for (i, u_poly) in ub.iter().enumerate() {
+            let index = j * (du + 1) + i;
+            let pole = poles[index];
+            let weight = s.weights()[index];
+            let basis = product(u_poly, v_poly);
+            for (k, b) in basis.into_iter().enumerate() {
+                let f = b * weight;
+                denominators[k] += f;
+                for (l, sum) in numerators[k].iter_mut().enumerate() {
+                    *sum += f * (pole[l] - origin[l]);
+                }
+            }
+        }
+    }
     let mut pole_gap = 0.0_f64;
     let mut radius = 0.0_f64;
     let mut min_ratio = f64::INFINITY;
     let mut max_ratio = 0.0_f64;
     for (k, (&actual, &actual_weight)) in world.iter().zip(c.surface.weights()).enumerate() {
-        let mut numerator = [0.0; 3];
-        let mut denominator = 0.0;
-        for i in k.saturating_sub(n)..=k.min(n) {
-            let j = k - i;
-            let factor = choose(n, i) * choose(n, j) / choose(2 * n, k);
-            for (index, (&pole, &w)) in poles.iter().zip(s.weights()).enumerate() {
-                let f = factor * uv[i].0[index % 2] * uv[j].1[index / 2] * w;
-                denominator += f;
-                for (l, sum) in numerator.iter_mut().enumerate() {
-                    *sum += f * (pole[l] - origin[l]);
-                }
-            }
-        }
+        let denominator = denominators[k];
         if !denominator.is_finite() || denominator <= 0.0 {
             return Err(StepError::Malformed);
         }
-        let expected = numerator.map(|x| x / denominator);
+        let expected = numerators[k].map(|x| x / denominator);
         let actual: Point = std::array::from_fn(|i| actual[i] - origin[i]);
         let gap = (actual[0] - expected[0])
             .hypot(actual[1] - expected[1])
@@ -105,9 +151,8 @@ pub(super) fn check_bilinear(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> 
         min_ratio = min_ratio.min(ratio);
         max_ratio = max_ratio.max(ratio);
     }
-    // Reweighting a positive rational Bernstein convex combination changes
-    // its normalized coefficients by at most (max/min - 1) in L1.
-    // Apply this to the local-origin control hull; global weight scale cancels.
+    // A positive rational Bernstein reweighting changes normalized
+    // coefficients by at most (max/min - 1) in L1. Global scale cancels.
     let bound = pole_gap + radius * ((max_ratio - min_ratio) / min_ratio);
     if !bound.is_finite() || bound > MATCH_MM {
         return Err(StepError::Malformed);
