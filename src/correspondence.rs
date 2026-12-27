@@ -499,7 +499,7 @@ impl<'a> GraphIntersection<'a> {
             let curve=compose(&native_map,&path,order)?;
             let uv=curve.map(|row|[row[0][0],row[0][1]]);
             let mut map=[[[0.0;2];4];4];
-            for (i,p) in uv.iter().enumerate().take(order+1) {map[i][0]=*p;}
+            for (i,p) in uv.iter().enumerate().take(order+1) {map[i][0] = *p;}
             let original=g.surface.jet_ordered(uv[0][0],uv[0][1],order)?;
             let xyz=compose(&original,&map,order)?.map(|r|r[0]);
             let independent=compose(&w.xyz,&path,order)?.map(|r|r[0]);
