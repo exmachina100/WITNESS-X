@@ -325,7 +325,11 @@ impl Surface {
         }
         let n = normal.map(|x| x / norm);
         let signed = |p: Point| -> f64 {
-            p.iter().zip(origin).zip(n).map(|((&x, o), d)| (x - o) * d).sum()
+            p.iter()
+                .zip(origin)
+                .zip(n)
+                .map(|((&x, o), d)| (x - o) * d)
+                .sum()
         };
         let along = |s: &Surface| match varying {
             Direction::U => s.axes().0.clone(),
@@ -342,15 +346,25 @@ impl Surface {
         };
         let basis = fixed_axis.basis_jet(fixed)?;
         let [start, end] = axis.domain();
-        let mut interior: Vec<_> = axis.knots().iter().copied()
-            .filter(|&x| x > start && x < end).collect();
+        let mut interior: Vec<_> = axis
+            .knots()
+            .iter()
+            .copied()
+            .filter(|&x| x > start && x < end)
+            .collect();
         interior.dedup();
         if interior.len() > 32 {
             return Err(Error::InvalidInput);
         }
         let mut refined = self.clone();
         for knot in interior {
-            while along(&refined).knots().iter().filter(|&&x| x == knot).count() < degree {
+            while along(&refined)
+                .knots()
+                .iter()
+                .filter(|&&x| x == knot)
+                .count()
+                < degree
+            {
                 refined = insert_knot(&refined, varying, knot)?;
             }
         }
@@ -384,21 +398,33 @@ impl Surface {
                 continue;
             }
             let range = span - degree..=span;
-            let cell_axis = Axis::new(degree, vec![lo; degree + 1].into_iter()
-                .chain(vec![hi; degree + 1]).collect())?;
-            let curve = UvCurve::new(cell_axis, poles[range.clone()].to_vec(), weights[range].to_vec())?;
-            for [a,b] in curve.isolate_bezier_line_crossings([0.0,0.0],[1.0,0.0])? {
-                let native = [lo + (hi-lo)*a,lo+(hi-lo)*b];
-                let value = |t| -> Result<f64,Error> {
+            let cell_axis = Axis::new(
+                degree,
+                vec![lo; degree + 1]
+                    .into_iter()
+                    .chain(vec![hi; degree + 1])
+                    .collect(),
+            )?;
+            let curve = UvCurve::new(
+                cell_axis,
+                poles[range.clone()].to_vec(),
+                weights[range].to_vec(),
+            )?;
+            for [a, b] in curve.isolate_bezier_line_crossings([0.0, 0.0], [1.0, 0.0])? {
+                let native = [lo + (hi - lo) * a, lo + (hi - lo) * b];
+                let value = |t| -> Result<f64, Error> {
                     let p = match varying {
-                        Direction::U => self.jet(t,fixed)?[0][0],
-                        Direction::V => self.jet(fixed,t)?[0][0],
+                        Direction::U => self.jet(t, fixed)?[0][0],
+                        Direction::V => self.jet(fixed, t)?[0][0],
                     };
                     Ok(signed(p))
                 };
                 let x = value(native[0])?;
                 let y = value(native[1])?;
-                if !x.is_finite() || !y.is_finite() || x == 0.0 || y == 0.0
+                if !x.is_finite()
+                    || !y.is_finite()
+                    || x == 0.0
+                    || y == 0.0
                     || x.is_sign_positive() == y.is_sign_positive()
                 {
                     return Err(Error::ConstraintViolation);
