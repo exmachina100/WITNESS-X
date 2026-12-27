@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 mod analytic_edges;
 pub use analytic_edges::{
     AnalyticCurve, AnalyticSurface, OrientedStepEdge, StepEdge, StepEdgeLoop, StepVertex,
+    export_box, PlanarStepEdge, PlanarStepFace, PlanarStepShell,
 };
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -517,6 +518,15 @@ impl StepFile {
             "EDGE_CURVE",
             "ORIENTED_EDGE",
             "EDGE_LOOP",
+            "PCURVE",
+            "SURFACE_CURVE",
+            "DEFINITIONAL_REPRESENTATION",
+            "FACE_BOUND",
+            "FACE_OUTER_BOUND",
+            "ADVANCED_FACE",
+            "OPEN_SHELL",
+            "CLOSED_SHELL",
+            "MANIFOLD_SOLID_BREP",
             "DIRECTION",
             "AXIS2_PLACEMENT_3D",
             "BOUNDED_CURVE",
