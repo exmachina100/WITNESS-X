@@ -594,7 +594,7 @@ impl UvCurve {
     }
 }
 
-fn lift_jet(surface: &Surface, uv: &[Uv; 4]) -> Result<[Point; 4], Error> {
+pub(crate) fn lift_jet(surface: &Surface, uv: &[Uv; 4]) -> Result<[Point; 4], Error> {
     let j = surface.jet(uv[0][0], uv[0][1])?;
     let [a, b] = uv[1];
     let [c, d] = uv[2];
