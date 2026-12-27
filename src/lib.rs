@@ -11,6 +11,7 @@ pub mod network;
 pub mod nurbs;
 pub mod optimize;
 pub mod refine;
+pub mod section;
 pub mod spline_network;
 pub mod trim;
 
