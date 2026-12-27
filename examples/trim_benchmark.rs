@@ -62,6 +62,11 @@ fn report(name: &str, times: &mut [Duration]) {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--guarded-graph") {
+        println!("fixture=WX-K100-PERF-001 projected_normal_guard=true");
+        graph_benchmark(true);
+        return;
+    }
     const WARMUP: usize = 3;
     const SAMPLES: usize = 20;
     let start = Instant::now();
@@ -125,12 +130,12 @@ fn main() {
     report("commit", &mut commit);
     report("undo", &mut undo);
     println!("max_gap_mm={max_gap:.12e} max_edit_mm={max_edit:.12e}");
-    graph_benchmark();
+    graph_benchmark(false);
 }
 
 // A larger connected 5 x 4 automotive-scale patch graph. The same
 // analytical plane is represented on separate bicubic supports.
-fn graph_benchmark() {
+fn graph_benchmark(guarded: bool) {
     use witness_x::network::{Edge, EdgeRef, Seam};
     use witness_x::spline_network::{SplineDocument, SplineNetwork};
     const NX: usize = 5;
@@ -188,6 +193,13 @@ fn graph_benchmark() {
     }
     let start = Instant::now();
     let network = SplineNetwork::new_sparse(surfaces.clone(), seams.clone()).unwrap();
+    let network = if guarded {
+        network
+            .with_projected_normals(vec![[0.0, 0.0, 1.0]; surfaces.len()])
+            .unwrap()
+    } else {
+        network
+    };
     println!(
         "graph_setup_ms={:.4}",
         start.elapsed().as_secs_f64() * 1000.0
