@@ -491,7 +491,11 @@ impl IsoCurve {
         if weights.iter().any(|w| *w < 1e-12) {
             return Err(Error::InvalidInput);
         }
-        Ok(Self { axis, poles, weights })
+        Ok(Self {
+            axis,
+            poles,
+            weights,
+        })
     }
 
     pub fn axis(&self) -> &Axis {
