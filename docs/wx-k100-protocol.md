@@ -441,3 +441,28 @@ world spline degree <=12, exact knot roundtrip and representable
 monotone crossing splits. No approximate snapping or general
 interval certificate; original native one-sided derivative convention.
 No curved shell/solid or external CAD/competitor claim.
+
+## EXCHANGE-007 mixed planar/NURBS STEP shell and seam diagnostics
+Use the fixed synthetic fixture tests/fixtures/mixed_shell.stp, with
+two nonplanar graph faces S1=(10u,10v,4uv), S2=(10u,10v,4uv+2(u-v))
+and one adjoining planar face z=0. The shared diagonal rational curve
+u=v=2t/(1+t) is represented independently in 3D and on both supports.
+The second shared edge is straight from (0,0,0) to (10,0,0) and has
+both planar 2D LINE and NURBS UV spline pcurves. Require 3 faces,
+8 unique edges, 6 vertices, one directed six-edge boundary cycle,
+Euler characteristic 1 and genus 0; enclosure explicitly unverified.
+For each of two shared edges, evaluate 33 normalized fractions including
+endpoints, compare independent original-support jets through order 3,
+and compare normal angle to analytic references: atan(0.4t) on the
+straight seam, angle between (-4r,-4r,10) and (-4r-2,-4r+2,10) on
+the rational diagonal, r=2t/(1+t). Require summed positional bounds,
+sampled position and jet residuals <=2e-8 in respective units, with
+individual edge admission unchanged at <=1e-8 mm. Normal angle error
+<=1e-8 degrees. Sharp creases are intentionally permitted; no claim of
+global G1/G2/G3 continuity or derivative certification.
+16 parses/admissions, 48 faces, 32 shared edges, 1056 seam reports per
+trial; 3 warmups/10 measured trials. Record maximum bounds, gaps,
+normal-angle error, median/p95, peak RSS, hardware/toolchain.
+Run cargo run --release --example wx_k100_step_mixed_shell.
+Combinatorial orientable shell validation, not an embedded-manifold
+or solid enclosure proof. No external CAD or competitor comparison.
