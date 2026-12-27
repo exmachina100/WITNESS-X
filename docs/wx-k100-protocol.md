@@ -466,3 +466,19 @@ normal-angle error, median/p95, peak RSS, hardware/toolchain.
 Run cargo run --release --example wx_k100_step_mixed_shell.
 Combinatorial orientable shell validation, not an embedded-manifold
 or solid enclosure proof. No external CAD or competitor comparison.
+
+## EXCHANGE-008 — selected mixed STEP geometry round trip
+
+Use tests/fixtures/mixed_shell.stp. Per trial parse 16 times and export
+the source shell #122 and a two-face selection (#121 and #108) separately.
+Reparse both outputs, re-export in reverse selection order and require
+byte identity. Require shell and individual face equality, omission of
+the unselected shell and face #114 in the subset, and exact retained
+entity equality. Compare 33 samples on each shared seam through order
+three against the original and require zero change in measured jet gaps
+and angles. Require absolute position gap <=2e-8 mm. Report bytes per
+trial, median and nearest-rank p95 over ten trials after three warmups,
+process peak RSS, CPU and toolchain. Run cargo run --release --example
+wx_k100_step_selection. This measures same-kernel selected source
+geometry exchange. External CAD, edited geometry, product metadata
+and solid enclosure are outside this fixture.
