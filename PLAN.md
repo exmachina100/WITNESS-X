@@ -48,3 +48,33 @@ Preserve the existing gate sequence, all 15 feature objectives and mandatory acc
 - Use identical public synthetic fixtures, operation semantics, units, tolerances, hardware and documented kernel versions. Record correctness, failures, residuals, median/p95 latency, memory, scaling, reproducibility and commit/CI evidence. Invalid results cannot earn speed credit. Distinguish unsupported, untested and failed cases; report coverage separately. No tolerance relaxation or cherry-picking.
 - Develop the benchmark harness incrementally alongside approved gates; use native Rust evidence and independent references, OCCT where legally available, and Parasolid only with authorized licensed access. No paid services or confidential data. Until comparative execution exists, label scores hypothetical or unavailable, never verified rankings.
 - Keep WITNESS-X isolated from production Witness 3D; X0.5 remains disposable adapter validation. Record benchmark evidence and limitations in STATUS.md as development advances. This objective supplements, not replaces, the existing roadmap and does not authorize skipping gates.
+
+## Owner-approved priority — Native STEP Exchange (2026-12-27)
+Develop the next 20-item STEP workstream alongside remaining general curved B-rep work in X0.4, before claiming industrial exchange readiness. Preserve all existing gates and the disposable X0.5 adapter; no production changes. AP242-first, with explicitly tested AP203/AP214 compatibility. Native Rust geometry/topology translation; no OCCT or Parasolid runtime dependency. Evaluate ruststep/Truck as candidate references or parsing components only after license, security and architecture review; no dependency adoption is implied.
+
+### Twenty implementation slices (test-first, independently verified)
+1. Bounded ISO 10303-21 lexical parser.
+2. Entity records, reference resolution and malformed/cyclic input handling.
+3. Schema detection and explicit supported-entity profiles.
+4. Units, tolerances and coordinate normalization.
+5. B-spline and rational curve translation.
+6. Exact rational NURBS surface translation, knots and weights.
+7. Analytic plane/cylinder/cone/sphere/torus supports as native capability permits.
+8. Placement and coordinate transformations.
+9. Vertex and edge geometry.
+10. Oriented edges and parameter-space correspondence.
+11. Trim loops, pcurves and orientation.
+12. Advanced faces with original supports preserved.
+13. Shell reconstruction.
+14. Manifold and orientation validation.
+15. Tolerance and gap diagnostics; no silent healing.
+16. Solid reconstruction for supported topology, explicit rejection otherwise.
+17. Deterministic STEP export.
+18. Supported colours and layers with explicit metadata coverage.
+19. Independent import/export round-trip validation.
+20. Industrial exchange benchmark suite with public synthetic fixtures and authorized CAD references.
+
+### Acceptance and roadmap integration
+Target round-trip surface deviation <=0.001 mm on admitted fixtures, boundary gap <=0.01 mm, G1 deviation <=0.1 degrees, explicit G2/G3 checks where applicable; preserve rational knots/weights, units, orientation and closed-solid integrity. Report unsupported entities, partial coverage and failures; zero silent corruption. Do not claim general STEP or Class-A certification from a restricted subset. Record actual residuals, topology, median/p95, memory and CI evidence under WX-K100 interoperability. Test AP242 first; AP203/AP214 compatibility is a separate coverage matrix. Full assemblies and PMI follow the core exchange workstream as later industrial interoperability extensions, not prerequisites for the initial parser. X0.5 disposable adapter and X0.6 Photon retain their existing acceptance criteria; no skipped gates.
+
+Industrial demonstration: import an authorized automotive exterior STEP fixture, perform a protected native surface edit, export and independently re-import; validate unchanged regions and intended edits separately. Future Geometry Awakening research under X1/X3/X5: infer symmetry, hardpoints, feature relationships and editable constraints from imported geometry; require deterministic validation and explicit uncertainty, never claim recovery of original CAD history. Preserve all 15 original objectives and WX-K100/WX-D100 targets.
