@@ -544,7 +544,9 @@ impl UvCurve {
                 let x = (1.0 - s) * wa;
                 let y = s * wb;
                 let w = x + y;
-                work[i] = (std::array::from_fn(|k| (x / w) * a[k] + (y / w) * b[k]), w);
+                // Form the homogeneous numerator before dividing, rather
+                // than round each normalized coefficient separately.
+                work[i] = (std::array::from_fn(|k| (x * a[k] + y * b[k]) / w), w);
             }
             left.push(work[0]);
             right.push(work[p - level]);
