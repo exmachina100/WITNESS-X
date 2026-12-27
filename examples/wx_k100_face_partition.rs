@@ -30,7 +30,8 @@ fn main() {
         vec![1.0; 4],
     )
     .unwrap();
-    let section = MatchedSurfaceSection::new_affine(&a, &b, Direction::U, true, [true, false]).unwrap();
+    let section =
+        MatchedSurfaceSection::new_affine(&a, &b, Direction::U, true, [true, false]).unwrap();
     let mut times = Vec::new();
     let mut counts = [0_usize; 3];
     let mut max_boundary_gap = 0.0_f64;
@@ -49,7 +50,10 @@ fn main() {
                 SectionSide::UpperParameter
             };
             assert_eq!(section.classify_a([u, v]).unwrap(), expected);
-            assert_eq!(section.classify_b([5.0 - 8.0 * v, 2.0 + 2.0 * u]).unwrap(), expected);
+            assert_eq!(
+                section.classify_b([5.0 - 8.0 * v, 2.0 + 2.0 * u]).unwrap(),
+                expected
+            );
             counts[match expected {
                 SectionSide::LowerParameter => 0,
                 SectionSide::Boundary => 1,
@@ -64,9 +68,15 @@ fn main() {
             assert_eq!(section.classify_a(j.uv[0]).unwrap(), SectionSide::Boundary);
             assert_eq!(section.classify_b(uv_b).unwrap(), SectionSide::Boundary);
             let u = j.uv[0][0];
-            assert!(section.face_a_jet(SectionSide::LowerParameter, u * 0.5, v).is_ok());
-            assert!(section.face_a_jet(SectionSide::UpperParameter, u * 0.5, v).is_err());
-            assert!(section.face_b_jet(SectionSide::UpperParameter, uv_b[0], (uv_b[1] + 4.0) * 0.5).is_ok());
+            assert!(section
+                .face_a_jet(SectionSide::LowerParameter, u * 0.5, v)
+                .is_ok());
+            assert!(section
+                .face_a_jet(SectionSide::UpperParameter, u * 0.5, v)
+                .is_err());
+            assert!(section
+                .face_b_jet(SectionSide::UpperParameter, uv_b[0], (uv_b[1] + 4.0) * 0.5)
+                .is_ok());
             max_boundary_gap = max_boundary_gap.max(j.max_position_gap_mm);
         }
         if trial >= 3 {
@@ -75,6 +85,13 @@ fn main() {
     }
     times.sort_by(f64::total_cmp);
     println!("fixture=WX-K100-TOP-002 status=pass paired_queries=1024 classifications=2048 warmups=3 trials=10");
-    println!("lower={} boundary={} upper={} mismatches=0 max_boundary_gap_mm={max_boundary_gap:.12e}",counts[0],counts[1],counts[2]);
-    println!("median_ms={:.6} p95_ms={:.6} competitor_comparison=untested",(times[4]+times[5])*0.5,times[9]);
+    println!(
+        "lower={} boundary={} upper={} mismatches=0 max_boundary_gap_mm={max_boundary_gap:.12e}",
+        counts[0], counts[1], counts[2]
+    );
+    println!(
+        "median_ms={:.6} p95_ms={:.6} competitor_comparison=untested",
+        (times[4] + times[5]) * 0.5,
+        times[9]
+    );
 }
