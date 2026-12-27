@@ -325,3 +325,9 @@
 Branch local/kernel-dev from experiment/x04-native-step 51f6d65. The edge and face fixtures first failed with UnsupportedEntity(113). Shared refinement of the source UV and world knots now checks at most 64 intervals with existing hull and coefficient guards. Loop checks use individual rational spans while boundary evaluation retains the source edge parameter and orientation. Tests cover a quadratic crossing, changed pole rejection, knot evaluation and reversed STEP round trip. No inferred crossing roots or tolerance changes.
 
 Windows local checks passed 667 native tests across all targets, 44 focused nonlinear tests (included in the native count) and four Python references. Windows denied access during rustfmt and strict Clippy. CI pending. Unpartitioned crossings remain unsupported when no source cut separates support cells.
+
+## X0.4 native STEP — Batch 13
+
+Local branch local/kernel-dev following c9de654, GitHub experiment/x04-uv-crossings. Added bounded subdivision for crossings without explicit source knots. Ten integration cases cover quadratic U, cubic V, simultaneous UV, double crossing, tangency, reverse traversal, multi-span face, STEP round trip, a damaged cell and an asymmetric line. Additional unit test checks exhausted budget. Initial positive cases failed before implementation. The damaged-cell assertion was corrected to expect rejection during edge validation.
+
+Windows offline all-target run passed 678 Rust tests including 54 nonlinear cases. Four Python reference checks passed. After iterator cleanup in test code, all 28 affected tests passed again, strict all-target Clippy and cargo fmt --check passed. Remote CI separate. See docs/x04-step-nonlinear-crossing.md for restrictions. No production changes.

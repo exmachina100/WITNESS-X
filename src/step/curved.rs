@@ -211,6 +211,70 @@ fn cell_for(s: &Surface, pc: &UvCurve) -> R<Option<Surface>> {
     Ok(Some(crate::refine::restrict_surface(s, [ur, vr])?))
 }
 
+// A candidate cut never establishes correspondence. Both children must
+// independently pass full hull containment and homogeneous comparison.
+fn crossing_cut(s: &Surface, arc: &UvCurve) -> Option<f64> {
+    let [a, b] = arc.axis().domain();
+    let poles = arc.poles();
+    for (k, axis) in [s.axes().0, s.axes().1].into_iter().enumerate() {
+        let first = poles[0][k];
+        let last = poles.last()?[k];
+        let Some(&line) = axis
+            .knots()
+            .iter()
+            .find(|&&x| first.min(last) < x && x < first.max(last))
+        else {
+            continue;
+        };
+        let (mut lo, mut hi) = (a, b);
+        for _ in 0..54 {
+            let t = lo + (hi - lo) * 0.5;
+            if !(lo < t && t < hi) {
+                break;
+            }
+            let (left, _) = arc.split_bezier(t).ok()?;
+            let x = left.poles().last()?[k];
+            if x == line {
+                return Some(t);
+            }
+            if (x < line) == (first < last) {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        return None;
+    }
+    // Equal-side endpoints may hide multiple crossings or a tangency.
+    let mid = a + (b - a) * 0.5;
+    (a < mid && mid < b).then_some(mid)
+}
+
+fn check_pieces(s: &Surface, arc: UvCurve, c: &StepCurve, id: u64, budget: &mut usize) -> R<()> {
+    let mut pending = vec![(arc, 0)];
+    while let Some((piece, depth)) = pending.pop() {
+        if let Some(cell) = cell_for(s, &piece)? {
+            let world = StepCurve {
+                surface: crate::refine::restrict_surface(
+                    &c.surface,
+                    [piece.axis().domain(), [0., 1.]],
+                )?,
+            };
+            check_cell(&cell, &piece, &world, id)?;
+        } else {
+            if depth >= 12 || *budget == 0 {
+                return Err(StepError::UnsupportedEntity(id));
+            }
+            *budget -= 1;
+            let t = crossing_cut(s, &piece).ok_or(StepError::UnsupportedEntity(id))?;
+            let (left, right) = piece.split_bezier(t)?;
+            pending.push((right, depth + 1));
+            pending.push((left, depth + 1));
+        }
+    }
+    Ok(())
+}
+
 /// Validate a rational UV spline against the original 3D curve.
 /// For crossings, both source knot vectors supply explicit candidate
 /// parameters. Rational de Casteljau subdivision and positive-weight
@@ -232,20 +296,35 @@ pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &Step
         return Err(unsupported);
     }
     let domains = [u.domain(), v.domain()];
-    if pc.poles().iter().any(|p| {
-        p.iter().zip(domains).any(|(&x, d)| x < d[0] || x > d[1])
-    }) {
+    if pc
+        .poles()
+        .iter()
+        .any(|p| p.iter().zip(domains).any(|(&x, d)| x < d[0] || x > d[1]))
+    {
         return Err(StepError::Malformed);
     }
     let [lo, hi] = pc.axis().domain();
-    let mut cuts: Vec<_> = c.axis().knots().iter().copied().filter(|&t| lo < t && t < hi).collect();
+    let mut cuts: Vec<_> = c
+        .axis()
+        .knots()
+        .iter()
+        .copied()
+        .filter(|&t| lo < t && t < hi)
+        .collect();
     // Work on the common refinement without changing either source curve.
-    cuts.extend(pc.axis().knots().iter().copied().filter(|&t| lo < t && t < hi));
+    cuts.extend(
+        pc.axis()
+            .knots()
+            .iter()
+            .copied()
+            .filter(|&t| lo < t && t < hi),
+    );
     cuts.sort_by(f64::total_cmp);
     cuts.dedup();
-    if cuts.is_empty() || cuts.len() > 63 {
+    if cuts.len() > 63 {
         return Err(unsupported);
     }
+    let mut budget = 63 - cuts.len();
     cuts.push(hi);
     let strip = (!bezier_arc(pc)).then(|| uv_strip(pc)).transpose()?;
     let mut remaining = pc.clone();
@@ -260,11 +339,7 @@ pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &Step
             remaining = right;
             left
         };
-        let cell = cell_for(s, &arc)?.ok_or(StepError::UnsupportedEntity(p.curve_id()))?;
-        let world = StepCurve {
-            surface: crate::refine::restrict_surface(&c.surface, [[start, end], [0., 1.]])?,
-        };
-        check_cell(&cell, &arc, &world, p.curve_id())?;
+        check_pieces(s, arc, c, p.curve_id(), &mut budget)?;
         start = end;
     }
     Ok(())
@@ -517,10 +592,19 @@ impl StepFile {
                     return Err(StepError::Malformed);
                 }
                 if bezier_arc(c) {
-                    arcs.push(if reversed { c.reversed_bezier()? } else { c.clone() });
+                    arcs.push(if reversed {
+                        c.reversed_bezier()?
+                    } else {
+                        c.clone()
+                    });
                     continue;
                 }
-                let spans: Vec<_> = c.axis().knots().windows(2).filter(|w| w[0] < w[1]).collect();
+                let spans: Vec<_> = c
+                    .axis()
+                    .knots()
+                    .windows(2)
+                    .filter(|w| w[0] < w[1])
+                    .collect();
                 if !(1..=3).contains(&c.axis().degree()) || spans.len() > 64 {
                     return Err(StepError::UnsupportedEntity(p.curve_id()));
                 }
@@ -528,7 +612,11 @@ impl StepFile {
                 let first = arcs.len();
                 for span in spans {
                     let arc = uv_span(&strip, span[0], span[1])?;
-                    arcs.push(if reversed { arc.reversed_bezier()? } else { arc });
+                    arcs.push(if reversed {
+                        arc.reversed_bezier()?
+                    } else {
+                        arc
+                    });
                 }
                 if reversed {
                     arcs[first..].reverse();
@@ -555,5 +643,32 @@ impl StepFile {
             domain,
             edges,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nurbs::Axis;
+
+    #[test]
+    fn exhausted_partition_budget_rejects_before_subdivision() {
+        let linear = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let arc = UvCurve::new(linear.clone(), vec![[0., 0.], [1., 1.]], vec![1.; 2]).unwrap();
+        let support = Surface::new(
+            Axis::new(1, vec![0., 0., 0.5, 1., 1.]).unwrap(),
+            linear,
+            vec![[0.; 3]; 6],
+            vec![1.; 6],
+        )
+        .unwrap();
+        let world = StepCurve {
+            surface: uv_strip(&arc).unwrap(),
+        };
+        let mut budget = 0;
+        assert!(matches!(
+            check_pieces(&support, arc, &world, 17, &mut budget),
+            Err(StepError::UnsupportedEntity(17))
+        ));
     }
 }
