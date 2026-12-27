@@ -212,7 +212,7 @@ impl StepFile {
             let mut edges=self.edge_loop(reference(&a[1],bid)?)?.edges;
             if !boolean(&a[2],bid)?{
                 edges.reverse();
-                for e in &mut edges{e.forward=!e.forward;}
+                for e in &mut edges{e.forward = !e.forward;}
             }
             let mut uv=Vec::new();
             for e in &edges{
