@@ -183,3 +183,22 @@ maximum boundary gap, RSS and hardware/toolchain.
 Run cargo run --release --example wx_k100_face_partition.
 This is an implicit logical face partition, not exported trim topology,
 closed B-rep, general Boolean operation or competitor ranking.
+
+## BOOL-001 fixed orthogonal solid Boolean fixture
+
+For i=0..63 translate all boxes by (4i,0,0) mm. Use cubes A=[0,2]^3
+and B=[1,3]^3 mm before translation. Require regularized union volume
+15 mm^3, area 42 mm^2; intersection volume 1, area 6; A minus B volume
+7, area 24. Each result has one connected material body and one closed
+boundary shell. Test classification at translated (1.5,1.5,1.5).
+Separately subtract [1,2]^3 from [0,3]^3: volume 26, area 60,
+one material body, two boundary shells, cavity center outside.
+All 256 Boolean operations per trial must satisfy independent analytic
+references with zero mismatches. Timing includes input construction,
+Boolean grid construction, oriented boundary extraction, manifold
+validation and reference checks. Report median/p95, three warmups,
+ten measured trials, whole-process RSS and hardware/toolchain.
+Run cargo run --release --example wx_k100_orthogonal_boolean.
+Exact-coordinate orthogonal regularized cells, not arbitrary curved
+B-rep operations or interval-certified measure arithmetic. No speed
+credit for invalid geometry. Competitor comparison untested.
