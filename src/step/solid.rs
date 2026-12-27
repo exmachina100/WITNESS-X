@@ -180,7 +180,10 @@ impl StepFile {
             }
             for i in 0..3 {
                 vertices.insert(ids[i], points[i]);
-                links.entry(ids[i]).or_default().push((ids[(i+1)%3], ids[(i+2)%3]));
+                links
+                    .entry(ids[i])
+                    .or_default()
+                    .push((ids[(i + 1) % 3], ids[(i + 2) % 3]));
             }
             triangles.push((ids, points, n, len * 0.5));
         }
@@ -194,7 +197,7 @@ impl StepFile {
         }
         let points: Vec<_> = vertices.values().copied().collect();
         for (i, &p) in points.iter().enumerate() {
-            if points[..i].iter().any(|&q| norm(sub(p,q)) <= VERTEX_GUARD) {
+            if points[..i].iter().any(|&q| norm(sub(p, q)) <= VERTEX_GUARD) {
                 return Err(StepError::Malformed);
             }
         }
@@ -217,31 +220,31 @@ impl StepFile {
             // exposed convex hull facet, not a coplanar subdivision.
             for (&vid, &q) in &vertices {
                 if !ids.contains(&vid) {
-                    let d = dot(sub(q,p[0]),n);
+                    let d = dot(sub(q, p[0]), n);
                     if !d.is_finite() || d >= -PLANE_GUARD {
                         return Err(StepError::Malformed);
                     }
                 }
             }
-            if dot(sub(origin,p[0]),n) >= -PLANE_GUARD {
+            if dot(sub(origin, p[0]), n) >= -PLANE_GUARD {
                 return Err(StepError::Malformed);
             }
-            planes.push((p[0],n));
-            let [a,b,c] = p.map(|x| sub(x,origin));
-            let v = dot(a,cross(b,c))/6.0;
+            planes.push((p[0], n));
+            let [a, b, c] = p.map(|x| sub(x, origin));
+            let v = dot(a, cross(b, c)) / 6.0;
             if !v.is_finite() || v <= 0.0 {
                 return Err(StepError::Malformed);
             }
             volume += v;
             area += face_area;
             for i in 0..3 {
-                moment[i] += v * (a[i]+b[i]+c[i])/4.0;
+                moment[i] += v * (a[i] + b[i] + c[i]) / 4.0;
             }
         }
         if !volume.is_finite() || volume <= 0.0 || !area.is_finite() {
             return Err(StepError::Malformed);
         }
-        let centroid_mm = std::array::from_fn(|i| origin[i] + moment[i]/volume);
+        let centroid_mm = std::array::from_fn(|i| origin[i] + moment[i] / volume);
         if !bounded(centroid_mm) {
             return Err(StepError::Malformed);
         }
