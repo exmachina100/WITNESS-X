@@ -1,0 +1,61 @@
+use witness_x::nurbs::{Axis, Surface};
+use witness_x::trim::{MonotoneTrimLoop, MonotoneTrimRegion, MonotoneTrimmedSurface, TrimLocation, UvCurve};
+
+const B: [[f64; 2]; 2] = [[0.0, 1.0]; 2];
+
+fn polygon(points: &[[f64; 2]]) -> Vec<UvCurve> {
+    let axis = Axis::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+    (0..points.len())
+        .map(|i| UvCurve::new(axis.clone(), vec![points[i], points[(i+1)%points.len()]], vec![1.0;2]).unwrap())
+        .collect()
+}
+
+fn u_loop() -> MonotoneTrimLoop {
+    let mut arcs = polygon(&[
+        [0.125,0.125], [0.875,0.125], [0.875,0.875], [0.625,0.875],
+        [0.625,0.375], [0.375,0.375], [0.375,0.875], [0.125,0.875],
+    ]);
+    arcs[0] = UvCurve::new(
+        Axis::new(2,vec![0.0,0.0,0.0,1.0,1.0,1.0]).unwrap(),
+        vec![[0.125,0.125],[0.5,0.125],[0.875,0.125]],
+        vec![1.0,0.5,1.0],
+    ).unwrap();
+    MonotoneTrimLoop::new(B, arcs).unwrap()
+}
+
+#[test]
+fn non_star_shaped_loop_exact_classification() {
+    let loop_ = u_loop();
+    for p in [[0.25,0.75],[0.75,0.75],[0.5,0.25]] {
+        assert_eq!(loop_.classify(p).unwrap(), TrimLocation::Inside);
+    }
+    for p in [[0.5,0.75],[0.0,0.5],[0.5,0.0]] {
+        assert_eq!(loop_.classify(p).unwrap(), TrimLocation::Outside);
+    }
+    for p in [[0.5,0.125],[0.625,0.5],[0.375,0.375],[0.875,0.875]] {
+        assert_eq!(loop_.classify(p).unwrap(), TrimLocation::Boundary);
+    }
+}
+
+#[test]
+fn holes_and_exact_surface_lift() {
+    let outer = u_loop();
+    let hole = MonotoneTrimLoop::new(B,polygon(&[[0.1875,0.5],[0.3125,0.5],[0.3125,0.625],[0.1875,0.625]])).unwrap();
+    let region = MonotoneTrimRegion::new(outer,vec![hole]).unwrap();
+    assert_eq!(region.classify([0.25,0.55]).unwrap(),TrimLocation::Outside);
+    assert_eq!(region.classify([0.1875,0.55]).unwrap(),TrimLocation::Boundary);
+    let a = Axis::new(1,vec![0.0,0.0,1.0,1.0]).unwrap();
+    let s = Surface::new(a.clone(),a,vec![[0.0,0.0,0.0],[10.0,0.0,0.0],[0.0,10.0,0.0],[10.0,10.0,0.0]],vec![1.0;4]).unwrap();
+    let face = MonotoneTrimmedSurface::new(s,region).unwrap();
+    assert!(face.jet(0.25,0.55).is_err());
+    let p = face.boundary_jet(0,0,0.5).unwrap()[0];
+    assert!((p[0]-5.0).abs()<=1e-8 && (p[1]-1.25).abs()<=1e-8);
+}
+
+#[test]
+fn reject_crossings_overlap_and_external_holes() {
+    assert!(MonotoneTrimLoop::new(B,polygon(&[[0.125,0.125],[0.875,0.875],[0.125,0.875],[0.875,0.125]])).is_err());
+    assert!(MonotoneTrimLoop::new(B,polygon(&[[0.125,0.125],[0.875,0.125],[0.5,0.125],[0.5,0.875]])).is_err());
+    let outside = MonotoneTrimLoop::new(B,polygon(&[[0.4375,0.5],[0.5625,0.5],[0.5625,0.625],[0.4375,0.625]])).unwrap();
+    assert!(MonotoneTrimRegion::new(u_loop(),vec![outside]).is_err());
+}
