@@ -76,7 +76,68 @@ fn homogeneous_basis(low: &[f64], high: &[f64], degree: usize) -> Vec<Vec<f64>> 
 /// Compose a single-span rational tensor surface with a rational UV
 /// Bézier arc. A bounded homogeneous coefficient comparison establishes
 /// a pointwise world-space discrepancy bound; no samples or refitting.
-fn check_cell(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id: u64) -> R<()> {
+/// Diagnostic detail supplements, never replaces, the original STEP error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrimIssue {
+    SourceSpanLimit,
+    DepthLimit,
+    PieceLimit,
+    UnresolvedCut,
+    CellValidation,
+    BoundExceeded,
+    Composition,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrimTrace {
+    pub pcurve_id: u64,
+    pub support_id: u64,
+    pub uv_curve_id: u64,
+    pub source_spans: usize,
+    pub checked_cells: usize,
+    pub max_depth: usize,
+    /// None for an iso check or a failure before a finite comparison.
+    pub max_bound_mm: Option<f64>,
+    /// Current source parameter interval on failure.
+    pub interval: Option<[f64; 2]>,
+    pub failure: Option<TrimIssue>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimAudit {
+    pub edge_id: u64,
+    pub surface_curve_id: u64,
+    pub world_id: u64,
+    pub trims: Vec<TrimTrace>,
+    /// Surface-curve validation only. Vertex and winding checks require edge/face admission.
+    pub result: Result<(), StepError>,
+}
+
+fn check_cell(
+    s: &Surface,
+    pc: &UvCurve,
+    c: &StepCurve,
+    curve_id: u64,
+    trace: &mut TrimTrace,
+) -> R<()> {
+    trace.interval = Some(pc.axis().domain());
+    trace.checked_cells += 1;
+    let result = compare_cell(s, pc, c, curve_id, trace);
+    if result.is_err() {
+        trace.failure.get_or_insert(TrimIssue::CellValidation);
+    } else {
+        trace.interval = None;
+    }
+    result
+}
+
+fn compare_cell(
+    s: &Surface,
+    pc: &UvCurve,
+    c: &StepCurve,
+    curve_id: u64,
+    trace: &mut TrimTrace,
+) -> R<()> {
     let (u, v) = s.axes();
     let n = pc.axis().degree();
     let (du, dv) = (u.degree(), v.degree());
@@ -175,7 +236,11 @@ fn check_cell(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id: u64) -> R<()> 
     // A positive rational Bernstein reweighting changes normalized
     // coefficients by at most (max/min - 1) in L1. Global scale cancels.
     let bound = pole_gap + radius * ((max_ratio - min_ratio) / min_ratio);
+    if bound.is_finite() {
+        trace.max_bound_mm = Some(trace.max_bound_mm.map_or(bound, |m| m.max(bound)));
+    }
     if !bound.is_finite() || bound > MATCH_MM {
+        trace.failure = Some(TrimIssue::BoundExceeded);
         return Err(StepError::Malformed);
     }
     Ok(())
@@ -250,9 +315,34 @@ fn crossing_cut(s: &Surface, arc: &UvCurve) -> Option<f64> {
     (a < mid && mid < b).then_some(mid)
 }
 
-fn check_pieces(s: &Surface, arc: UvCurve, c: &StepCurve, id: u64, budget: &mut usize) -> R<()> {
+fn split_budget(source_spans: usize) -> Result<usize, TrimIssue> {
+    64usize
+        .checked_sub(source_spans)
+        .ok_or(TrimIssue::SourceSpanLimit)
+}
+
+fn allow_split(depth: usize, budget: usize) -> Result<(), TrimIssue> {
+    if depth >= 12 {
+        Err(TrimIssue::DepthLimit)
+    } else if budget == 0 {
+        Err(TrimIssue::PieceLimit)
+    } else {
+        Ok(())
+    }
+}
+
+fn check_pieces(
+    s: &Surface,
+    arc: UvCurve,
+    c: &StepCurve,
+    id: u64,
+    budget: &mut usize,
+    trace: &mut TrimTrace,
+) -> R<()> {
     let mut pending = vec![(arc, 0)];
     while let Some((piece, depth)) = pending.pop() {
+        trace.interval = Some(piece.axis().domain());
+        trace.max_depth = trace.max_depth.max(depth);
         if let Some(cell) = cell_for(s, &piece)? {
             let world = StepCurve {
                 surface: crate::refine::restrict_surface(
@@ -260,13 +350,17 @@ fn check_pieces(s: &Surface, arc: UvCurve, c: &StepCurve, id: u64, budget: &mut 
                     [piece.axis().domain(), [0., 1.]],
                 )?,
             };
-            check_cell(&cell, &piece, &world, id)?;
+            check_cell(&cell, &piece, &world, id, trace)?;
         } else {
-            if depth >= 12 || *budget == 0 {
+            if let Err(issue) = allow_split(depth, *budget) {
+                trace.failure = Some(issue);
                 return Err(StepError::UnsupportedEntity(id));
             }
             *budget -= 1;
-            let t = crossing_cut(s, &piece).ok_or(StepError::UnsupportedEntity(id))?;
+            let t = crossing_cut(s, &piece).ok_or_else(|| {
+                trace.failure = Some(TrimIssue::UnresolvedCut);
+                StepError::UnsupportedEntity(id)
+            })?;
             let (left, right) = piece.split_bezier(t)?;
             pending.push((right, depth + 1));
             pending.push((left, depth + 1));
@@ -280,7 +374,12 @@ fn check_pieces(s: &Surface, arc: UvCurve, c: &StepCurve, id: u64, budget: &mut 
 /// parameters. Rational de Casteljau subdivision and positive-weight
 /// control-hull containment certify each subarc belongs to one knot cell.
 /// This avoids root guessing, approximate snapping, or sampled matching.
-pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
+pub(super) fn check_bezier_composition(
+    s: &Surface,
+    p: &ImportedPcurve,
+    c: &StepCurve,
+    trace: &mut TrimTrace,
+) -> R<()> {
     let pc = p.curve();
     let unsupported = StepError::UnsupportedEntity(p.curve_id());
     if !(1..=3).contains(&pc.axis().degree()) || pc.axis().domain() != c.axis().domain() {
@@ -288,7 +387,8 @@ pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &Step
     }
     if bezier_arc(pc) {
         if let Some(cell) = cell_for(s, pc)? {
-            return check_cell(&cell, pc, c, p.curve_id());
+            trace.source_spans = 1;
+            return check_cell(&cell, pc, c, p.curve_id(), trace);
         }
     }
     let (u, v) = s.axes();
@@ -321,10 +421,11 @@ pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &Step
     );
     cuts.sort_by(f64::total_cmp);
     cuts.dedup();
-    if cuts.len() > 63 {
-        return Err(unsupported);
-    }
-    let mut budget = 63 - cuts.len();
+    trace.source_spans = cuts.len() + 1;
+    let mut budget = split_budget(trace.source_spans).map_err(|issue| {
+        trace.failure = Some(issue);
+        unsupported
+    })?;
     cuts.push(hi);
     let strip = (!bezier_arc(pc)).then(|| uv_strip(pc)).transpose()?;
     let mut remaining = pc.clone();
@@ -339,7 +440,7 @@ pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &Step
             remaining = right;
             left
         };
-        check_pieces(s, arc, c, p.curve_id(), &mut budget)?;
+        check_pieces(s, arc, c, p.curve_id(), &mut budget, trace)?;
         start = end;
     }
     Ok(())
@@ -665,10 +766,54 @@ mod tests {
         let world = StepCurve {
             surface: uv_strip(&arc).unwrap(),
         };
+        let mut trace = TrimTrace::default();
         let mut budget = 0;
         assert!(matches!(
-            check_pieces(&support, arc, &world, 17, &mut budget),
+            check_pieces(&support, arc, &world, 17, &mut budget, &mut trace),
             Err(StepError::UnsupportedEntity(17))
         ));
+        assert_eq!(trace.failure, Some(TrimIssue::PieceLimit));
+    }
+
+    #[test]
+    fn source_span_budget_boundary() {
+        assert_eq!(split_budget(63), Ok(1));
+        assert_eq!(split_budget(64), Ok(0));
+        assert_eq!(split_budget(65), Err(TrimIssue::SourceSpanLimit));
+    }
+
+    #[test]
+    fn subdivision_depth_boundary() {
+        assert_eq!(allow_split(11, 1), Ok(()));
+        assert_eq!(allow_split(12, 1), Err(TrimIssue::DepthLimit));
+        assert_eq!(allow_split(13, 1), Err(TrimIssue::DepthLimit));
+        assert_eq!(allow_split(12, 0), Err(TrimIssue::DepthLimit));
+        assert_eq!(allow_split(11, 0), Err(TrimIssue::PieceLimit));
+    }
+
+    #[test]
+    fn unresolved_crossing_reports_original_interval() {
+        let linear = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let arc = UvCurve::new(linear.clone(), vec![[0., 0.], [1., 1.]], vec![1.; 2]).unwrap();
+        // This knot cannot be reached within 54 midpoint iterations.
+        let support = Surface::new(
+            Axis::new(1, vec![0., 0., 2f64.powi(-55), 1., 1.]).unwrap(),
+            linear,
+            vec![[0.; 3]; 6],
+            vec![1.; 6],
+        )
+        .unwrap();
+        let world = StepCurve {
+            surface: uv_strip(&arc).unwrap(),
+        };
+        let mut trace = TrimTrace::default();
+        let mut budget = 63;
+        assert_eq!(
+            check_pieces(&support, arc, &world, 17, &mut budget, &mut trace),
+            Err(StepError::UnsupportedEntity(17))
+        );
+        assert_eq!(trace.failure, Some(TrimIssue::UnresolvedCut));
+        assert_eq!(trace.interval, Some([0., 1.]));
+        assert_eq!(trace.max_bound_mm, None);
     }
 }

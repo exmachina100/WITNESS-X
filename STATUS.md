@@ -331,3 +331,11 @@ Windows local checks passed 667 native tests across all targets, 44 focused nonl
 Local branch local/kernel-dev following c9de654, GitHub experiment/x04-uv-crossings. Added bounded subdivision for crossings without explicit source knots. Ten integration cases cover quadratic U, cubic V, simultaneous UV, double crossing, tangency, reverse traversal, multi-span face, STEP round trip, a damaged cell and an asymmetric line. Additional unit test checks exhausted budget. Initial positive cases failed before implementation. The damaged-cell assertion was corrected to expect rejection during edge validation.
 
 Windows offline all-target run passed 678 Rust tests including 54 nonlinear cases. Four Python reference checks passed. After iterator cleanup in test code, all 28 affected tests passed again, strict all-target Clippy and cargo fmt --check passed. Remote CI separate. See docs/x04-step-nonlinear-crossing.md for restrictions. No production changes.
+
+## X0.4 native STEP — Batch 14
+
+StepFile::trim_audit(edge_id) inspects an EDGE_CURVE referencing a SURFACE_CURVE. The outer Result handles lookup. Check audit.result for the underlying surface-curve validation outcome, including failures before a trace is available. This does not validate vertices, winding or shell topology.
+
+Ten diagnostic improvements: source identity mapping, common source span count, cell count, maximum depth, first failing interval, maximum finite comparison bound in mm, source-span overflow, subdivision budget exhaustion, depth exhaustion and unresolved crossing detection. Cell validation errors distinguish bound failures. Iso fast paths have no composition bound. Existing StepError values, limits and thresholds retained.
+
+Red tests confirmed missing API and budget helpers. Windows offline all-target run passed 685 Rust tests. After adding three test-only cases, all 4 unit and 61 nonlinear integration tests passed, including tangency, reverse traversal and an unresolved cut. Formatting, strict all-target Clippy and four Python references passed. Remote CI unverified. Next: curved adjacency and independent exchange checks as described in docs/x04-next-improvements.md.

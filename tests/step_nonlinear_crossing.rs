@@ -738,3 +738,86 @@ fn uncut_bad_cell() {
 fn uncut_asymmetric_line() {
     check_uncut(&[[0.25, 0.125], [1., 0.375]]);
 }
+
+#[test]
+fn trim_audit_tracks_source_and_subdivision() {
+    let doc = uncut(&outer()[0]);
+    let edge = edges(&doc)[0];
+    let audit = doc.trim_audit(edge).unwrap();
+    assert_eq!(audit, doc.trim_audit(edge).unwrap());
+    assert_eq!(audit.edge_id, edge);
+    assert_eq!(audit.world_id, curve_id(&doc, edge));
+    assert_eq!(audit.trims.len(), 1);
+    let t = &audit.trims[0];
+    assert_eq!(t.source_spans, 1);
+    assert_eq!(t.checked_cells, 2);
+    assert_eq!(t.max_depth, 1);
+    assert!(t.max_bound_mm.unwrap() <= 1e-9);
+    assert!(t.failure.is_none());
+    assert_eq!(audit.result, Ok(()));
+}
+
+#[test]
+fn trim_audit_locates_damaged_cell() {
+    use witness_x::step::TrimIssue;
+    let source = make_source(&[outer()], true, false, None, true);
+    let doc = parse(&source.replace("(10.,10.,2.)", "(10.,10.,2.01)"));
+    let edge = edges(&doc)[0];
+    let audit = doc.trim_audit(edge).unwrap();
+    assert_eq!(audit.result.unwrap_err(), doc.edge(edge).unwrap_err());
+    let t = &audit.trims[0];
+    assert_eq!(t.failure, Some(TrimIssue::BoundExceeded));
+    assert_eq!(t.interval, Some([0.5, 1.]));
+    assert!(t.max_bound_mm.unwrap() > 1e-9);
+}
+
+#[test]
+fn trim_audit_preserves_source_partition() {
+    let doc = parse(&build_fixture(&[outer()], true, false, Some(0.)));
+    let edge = edges(&doc)[0];
+    let audit = doc.trim_audit(edge).unwrap();
+    let t = &audit.trims[0];
+    assert_eq!(t.source_spans, 2);
+    assert_eq!(t.max_depth, 0);
+    assert_eq!(t.checked_cells, 2);
+    let p = doc.pcurve(t.pcurve_id).unwrap();
+    assert_eq!(p.support_id(), t.support_id);
+    assert_eq!(p.curve_id(), t.uv_curve_id);
+    assert_eq!(audit.surface_curve_id, doc.edge(edge).unwrap().geometry);
+}
+
+#[test]
+fn trim_audit_survives_export() {
+    let doc = uncut(&outer()[0]);
+    let copy = round(&doc);
+    for edge in edges(&doc) {
+        assert_eq!(
+            doc.trim_audit(edge).unwrap(),
+            copy.trim_audit(edge).unwrap()
+        );
+    }
+}
+
+#[test]
+fn trim_audit_rejects_non_edge() {
+    let doc = uncut(&outer()[0]);
+    assert!(doc.trim_audit(9000).is_err());
+}
+
+#[test]
+fn trim_audit_tangent() {
+    let doc = uncut(&[[0.375, 0.125], [0.75, 0.25], [0.375, 0.375]]);
+    let audit = doc.trim_audit(edges(&doc)[0]).unwrap();
+    assert_eq!(audit.result, Ok(()));
+    assert!(audit.trims[0].checked_cells >= 2);
+    assert_eq!(audit.trims[0].interval, None);
+}
+
+#[test]
+fn trim_audit_reverse() {
+    let doc = uncut(&[[0.875, 0.375], [0.5, 0.125], [0.125, 0.125]]);
+    let audit = doc.trim_audit(edges(&doc)[0]).unwrap();
+    assert_eq!(audit.result, Ok(()));
+    assert_eq!(audit.trims[0].checked_cells, 2);
+    assert_eq!(audit.trims[0].failure, None);
+}
