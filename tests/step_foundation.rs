@@ -76,7 +76,7 @@ fn close(a:f64,b:f64) {assert!((a-b).abs()<=1e-8,"{a} != {b}");}
     }
 }
 #[test]fn conversion_based_length_unit(){
-    let data="#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));#2=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1);#3=(CONVERSION_BASED_UNIT('INCH',#2) LENGTH_UNIT() NAMED_UNIT(*));#4=(GLOBAL_UNIT_ASSIGNED_CONTEXT((#3)) REPRESENTATION_CONTEXT('',''));#5=CARTESIAN_POINT('',(1.,2.,3.));";
+    let data="#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));#2=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1);#3=(CONVERSION_BASED_UNIT('INCH',#2) LENGTH_UNIT() NAMED_UNIT(#7));#4=(GLOBAL_UNIT_ASSIGNED_CONTEXT((#3)) REPRESENTATION_CONTEXT('',''));#5=CARTESIAN_POINT('',(1.,2.,3.));#7=DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);";
     let d=StepFile::parse(&file(AP242,data)).unwrap();
     close(d.length_scale_mm().unwrap(),25.4);close(d.point(5).unwrap()[1],50.8);
     let bad=data.replace("LENGTH_MEASURE(25.4),#1","LENGTH_MEASURE(25.4),#3");
@@ -131,4 +131,27 @@ fn close(a:f64,b:f64) {assert!((a-b).abs()<=1e-8,"{a} != {b}");}
 #[test]fn malformed_geometry_rejected(){
     let d=mm("#3=CARTESIAN_POINT('',(0.,0.,0.));#4=CARTESIAN_POINT('',(10.,0.,0.));#5=B_SPLINE_CURVE_WITH_KNOTS('',1,(#3,#4),.UNSPECIFIED.,.F.,.F.,(2,1),(0.,1.),.UNSPECIFIED.);#6=B_SPLINE_CURVE_WITH_KNOTS('',1,(#3,#4),.UNSPECIFIED.,.T.,.F.,(2,2),(0.,1.),.UNSPECIFIED.);");
     assert!(d.curve(5).is_err());assert!(d.curve(6).is_err());
+}
+
+#[test]
+fn reject_wrong_conversion_dimensions() {
+    let data = "#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));#2=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1);#3=(CONVERSION_BASED_UNIT('INCH',#2) LENGTH_UNIT() NAMED_UNIT(#7));#4=GLOBAL_UNIT_ASSIGNED_CONTEXT((#3));#7=DIMENSIONAL_EXPONENTS(0.,1.,0.,0.,0.,0.,0.);";
+    assert!(StepFile::parse(&file(AP242,data)).unwrap().length_scale_mm().is_err());
+}
+
+#[test]
+fn reject_numeric_underflow_and_integer_precision_loss() {
+    assert!(StepFile::parse(&file(AP242,"#3=A(1.E-999);")).is_err());
+    let d=mm("#3=CARTESIAN_POINT('',(9007199254740993,0.,0.));");
+    assert!(d.point(3).is_err());
+}
+
+#[test]
+fn export_unknown_closure_without_guessing() {
+    let axis=Axis::new(1,vec![0.,0.,1.,1.]).unwrap();
+    let s=Surface::new(axis.clone(),axis,vec![[0.,0.,0.],[0.,0.,0.],[0.,1.,0.],[0.,1.,0.]],vec![1.;4]).unwrap();
+    let data=export_surface(&s);
+    assert!(data.contains(".UNSPECIFIED.,.U.,.U.,.U."));
+    let parsed=StepFile::parse(&data).unwrap();
+    assert_eq!(parsed.surface(parsed.surface_ids()[0]).unwrap(),s);
 }
