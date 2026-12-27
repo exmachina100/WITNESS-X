@@ -10,7 +10,7 @@ use crate::trim::{TrimDomain, TrimLocation, UvCurve};
 use crate::Point;
 use std::collections::{BTreeMap, BTreeSet};
 
-const MATCH_MM: f64 = 1e-9;
+use super::curved::MATCH_MM;
 
 #[derive(Clone, Debug)]
 pub struct ImportedPcurve {

@@ -5,7 +5,7 @@ use crate::trim::{MonotoneTrimLoop, MonotoneTrimRegion, TrimLocation, UvCurve};
 use crate::{Jet, Point};
 use std::collections::BTreeMap;
 
-const MATCH_MM: f64 = 1e-9;
+pub(super) const MATCH_MM: f64 = 1e-9;
 const MAX_COORD: f64 = 1e6;
 
 fn choose(n: usize, k: usize) -> f64 {
@@ -630,6 +630,63 @@ impl CurvedNurbsFace {
             return Err(StepError::Malformed);
         }
         Ok(j)
+    }
+}
+
+/// One common source edge. This positional check makes no G1-G3 claim.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurvedAdjacency {
+    pub face_ids: [u64; 2],
+    pub support_ids: [u64; 2],
+    pub edge_id: u64,
+    /// Per-face traversal relative to the original 3D curve.
+    pub reversed: [bool; 2],
+    /// Sum of the two admitted pointwise tolerances in mm.
+    pub gap_bound_mm: f64,
+    /// Largest observed separation at 21 equally spaced edge parameters.
+    pub max_sample_gap_mm: f64,
+}
+
+impl StepFile {
+    /// Require exactly one shared topological edge on distinct supports.
+    /// Each pcurve must already match the same world curve over its full domain.
+    pub fn curved_adjacency(&self, first: u64, second: u64) -> R<CurvedAdjacency> {
+        if first == second {
+            return Err(StepError::Malformed);
+        }
+        let a = self.curved_nurbs_face(first)?;
+        let b = self.curved_nurbs_face(second)?;
+        if a.support_id == b.support_id {
+            return Err(StepError::UnsupportedEntity(second));
+        }
+        let mut shared = a.edges.keys().filter(|id| b.edges.contains_key(id));
+        let &edge_id = shared.next().ok_or(StepError::Malformed)?;
+        if shared.next().is_some() {
+            return Err(StepError::UnsupportedEntity(second));
+        }
+        let reversed = [a.edges[&edge_id].1, b.edges[&edge_id].1];
+        if reversed[0] == reversed[1] {
+            return Err(StepError::Malformed);
+        }
+        let gap_bound_mm = 2. * MATCH_MM;
+        let mut max_sample_gap_mm = 0_f64;
+        for i in 0..=20 {
+            let p = a.boundary_jet_ordered(edge_id, f64::from(i) / 20., 0)?[0];
+            let q = b.boundary_jet_ordered(edge_id, f64::from(20 - i) / 20., 0)?[0];
+            let gap = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
+            if !gap.is_finite() || gap > gap_bound_mm {
+                return Err(StepError::Malformed);
+            }
+            max_sample_gap_mm = max_sample_gap_mm.max(gap);
+        }
+        Ok(CurvedAdjacency {
+            face_ids: [first, second],
+            support_ids: [a.support_id, b.support_id],
+            edge_id,
+            reversed,
+            gap_bound_mm,
+            max_sample_gap_mm,
+        })
     }
 }
 

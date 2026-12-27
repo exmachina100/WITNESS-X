@@ -339,3 +339,11 @@ StepFile::trim_audit(edge_id) inspects an EDGE_CURVE referencing a SURFACE_CURVE
 Ten diagnostic improvements: source identity mapping, common source span count, cell count, maximum depth, first failing interval, maximum finite comparison bound in mm, source-span overflow, subdivision budget exhaustion, depth exhaustion and unresolved crossing detection. Cell validation errors distinguish bound failures. Iso fast paths have no composition bound. Existing StepError values, limits and thresholds retained.
 
 Red tests confirmed missing API and budget helpers. Windows offline all-target run passed 685 Rust tests. After adding three test-only cases, all 4 unit and 61 nonlinear integration tests passed, including tangency, reverse traversal and an unresolved cut. Formatting, strict all-target Clippy and four Python references passed. Remote CI unverified. Next: curved adjacency and independent exchange checks as described in docs/x04-next-improvements.md.
+
+## X0.4 native STEP — Batch 15
+
+StepFile::curved_adjacency(first, second) requires distinct supports and one shared EDGE_CURVE with opposite traversal after bound orientation. Both pcurves must independently match the same 3D source curve. The sum of the two 1e-9 mm admission tolerances gives a 2e-9 mm positional bound. The report separately measures maximum separation at 21 normalized parameters. No derivative continuity or shell validity claim.
+
+Ten adjacency regressions reuse the nonlinear fixture generator. The positive pair uses [0,1]^2 and [0,2]^2 domains with two cells versus one along the same rational edge. The measured maximum was below 1e-12 mm on the nominal pair. A perturbed fixture checks nonzero gap reporting. Negative cases include unchanged endpoints with a damaged interior, duplicate supports, inconsistent winding, equal traversal, multiple shared edges and coincident edges with different IDs.
+
+Initial red E0599 confirmed missing adjacency API. Windows offline all-target tests passed 698 cases including 71 nonlinear integration cases. Four Python reference checks, formatting and strict all-target Clippy passed. Remote CI pending at commit. Next gate is restricted shell connectivity and vertex-link validation.

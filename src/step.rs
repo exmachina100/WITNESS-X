@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod curved;
 mod export;
-pub use curved::{CurvedNurbsFace, TrimAudit, TrimIssue, TrimTrace};
+pub use curved::{CurvedAdjacency, CurvedNurbsFace, TrimAudit, TrimIssue, TrimTrace};
 mod pcurve;
 mod solid;
 mod topology;

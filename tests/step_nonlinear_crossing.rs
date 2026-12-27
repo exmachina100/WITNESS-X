@@ -137,6 +137,19 @@ fn make_source(
     offset: Option<f64>,
     smooth: bool,
 ) -> String {
+    generate(loops, sense, flip, offset, smooth, None)
+}
+
+// For a pair, the second loop shares its first edge with the first loop.
+// Its support represents the same graph on [0,2]^2 without internal knots.
+fn generate(
+    loops: &[Vec<Vec<U>>],
+    sense: bool,
+    flip: bool,
+    offset: Option<f64>,
+    smooth: bool,
+    pair: Option<(f64, usize)>,
+) -> String {
     let mut s = if smooth {
         BASE.replace("(10.,20.,6.)", "(10.,20.,4.)")
             .replace("#16=", "#17=CARTESIAN_POINT('',(0.,10.,0.));#18=CARTESIAN_POINT('',(5.,10.,1.));#19=CARTESIAN_POINT('',(10.,10.,2.));#16=")
@@ -145,6 +158,12 @@ fn make_source(
     } else {
         BASE.to_owned()
     };
+    if pair.is_some() {
+        s.push_str("#20=B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#10,#13),(#12,#15)),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,2.),(0.,2.),.UNSPECIFIED.);");
+    }
+    let mut shared = Vec::new();
+    let common = pair.map_or(0, |(_, count)| count);
+    let mut first_vertices = Vec::new();
     let mut next = 100_u64;
     let mut add = |name: String| {
         let id = next;
@@ -154,6 +173,8 @@ fn make_source(
     };
     let mut bounds = Vec::new();
     for (li, arcs) in loops.iter().enumerate() {
+        let second = pair.is_some() && li == 1;
+        let support = if second { 20 } else { 16 };
         let mut verts = Vec::new();
         for p in arcs {
             let mut vertex = lift(p[0]);
@@ -163,12 +184,26 @@ fn make_source(
             let a = add(format!("CARTESIAN_POINT('',{})", xyz(&vertex)));
             verts.push(add(format!("VERTEX_POINT('',#{a})")));
         }
+        if second {
+            let n = (common + 1).min(verts.len());
+            verts[..n].copy_from_slice(&first_vertices[..n]);
+        } else if pair.is_some() {
+            first_vertices = verts.clone();
+        }
         let mut oes = Vec::new();
         for (i, p) in arcs.iter().enumerate() {
+            if second && i < common {
+                let edge: u64 = shared[i];
+                oes.push(add(format!("ORIENTED_EDGE('',*,*,#{edge},.T.)")));
+                continue;
+            }
             let n = p.len() - 1;
             let mut uv = Vec::new();
             for a in p {
-                uv.push(add(format!("CARTESIAN_POINT('',{})", xyz(a))));
+                uv.push(add(format!(
+                    "CARTESIAN_POINT('',{})",
+                    xyz(&a.map(|x| if second { x * 2. } else { x }))
+                )));
             }
             let w = weights(n);
             let a = p[0];
@@ -237,13 +272,31 @@ fn make_source(
                 &knots,
             ));
             let rep = add(format!("DEFINITIONAL_REPRESENTATION('',(#{pc}),#3)"));
-            let pcurve = add(format!("PCURVE('',#16,#{rep})"));
-            let sc = add(format!("SURFACE_CURVE('',#{wc},(#{pcurve}),.CURVE_3D.)"));
+            let pcurve = add(format!("PCURVE('',#{support},#{rep})"));
+            let mut refs = format!("#{pcurve}");
+            if let Some((delta, _)) = pair.filter(|_| li == 0 && i < common) {
+                let ids = p
+                    .iter()
+                    .enumerate()
+                    .map(|(j, [u, v])| {
+                        let q = [2. * u, 2. * v + if j == 1 { delta } else { 0. }];
+                        add(format!("CARTESIAN_POINT('',{})", xyz(&q)))
+                    })
+                    .collect::<Vec<_>>();
+                let uv2 = add(curve(n, &ids, &w, &[n + 1, n + 1], &[0., 1.]));
+                let rep2 = add(format!("DEFINITIONAL_REPRESENTATION('',(#{uv2}),#3)"));
+                let pc2 = add(format!("PCURVE('',#20,#{rep2})"));
+                refs.push_str(&format!(",#{pc2}"));
+            }
+            let sc = add(format!("SURFACE_CURVE('',#{wc},({refs}),.CURVE_3D.)"));
             let e = add(format!(
                 "EDGE_CURVE('',#{},#{},#{sc},.T.)",
                 verts[i],
                 verts[(i + 1) % verts.len()]
             ));
+            if li == 0 && i < common {
+                shared.push(e);
+            }
             oes.push(add(format!("ORIENTED_EDGE('',*,*,#{e},.T.)")));
         }
         let ids = oes
@@ -254,13 +307,17 @@ fn make_source(
         let l = add(format!("EDGE_LOOP('',({ids}))"));
         bounds.push(add(format!(
             "{}('',#{l},.{}.)",
-            if li == 0 {
+            if li == 0 || second {
                 "FACE_OUTER_BOUND"
             } else {
                 "FACE_BOUND"
             },
-            if flip { "F" } else { "T" }
+            if flip || second { "F" } else { "T" }
         )));
+    }
+    if pair.is_some() {
+        let other = bounds.pop().unwrap();
+        s.push_str(&format!("#9001=ADVANCED_FACE('',(#{other}),#20,.T.);"));
     }
     let ids = bounds
         .iter()
@@ -820,4 +877,118 @@ fn trim_audit_reverse() {
     assert_eq!(audit.result, Ok(()));
     assert_eq!(audit.trims[0].checked_cells, 2);
     assert_eq!(audit.trims[0].failure, None);
+}
+
+fn adjacent_source(delta: f64) -> String {
+    let upper = outer();
+    let mut lower = polygon(&[
+        [0.125, 0.125],
+        [0.875, 0.375],
+        [0.875, 0.0625],
+        [0.125, 0.0625],
+    ]);
+    lower[0] = upper[0].clone();
+    generate(&[upper, lower], true, false, None, true, Some((delta, 1)))
+}
+
+#[test]
+fn adjacent_unequal_domains_and_partitions() {
+    let doc = parse(&adjacent_source(0.));
+    let report = doc.curved_adjacency(9000, 9001).unwrap();
+    assert_eq!(report.edge_id, edges(&doc)[0]);
+    assert_eq!(report.support_ids, [16, 20]);
+    assert_eq!(report.reversed, [false, true]);
+    assert!(report.max_sample_gap_mm < 1e-12);
+    assert_eq!(report.gap_bound_mm, 2e-9);
+    let reverse = doc.curved_adjacency(9001, 9000).unwrap();
+    assert_eq!(reverse.reversed, [true, false]);
+    assert_eq!(reverse.edge_id, report.edge_id);
+}
+
+#[test]
+fn adjacent_rejects_changed_interior_with_fixed_endpoints() {
+    let doc = parse(&adjacent_source(0.001));
+    let audit = doc.trim_audit(edges(&doc)[0]).unwrap();
+    assert_eq!(audit.trims.len(), 2);
+    assert!(audit.trims[0].failure.is_none());
+    assert!(audit.trims[1].failure.is_some());
+    assert!(doc.curved_adjacency(9000, 9001).is_err());
+}
+
+#[test]
+fn adjacent_rejects_equal_traversal() {
+    let source = adjacent_source(0.)
+        .replace(",.F.);#9001=", ",.T.);#9001=")
+        .replace("#20,.T.);#9000=", "#20,.F.);#9000=");
+    let doc = parse(&source);
+    doc.curved_nurbs_face(9001).unwrap();
+    assert!(doc.curved_adjacency(9000, 9001).is_err());
+}
+
+#[test]
+fn adjacent_rejects_self_and_missing_face() {
+    let doc = parse(&adjacent_source(0.));
+    assert!(doc.curved_adjacency(9000, 9000).is_err());
+    assert!(doc.curved_adjacency(9000, 9999).is_err());
+}
+
+#[test]
+fn adjacent_rejects_coincident_distinct_edges() {
+    let mut source = adjacent_source(0.);
+    let doc = parse(&source);
+    let edge = doc.edge(edges(&doc)[0]).unwrap();
+    let needle = format!("ORIENTED_EDGE('',*,*,#{},.T.)", edge.id);
+    let pos = source.rfind(&needle).unwrap();
+    source.replace_range(pos..pos + needle.len(), "ORIENTED_EDGE('',*,*,#8000,.T.)");
+    source.push_str(&format!(
+        "#8000=EDGE_CURVE('',#{},#{},#{},.T.);",
+        edge.start, edge.end, edge.geometry
+    ));
+    let doc = parse(&source);
+    doc.curved_nurbs_face(9000).unwrap();
+    doc.curved_nurbs_face(9001).unwrap();
+    assert!(doc.curved_adjacency(9000, 9001).is_err());
+}
+
+#[test]
+fn adjacent_rejects_multiple_common_edges() {
+    let source = generate(&[outer(), outer()], true, false, None, true, Some((0., 4)))
+        .replace("#20,.T.);#9000=", "#20,.F.);#9000=");
+    let doc = parse(&source);
+    doc.curved_nurbs_face(9000).unwrap();
+    doc.curved_nurbs_face(9001).unwrap();
+    assert_eq!(
+        doc.curved_adjacency(9000, 9001),
+        Err(witness_x::step::StepError::UnsupportedEntity(9001))
+    );
+}
+
+#[test]
+fn adjacent_reports_nonzero_gap_inside_tolerance() {
+    let doc = parse(&adjacent_source(1e-11));
+    let report = doc.curved_adjacency(9000, 9001).unwrap();
+    assert!(report.max_sample_gap_mm > 1e-12);
+    assert!(report.max_sample_gap_mm < report.gap_bound_mm);
+}
+
+#[test]
+fn adjacent_rejects_duplicate_support_assignment() {
+    let doc = parse(&adjacent_source(0.).replacen("PCURVE('',#20,", "PCURVE('',#16,", 1));
+    assert!(doc.curved_adjacency(9000, 9001).is_err());
+}
+
+#[test]
+fn adjacent_rejects_inconsistent_bound_winding() {
+    let doc = parse(&adjacent_source(0.).replace(",.F.);#9001=", ",.T.);#9001="));
+    assert!(doc.curved_adjacency(9000, 9001).is_err());
+}
+
+#[test]
+fn adjacent_validates_independent_trim_partitions() {
+    let doc = parse(&adjacent_source(0.));
+    let result = doc.curved_adjacency(9000, 9001).unwrap();
+    let audit = doc.trim_audit(result.edge_id).unwrap();
+    assert_eq!(audit.trims[0].checked_cells, 2);
+    assert_eq!(audit.trims[1].checked_cells, 1);
+    assert_eq!(result, doc.curved_adjacency(9000, 9001).unwrap());
 }
