@@ -4,7 +4,7 @@ use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod topology;
-pub use topology::{AnalyticSurface, Edge, OrientedEdge, Vertex};
+pub use topology::{AnalyticSurface, Edge, OrientedEdge, PlanarFace, PlanarShellReport, Vertex};
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RECORDS: usize = 100_000;
