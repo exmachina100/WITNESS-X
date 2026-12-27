@@ -155,7 +155,7 @@ impl StepFile {
             if !(3..=64).contains(&oriented.len()){return Err(StepError::Limit);}
             if !flag(&b[2])?{
                 oriented.reverse();
-                for e in &mut oriented{e.orientation=!e.orientation;}
+                for e in &mut oriented{e.orientation = !e.orientation;}
             }
             let mut arcs=Vec::new();
             for e in oriented{
