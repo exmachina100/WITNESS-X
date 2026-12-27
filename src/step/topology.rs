@@ -482,7 +482,7 @@ impl StepFile {
                 loop_edges.reverse();
                 for e in &mut loop_edges {
                     std::mem::swap(&mut e.start,&mut e.end);
-                    e.orientation=!e.orientation;
+                    e.orientation = !e.orientation;
                 }
             }
             let mut polygon=Vec::new();
