@@ -115,9 +115,12 @@ fn shear()->Surface {
     let a=graph(false);let b=shear();let m=GraphCorrespondence::new(&a,&b).unwrap();
     let j=m.jet([0.5,0.5],3).unwrap();
     assert!(j.derivatives[1][1][1].abs()>1e-4);
-    for u in 0..=3 {for v in 0..=3-u {for k in 0..3 {
-        close(j.mapped_jet[u][v][k],a.jet(0.5,0.5).unwrap()[u][v][k]);
-    }}}
+    let expected=a.jet(0.5,0.5).unwrap();
+    for (u,row) in j.mapped_jet.iter().enumerate() {
+        for (v,p) in row.iter().enumerate().take(4-u) {
+            for (&x,y) in p.iter().zip(expected[u][v]) {close(x,y);}
+        }
+    }
 }
 #[test]fn requested_order_and_invalid(){
     let a=graph(false);let b=graph(true);let m=GraphCorrespondence::new(&a,&b).unwrap();
