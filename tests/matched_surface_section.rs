@@ -96,6 +96,13 @@ fn affine_pair_with_swapped_reversed_axes_and_unequal_domains() {
         assert_eq!(uv[1][0],-8.0);
         assert!((uv[1][1]-2.0*j.uv[1][0]).abs()<=1e-12);
         assert_eq!(uv[2][0],0.0);
+        use witness_x::section::SectionSide;
+        assert_eq!(section.classify_b(uv[0]).unwrap(), SectionSide::Boundary);
+        let low = [uv[0][0], (2.0 + uv[0][1]) * 0.5];
+        let high = [uv[0][0], (4.0 + uv[0][1]) * 0.5];
+        assert_eq!(section.classify_b(low).unwrap(), SectionSide::LowerParameter);
+        assert_eq!(section.classify_b(high).unwrap(), SectionSide::UpperParameter);
+        assert!(section.face_b_jet(SectionSide::LowerParameter, high[0], high[1]).is_err());
         let p = mapped.jet(uv[0][0],uv[0][1]).unwrap()[0][0];
         assert!(p.iter().zip(j.xyz[0]).all(|(&x,y)|(x-y).abs()<=1e-8));
     }
