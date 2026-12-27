@@ -346,6 +346,118 @@ impl UvCurve {
         }
     }
 
+    /// Isolate simple intersections with an infinite UV line, returning
+    /// normalized parameter brackets. Positive rational weights preserve
+    /// the roots of the homogeneous signed-distance Bernstein polynomial.
+    /// Bounded floating-point isolation, not an interval-arithmetic proof.
+    /// Endpoint contacts, coincidence, tangency and unresolved cases fail
+    /// closed; this does not construct intersection topology.
+    pub fn isolate_bezier_line_crossings(&self, a: Uv, b: Uv) -> Result<Vec<[f64; 2]>, Error> {
+        if self.poles.len() != self.axis.degree() + 1 || self.axis.degree() > 3
+            || !a.iter().chain(&b).all(|x| x.is_finite())
+        {
+            return Err(Error::InvalidInput);
+        }
+        let direction = sub(b, a);
+        let norm = length(direction);
+        if !norm.is_finite() || norm <= 0.0 {
+            return Err(Error::InvalidInput);
+        }
+        let direction = direction.map(|x| x / norm);
+        let signed = |p: Uv| cross(direction, sub(p, a));
+        let scale = self.poles.iter().map(|&p| length(sub(p, a))).fold(0.0, f64::max);
+        let margin = 32.0 * f64::EPSILON * scale;
+        let coefficients: Vec<_> = self.poles.iter().zip(&self.weights)
+            .map(|(&p, &w)| w * signed(p)).collect();
+        if !margin.is_finite() || !coefficients.iter().all(|x| x.is_finite()) {
+            return Err(Error::InvalidInput);
+        }
+        let variations = |c: &[f64]| {
+            let mut prior = 0_i8;
+            let mut changes = 0;
+            for &x in c {
+                let sign = if x > 0.0 { 1 } else if x < 0.0 { -1 } else { 0 };
+                if sign != 0 {
+                    if prior != 0 && sign != prior {
+                        changes += 1;
+                    }
+                    prior = sign;
+                }
+            }
+            changes
+        };
+        let split = |c: &[f64], t: f64| {
+            let mut work = c.to_vec();
+            let mut left = vec![work[0]];
+            let mut right = vec![work[work.len() - 1]];
+            for level in 1..c.len() {
+                for i in 0..c.len() - level {
+                    work[i] = (1.0 - t) * work[i] + t * work[i + 1];
+                }
+                left.push(work[0]);
+                right.push(work[c.len() - level - 1]);
+            }
+            right.reverse();
+            (left, right)
+        };
+        let mut stack = vec![(coefficients, 0.0_f64, 1.0_f64, 0_usize)];
+        let mut brackets = Vec::new();
+        let mut work = 0;
+        while let Some((c, lo, hi, depth)) = stack.pop() {
+            work += 1;
+            if work > 256 || depth > 64 || c[0].abs() <= margin
+                || c[c.len() - 1].abs() <= margin
+            {
+                return Err(Error::ConstraintViolation);
+            }
+            let count = variations(&c);
+            if count == 0 {
+                continue;
+            }
+            if count == 1 && hi - lo <= 1e-10 {
+                let x = signed(self.bezier_unit_point(lo)?);
+                let y = signed(self.bezier_unit_point(hi)?);
+                if !x.is_finite() || !y.is_finite() || x.abs() <= margin
+                    || y.abs() <= margin || x.is_sign_positive() == y.is_sign_positive()
+                {
+                    return Err(Error::ConstraintViolation);
+                }
+                brackets.push([lo, hi]);
+                continue;
+            }
+            let (mut left, mut right) = split(&c, 0.5);
+            let mut t = 0.5;
+            if left[left.len() - 1].abs() <= margin {
+                if count != 1 {
+                    return Err(Error::ConstraintViolation);
+                }
+                // Do not split exactly on a simple root. A different
+                // interior fraction retains a strict sign bracket.
+                let mut found = false;
+                for ratio in [0.375, 0.625] {
+                    let (l, r) = split(&c, ratio);
+                    if l[l.len() - 1].abs() > margin {
+                        left = l;
+                        right = r;
+                        t = ratio;
+                        found = true;
+                        break;
+                    }
+                }
+                if !found {
+                    return Err(Error::ConstraintViolation);
+                }
+            }
+            let mid = lo + (hi - lo) * t;
+            if mid <= lo || mid >= hi {
+                return Err(Error::ConstraintViolation);
+            }
+            stack.push((right, mid, hi, depth + 1));
+            stack.push((left, lo, mid, depth + 1));
+        }
+        Ok(brackets)
+    }
+
     /// Evaluate the exact composed curve in XYZ without refitting.
     pub fn lifted_jet(&self, surface: &Surface, t: f64) -> Result<[Point; 4], Error> {
         let uv = self.jet(t)?;
