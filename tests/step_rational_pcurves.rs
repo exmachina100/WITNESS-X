@@ -1285,7 +1285,7 @@ fn shell_reject_duplicate_face(){let(mut b,s)=sheet(false);b.replace_record(s.sh
 fn shell_reject_third_edge_use(){let(mut b,s)=sheet(false);let a=b.vertex([0.25,0.75]);let x=b.edge(&[[1.,1.],[0.25,0.75]],&[1.,1.],[s.vertices[2],a],false,false);let y=b.edge(&[[0.25,0.75],[0.,0.]],&[1.,1.],[a,s.vertices[0]],false,false);let f=face_edges(&mut b,&[s.shared.oriented,x.oriented,y.oriented],7,true);assert!(b.done().nurbs_face(f).is_ok());let id=shell_record(&mut b,&[s.faces[0],s.faces[1],f],false);assert!(b.done().topological_shell(id).is_err());}
 
 #[test]
-fn shell_reject_disconnected_faces(){let(mut b,s)=sheet(false);let l=b.bound(&HOLE,false,true,false);let f=b.face(&[l],true);let id=shell_record(&mut b,&[s.faces[0],f],false);assert!(b.done().topological_shell(id).is_err());}
+fn shell_reject_disconnected_faces(){let(mut b,s)=sheet(false);let l=b.bound(&HOLE,false,true,false);let f=b.face(&[l],true);assert!(b.done().nurbs_face(f).is_ok());let id=shell_record(&mut b,&[s.faces[0],f],false);assert!(b.done().topological_shell(id).is_err());}
 
 #[test]
 fn shell_open_vertex_links(){let(b,s)=sheet(false);let sh=b.done().topological_shell(s.shell).unwrap();assert_eq!(sh.vertex_faces(s.vertices[0]).unwrap().len(),2);assert_eq!(sh.vertex_faces(s.vertices[1]).unwrap().len(),1);}
@@ -1366,4 +1366,4 @@ fn shell_no_solid_inference(){let(mut b,id)=closed_duplicate();let solid=b.add(f
 fn shell_deterministic_inventory(){let(b,s)=sheet(false);assert_eq!(b.done().topological_shell(s.shell).unwrap(),b.done().topological_shell(s.shell).unwrap());}
 
 #[test]
-fn shell_analytic_seam_sweep(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();for i in 0..=32{let t=i as f64/32.;let r=sh.seam_report(s.shared.edge,t,3).unwrap();for &gap in r.jet_gaps(){close(gap,0.);}let u=2.*t/(1.+t);let n=[-4.*u,-4.*u,10.];let z=[-4.*u-2.,-4.*u+2.,10.];let d=(n[0]*z[0]+n[1]*z[1]+n[2]*z[2])/(n[0].hypot(n[1]).hypot(n[2])*z[0].hypot(z[1]).hypot(z[2]));close(r.normal_angle_degrees(),d.clamp(-1.,1.).acos().to_degrees());}}}
+fn shell_analytic_seam_sweep(){let(b,s)=sheet(true);let sh=b.done().topological_shell(s.shell).unwrap();for i in 0..=32{let t=i as f64/32.;let r=sh.seam_report(s.shared.edge,t,3).unwrap();for &gap in r.jet_gaps(){close(gap,0.);}let u=2.*t/(1.+t);let n=[-4.*u,-4.*u,10.];let z=[-4.*u-2.,-4.*u+2.,10.];let d=(n[0]*z[0]+n[1]*z[1]+n[2]*z[2])/(n[0].hypot(n[1]).hypot(n[2])*z[0].hypot(z[1]).hypot(z[2]));close(r.normal_angle_degrees(),d.clamp(-1.,1.).acos().to_degrees());}}
