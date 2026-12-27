@@ -29,10 +29,10 @@ fn fixture() -> (Jet, Jet) {
 fn recover_general_sheared_nonlinear_map_through_third_order() {
     let (a, b) = fixture();
     let map = infer_local_map(&a, &b, 3).unwrap();
-    for i in 0..4 {
-        for j in 0..4 - i {
-            for k in 0..2 {
-                assert!((map.derivatives[i][j][k] - a[i][j][k]).abs() < 1e-10);
+    for (i, row) in a.iter().enumerate() {
+        for (j, point) in row.iter().enumerate().take(4 - i) {
+            for (k, expected) in point.iter().enumerate().take(2) {
+                assert!((map.derivatives[i][j][k] - expected).abs() < 1e-10);
             }
         }
     }

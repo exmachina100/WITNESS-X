@@ -101,15 +101,15 @@ fn ordered_pole_sensitivities_reconstruct_requested_jet() {
     for order in 0..=3 {
         let j = s.jet_ordered(2.6, 0.1, order).unwrap();
         let terms = s.pole_sensitivities_ordered(2.6, 0.1, order).unwrap();
-        for a in 0..=order {
-            for b in 0..=order - a {
+        for (a, row) in j.iter().enumerate().take(order + 1) {
+            for (b, expected) in row.iter().enumerate().take(order - a + 1) {
                 let p = std::array::from_fn(|k| {
                     terms
                         .iter()
                         .map(|t| t.jet[a][b] * s.poles()[t.index][k])
                         .sum()
                 });
-                close(p, j[a][b]);
+                close(p, *expected);
             }
         }
         assert!(terms.iter().all(|t| t.jet[3][3] == 0.0));

@@ -73,8 +73,8 @@ fn energy(p: &Patch) -> f64 {
     let poles = p.poles();
     for row in poles {
         for w in row.windows(3) {
-            for k in 0..3 {
-                e += (w[0][k] - 2.0 * w[1][k] + w[2][k]).powi(2);
+            for ((x, y), z) in w[0].iter().zip(w[1]).zip(w[2]) {
+                e += (x - 2.0 * y + z).powi(2);
             }
         }
     }

@@ -292,7 +292,7 @@ pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error
         max_residual: gap,
     };
     for total in 1..=order {
-        for du in 0..=total {
+        for (du, row) in a.iter().enumerate().take(total + 1) {
             let dv = total - du;
             let directions = [
                 usize::from(du == 0),
@@ -314,7 +314,7 @@ pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error
                 }
                 _ => return Err(Error::InvalidInput),
             };
-            let remainder: Point = std::array::from_fn(|q| a[du][dv][q] - lower[q]);
+            let remainder: Point = std::array::from_fn(|q| row[dv][q] - lower[q]);
             // Solve the tangential two-column system in an orthonormal frame,
             // not via normal equations. Reject an unmatched normal component.
             let v_scaled = dot(remainder, f) / sine;

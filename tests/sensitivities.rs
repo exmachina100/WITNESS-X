@@ -24,12 +24,12 @@ fn sparse_analytic_pole_derivatives_reconstruct_surface_jet() {
             assert!(terms.len() <= 12);
             assert!(terms.windows(2).all(|w| w[0].index < w[1].index));
             let actual = s.jet(u, v).unwrap();
-            for a in 0..4 {
-                for b in 0..4 - a {
+            for (a, row) in actual.iter().enumerate() {
+                for (b, point) in row.iter().enumerate().take(4 - a) {
                     let sum: f64 = terms.iter().map(|t| t.jet[a][b]).sum();
                     let expected = if a + b == 0 { 1.0 } else { 0.0 };
                     assert!((sum - expected).abs() < 1e-8);
-                    for (k, expected) in actual[a][b].iter().enumerate() {
+                    for (k, expected) in point.iter().enumerate() {
                         let reconstructed: f64 = terms
                             .iter()
                             .map(|t| t.jet[a][b] * s.poles()[t.index][k])
