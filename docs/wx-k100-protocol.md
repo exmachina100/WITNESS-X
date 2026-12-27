@@ -397,3 +397,26 @@ cargo run --release --example wx_k100_step_orthogonal
 Bounded axis-aligned rectangle-patch profile only; enclosed voids use
 BREP_WITH_VOIDS and ORIENTED_CLOSED_SHELL(.F.). No curved/oblique solid
 claim, no external CAD or competitor comparison.
+
+## EXCHANGE-005 rational STEP pcurve composition
+Single bilinear nonplanar support S(u,v)=(10u,10v,4uv) mm on [0,1]^2.
+Explicit rational linear pcurve with UV poles (0,0),(1,1), weights
+(0.5,1), native domain [2,4]. Independent STEP 3D rational quadratic
+edge with poles (0,0,0),(5,5,0),(10,10,4), weights (0.25,0.5,1),
+native domain [-3,5]. Normalized topological fraction t in [0,1];
+analytic r=2t/(1+t), world curve (10r,10r,4r^2). Compare derivatives
+through order three at 33 evenly spaced points, including endpoints.
+Require full-interval homogeneous Bernstein positional bound <=1e-8 mm,
+individual jet components and independently lifted curve gaps <=1e-8
+in the respective derivative units. Preserve original support and edge
+IDs and verify composed degree two. 16 parses/admissions and 528
+analytic evaluations per trial; three warmups/ten measured trials.
+Report maximum positional bound, jet residual, median/p95 and RSS,
+hardware/toolchain. Run cargo run --release --example
+wx_k100_step_rational_pcurve.
+Bounded positive-weight single-span rational profile, sufficient
+rectangular graph admission and floating-point (not outward-rounded
+interval) composition. Derivative correspondence is checked on requested
+evaluations rather than globally bounded. Trimmed faces and hole
+admission have separate regressions. No curved solid, general STEP
+conformance or external CAD/competitor claim.
