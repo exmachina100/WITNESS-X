@@ -189,74 +189,53 @@ fn cell_for(s: &Surface, pc: &UvCurve) -> R<Option<Surface>> {
     Ok(Some(crate::refine::restrict_surface(s, [ur, vr])?))
 }
 
-/// For an affine UV crossing, each crossing parameter must be an exactly
-/// reconstructible internal knot coordinate, with a source 3D curve partition
-/// at the same parameter. Bound the work and reject nonlinear crossings.
+/// Validate a single-span UV Bézier arc against the original 3D curve.
+/// For crossings, the source 3D internal knots supply explicit candidate
+/// parameters. Rational de Casteljau subdivision and positive-weight
+/// control-hull containment certify each subarc belongs to one knot cell.
+/// This avoids root guessing, approximate snapping, or sampled matching.
 pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
     let pc = p.curve();
     let unsupported = StepError::UnsupportedEntity(p.curve_id());
-    if !bezier_arc(pc) {
+    if !bezier_arc(pc) || pc.axis().domain() != c.axis().domain() {
         return Err(unsupported);
     }
     if let Some(cell) = cell_for(s, pc)? {
         return check_cell(&cell, pc, c, p.curve_id());
     }
-    if pc.axis().degree() != 1
-        || pc.weights() != [1., 1.]
-        || pc.axis().domain() != c.axis().domain()
-    {
-        return Err(unsupported);
-    }
     let (u, v) = s.axes();
     if !(1..=3).contains(&u.degree()) || !(1..=3).contains(&v.degree()) {
         return Err(unsupported);
     }
-    let [lo, hi] = pc.axis().domain();
-    let a = pc.poles()[0];
-    let b = pc.poles()[1];
-    let uv_at = |t: f64| -> [f64; 2] {
-        if t == lo {
-            a
-        } else if t == hi {
-            b
-        } else {
-            let q = (t - lo) / (hi - lo);
-            std::array::from_fn(|i| a[i] + q * (b[i] - a[i]))
-        }
-    };
-    let mut cuts = vec![lo, hi];
-    for (k, axis) in [u, v].into_iter().enumerate() {
-        let [l, h] = axis.domain();
-        if a[k].min(b[k]) < l || a[k].max(b[k]) > h {
-            return Err(StepError::Malformed);
-        }
-        for &knot in axis.knots() {
-            if knot > a[k].min(b[k]) && knot < a[k].max(b[k]) {
-                let t = lo + (hi - lo) * (knot - a[k]) / (b[k] - a[k]);
-                if !(lo < t && t < hi) || uv_at(t)[k] != knot || !c.axis().knots().contains(&t) {
-                    return Err(unsupported);
-                }
-                cuts.push(t);
-            }
-        }
+    let domains = [u.domain(), v.domain()];
+    if pc.poles().iter().any(|p| {
+        p.iter().zip(domains).any(|(&x, d)| x < d[0] || x > d[1])
+    }) {
+        return Err(StepError::Malformed);
     }
-    cuts.sort_by(f64::total_cmp);
+    let [lo, hi] = pc.axis().domain();
+    let mut cuts: Vec<_> = c.axis().knots().iter().copied().filter(|&t| lo < t && t < hi).collect();
     cuts.dedup();
-    if !(3..=65).contains(&cuts.len()) {
+    if cuts.is_empty() || cuts.len() > 63 {
         return Err(unsupported);
     }
-    for pair in cuts.windows(2) {
-        let [a, b] = [pair[0], pair[1]];
-        let uv = UvCurve::new(
-            crate::nurbs::Axis::new(1, vec![a, a, b, b])?,
-            vec![uv_at(a), uv_at(b)],
-            vec![1.; 2],
-        )?;
-        let cell = cell_for(s, &uv)?.ok_or(StepError::UnsupportedEntity(p.curve_id()))?;
-        let world = StepCurve {
-            surface: crate::refine::restrict_surface(&c.surface, [[a, b], [0., 1.]])?,
+    cuts.push(hi);
+    let mut remaining = pc.clone();
+    let mut start = lo;
+    for end in cuts {
+        let arc = if end == hi {
+            remaining.clone()
+        } else {
+            let (left, right) = remaining.split_bezier(end)?;
+            remaining = right;
+            left
         };
-        check_cell(&cell, &uv, &world, p.curve_id())?;
+        let cell = cell_for(s, &arc)?.ok_or(StepError::UnsupportedEntity(p.curve_id()))?;
+        let world = StepCurve {
+            surface: crate::refine::restrict_surface(&c.surface, [[start, end], [0., 1.]])?,
+        };
+        check_cell(&cell, &arc, &world, p.curve_id())?;
+        start = end;
     }
     Ok(())
 }
