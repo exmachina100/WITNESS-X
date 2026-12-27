@@ -710,9 +710,8 @@ impl OrthogonalSolid {
 
 impl OrthogonalSolid {
     fn common_cuts(&self, other: &Self) -> Result<[Vec<f64>; 3], Error> {
-        let mut cuts = std::array::from_fn(|k| {
-            self.cuts[k].iter().chain(&other.cuts[k]).copied().collect()
-        });
+        let mut cuts =
+            std::array::from_fn(|k| self.cuts[k].iter().chain(&other.cuts[k]).copied().collect());
         sort_cuts(&mut cuts)?;
         Ok(cuts)
     }
@@ -752,8 +751,7 @@ impl OrthogonalSolid {
 const MAX_GUARDS: usize = 16;
 const MAX_EDITS: usize = 16;
 const MAX_HISTORY: usize = 32;
-static NEXT_SOLID_DOCUMENT: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(1);
+static NEXT_SOLID_DOCUMENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Immutable exact-volume policy. Material must remain contained;
 /// clearance must have no positive-volume overlap with the candidate.
@@ -778,7 +776,10 @@ impl SolidGuards {
                 }
             }
         }
-        Ok(Self { material, clearance })
+        Ok(Self {
+            material,
+            clearance,
+        })
     }
 
     pub fn validate(&self, solid: &OrthogonalSolid) -> Result<(), Error> {
@@ -871,14 +872,20 @@ impl SolidDocument {
     pub fn new(solid: OrthogonalSolid, guards: SolidGuards) -> Result<Self, Error> {
         guards.validate(&solid)?;
         solid.topology()?;
-        let id = NEXT_SOLID_DOCUMENT.try_update(
-            std::sync::atomic::Ordering::Relaxed,
-            std::sync::atomic::Ordering::Relaxed,
-            |x| x.checked_add(1),
-        ).map_err(|_| Error::RevisionExhausted)?;
+        let id = NEXT_SOLID_DOCUMENT
+            .try_update(
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+                |x| x.checked_add(1),
+            )
+            .map_err(|_| Error::RevisionExhausted)?;
         Ok(Self {
-            id, revision: 0, solid, guards,
-            undo: Vec::new(), redo: Vec::new(),
+            id,
+            revision: 0,
+            solid,
+            guards,
+            undo: Vec::new(),
+            redo: Vec::new(),
         })
     }
 
@@ -894,14 +901,21 @@ impl SolidDocument {
         if index >= self.solid.faces().len() {
             return Err(Error::InvalidInput);
         }
-        Ok(SolidFaceRef { document_id: self.id, revision: self.revision, index })
+        Ok(SolidFaceRef {
+            document_id: self.id,
+            revision: self.revision,
+            index,
+        })
     }
 
     pub fn resolve_face(&self, reference: SolidFaceRef) -> Result<&BoundaryFace, Error> {
         if reference.document_id != self.id || reference.revision != self.revision {
             return Err(Error::StaleProposal);
         }
-        self.solid.faces().get(reference.index).ok_or(Error::InvalidInput)
+        self.solid
+            .faces()
+            .get(reference.index)
+            .ok_or(Error::InvalidInput)
     }
 
     fn evaluate(&self, edits: &[SolidEdit]) -> Result<(OrthogonalSolid, SolidEditReport), Error> {
@@ -926,8 +940,11 @@ impl SolidDocument {
     pub fn preview(&self, edits: &[SolidEdit]) -> Result<SolidProposal, Error> {
         let (candidate, report) = self.evaluate(edits)?;
         Ok(SolidProposal {
-            document_id: self.id, base_revision: self.revision,
-            edits: edits.to_vec(), candidate, report,
+            document_id: self.id,
+            base_revision: self.revision,
+            edits: edits.to_vec(),
+            candidate,
+            report,
         })
     }
 
@@ -935,19 +952,28 @@ impl SolidDocument {
         if proposal.document_id != self.id || proposal.base_revision != self.revision {
             return Err(Error::StaleProposal);
         }
-        let revision = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(Error::RevisionExhausted)?;
         let (candidate, report) = self.evaluate(&proposal.edits)?;
         if candidate != proposal.candidate || report != proposal.report {
             return Err(Error::ConstraintViolation);
         }
-        push_history(&mut self.undo, std::mem::replace(&mut self.solid, candidate));
+        push_history(
+            &mut self.undo,
+            std::mem::replace(&mut self.solid, candidate),
+        );
         self.redo.clear();
         self.revision = revision;
         Ok(())
     }
 
     pub fn undo(&mut self) -> Result<(), Error> {
-        let revision = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(Error::RevisionExhausted)?;
         let prior = self.undo.last().ok_or(Error::InvalidInput)?;
         self.guards.validate(prior)?;
         prior.topology()?;
@@ -958,7 +984,10 @@ impl SolidDocument {
     }
 
     pub fn redo(&mut self) -> Result<(), Error> {
-        let revision = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(Error::RevisionExhausted)?;
         let next = self.redo.last().ok_or(Error::InvalidInput)?;
         self.guards.validate(next)?;
         next.topology()?;
