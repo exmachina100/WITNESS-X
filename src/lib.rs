@@ -15,6 +15,7 @@ pub mod orthogonal;
 pub mod refine;
 pub mod section;
 pub mod spline_network;
+pub mod step;
 pub mod trim;
 
 pub type Point = [f64; 3];
