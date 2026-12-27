@@ -420,3 +420,24 @@ interval) composition. Derivative correspondence is checked on requested
 evaluations rather than globally bounded. Trimmed faces and hole
 admission have separate regressions. No curved solid, general STEP
 conformance or external CAD/competitor claim.
+
+## EXCHANGE-006 multi-span STEP pcurve composition
+Single nonplanar graph S(u,v)=(10u,10v,4uv) mm, represented by
+quadratic U and V axes with simple interior knot 0.5 and Greville
+coordinates [0,0.25,0.75,1]. Native UV linear spline with one
+interior knot at normalized 0.25, domain [2,4]; independent XYZ
+quadratic spline with simple knot at normalized 0.75, domain [-3,5].
+Both describe the diagonal u=v=t in normalized topological fraction.
+Require exact four-interval inventory [0,0.25,0.5,0.75,1], composed
+degree four, whole-interval guarded Bernstein position bound <=1e-8 mm,
+and independent analytic third-order jet components of
+(10t,10t,4t^2) within 1e-8 in respective units. 16 imports,
+64 intervals and 528 evaluations per trial; three warmups and ten
+measured trials. Report maximum bound/error, median/p95, peak RSS,
+hardware/toolchain. Run cargo run --release --example
+wx_k100_step_multispan_pcurve.
+Bounded C1 projected graph, clamped nonperiodic UV degree <=3 and
+world spline degree <=12, exact knot roundtrip and representable
+monotone crossing splits. No approximate snapping or general
+interval certificate; original native one-sided derivative convention.
+No curved shell/solid or external CAD/competitor claim.
