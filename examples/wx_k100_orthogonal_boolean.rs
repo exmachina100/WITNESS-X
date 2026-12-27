@@ -1,6 +1,6 @@
 //! WX-K100 BOOL-001: regularized orthogonal Booleans, analytic volumes/areas.
 use std::time::Instant;
-use witness_x::orthogonal::{Box3, BooleanOp, OrthogonalSolid, PointLocation};
+use witness_x::orthogonal::{BooleanOp, Box3, OrthogonalSolid, PointLocation};
 
 fn solid(min: [f64; 3], max: [f64; 3]) -> OrthogonalSolid {
     OrthogonalSolid::from_boxes(&[Box3::new(min, max).unwrap()]).unwrap()
