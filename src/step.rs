@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 mod analytic_edges;
 pub use analytic_edges::{
-    export_box, AnalyticCurve, AnalyticSurface, OrientedStepEdge, PlanarStepEdge, PlanarStepFace,
+    export_box, export_orthogonal, AnalyticCurve, AnalyticSurface, OrientedStepEdge, PlanarStepEdge, PlanarStepFace,
     PlanarStepShell, StepEdge, StepEdgeLoop, StepVertex,
 };
 
@@ -527,6 +527,8 @@ impl StepFile {
             "OPEN_SHELL",
             "CLOSED_SHELL",
             "MANIFOLD_SOLID_BREP",
+            "BREP_WITH_VOIDS",
+            "ORIENTED_CLOSED_SHELL",
             "DIRECTION",
             "AXIS2_PLACEMENT_3D",
             "BOUNDED_CURVE",
