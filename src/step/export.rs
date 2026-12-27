@@ -46,6 +46,28 @@ impl StepFile {
     /// product structure, colours, PMI and geometry are outside this API.
     pub fn export_convex_solid(&self, id: u64) -> R<String> {
         let original = self.convex_solid(id)?;
+        let out = self.export_closure(id)?;
+        let reimported = StepFile::parse(&out)?;
+        let round = reimported.convex_solid(id)?;
+        if original.report() != round.report() || original.shell_id() != round.shell_id() {
+            return Err(StepError::Malformed);
+        }
+        Ok(out)
+    }
+
+    /// Isolated original curved face, pcurves, support and all required
+    /// source dependencies. Exact native re-admission before returning.
+    pub fn export_curved_face(&self, id: u64) -> R<String> {
+        let original = self.curved_nurbs_face(id)?;
+        let out = self.export_closure(id)?;
+        let round = StepFile::parse(&out)?.curved_nurbs_face(id)?;
+        if original != round {
+            return Err(StepError::Malformed);
+        }
+        Ok(out)
+    }
+
+    fn export_closure(&self, id: u64) -> R<String> {
         self.uncertainty_mm()?;
         let mut work = vec![id];
         for (&id, e) in &self.entities {
@@ -69,7 +91,7 @@ impl StepFile {
                 }
             }
         }
-        let mut out = String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X isolated convex B-rep'),'2;1');\nFILE_NAME('solid.stp','',(''),(''),'WX','WX','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n");
+        let mut out = String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X isolated B-rep'),'2;1');\nFILE_NAME('geometry.stp','',(''),(''),'WX','WX','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n");
         for id in selected {
             let e = self.get(id)?;
             write!(out, "#{id}=").map_err(|_| StepError::Malformed)?;
@@ -93,12 +115,6 @@ impl StepFile {
             }
         }
         out.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
-        // Self-check native re-admission, never silently emit invalid closure.
-        let reimported = StepFile::parse(&out)?;
-        let round = reimported.convex_solid(id)?;
-        if original.report() != round.report() || original.shell_id() != round.shell_id() {
-            return Err(StepError::Malformed);
-        }
         Ok(out)
     }
 }

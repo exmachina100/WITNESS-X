@@ -1,4 +1,4 @@
-//! Guarded polynomial Bézier trim composition and monotone curved regions.
+//! Guarded rational Bézier trim composition and monotone curved regions.
 use super::{enum_is, list, reference, ImportedPcurve, StepCurve, StepError, StepFile, Value, R};
 use crate::nurbs::Surface;
 use crate::trim::{MonotoneTrimLoop, MonotoneTrimRegion, TrimLocation, UvCurve};
@@ -15,88 +15,138 @@ fn choose(n: usize, k: usize) -> f64 {
     (0..k).fold(1.0, |v, i| v * (n - i) as f64 / (i + 1) as f64)
 }
 
-fn polynomial_arc(c: &UvCurve) -> bool {
+fn bezier_arc(c: &UvCurve) -> bool {
     let n = c.axis().degree();
-    (1..=3).contains(&n) && c.poles().len() == n + 1 && c.weights().iter().all(|&w| w == 1.0)
+    (1..=3).contains(&n) && c.poles().len() == n + 1
 }
 
-/// Full Bernstein coefficient comparison of S(u(t),v(t)) on a
-/// polynomial bilinear patch. This is a sufficient pointwise bound
-/// for identical degree/domain, not a sampling-based match.
+/// Compose the original rational bilinear surface with a rational UV
+/// Bézier arc in homogeneous Bernstein coefficients. Positive weights
+/// allow a global coefficient-based world-space discrepancy bound.
 pub(super) fn check_bilinear(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
-    let (u,v) = s.axes();
+    let (u, v) = s.axes();
     let pc = p.curve();
     let n = pc.axis().degree();
     let unsupported = StepError::UnsupportedEntity(p.curve_id());
     if u.degree() != 1 || v.degree() != 1 || u.pole_count() != 2 || v.pole_count() != 2
-        || s.weights() != [1.0;4] || !polynomial_arc(pc) {
+        || !bezier_arc(pc)
+    {
         return Err(unsupported);
     }
-    if c.axis().degree() != 2*n || c.axis().pole_count() != 2*n+1
+    let count = 2 * n + 1;
+    if c.axis().degree() != 2 * n || c.axis().pole_count() != count
         || c.axis().domain() != pc.axis().domain()
-        || c.surface.weights().iter().any(|&w|w != 1.0) {
+    {
         return Err(unsupported);
     }
-    let domains = [u.domain(),v.domain()];
+    let domains = [u.domain(), v.domain()];
     let mut uv = Vec::new();
-    for &point in pc.poles() {
-        if !point.iter().zip(domains).all(|(&x,d)|x>=d[0]&&x<=d[1]) {
+    for (&point, &w) in pc.poles().iter().zip(pc.weights()) {
+        if !point.iter().zip(domains).all(|(&x, d)| x >= d[0] && x <= d[1]) {
             return Err(StepError::Malformed);
         }
-        uv.push(std::array::from_fn::<_,2,_>(|i|(point[i]-domains[i][0])/(domains[i][1]-domains[i][0])));
+        let q: [f64; 2] = std::array::from_fn(|i| (point[i]-domains[i][0])/(domains[i][1]-domains[i][0]));
+        // Two nonnegative homogeneous Bernstein coordinate pairs.
+        uv.push(([w * (1.0-q[0]), w*q[0]], [w * (1.0-q[1]), w*q[1]]));
     }
-    let p = s.poles();
-    let world = &c.surface.poles()[..2*n+1];
-    if p.iter().chain(world).flatten().any(|x|x.abs()>MAX_COORD) {
+    let poles = s.poles();
+    let world = &c.surface.poles()[..count];
+    if poles.iter().chain(world).flatten().any(|x| x.abs() > MAX_COORD) {
         return Err(StepError::Limit);
     }
-    let origin=p[0];
-    let a:Point=std::array::from_fn(|i|p[1][i]-origin[i]);
-    let b:Point=std::array::from_fn(|i|p[2][i]-origin[i]);
-    let d:Point=std::array::from_fn(|i|(p[3][i]-p[2][i])-a[i]);
-    for (k, &actual) in world.iter().enumerate() {
-        let mut expected=origin;
+    let origin = poles[0];
+    let mut pole_gap = 0.0_f64;
+    let mut radius = 0.0_f64;
+    let mut min_ratio = f64::INFINITY;
+    let mut max_ratio = 0.0_f64;
+    for (k, (&actual, &actual_weight)) in world.iter().zip(c.surface.weights()).enumerate() {
+        let mut numerator = [0.0;3];
+        let mut denominator = 0.0;
         for i in k.saturating_sub(n)..=k.min(n) {
-            let j=k-i;
-            let w=choose(n,i)*choose(n,j)/choose(2*n,k);
-            for l in 0..3 {
-                expected[l]+=w*(a[l]*uv[i][0]+b[l]*uv[j][1]+d[l]*uv[i][0]*uv[j][1]);
+            let j = k-i;
+            let factor = choose(n,i)*choose(n,j)/choose(2*n,k);
+            for (index, (&pole, &w)) in poles.iter().zip(s.weights()).enumerate() {
+                let f = factor * uv[i].0[index%2] * uv[j].1[index/2] * w;
+                denominator += f;
+                for (l, sum) in numerator.iter_mut().enumerate() {
+                    *sum += f * (pole[l]-origin[l]);
+                }
             }
         }
-        let gap=(actual[0]-expected[0]).hypot(actual[1]-expected[1]).hypot(actual[2]-expected[2]);
-        if !gap.is_finite() || gap>MATCH_MM {
+        if !denominator.is_finite() || denominator <= 0.0 {
             return Err(StepError::Malformed);
         }
+        let expected = numerator.map(|x| x/denominator);
+        let actual: Point = std::array::from_fn(|i| actual[i]-origin[i]);
+        let gap = (actual[0]-expected[0]).hypot(actual[1]-expected[1]).hypot(actual[2]-expected[2]);
+        let r = expected[0].hypot(expected[1]).hypot(expected[2]);
+        let ratio = actual_weight / denominator;
+        if !gap.is_finite() || !r.is_finite() || !ratio.is_finite() || ratio <= 0.0 {
+            return Err(StepError::Malformed);
+        }
+        pole_gap = pole_gap.max(gap);
+        radius = radius.max(r);
+        min_ratio = min_ratio.min(ratio);
+        max_ratio = max_ratio.max(ratio);
+    }
+    // Reweighting a positive rational Bernstein convex combination changes
+    // its normalized coefficients by at most (max/min - 1) in L1.
+    // Apply this to the local-origin control hull; global weight scale cancels.
+    let bound = pole_gap + radius * ((max_ratio-min_ratio)/min_ratio);
+    if !bound.is_finite() || bound > MATCH_MM {
+        return Err(StepError::Malformed);
     }
     Ok(())
 }
 
-// Integral of x dy - y dx, in normalized native UV coordinates.
-// Exact polynomial Bernstein product integral (floating point evaluation).
-fn signed_area(arcs: &[UvCurve], domains: [[f64;2];2]) -> R<f64> {
-    let mut area=0.0;
-    for c in arcs {
-        if !polynomial_arc(c) {return Err(StepError::Malformed);}
-        let n=c.axis().degree();
-        let q:Vec<[f64;2]>=c.poles().iter().map(|p|std::array::from_fn(|i|(p[i]-domains[i][0])/(domains[i][1]-domains[i][0]))).collect();
-        for (i, &p) in q.iter().enumerate() {
-            for (j,w) in q.windows(2).enumerate() {
-                let du=w[1][0]-w[0][0];
-                let dv=w[1][1]-w[0][1];
-                let factor=choose(n,i)*choose(n-1,j)/choose(2*n-1,i+j)*0.25;
-                area+=factor*(p[0]*dv-p[1]*du);
-            }
+/// Determine winding of a previously validated simple monotone loop.
+/// A rightmost transverse crossing is upward for CCW. Reject uncertainty,
+/// rather than using a sampled area or the control polygon as the trim.
+fn ccw(loop_: &MonotoneTrimLoop) -> R<bool> {
+    let domains = loop_.bounds();
+    let normalize = |p: [f64;2]| -> [f64;2] {
+        std::array::from_fn(|i| (p[i]-domains[i][0])/(domains[i][1]-domains[i][0]))
+    };
+    let mut levels: Vec<_> = loop_.curves().iter().map(|c| normalize(c.poles()[0])[1]).collect();
+    levels.sort_by(f64::total_cmp);
+    let span = levels.windows(2).max_by(|a,b| (a[1]-a[0]).total_cmp(&(b[1]-b[0]))).ok_or(StepError::Malformed)?;
+    if span[1]-span[0] <= 1e-10 { return Err(StepError::Malformed); }
+    let y = span[0]+0.5*(span[1]-span[0]);
+    let mut crossings = Vec::new();
+    for c in loop_.curves() {
+        let a = normalize(c.poles()[0]);
+        let b = normalize(c.poles()[c.poles().len()-1]);
+        if y <= a[1].min(b[1]) || y >= a[1].max(b[1]) {continue;}
+        let up = b[1]>a[1];
+        let [lo,hi] = c.axis().domain();
+        let eval = |t:f64| -> R<[f64;2]> {
+            Ok(normalize(c.bezier_point(if t==1.0 {hi} else {lo+t*(hi-lo)})?))
+        };
+        let (mut l,mut r)=(0.0,1.0);
+        for _ in 0..64 {
+            let m=l+0.5*(r-l);
+            if (eval(m)?[1]<y)==up {l=m;} else {r=m;}
         }
+        let q=eval(l+0.5*(r-l))?;
+        let min_weight=c.weights().iter().copied().fold(f64::INFINITY,f64::min);
+        // Bound normalized rational coordinate derivative using quotient
+        // rule and bounded positive weights; include arithmetic guard.
+        let error=4.0*c.axis().degree() as f64/min_weight*(r-l+8.0*f64::EPSILON)+1e-10;
+        if !error.is_finite() || (q[1]-y).abs()>error {return Err(StepError::Malformed);}
+        crossings.push((q[0]-error,q[0]+error,up));
     }
-    if !area.is_finite() || area.abs()<=1e-10 {return Err(StepError::Malformed);}
-    Ok(area)
+    if crossings.len()<2 || crossings.len()%2!=0 {return Err(StepError::Malformed);}
+    crossings.sort_by(|a,b| a.0.total_cmp(&b.0));
+    let right=crossings[crossings.len()-1];
+    if crossings[..crossings.len()-1].iter().any(|c| c.1>=right.0) {return Err(StepError::Malformed);}
+    Ok(right.2)
 }
 
 fn flag(v: &Value) -> R<bool> {
     if enum_is(v,"T"){Ok(true)}else if enum_is(v,"F"){Ok(false)}else{Err(StepError::Malformed)}
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CurvedNurbsFace {
     id:u64,
     support_id:u64,
@@ -133,7 +183,7 @@ impl CurvedNurbsFace {
 }
 
 impl StepFile {
-    /// Exact original NURBS support with monotone polynomial trim arcs.
+    /// Exact original NURBS support with monotone rational trim arcs.
     /// Explicit face orientation and separated holes; no refitting or healing.
     pub fn curved_nurbs_face(&self,id:u64)->R<CurvedNurbsFace>{
         let a=self.simple(id,"ADVANCED_FACE",4)?;
@@ -169,14 +219,13 @@ impl StepFile {
                 }
                 let p=pc.ok_or(StepError::UnsupportedEntity(edge.geometry))?;
                 let c=p.curve();
-                if !polynomial_arc(c){return Err(StepError::UnsupportedEntity(p.curve_id()));}
+                if !bezier_arc(c){return Err(StepError::UnsupportedEntity(p.curve_id()));}
                 let c=if edge.same_sense==e.orientation{c.clone()}else{c.reversed_bezier()?};
                 if edges.insert(e.edge,c.clone()).is_some(){return Err(StepError::Malformed);}
                 arcs.push(c);
             }
-            let sign=signed_area(&arcs,domains)?;
-            if (sign>0.0)!=(is_outer==same_sense){return Err(StepError::Malformed);}
             let loop_=MonotoneTrimLoop::new(domains,arcs)?;
+            if ccw(&loop_)? != (is_outer==same_sense) {return Err(StepError::Malformed);}
             if is_outer{
                 if outer.replace(loop_).is_some(){return Err(StepError::Malformed);}
             }else{
