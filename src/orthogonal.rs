@@ -416,3 +416,256 @@ impl OrthogonalSolid {
         self.bodies == 0
     }
 }
+
+/// Indexed, oriented boundary of an admitted orthogonal solid.
+/// Indices are deterministic within this snapshot, not persistent across edits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoundaryTopology {
+    pub vertices: Vec<Point>,
+    pub faces: Vec<[usize; 4]>,
+    pub edges: Vec<BoundaryEdge>,
+    pub shells: Vec<BoundaryShell>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundaryEdge {
+    pub vertices: [usize; 2],
+    pub faces: [usize; 2],
+    pub forward: [bool; 2],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoundaryShell {
+    pub faces: Vec<usize>,
+    pub vertex_count: usize,
+    pub edge_count: usize,
+    pub euler_characteristic: isize,
+    pub genus: usize,
+    /// Outward material orientation: cavities have negative signed volume.
+    pub signed_volume_mm3: f64,
+}
+
+impl OrthogonalSolid {
+    /// Retain only coordinate planes that separate different occupancies.
+    /// Empty results have no cuts. No tolerance or geometric refitting.
+    pub fn compact(&self) -> Result<Self, Error> {
+        if self.is_empty() {
+            return Self::from_boxes(&[]);
+        }
+        let d = dimensions(&self.cuts);
+        let mut cuts: [Vec<f64>; 3] = std::array::from_fn(|_| Vec::new());
+        for (i, &active) in self.occupied.iter().enumerate() {
+            if !active {
+                continue;
+            }
+            let p = point(i, d);
+            for k in 0..3 {
+                for upper in [false, true] {
+                    if !neighbor(p, d, k, upper).is_some_and(|q| self.occupied[index(q, d)]) {
+                        cuts[k].push(self.cuts[k][p[k] + usize::from(upper)]);
+                    }
+                }
+            }
+        }
+        sort_cuts(&mut cuts)?;
+        let d = dimensions(&cuts);
+        let occupied = (0..d.iter().product()).map(|i| {
+            self.contains_cell(coordinates(point(i, d), &cuts))
+        }).collect();
+        Self::build(cuts, occupied)
+    }
+
+    /// Occupied extent, excluding unused cutter coordinates. None if
+    /// empty or if the enclosing Box3 measures cannot be represented.
+    pub fn bounds(&self) -> Option<Box3> {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for face in &self.faces {
+            for p in &face.vertices {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+        }
+        Box3::new(lo, hi).ok()
+    }
+
+    /// Volume centroid. Sum normalized cell contributions relative to
+    /// an occupied local origin, avoiding absolute-coordinate moments.
+    pub fn centroid_mm(&self) -> Result<Option<Point>, Error> {
+        if self.is_empty() {
+            return Ok(None);
+        }
+        let d = dimensions(&self.cuts);
+        let first = self.occupied.iter().position(|&v| v).ok_or(Error::ConstraintViolation)?;
+        let origin = coordinates(point(first, d), &self.cuts);
+        let mut sum = [0.0; 3];
+        let mut correction = [0.0; 3];
+        for (i, &active) in self.occupied.iter().enumerate() {
+            if !active {
+                continue;
+            }
+            let p = point(i, d);
+            let delta: Point = std::array::from_fn(|k| self.cuts[k][p[k]+1] - self.cuts[k][p[k]]);
+            let weight = delta.iter().product::<f64>() / self.volume;
+            for k in 0..3 {
+                let offset = self.cuts[k][p[k]] - origin[k] + delta[k] * 0.5;
+                let value = weight * offset - correction[k];
+                let next = sum[k] + value;
+                correction[k] = (next - sum[k]) - value;
+                sum[k] = next;
+            }
+        }
+        let result: Point = std::array::from_fn(|k| origin[k] + sum[k]);
+        if !result.iter().all(|x| x.is_finite()) {
+            return Err(Error::ConstraintViolation);
+        }
+        Ok(Some(result))
+    }
+
+    /// Extract conforming indexed quads, oriented edges and closed shell
+    /// invariants. Independently cross-check signed boundary and cell volume.
+    pub fn topology(&self) -> Result<BoundaryTopology, Error> {
+        let mut ids = BTreeMap::new();
+        let mut vertices = Vec::new();
+        let mut faces = Vec::with_capacity(self.faces.len());
+        for face in &self.faces {
+            let q = face.vertices.map(|p| {
+                *ids.entry(p.map(f64::to_bits)).or_insert_with(|| {
+                    let i = vertices.len();
+                    vertices.push(p);
+                    i
+                })
+            });
+            faces.push(q);
+        }
+        let mut incidence: BTreeMap<(usize,usize),Vec<(usize,bool)>> = BTreeMap::new();
+        for (i,q) in faces.iter().enumerate() {
+            for k in 0..4 {
+                let (a,b) = (q[k],q[(k+1)%4]);
+                incidence.entry((a.min(b),a.max(b))).or_default().push((i,a<b));
+            }
+        }
+        let mut edges = Vec::with_capacity(incidence.len());
+        let mut graph = vec![Vec::new(); faces.len()];
+        for ((a,b),uses) in incidence {
+            if a == b || uses.len()!=2 || uses[0].1==uses[1].1 || uses[0].0==uses[1].0 {
+                return Err(Error::ConstraintViolation);
+            }
+            let i = uses[0].0;
+            let j = uses[1].0;
+            let e = edges.len();
+            edges.push(BoundaryEdge {vertices:[a,b],faces:[i,j],forward:[uses[0].1,uses[1].1]});
+            graph[i].push((j,e));
+            graph[j].push((i,e));
+        }
+        let mut seen = vec![false;faces.len()];
+        let mut shells = Vec::new();
+        let mut total = 0.0;
+        let mut absolute_flux = 0.0;
+        for start in 0..faces.len() {
+            if seen[start] {
+                continue;
+            }
+            let mut stack = vec![start];
+            seen[start] = true;
+            let mut fs = Vec::new();
+            let mut vs = BTreeSet::new();
+            let mut es = BTreeSet::new();
+            let origin = vertices[faces[start][0]][0];
+            let mut signed = 0.0;
+            let mut correction = 0.0;
+            while let Some(i) = stack.pop() {
+                fs.push(i);
+                vs.extend(faces[i]);
+                let [a,b,_,d] = faces[i].map(|v| vertices[v]);
+                // Flux of (x-origin,0,0) through the outward face.
+                let normal_x = (b[1]-a[1])*(d[2]-a[2]) - (b[2]-a[2])*(d[1]-a[1]);
+                let flux = (a[0]-origin)*normal_x;
+                absolute_flux += flux.abs();
+                let value = flux - correction;
+                let next = signed + value;
+                correction = (next - signed) - value;
+                signed = next;
+                for &(j,e) in &graph[i] {
+                    es.insert(e);
+                    if !seen[j] {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+            fs.sort_unstable();
+            let chi = vs.len() as isize - es.len() as isize + fs.len() as isize;
+            let twice_genus = 2-chi;
+            if twice_genus<0 || twice_genus%2!=0 || !signed.is_finite() || signed==0.0 {
+                return Err(Error::ConstraintViolation);
+            }
+            total += signed;
+            shells.push(BoundaryShell {
+                faces:fs,vertex_count:vs.len(),edge_count:es.len(),
+                euler_characteristic:chi,genus:(twice_genus/2) as usize,signed_volume_mm3:signed,
+            });
+        }
+        // Floating-point accumulation bound, not a geometric tolerance.
+        let tolerance = 128.0*f64::EPSILON*(faces.len().max(1) as f64)*(absolute_flux+self.volume);
+        if shells.len()!=self.shells || !total.is_finite() || !tolerance.is_finite()
+            || (total-self.volume).abs()>tolerance
+        {
+            return Err(Error::ConstraintViolation);
+        }
+        Ok(BoundaryTopology {vertices,faces,edges,shells})
+    }
+
+    /// WXOS v1: mm, right-handed XYZ, exact little-endian cuts and
+    /// x-fastest occupancy bytes. Native research format, not STEP.
+    pub fn encode_wxos(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(12+8*self.cuts.iter().map(Vec::len).sum::<usize>()+self.occupied.len());
+        out.extend_from_slice(b"WXOS");
+        out.extend_from_slice(&[1,1,1,0]);
+        out.extend(self.cuts.iter().map(|c| c.len() as u8));
+        out.push(0);
+        for &x in self.cuts.iter().flatten() {
+            out.extend_from_slice(&x.to_le_bytes());
+        }
+        out.extend(self.occupied.iter().map(|&v|u8::from(v)));
+        out
+    }
+
+    /// Strict bounded decoder. Reconstruct and revalidate the closed
+    /// manifold rather than trusting serialized measures or face data.
+    pub fn decode_wxos(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len()<12 || &bytes[..4]!=b"WXOS" || bytes[4..8]!=[1,1,1,0] || bytes[11]!=0 {
+            return Err(Error::InvalidInput);
+        }
+        let n: [usize;3] = std::array::from_fn(|k|bytes[8+k] as usize);
+        if n != [0;3] && !n.iter().all(|&x|(2..=MAX_CUTS).contains(&x)) {
+            return Err(Error::InvalidInput);
+        }
+        let count = n.iter().map(|x|x.saturating_sub(1)).product::<usize>();
+        let end = 12+8*n.iter().sum::<usize>();
+        if bytes.len()!=end+count {
+            return Err(Error::InvalidInput);
+        }
+        let mut offset = 12;
+        let mut cuts: [Vec<f64>;3] = std::array::from_fn(|_|Vec::new());
+        for k in 0..3 {
+            for _ in 0..n[k] {
+                let value = f64::from_le_bytes(bytes[offset..offset+8].try_into().map_err(|_|Error::InvalidInput)?);
+                offset += 8;
+                if !value.is_finite() || value.to_bits()==(-0.0_f64).to_bits() {
+                    return Err(Error::InvalidInput);
+                }
+                cuts[k].push(value);
+            }
+            if !cuts[k].windows(2).all(|w|measure(w[1]-w[0])) {
+                return Err(Error::InvalidInput);
+            }
+        }
+        let occupied = bytes[end..].iter().map(|&v|match v {
+            0=>Ok(false),1=>Ok(true),_=>Err(Error::InvalidInput),
+        }).collect::<Result<Vec<_>,_>>()?;
+        Self::build(cuts,occupied)
+    }
+}
