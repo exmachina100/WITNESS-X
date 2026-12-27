@@ -2,7 +2,7 @@
 //! edge supports and explicit affine pcurve validation. No sewing or healing.
 use super::super::real;
 use super::*;
-use crate::orthogonal::{Box3, OrthogonalSolid};
+use crate::orthogonal::OrthogonalSolid;
 use crate::trim::{TrimDomain, TrimLocation};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
