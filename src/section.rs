@@ -238,7 +238,7 @@ pub struct SurfacePairJet {
     pub max_jet_gap: f64,
 }
 
-/// Restricted surface-pair intersection: equal native knot vectors, weights
+/// Restricted surface-pair intersection: explicitly matched knot vectors, weights
 /// and XY control coordinates. The Z difference is a rational support with
 /// the same denominator. Its admitted plane section gives the common-UV
 /// intersection. Not a general surface-pair solver: other UV pairings and
@@ -250,43 +250,98 @@ pub struct MatchedSurfaceSection<'a> {
     difference: Surface,
     varying: Direction,
     coefficients: Vec<f64>,
+    swap: bool,
+    reverse: [bool; 2],
 }
 
 impl<'a> MatchedSurfaceSection<'a> {
     pub fn new(a: &'a Surface, b: &'a Surface, varying: Direction) -> Result<Self, Error> {
-        if a.axes() != b.axes()
-            || a.weights() != b.weights()
-            || !a
-                .poles()
-                .iter()
-                .zip(b.poles())
-                .all(|(p, q)| p[..2] == q[..2])
-        {
+        if a.axes() != b.axes() {
             return Err(Error::InvalidInput);
         }
-        let (u, v) = a.axes();
-        let poles = a
-            .poles()
-            .iter()
-            .zip(b.poles())
-            .map(|(p, q)| [p[0], p[1], p[2] - q[2]])
-            .collect();
-        let difference = Surface::new(u.clone(), v.clone(), poles, a.weights().to_vec())?;
+        Self::new_affine(a, b, varying, false, [false; 2])
+    }
+
+    /// Explicit affine UV correspondence. Swap selects B's U from A's V,
+    /// and vice versa; reverse flags refer to B's axes. The mapped knot
+    /// vectors, XY control coordinates and normalized weights must agree
+    /// exactly. No inferred correspondence or tolerance-based snapping.
+    pub fn new_affine(
+        a: &'a Surface,
+        b: &'a Surface,
+        varying: Direction,
+        swap: bool,
+        reverse: [bool; 2],
+    ) -> Result<Self, Error> {
+        let aa = [a.axes().0, a.axes().1];
+        let bb = [b.axes().0, b.axes().1];
+        for k in 0..2 {
+            let j = if swap { 1 - k } else { k };
+            let (x, y) = (aa[j], bb[k]);
+            let [lo, hi] = x.domain();
+            let [bl, bh] = y.domain();
+            let ratio = (bh - bl) / (hi - lo);
+            if x.degree() != y.degree() || x.knots().len() != y.knots().len()
+                || !ratio.is_finite() || !(1e-3..=1e3).contains(&ratio)
+            {
+                return Err(Error::InvalidInput);
+            }
+            for (i, &t) in x.knots().iter().enumerate() {
+                let q = (t - lo) / (hi - lo);
+                let expected = if reverse[k] { bh - (bh - bl) * q } else { bl + (bh - bl) * q };
+                let index = if reverse[k] { y.knots().len() - 1 - i } else { i };
+                if expected != y.knots()[index] {
+                    return Err(Error::InvalidInput);
+                }
+            }
+        }
+        let nu = aa[0].pole_count();
+        let nb = bb[0].pole_count();
+        let mut poles = Vec::with_capacity(a.poles().len());
+        for (i, p) in a.poles().iter().enumerate() {
+            let uv = [i % nu, i / nu];
+            let index: [usize; 2] = std::array::from_fn(|k| {
+                let j = if swap { 1 - k } else { k };
+                if reverse[k] { bb[k].pole_count() - 1 - uv[j] } else { uv[j] }
+            });
+            let j = index[1] * nb + index[0];
+            let q = b.poles()[j];
+            if p[..2] != q[..2] || a.weights()[i] != b.weights()[j] {
+                return Err(Error::InvalidInput);
+            }
+            poles.push([p[0], p[1], p[2] - q[2]]);
+        }
+        let difference = Surface::new(aa[0].clone(), aa[1].clone(), poles, a.weights().to_vec())?;
         let section = PlaneSection::new(
-            &difference,
-            varying,
-            [0.0; 3],
-            [0.0, 0.0, 1.0],
-            [0.0, 0.0, 1.0],
+            &difference, varying, [0.0; 3], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0],
         )?;
         let coefficients = section.coefficients;
-        Ok(Self {
-            a,
-            b,
-            difference,
-            varying,
-            coefficients,
-        })
+        Ok(Self { a, b, difference, varying, coefficients, swap, reverse })
+    }
+
+    /// Map a native UV jet on A to B, preserving the derivative parameter.
+    pub fn other_uv_jet(&self, uv: &[[f64; 2]; 4]) -> Result<[[f64; 2]; 4], Error> {
+        let aa = [self.a.axes().0, self.a.axes().1];
+        let bb = [self.b.axes().0, self.b.axes().1];
+        let mut out = [[0.0; 2]; 4];
+        for k in 0..2 {
+            let j = if self.swap { 1 - k } else { k };
+            let [lo, hi] = aa[j].domain();
+            let [bl, bh] = bb[k].domain();
+            if !(lo..=hi).contains(&uv[0][j]) {
+                return Err(Error::InvalidInput);
+            }
+            let q = (uv[0][j] - lo) / (hi - lo);
+            out[0][k] = if self.reverse[k] { bh - (bh - bl) * q } else { bl + (bh - bl) * q };
+            let scale = (bh - bl) / (hi - lo) * if self.reverse[k] { -1.0 } else { 1.0 };
+            for order in 1..4 {
+                out[order][k] = uv[order][j] * scale;
+            }
+        }
+        if !out.iter().flatten().all(|x| x.is_finite()) {
+            return Err(Error::InvalidInput);
+        }
+        Ok(out)
     }
 
     pub fn fixed_domain(&self) -> [f64; 2] {
@@ -306,7 +361,7 @@ impl<'a> MatchedSurfaceSection<'a> {
         };
         let uv = section.jet(fixed)?.uv;
         let xyz = crate::trim::lift_jet(self.a, &uv)?;
-        let other = crate::trim::lift_jet(self.b, &uv)?;
+        let other = crate::trim::lift_jet(self.b, &self.other_uv_jet(&uv)?)?;
         let max_position_gap_mm = crate::distance(xyz[0], other[0]);
         let max_jet_gap = xyz
             .iter()
