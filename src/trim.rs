@@ -474,6 +474,48 @@ impl UvCurve {
         Ok(brackets)
     }
 
+    /// Intersections of two rational graphs sharing a strictly monotone
+    /// coordinate, identical normalized weights and Bezier degree.
+    /// Returns common normalized parameter brackets, regardless of native
+    /// domains. The common coordinate makes the pairing unique. Other
+    /// parameterizations, tangencies and coincidences fail closed.
+    pub fn isolate_matched_graph_crossings(&self, other: &Self) -> Result<Vec<[f64; 2]>, Error> {
+        let degree = self.axis.degree();
+        if degree > 3
+            || self.poles.len() != degree + 1
+            || other.axis.degree() != degree
+            || other.poles.len() != degree + 1
+            || self.weights != other.weights
+        {
+            return Err(Error::InvalidInput);
+        }
+        let k = (0..2).find(|&k| {
+            self.poles.iter().zip(&other.poles).all(|(a,b)| a[k] == b[k])
+                && (self.poles.windows(2).all(|w| w[0][k] < w[1][k])
+                    || self.poles.windows(2).all(|w| w[0][k] > w[1][k]))
+        }).ok_or(Error::InvalidInput)?;
+        let d = 1-k;
+        let poles: Vec<_> = self.poles.iter().zip(&other.poles)
+            .map(|(a,b)| [a[k], a[d]-b[d]]).collect();
+        let difference = Self::new(self.axis.clone(), poles, self.weights.clone())?;
+        let roots = difference.isolate_bezier_line_crossings([0.0,0.0],[1.0,0.0])?;
+        for &[lo, hi] in &roots {
+            let delta = |t| -> Result<f64, Error> {
+                let a = self.bezier_unit_point(t)?;
+                let b = other.bezier_unit_point(t)?;
+                Ok(a[d]-b[d])
+            };
+            let a = delta(lo)?;
+            let b = delta(hi)?;
+            if !a.is_finite() || !b.is_finite() || a == 0.0 || b == 0.0
+                || a.is_sign_positive() == b.is_sign_positive()
+            {
+                return Err(Error::ConstraintViolation);
+            }
+        }
+        Ok(roots)
+    }
+
     /// Evaluate the exact composed curve in XYZ without refitting.
     pub fn lifted_jet(&self, surface: &Surface, t: f64) -> Result<[Point; 4], Error> {
         let uv = self.jet(t)?;
