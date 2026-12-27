@@ -11,11 +11,13 @@ const RESIDUAL_MM: f64 = 1e-8;
 type MapJet = [[[f64; 2]; 4]; 4];
 
 fn c1_knots(axis: &Axis) -> bool {
-    let interior = &axis.knots()[axis.degree()+1..axis.pole_count()];
+    let interior = &axis.knots()[axis.degree() + 1..axis.pole_count()];
     let mut i = 0;
     while i < interior.len() {
         let n = interior[i..].partition_point(|x| *x == interior[i]);
-        if n >= axis.degree() { return false; }
+        if n >= axis.degree() {
+            return false;
+        }
         i += n;
     }
     true
@@ -42,102 +44,147 @@ impl<'a> ProjectedGraph<'a> {
         let nu = u.pole_count();
         let nv = v.pole_count();
         let p = surface.poles();
-        let x = [p[0][0], p[nu-1][0]];
-        let y = [p[0][1], p[(nv-1)*nu][1]];
-        let reversed = [x[0]>x[1], y[0]>y[1]];
-        let bounds = [[x[0].min(x[1]),x[0].max(x[1])],[y[0].min(y[1]),y[0].max(y[1])]];
-        if bounds.iter().any(|r| !(r[1]-r[0]).is_finite() || r[0]>=r[1]) {
+        let x = [p[0][0], p[nu - 1][0]];
+        let y = [p[0][1], p[(nv - 1) * nu][1]];
+        let reversed = [x[0] > x[1], y[0] > y[1]];
+        let bounds = [
+            [x[0].min(x[1]), x[0].max(x[1])],
+            [y[0].min(y[1]), y[0].max(y[1])],
+        ];
+        if bounds
+            .iter()
+            .any(|r| !(r[1] - r[0]).is_finite() || r[0] >= r[1])
+        {
             return Err(Error::ConstraintViolation);
         }
         for j in 0..nv {
             for i in 0..nu {
-                let q = p[j*nu+i];
-                if q[0] != p[i][0]
-                    || (j==0 && q[1]!=y[0])
-                    || (j==nv-1 && q[1]!=y[1])
-                {
+                let q = p[j * nu + i];
+                if q[0] != p[i][0] || (j == 0 && q[1] != y[0]) || (j == nv - 1 && q[1] != y[1]) {
                     return Err(Error::ConstraintViolation);
                 }
             }
         }
         if !p[..nu].windows(2).all(|w| {
-            if reversed[0] { w[0][0]>w[1][0] } else { w[0][0]<w[1][0] }
+            if reversed[0] {
+                w[0][0] > w[1][0]
+            } else {
+                w[0][0] < w[1][0]
+            }
         }) {
             return Err(Error::ConstraintViolation);
         }
-        let projected = Surface::new(u.clone(), v.clone(),
-            p.iter().map(|q| [q[0],q[1],0.0]).collect(), surface.weights().to_vec())?;
-        let sign = if reversed[0]^reversed[1] {-1.0} else {1.0};
-        certify_rational_surface_normal(&projected,[0.0,0.0,sign])?;
-        Ok(Self {surface,bounds,reversed})
+        let projected = Surface::new(
+            u.clone(),
+            v.clone(),
+            p.iter().map(|q| [q[0], q[1], 0.0]).collect(),
+            surface.weights().to_vec(),
+        )?;
+        let sign = if reversed[0] ^ reversed[1] { -1.0 } else { 1.0 };
+        certify_rational_surface_normal(&projected, [0.0, 0.0, sign])?;
+        Ok(Self {
+            surface,
+            bounds,
+            reversed,
+        })
     }
 
-    pub fn bounds(&self) -> [[f64;2];2] { self.bounds }
-    pub fn reverses_orientation(&self) -> bool { self.reversed[0]^self.reversed[1] }
-
-    fn native(&self) -> [[f64;2];2] {
-        [self.surface.axes().0.domain(),self.surface.axes().1.domain()]
+    pub fn bounds(&self) -> [[f64; 2]; 2] {
+        self.bounds
+    }
+    pub fn reverses_orientation(&self) -> bool {
+        self.reversed[0] ^ self.reversed[1]
     }
 
-    fn edge_parameter(&self, k:usize, value:f64) -> Option<f64> {
-        let native=self.native()[k];
-        if value==self.bounds[k][0] {
+    fn native(&self) -> [[f64; 2]; 2] {
+        [
+            self.surface.axes().0.domain(),
+            self.surface.axes().1.domain(),
+        ]
+    }
+
+    fn edge_parameter(&self, k: usize, value: f64) -> Option<f64> {
+        let native = self.native()[k];
+        if value == self.bounds[k][0] {
             Some(native[usize::from(self.reversed[k])])
-        } else if value==self.bounds[k][1] {
+        } else if value == self.bounds[k][1] {
             Some(native[usize::from(!self.reversed[k])])
-        } else {None}
+        } else {
+            None
+        }
     }
 
-    fn edge_coordinate(&self, k:usize, value:f64) -> Option<f64> {
-        let native=self.native()[k];
-        if value==native[0] {
+    fn edge_coordinate(&self, k: usize, value: f64) -> Option<f64> {
+        let native = self.native()[k];
+        if value == native[0] {
             Some(self.bounds[k][usize::from(self.reversed[k])])
-        } else if value==native[1] {
+        } else if value == native[1] {
             Some(self.bounds[k][usize::from(!self.reversed[k])])
-        } else {None}
+        } else {
+            None
+        }
     }
 
-    fn x_at(&self, x:f64, v:f64) -> Result<f64,Error> {
-        if let Some(u)=self.edge_parameter(0,x) {return Ok(u);}
-        let curve=self.surface.iso_curve(crate::refine::Direction::U,v)?;
-        bisect(self.native()[0],self.reversed[0],x,|u|Ok(curve.jet_ordered(u,0)?[0][0]))
+    fn x_at(&self, x: f64, v: f64) -> Result<f64, Error> {
+        if let Some(u) = self.edge_parameter(0, x) {
+            return Ok(u);
+        }
+        let curve = self.surface.iso_curve(crate::refine::Direction::U, v)?;
+        bisect(self.native()[0], self.reversed[0], x, |u| {
+            Ok(curve.jet_ordered(u, 0)?[0][0])
+        })
     }
 
     /// Invert a world XY point. The inner scalar root solves X at fixed
     /// V; the outer root solves Y on that constant-X curve. The
     /// projected determinant divided by X_u gives its signed derivative.
     /// All solves are bounded; actual original surface residual is checked.
-    pub fn invert(&self, xy:[f64;2]) -> Result<[f64;2],Error> {
-        if !(0..2).all(|k|(self.bounds[k][0]..=self.bounds[k][1]).contains(&xy[k])) {
+    pub fn invert(&self, xy: [f64; 2]) -> Result<[f64; 2], Error> {
+        if !(0..2).all(|k| (self.bounds[k][0]..=self.bounds[k][1]).contains(&xy[k])) {
             return Err(Error::InvalidInput);
         }
-        let v=if let Some(v)=self.edge_parameter(1,xy[1]) {v}
-        else {bisect(self.native()[1],self.reversed[1],xy[1],|v| {
-            let u=self.x_at(xy[0],v)?;
-            Ok(self.surface.jet_ordered(u,v,0)?[0][0][1])
-        })?};
-        let u=self.x_at(xy[0],v)?;
-        let p=self.surface.jet_ordered(u,v,0)?[0][0];
-        let gap=(p[0]-xy[0]).hypot(p[1]-xy[1]);
-        if !gap.is_finite() || gap>RESIDUAL_MM {return Err(Error::ConstraintViolation);}
-        Ok([u,v])
+        let v = if let Some(v) = self.edge_parameter(1, xy[1]) {
+            v
+        } else {
+            bisect(self.native()[1], self.reversed[1], xy[1], |v| {
+                let u = self.x_at(xy[0], v)?;
+                Ok(self.surface.jet_ordered(u, v, 0)?[0][0][1])
+            })?
+        };
+        let u = self.x_at(xy[0], v)?;
+        let p = self.surface.jet_ordered(u, v, 0)?[0][0];
+        let gap = (p[0] - xy[0]).hypot(p[1] - xy[1]);
+        if !gap.is_finite() || gap > RESIDUAL_MM {
+            return Err(Error::ConstraintViolation);
+        }
+        Ok([u, v])
     }
 }
 
 fn bisect(
-    [mut lo,mut hi]:[f64;2],
-    reverse:bool,
-    target:f64,
-    evaluate:impl Fn(f64)->Result<f64,Error>,
-)->Result<f64,Error> {
-    let mut root=lo+(hi-lo)*0.5;
+    [mut lo, mut hi]: [f64; 2],
+    reverse: bool,
+    target: f64,
+    evaluate: impl Fn(f64) -> Result<f64, Error>,
+) -> Result<f64, Error> {
+    let mut root = lo + (hi - lo) * 0.5;
     for _ in 0..64 {
-        root=lo+(hi-lo)*0.5;
-        if root==lo || root==hi {break;}
-        let x=evaluate(root)?;
-        if !x.is_finite() {return Err(Error::Singular);}
-        if x==target {break;}
-        if (x<target)^reverse {lo=root;} else {hi=root;}
+        root = lo + (hi - lo) * 0.5;
+        if root == lo || root == hi {
+            break;
+        }
+        let x = evaluate(root)?;
+        if !x.is_finite() {
+            return Err(Error::Singular);
+        }
+        if x == target {
+            break;
+        }
+        if (x < target) ^ reverse {
+            lo = root;
+        } else {
+            hi = root;
+        }
     }
     Ok(root)
 }
@@ -146,39 +193,43 @@ fn bisect(
 /// Constant derivative entry contains the target point; unused entries
 /// are zero. The XYZ jet is evaluated on the original target support
 /// and composed into the source's native derivative coordinates.
-#[derive(Clone,Copy,Debug,PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CorrespondenceJet {
-    pub target_uv:[f64;2],
-    pub derivatives:MapJet,
-    pub determinant:Option<f64>,
-    pub projected_residual_mm:f64,
-    pub mapped_jet:Jet,
+    pub target_uv: [f64; 2],
+    pub derivatives: MapJet,
+    pub determinant: Option<f64>,
+    pub projected_residual_mm: f64,
+    pub mapped_jet: Jet,
 }
 
 /// Nonlinear parameter map through an admitted common XY rectangle.
 /// It does not imply the original surfaces share the same height.
 #[derive(Debug)]
 pub struct GraphCorrespondence<'a> {
-    source:ProjectedGraph<'a>,
-    target:ProjectedGraph<'a>,
+    source: ProjectedGraph<'a>,
+    target: ProjectedGraph<'a>,
 }
 
-fn flatten(jet:&Jet)->Jet {
-    jet.map(|row|row.map(|p|[p[0],p[1],0.0]))
+fn flatten(jet: &Jet) -> Jet {
+    jet.map(|row| row.map(|p| [p[0], p[1], 0.0]))
 }
 
-fn second(j:&Jet,a:[f64;2],b:[f64;2])->Point {
-    std::array::from_fn(|k|a[0]*b[0]*j[2][0][k]+(a[0]*b[1]+a[1]*b[0])*j[1][1][k]+a[1]*b[1]*j[0][2][k])
-}
-
-fn third(j:&Jet,a:[f64;2],b:[f64;2],c:[f64;2])->Point {
+fn second(j: &Jet, a: [f64; 2], b: [f64; 2]) -> Point {
     std::array::from_fn(|k| {
-        let mut x=0.0;
-        for (i,aa) in a.iter().enumerate() {
-            for (n,bb) in b.iter().enumerate() {
-                for (m,cc) in c.iter().enumerate() {
-                    let v=i+n+m;
-                    x+=aa*bb*cc*j[3-v][v][k];
+        a[0] * b[0] * j[2][0][k]
+            + (a[0] * b[1] + a[1] * b[0]) * j[1][1][k]
+            + a[1] * b[1] * j[0][2][k]
+    })
+}
+
+fn third(j: &Jet, a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Point {
+    std::array::from_fn(|k| {
+        let mut x = 0.0;
+        for (i, aa) in a.iter().enumerate() {
+            for (n, bb) in b.iter().enumerate() {
+                for (m, cc) in c.iter().enumerate() {
+                    let v = i + n + m;
+                    x += aa * bb * cc * j[3 - v][v][k];
                 }
             }
         }
@@ -186,79 +237,106 @@ fn third(j:&Jet,a:[f64;2],b:[f64;2],c:[f64;2])->Point {
     })
 }
 
-fn compose(j:&Jet,map:&MapJet,order:usize)->Result<Jet,Error> {
-    let mut out=[[[0.0;3];4];4];
-    out[0][0]=j[0][0];
-    let first=|i:usize|map[1-i][i];
-    let pair=|i:usize,k:usize|map[2-i-k][i+k];
+fn compose(j: &Jet, map: &MapJet, order: usize) -> Result<Jet, Error> {
+    let mut out = [[[0.0; 3]; 4]; 4];
+    out[0][0] = j[0][0];
+    let first = |i: usize| map[1 - i][i];
+    let pair = |i: usize, k: usize| map[2 - i - k][i + k];
     for total in 1..=order {
         for du in 0..=total {
-            let dv=total-du;
-            let [i,k,l]=[usize::from(du==0),usize::from(du<2),usize::from(du<3)];
-            let lower=match total {
-                1=>[0.0;3],
-                2=>second(j,first(i),first(k)),
-                3=>{
-                    let a=third(j,first(i),first(k),first(l));
-                    let b=second(j,pair(i,k),first(l));
-                    let c=second(j,pair(i,l),first(k));
-                    let d=second(j,pair(k,l),first(i));
-                    std::array::from_fn(|x|a[x]+b[x]+c[x]+d[x])
-                },
-                _=>return Err(Error::InvalidInput)
+            let dv = total - du;
+            let [i, k, l] = [
+                usize::from(du == 0),
+                usize::from(du < 2),
+                usize::from(du < 3),
+            ];
+            let lower = match total {
+                1 => [0.0; 3],
+                2 => second(j, first(i), first(k)),
+                3 => {
+                    let a = third(j, first(i), first(k), first(l));
+                    let b = second(j, pair(i, k), first(l));
+                    let c = second(j, pair(i, l), first(k));
+                    let d = second(j, pair(k, l), first(i));
+                    std::array::from_fn(|x| a[x] + b[x] + c[x] + d[x])
+                }
+                _ => return Err(Error::InvalidInput),
             };
-            let [a,b]=map[du][dv];
-            out[du][dv]=std::array::from_fn(|x|lower[x]+a*j[1][0][x]+b*j[0][1][x]);
+            let [a, b] = map[du][dv];
+            out[du][dv] = std::array::from_fn(|x| lower[x] + a * j[1][0][x] + b * j[0][1][x]);
         }
     }
-    if !out.iter().flatten().flatten().all(|x|x.is_finite()) {return Err(Error::Singular);}
+    if !out.iter().flatten().flatten().all(|x| x.is_finite()) {
+        return Err(Error::Singular);
+    }
     Ok(out)
 }
 
 impl<'a> GraphCorrespondence<'a> {
-    pub fn new(source:&'a Surface,target:&'a Surface)->Result<Self,Error>{
-        let source=ProjectedGraph::new(source)?;
-        let target=ProjectedGraph::new(target)?;
-        if source.bounds()!=target.bounds(){return Err(Error::ConstraintViolation);}
-        Ok(Self{source,target})
+    pub fn new(source: &'a Surface, target: &'a Surface) -> Result<Self, Error> {
+        let source = ProjectedGraph::new(source)?;
+        let target = ProjectedGraph::new(target)?;
+        if source.bounds() != target.bounds() {
+            return Err(Error::ConstraintViolation);
+        }
+        Ok(Self { source, target })
     }
 
-    pub fn jet(&self,uv:[f64;2],order:usize)->Result<CorrespondenceJet,Error>{
-        if order>3 {return Err(Error::InvalidInput);}
-        let a=self.source.surface.jet_ordered(uv[0],uv[1],order)?;
+    pub fn jet(&self, uv: [f64; 2], order: usize) -> Result<CorrespondenceJet, Error> {
+        if order > 3 {
+            return Err(Error::InvalidInput);
+        }
+        let a = self.source.surface.jet_ordered(uv[0], uv[1], order)?;
         // Known native edges have exact constant projected coordinates;
         // use the exact edge identity, not a proximity-based snap.
-        let xy=std::array::from_fn(|k|self.source.edge_coordinate(k,uv[k]).unwrap_or(a[0][0][k]));
-        let target_uv=self.target.invert(xy)?;
-        let b=self.target.surface.jet_ordered(target_uv[0],target_uv[1],order)?;
-        let mut derivatives=[[[0.0;2];4];4];
-        let determinant=if order>0 {
-            let local=infer_local_map(&flatten(&a),&flatten(&b),order)?;
-            if (local.determinant<0.0)!=(self.source.reverses_orientation()^self.target.reverses_orientation()) {
+        let xy =
+            std::array::from_fn(|k| self.source.edge_coordinate(k, uv[k]).unwrap_or(a[0][0][k]));
+        let target_uv = self.target.invert(xy)?;
+        let b = self
+            .target
+            .surface
+            .jet_ordered(target_uv[0], target_uv[1], order)?;
+        let mut derivatives = [[[0.0; 2]; 4]; 4];
+        let determinant = if order > 0 {
+            let local = infer_local_map(&flatten(&a), &flatten(&b), order)?;
+            if (local.determinant < 0.0)
+                != (self.source.reverses_orientation() ^ self.target.reverses_orientation())
+            {
                 return Err(Error::ConstraintViolation);
             }
-            derivatives=local.derivatives;
+            derivatives = local.derivatives;
             Some(local.determinant)
-        } else {None};
-        derivatives[0][0]=target_uv;
-        let mapped_jet=compose(&b,&derivatives,order)?;
-        let projected_residual_mm=(a[0][0][0]-mapped_jet[0][0][0]).hypot(a[0][0][1]-mapped_jet[0][0][1]);
+        } else {
+            None
+        };
+        derivatives[0][0] = target_uv;
+        let mapped_jet = compose(&b, &derivatives, order)?;
+        let projected_residual_mm =
+            (a[0][0][0] - mapped_jet[0][0][0]).hypot(a[0][0][1] - mapped_jet[0][0][1]);
         for du in 0..=order {
-            for dv in 0..=order-du {
-                let p=a[du][dv];
-                let q=mapped_jet[du][dv];
-                let residual=(p[0]-q[0]).hypot(p[1]-q[1]);
-                if !residual.is_finite() || residual>RESIDUAL_MM {return Err(Error::ConstraintViolation);}
+            for dv in 0..=order - du {
+                let p = a[du][dv];
+                let q = mapped_jet[du][dv];
+                let residual = (p[0] - q[0]).hypot(p[1] - q[1]);
+                if !residual.is_finite() || residual > RESIDUAL_MM {
+                    return Err(Error::ConstraintViolation);
+                }
             }
         }
-        Ok(CorrespondenceJet{target_uv,derivatives,determinant,projected_residual_mm,mapped_jet})
+        Ok(CorrespondenceJet {
+            target_uv,
+            derivatives,
+            determinant,
+            projected_residual_mm,
+            mapped_jet,
+        })
     }
 
     /// Compare actual XYZ geometry at the inferred projected
     /// correspondence; the composed target jet carries source orientation.
-    pub fn compare_at(&self,uv:[f64;2],order:usize)->Result<OrderedSeamReport,Error>{
-        let j=self.jet(uv,order)?;
-        let a=self.source.surface.jet_ordered(uv[0],uv[1],order)?;
-        compare_ordered(&a,&j.mapped_jet,NormalAlignment::Same,order)
+    pub fn compare_at(&self, uv: [f64; 2], order: usize) -> Result<OrderedSeamReport, Error> {
+        let j = self.jet(uv, order)?;
+        let a = self.source.surface.jet_ordered(uv[0], uv[1], order)?;
+        compare_ordered(&a, &j.mapped_jet, NormalAlignment::Same, order)
     }
 }
