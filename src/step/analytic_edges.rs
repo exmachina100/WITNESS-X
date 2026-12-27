@@ -9,7 +9,9 @@ use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 mod planar_faces;
-pub use planar_faces::{export_box, export_orthogonal, PlanarStepEdge, PlanarStepFace, PlanarStepShell};
+pub use planar_faces::{
+    export_box, export_orthogonal, PlanarStepEdge, PlanarStepFace, PlanarStepShell,
+};
 
 const ENDPOINT_MM: f64 = 1e-8;
 const MAX_LOOP_EDGES: usize = 256;
