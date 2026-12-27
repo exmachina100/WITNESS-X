@@ -1817,8 +1817,16 @@ fn monotone_arc_breaks(
     let (u, v) = surface.axes();
     let [lo, hi] = curve.axis.domain();
     for (k, axis) in [u, v].into_iter().enumerate() {
-        let min = curve.poles.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min);
-        let max = curve.poles.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max);
+        let min = curve
+            .poles
+            .iter()
+            .map(|p| p[k])
+            .fold(f64::INFINITY, f64::min);
+        let max = curve
+            .poles
+            .iter()
+            .map(|p| p[k])
+            .fold(f64::NEG_INFINITY, f64::max);
         let increasing = curve.poles.windows(2).all(|w| w[0][k] <= w[1][k]);
         let decreasing = curve.poles.windows(2).all(|w| w[0][k] >= w[1][k]);
         let mut previous = None;
