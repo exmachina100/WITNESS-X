@@ -417,7 +417,14 @@ pub struct PlanarShellReport {
 }
 
 impl StepFile {
-    fn validate_spline_edge(&self, geometry: u64, start: Point, end: Point, sense: bool, matched_uv: bool) -> R<()> {
+    fn validate_spline_edge(
+        &self,
+        geometry: u64,
+        start: Point,
+        end: Point,
+        sense: bool,
+        matched_uv: bool,
+    ) -> R<()> {
         let c = self.curve(geometry)?;
         let axis = c.axis();
         let n = axis.pole_count();
