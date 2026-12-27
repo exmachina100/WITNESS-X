@@ -242,7 +242,9 @@ impl StepFile {
             if ids.contains(&pid) || !supports.insert(p.support_id) {
                 return Err(StepError::Malformed);
             }
-            self.check_iso(&p, &curve)?;
+            if self.check_iso(&p, &curve).is_err() {
+                super::curved::check_bilinear(&self.surface(p.support_id())?, &p, &curve)?;
+            }
             ids.push(pid);
         }
         Ok(ImportedSurfaceCurve {
@@ -298,6 +300,8 @@ impl StepFile {
                 }
             }
             let p = matched.ok_or(StepError::UnsupportedEntity(edge.geometry))?;
+            // The legacy rectangular API must not silently flatten new curves.
+            self.check_iso(&p, &sc.curve)?;
             let [a, b] = [p.curve().poles()[0], p.curve().poles()[1]];
             let (a, b) = if edge.same_sense == e.orientation {
                 (a, b)

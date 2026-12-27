@@ -3,7 +3,9 @@ use crate::nurbs::{Axis, Surface};
 use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod curved;
 mod export;
+pub use curved::CurvedNurbsFace;
 mod pcurve;
 mod solid;
 mod topology;
