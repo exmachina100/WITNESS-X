@@ -1411,8 +1411,8 @@ impl TrimNetwork {
                 let x = segment_jet(ap, t).map_err(NetworkError::Geometry)?[0];
                 let y = segment_jet(bp, if join.seam.reverse { 1.0 - t } else { t })
                     .map_err(NetworkError::Geometry)?[0];
-                let p = a.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
-                let q = b.jet(y[0], y[1]).map_err(NetworkError::Geometry)?;
+                let p = a.surface.jet_ordered(x[0], x[1], order).map_err(NetworkError::Geometry)?;
+                let q = b.surface.jet_ordered(y[0], y[1], order).map_err(NetworkError::Geometry)?;
                 if order > 0 {
                     for (du, row) in p.iter().enumerate().take(order + 1) {
                         for (dv, v) in row.iter().enumerate().take(order - du + 1) {
@@ -2876,8 +2876,8 @@ impl<D: CurvedTrimDomain> CurvedTrimNetwork<D> {
             ) {
                 let x = arc_uv(ca, t)?;
                 let y = arc_uv(cb, if j.seam.reverse { 1.0 - t } else { t })?;
-                let p = a.surface.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
-                let q = b.surface.jet(y[0], y[1]).map_err(NetworkError::Geometry)?;
+                let p = a.surface.jet_ordered(x[0], x[1], order).map_err(NetworkError::Geometry)?;
+                let q = b.surface.jet_ordered(y[0], y[1], order).map_err(NetworkError::Geometry)?;
                 let gap = crate::distance(p[0][0], q[0][0]);
                 if !gap.is_finite() || gap > TRIM_RESIDUAL {
                     return Err(NetworkError::Validation);
@@ -3118,8 +3118,8 @@ pub fn compare_curved_trim_segments_ordered<D: CurvedTrimDomain>(
     }) {
         let x = arc_uv(ca, t)?;
         let y = arc_uv(cb, if seam.reverse { 1.0 - t } else { t })?;
-        let p = a.surface.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
-        let q = b.surface.jet(y[0], y[1]).map_err(NetworkError::Geometry)?;
+        let p = a.surface.jet_ordered(x[0], x[1], order).map_err(NetworkError::Geometry)?;
+        let q = b.surface.jet_ordered(y[0], y[1], order).map_err(NetworkError::Geometry)?;
         let gap = crate::distance(p[0][0], q[0][0]);
         if !gap.is_finite() {
             return Err(NetworkError::Validation);
