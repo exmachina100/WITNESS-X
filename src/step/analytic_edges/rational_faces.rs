@@ -337,8 +337,8 @@ impl StepFile{
                 let mut found=None;
                 for pc in ids{
                     let a=self.entity(pc)?.simple("PCURVE",3)?;
-                    if reference(&a[1],pc)?==sid{
-                        if found.replace(self.explicit_nurbs_pcurve(pc,&e.edge)?).is_some(){return Err(invalid(pc));}
+                    if reference(&a[1],pc)?==sid && found.replace(self.explicit_nurbs_pcurve(pc,&e.edge)?).is_some(){
+                        return Err(invalid(pc));
                     }
                 }
                 let pc=found.ok_or(invalid(e.edge.curve_id))?;
