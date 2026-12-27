@@ -313,3 +313,25 @@ Run cargo run --release --example wx_k100_graph_section.
 Admission requires conservative whole-domain slope separation and
 opposite edge height hull signs. No arbitrary curved B-rep, global
 interval proof, exported trim topology or competitor comparison.
+
+## EXCHANGE-001 fixed native STEP geometry fixture
+For i=0..31 use exact rational quarter-cylinder radius r=100+i mm,
+length 200 mm, U quadratic clamped [0,1], V linear clamped [-3,5],
+poles (r,0,z), (r,r,z), (0,r,z) for z=0,200; weights 1,1/sqrt(2),1.
+Export selected geometry-level AP242 Part 21 data, parse, validate
+dependencies and assigned mm units, re-import the native surface.
+Require exact native knot/control/normalized-weight equality and
+byte-identical deterministic re-export. At 33 evenly spaced U points
+including endpoints, V=1, require identical native jets, analytic radial
+and axial residual <=1e-8 mm, principal curvature error <=1e-12/mm.
+32 round trips and 1056 analytic samples per trial, three warmups and
+ten measured trials, timing includes construction/export/parse/import
+and comparisons; record median/p95, bytes, peak RSS and toolchain.
+Run cargo run --release --example wx_k100_step_geometry.
+The geometry-only exporter uses a fixed epoch header timestamp for
+reproducibility, unknown closure/self-intersection flags rather than
+guessed classifications, and explicit mm context. ASCII string escapes
+other than doubled apostrophes are retained as raw text, not decoded.
+Part 21 and schema names are a restricted profile, not AP conformance.
+No B-rep topology, pcurves, colours/layers, assemblies, external CAD
+round-trip or authorized automotive fixture claim. No competitor score.
