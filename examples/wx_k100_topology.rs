@@ -33,9 +33,7 @@ fn fixture() -> MonotoneTrimRegion {
     let outer = MonotoneTrimLoop::new(BOUNDS, arcs).unwrap();
     let axis = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
     let directions = [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]];
-    let point = |d: [f64; 2]| {
-        [CENTER[0] + RADIUS * d[0], CENTER[1] + RADIUS * d[1]]
-    };
+    let point = |d: [f64; 2]| [CENTER[0] + RADIUS * d[0], CENTER[1] + RADIUS * d[1]];
     let circle = (0..4)
         .map(|i| {
             let a = directions[i];
@@ -75,15 +73,22 @@ fn main() {
         let start = Instant::now();
         count = 0;
         for i in 0..SAMPLES {
-            let p = [(i % 64) as f64 / 64.0 + 1.0 / 128.0, (i / 64) as f64 / 64.0 + 1.0 / 128.0];
+            let p = [
+                (i % 64) as f64 / 64.0 + 1.0 / 128.0,
+                (i / 64) as f64 / 64.0 + 1.0 / 128.0,
+            ];
             let actual = region.classify(p).unwrap();
             assert_eq!(actual, expected(p));
             count += usize::from(actual == TrimLocation::Inside);
         }
         let elapsed = start.elapsed().as_secs_f64() * 1000.0;
         // Independent exact cardinal boundary points.
-        for p in [[CENTER[0] + RADIUS, CENTER[1]], [CENTER[0], CENTER[1] + RADIUS],
-            [CENTER[0] - RADIUS, CENTER[1]], [CENTER[0], CENTER[1] - RADIUS]] {
+        for p in [
+            [CENTER[0] + RADIUS, CENTER[1]],
+            [CENTER[0], CENTER[1] + RADIUS],
+            [CENTER[0] - RADIUS, CENTER[1]],
+            [CENTER[0], CENTER[1] - RADIUS],
+        ] {
             assert_eq!(region.classify(p).unwrap(), TrimLocation::Boundary);
         }
         if trial >= 3 {
@@ -94,7 +99,15 @@ fn main() {
     admission.sort_by(f64::total_cmp);
     classification.sort_by(f64::total_cmp);
     println!("fixture=WX-K100-TOP-001 status=pass samples_per_trial={SAMPLES} inside={count} warmups=3 trials=10");
-    println!("admission_median_ms={:.6} admission_p95_ms={:.6}", (admission[4]+admission[5])*0.5, admission[9]);
-    println!("classification_median_ms={:.6} classification_p95_ms={:.6}", (classification[4]+classification[5])*0.5, classification[9]);
+    println!(
+        "admission_median_ms={:.6} admission_p95_ms={:.6}",
+        (admission[4] + admission[5]) * 0.5,
+        admission[9]
+    );
+    println!(
+        "classification_median_ms={:.6} classification_p95_ms={:.6}",
+        (classification[4] + classification[5]) * 0.5,
+        classification[9]
+    );
     println!("mismatches=0 competitor_comparison=untested");
 }
