@@ -707,3 +707,264 @@ impl OrthogonalSolid {
         Self::build(cuts, occupied)
     }
 }
+
+impl OrthogonalSolid {
+    fn common_cuts(&self, other: &Self) -> Result<[Vec<f64>; 3], Error> {
+        let mut cuts = std::array::from_fn(|k| {
+            self.cuts[k].iter().chain(&other.cuts[k]).copied().collect()
+        });
+        sort_cuts(&mut cuts)?;
+        Ok(cuts)
+    }
+
+    /// Exact regularized volume containment without constructing an
+    /// intermediate potentially nonmanifold Boolean result.
+    pub fn contains_solid(&self, other: &Self) -> Result<bool, Error> {
+        if other.is_empty() {
+            return Ok(true);
+        }
+        if self.is_empty() {
+            return Ok(false);
+        }
+        let cuts = self.common_cuts(other)?;
+        let d = dimensions(&cuts);
+        Ok((0..d.iter().product()).all(|i| {
+            let p = coordinates(point(i, d), &cuts);
+            !other.contains_cell(p) || self.contains_cell(p)
+        }))
+    }
+
+    /// Positive-volume intersection predicate. Boundary-only contact
+    /// does not consume protected clearance volume.
+    pub fn overlaps_volume(&self, other: &Self) -> Result<bool, Error> {
+        if self.is_empty() || other.is_empty() {
+            return Ok(false);
+        }
+        let cuts = self.common_cuts(other)?;
+        let d = dimensions(&cuts);
+        Ok((0..d.iter().product()).any(|i| {
+            let p = coordinates(point(i, d), &cuts);
+            self.contains_cell(p) && other.contains_cell(p)
+        }))
+    }
+}
+
+const MAX_GUARDS: usize = 16;
+const MAX_EDITS: usize = 16;
+const MAX_HISTORY: usize = 32;
+static NEXT_SOLID_DOCUMENT: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
+/// Immutable exact-volume policy. Material must remain contained;
+/// clearance must have no positive-volume overlap with the candidate.
+#[derive(Clone, Debug, Default)]
+pub struct SolidGuards {
+    material: Vec<OrthogonalSolid>,
+    clearance: Vec<OrthogonalSolid>,
+}
+
+impl SolidGuards {
+    pub fn new(
+        material: Vec<OrthogonalSolid>,
+        clearance: Vec<OrthogonalSolid>,
+    ) -> Result<Self, Error> {
+        if material.len() > MAX_GUARDS || clearance.len() > MAX_GUARDS {
+            return Err(Error::InvalidInput);
+        }
+        for m in &material {
+            for c in &clearance {
+                if m.overlaps_volume(c)? {
+                    return Err(Error::ConstraintViolation);
+                }
+            }
+        }
+        Ok(Self { material, clearance })
+    }
+
+    pub fn validate(&self, solid: &OrthogonalSolid) -> Result<(), Error> {
+        for m in &self.material {
+            if !solid.contains_solid(m)? {
+                return Err(Error::ConstraintViolation);
+            }
+        }
+        for c in &self.clearance {
+            if solid.overlaps_volume(c)? {
+                return Err(Error::ConstraintViolation);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SolidEdit {
+    op: BooleanOp,
+    tool: OrthogonalSolid,
+}
+
+impl SolidEdit {
+    pub fn new(op: BooleanOp, tool: OrthogonalSolid) -> Self {
+        Self { op, tool }
+    }
+}
+
+/// Snapshot-qualified reference, not a persistent cross-edit identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SolidFaceRef {
+    document_id: u64,
+    revision: u64,
+    index: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolidEditReport {
+    pub before_volume_mm3: f64,
+    pub after_volume_mm3: f64,
+    pub body_count: usize,
+    pub shell_count: usize,
+}
+
+/// Private candidate and replay recipe prevent unvalidated mutation.
+#[derive(Debug)]
+pub struct SolidProposal {
+    document_id: u64,
+    base_revision: u64,
+    edits: Vec<SolidEdit>,
+    candidate: OrthogonalSolid,
+    report: SolidEditReport,
+}
+
+impl SolidProposal {
+    pub fn base_revision(&self) -> u64 {
+        self.base_revision
+    }
+
+    pub fn candidate(&self) -> &OrthogonalSolid {
+        &self.candidate
+    }
+
+    pub fn report(&self) -> &SolidEditReport {
+        &self.report
+    }
+}
+
+/// Revision-safe editing for bounded orthogonal solids. No production
+/// document adapter, general curved B-rep, or persistent face naming.
+#[derive(Debug)]
+pub struct SolidDocument {
+    id: u64,
+    revision: u64,
+    solid: OrthogonalSolid,
+    guards: SolidGuards,
+    undo: Vec<OrthogonalSolid>,
+    redo: Vec<OrthogonalSolid>,
+}
+
+fn push_history(history: &mut Vec<OrthogonalSolid>, solid: OrthogonalSolid) {
+    if history.len() == MAX_HISTORY {
+        history.remove(0);
+    }
+    history.push(solid);
+}
+
+impl SolidDocument {
+    pub fn new(solid: OrthogonalSolid, guards: SolidGuards) -> Result<Self, Error> {
+        guards.validate(&solid)?;
+        solid.topology()?;
+        let id = NEXT_SOLID_DOCUMENT.fetch_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |x| x.checked_add(1),
+        ).map_err(|_| Error::RevisionExhausted)?;
+        Ok(Self {
+            id, revision: 0, solid, guards,
+            undo: Vec::new(), redo: Vec::new(),
+        })
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn solid(&self) -> &OrthogonalSolid {
+        &self.solid
+    }
+
+    pub fn face_ref(&self, index: usize) -> Result<SolidFaceRef, Error> {
+        if index >= self.solid.faces().len() {
+            return Err(Error::InvalidInput);
+        }
+        Ok(SolidFaceRef { document_id: self.id, revision: self.revision, index })
+    }
+
+    pub fn resolve_face(&self, reference: SolidFaceRef) -> Result<&BoundaryFace, Error> {
+        if reference.document_id != self.id || reference.revision != self.revision {
+            return Err(Error::StaleProposal);
+        }
+        self.solid.faces().get(reference.index).ok_or(Error::InvalidInput)
+    }
+
+    fn evaluate(&self, edits: &[SolidEdit]) -> Result<(OrthogonalSolid, SolidEditReport), Error> {
+        if edits.is_empty() || edits.len() > MAX_EDITS {
+            return Err(Error::InvalidInput);
+        }
+        let mut candidate = self.solid.clone();
+        for edit in edits {
+            candidate = candidate.boolean(&edit.tool, edit.op)?.compact()?;
+            self.guards.validate(&candidate)?;
+            candidate.topology()?;
+        }
+        let report = SolidEditReport {
+            before_volume_mm3: self.solid.volume_mm3(),
+            after_volume_mm3: candidate.volume_mm3(),
+            body_count: candidate.body_count(),
+            shell_count: candidate.shell_count(),
+        };
+        Ok((candidate, report))
+    }
+
+    pub fn preview(&self, edits: &[SolidEdit]) -> Result<SolidProposal, Error> {
+        let (candidate, report) = self.evaluate(edits)?;
+        Ok(SolidProposal {
+            document_id: self.id, base_revision: self.revision,
+            edits: edits.to_vec(), candidate, report,
+        })
+    }
+
+    pub fn commit(&mut self, proposal: SolidProposal) -> Result<(), Error> {
+        if proposal.document_id != self.id || proposal.base_revision != self.revision {
+            return Err(Error::StaleProposal);
+        }
+        let revision = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let (candidate, report) = self.evaluate(&proposal.edits)?;
+        if candidate != proposal.candidate || report != proposal.report {
+            return Err(Error::ConstraintViolation);
+        }
+        push_history(&mut self.undo, std::mem::replace(&mut self.solid, candidate));
+        self.redo.clear();
+        self.revision = revision;
+        Ok(())
+    }
+
+    pub fn undo(&mut self) -> Result<(), Error> {
+        let revision = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let prior = self.undo.last().ok_or(Error::InvalidInput)?;
+        self.guards.validate(prior)?;
+        prior.topology()?;
+        let prior = self.undo.pop().ok_or(Error::InvalidInput)?;
+        push_history(&mut self.redo, std::mem::replace(&mut self.solid, prior));
+        self.revision = revision;
+        Ok(())
+    }
+
+    pub fn redo(&mut self) -> Result<(), Error> {
+        let revision = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let next = self.redo.last().ok_or(Error::InvalidInput)?;
+        self.guards.validate(next)?;
+        next.topology()?;
+        let next = self.redo.pop().ok_or(Error::InvalidInput)?;
+        push_history(&mut self.undo, std::mem::replace(&mut self.solid, next));
+        self.revision = revision;
+        Ok(())
+    }
+}
