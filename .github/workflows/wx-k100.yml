@@ -27,6 +27,8 @@ on:
       - 'examples/wx_k100_step_orthogonal.rs'
       - 'examples/wx_k100_step_rational_pcurve.rs'
       - 'examples/wx_k100_step_multispan_pcurve.rs'
+      - 'examples/wx_k100_step_mixed_shell.rs'
+      - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
       - 'src/**'
@@ -138,3 +140,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_step_multispan_pcurve
       - name: Verify and measure STEP multi-span pcurve fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_step_multispan_pcurve
+      - name: Compile STEP mixed shell fixture
+        run: cargo +stable build --release --example wx_k100_step_mixed_shell
+      - name: Verify and measure STEP mixed shell fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_step_mixed_shell
