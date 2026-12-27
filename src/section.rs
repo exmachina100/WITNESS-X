@@ -288,7 +288,7 @@ impl<'a> MatchedSurfaceSection<'a> {
             }
             for (i, &t) in x.knots().iter().enumerate() {
                 let q = (t - lo) / (hi - lo);
-                let expected = if reverse[k] { bh - (bh - bl) * q } else { bl + (bh - bl) * q };
+                let expected = if !reverse[k] && [lo, hi] == [bl, bh] { t } else if reverse[k] { bh - (bh - bl) * q } else { bl + (bh - bl) * q };
                 let index = if reverse[k] { y.knots().len() - 1 - i } else { i };
                 if expected != y.knots()[index] {
                     return Err(Error::InvalidInput);
@@ -332,7 +332,7 @@ impl<'a> MatchedSurfaceSection<'a> {
                 return Err(Error::InvalidInput);
             }
             let q = (uv[0][j] - lo) / (hi - lo);
-            out[0][k] = if self.reverse[k] { bh - (bh - bl) * q } else { bl + (bh - bl) * q };
+            out[0][k] = if !self.reverse[k] && [lo, hi] == [bl, bh] { uv[0][j] } else if self.reverse[k] { bh - (bh - bl) * q } else { bl + (bh - bl) * q };
             let scale = (bh - bl) / (hi - lo) * if self.reverse[k] { -1.0 } else { 1.0 };
             for order in 1..4 {
                 out[order][k] = uv[order][j] * scale;
