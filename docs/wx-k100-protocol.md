@@ -356,3 +356,23 @@ unambiguous SI radians. Full-domain spline edges and nonperiodic lines
 only; periodic conic edges are unsupported. Closed loops here are
 combinatorial, not trimmed faces or geometric self-intersection proof.
 No external CAD or competitor comparison.
+
+## EXCHANGE-003 deterministic native box B-rep fixture
+32 boxes i=0..31, bounds [4i,-1,2] to [4i+2,2,6] mm.
+Export the native box as STEP advanced faces with exact straight
+edges and shared vertex identities, closed shell and manifold solid
+B-rep; validate the generated document by native reimport. Separately
+parse the result, require 6 faces, 12 edges, 8 vertices, exact canonical
+solid equality, byte-identical deterministic re-export, analytic
+area 52 mm^2, volume 24 mm^3 and correct interior/exterior point
+classification. Fixed area and volume absolute residual <=1e-8
+in their respective units. 32 round trips per trial, 3 warmups/10
+measured trials; timing includes exporter self-validation, separate
+import, shell checks and re-export. Report mismatches, bytes,
+median/p95, residuals, RSS, toolchain and hardware.
+Run cargo run --release --example wx_k100_step_boxes.
+This is an axis-aligned box-only B-rep profile and same-kernel
+round-trip, not general embedded closed-shell validation or
+external CAD interoperability. No product metadata or AP conformance
+claim, no proximity welding or healing. Explicit pcurves are admitted
+only for planar affine LINE correspondence (tested separately).
