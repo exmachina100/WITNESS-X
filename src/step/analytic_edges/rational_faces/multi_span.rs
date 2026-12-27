@@ -122,6 +122,16 @@ fn split_crossing(c:&UvCurve,k:usize,knot:f64)->Result<(UvCurve,UvCurve),StepErr
         return Err(Error::ConstraintViolation.into());
     }
     let [lo,hi]=c.axis().domain();
+    // Prefer the exact dyadic midpoint when it already satisfies
+    // the native knot. The analytic quotient can round one ULP
+    // away even when the midpoint is an exact representable split.
+    let mid=lo+(hi-lo)*0.5;
+    if lo<mid&&mid<hi {
+        let (left,right)=c.split_bezier(mid)?;
+        if left.poles().last().ok_or(Error::InvalidInput)?[k]==knot {
+            return Ok((left,right));
+        }
+    }
     if p.len()==2{
         let x=(knot-a).abs()*c.weights()[0];
         let y=(b-knot).abs()*c.weights()[1];
