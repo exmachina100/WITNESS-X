@@ -26,3 +26,11 @@ supports. This is not a general rational root isolator, arbitrary curve
 intersection construction, or global topology proof. Explicit partitions
 remain available for supported cases where automatic admission fails.
 No production or roadmap changes.
+
+The first combined CI exposed a premature division in the existing rational
+Bezier split: a knot at 0.375 was rounded to 0.37499999999999994 when
+separately normalizing the two homogeneous weights. Compute the weighted
+numerator before division instead, with no knot snapping or relaxed
+tolerance. The degree-two midpoint fixture similarly exercises the
+weighted homogeneous arithmetic. All automatic results still require the
+original strict cell checks.
