@@ -1421,11 +1421,13 @@ impl TrimNetwork {
                             }
                         }
                     }
-                    let report =
-                        compare_ordered(&p, &q, join.seam.alignment, order).map_err(NetworkError::Geometry)?;
+                    let report = compare_ordered(&p, &q, join.seam.alignment, order)
+                        .map_err(NetworkError::Geometry)?;
                     if report.normal_angle_deg.is_some_and(|x| x > TRIM_RESIDUAL)
                         || report.shape_operator_gap.is_some_and(|x| x > TRIM_RESIDUAL)
-                        || report.curvature_gradient_gap.is_some_and(|x| x > TRIM_RESIDUAL)
+                        || report
+                            .curvature_gradient_gap
+                            .is_some_and(|x| x > TRIM_RESIDUAL)
                     {
                         return Err(NetworkError::Validation);
                     }
@@ -2892,11 +2894,13 @@ impl<D: CurvedTrimDomain> CurvedTrimNetwork<D> {
                             }
                         }
                     }
-                    let report =
-                        compare_ordered(&p, &q, j.seam.alignment, order).map_err(NetworkError::Geometry)?;
+                    let report = compare_ordered(&p, &q, j.seam.alignment, order)
+                        .map_err(NetworkError::Geometry)?;
                     if report.normal_angle_deg.is_some_and(|x| x > TRIM_RESIDUAL)
                         || report.shape_operator_gap.is_some_and(|x| x > TRIM_RESIDUAL)
-                        || report.curvature_gradient_gap.is_some_and(|x| x > TRIM_RESIDUAL)
+                        || report
+                            .curvature_gradient_gap
+                            .is_some_and(|x| x > TRIM_RESIDUAL)
                     {
                         return Err(NetworkError::Validation);
                     }
@@ -3122,14 +3126,19 @@ pub fn compare_curved_trim_segments_ordered<D: CurvedTrimDomain>(
         }
         out.max_position_gap_mm = out.max_position_gap_mm.max(gap);
         if order > 0 {
-            let r = compare_ordered(&p, &q, seam.alignment, order).map_err(NetworkError::Geometry)?;
+            let r =
+                compare_ordered(&p, &q, seam.alignment, order).map_err(NetworkError::Geometry)?;
             if let (Some(value), Some(x)) = (&mut out.max_normal_angle_deg, r.normal_angle_deg) {
                 *value = value.max(x);
             }
-            if let (Some(value), Some(x)) = (&mut out.max_shape_operator_gap, r.shape_operator_gap) {
+            if let (Some(value), Some(x)) = (&mut out.max_shape_operator_gap, r.shape_operator_gap)
+            {
                 *value = value.max(x);
             }
-            if let (Some(value), Some(x)) = (&mut out.max_curvature_gradient_gap, r.curvature_gradient_gap) {
+            if let (Some(value), Some(x)) = (
+                &mut out.max_curvature_gradient_gap,
+                r.curvature_gradient_gap,
+            ) {
                 *value = value.max(x);
             }
         }
