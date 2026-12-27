@@ -73,3 +73,32 @@ fn rational_pair_swap_and_fail_closed() {
     assert!(MatchedSurfaceSection::new(&a, &c, Direction::U).is_err());
     assert!(s.jet(f64::NAN).is_err());
 }
+
+#[test]
+fn affine_pair_with_swapped_reversed_axes_and_unequal_domains() {
+    let (a,b) = pair(vec![1.0,0.75,1.0,0.75]);
+    let u = Axis::new(1,vec![-3.0,-3.0,5.0,5.0]).unwrap();
+    let v = Axis::new(1,vec![2.0,2.0,4.0,4.0]).unwrap();
+    let reordered = [2,0,3,1];
+    let mapped = Surface::new(u,v,reordered.iter().map(|&i|b.poles()[i]).collect(),
+        reordered.iter().map(|&i|b.weights()[i]).collect()).unwrap();
+    let original = MatchedSurfaceSection::new(&a,&b,Direction::U).unwrap();
+    let section = MatchedSurfaceSection::new_affine(&a,&mapped,Direction::U,true,[true,false]).unwrap();
+    for v in [0.0,0.25,0.5,0.75,1.0] {
+        let j = section.jet(v).unwrap();
+        let old = original.jet(v).unwrap();
+        assert_eq!(j.uv,old.uv);
+        assert_eq!(j.xyz,old.xyz);
+        assert!(j.max_jet_gap<=1e-8);
+        let uv = section.other_uv_jet(&j.uv).unwrap();
+        assert!((uv[0][0]-(5.0-8.0*v)).abs()<=1e-12);
+        assert!((uv[0][1]-(2.0+2.0*j.uv[0][0])).abs()<=1e-12);
+        assert_eq!(uv[1][0],-8.0);
+        assert!((uv[1][1]-2.0*j.uv[1][0]).abs()<=1e-12);
+        assert_eq!(uv[2][0],0.0);
+        let p = mapped.jet(uv[0][0],uv[0][1]).unwrap()[0][0];
+        assert!(p.iter().zip(j.xyz[0]).all(|(&x,y)|(x-y).abs()<=1e-8));
+    }
+    assert!(MatchedSurfaceSection::new_affine(&a,&mapped,Direction::U,true,[false,false]).is_err());
+    assert!(MatchedSurfaceSection::new(&a,&mapped,Direction::U).is_err());
+}
