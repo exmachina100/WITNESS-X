@@ -152,3 +152,34 @@ C1 support knots; higher derivatives at interior knots are one-sided.
 Admission is conservative floating-point, not interval certification.
 No closed loops, branching, tangential or arbitrary surface-plane
 intersection construction, no competitor comparison.
+
+## INT-005 fixed public matched nonplanar surface fixture
+
+Unit domains and weights. A(u,v)=(10u,10v,10u+5v+5uv);
+B(u,v)=(10u,10v,8+2v+2uv). Common UV section u=(8-3v)/(10+3v).
+For v=i/128, i=0..128, require matching XYZ jets through order three,
+maximum position gap, maximum native jet gap and independent x-jet
+and z-position error <=1e-8. Analytic u derivatives are
+-54/d^2, 324/d^3, -2916/d^4 with d=10+3v.
+Report median/p95 across ten trials after three warmups, process RSS,
+hardware/toolchain and residuals; timing excludes admission.
+Run cargo run --release --example wx_k100_surface_pair.
+Restricted common-UV graphs, not arbitrary surface intersections.
+
+## TOP-002 fixed public affine face partition fixture
+
+Use INT-005 surfaces with B reparameterized to native axes [-3,5],
+[2,4], so B UV=(5-8v,2+2u). Preserve the same geometric supports.
+For a 32x32 midpoint grid in A, compare both original surface
+classifications against analytic u=(8-3v)/(10+3v). The lower/upper
+orientation is A's varying parameter for both faces. Boundary band
+is 1e-12 normalized parameter and must independently agree with the
+world-space section to 1e-8 mm. Independently test 33 section boundary
+samples, accepted and rejected side evaluations on original supports.
+Require zero classification mismatches; measure 2048 classifications
+per trial, three warmups and ten measured trials, excluding admission
+and the separate boundary tests from timing. Report median/p95,
+maximum boundary gap, RSS and hardware/toolchain.
+Run cargo run --release --example wx_k100_face_partition.
+This is an implicit logical face partition, not exported trim topology,
+closed B-rep, general Boolean operation or competitor ranking.
