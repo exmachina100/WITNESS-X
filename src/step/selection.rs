@@ -138,7 +138,9 @@ impl StepFile {
         }
         for entity in self.entities.values() {
             if entity.component("GLOBAL_UNIT_ASSIGNED_CONTEXT").is_some()
-                || entity.component("GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT").is_some()
+                || entity
+                    .component("GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT")
+                    .is_some()
             {
                 self.collect_dependencies(entity.id, &mut BTreeSet::new(), &mut required)?;
             }
