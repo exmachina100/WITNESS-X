@@ -1,0 +1,30 @@
+name: WX-K100 native evidence
+
+on:
+  push:
+    branches:
+      - experiment/x04-living-constraints
+    paths:
+      - 'examples/wx_k100.rs'
+      - '.github/workflows/wx-k100.yml'
+      - 'src/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - name: Record hardware and toolchain
+        run: |
+          git rev-parse HEAD
+          rustc +stable --version
+          lscpu
+      - name: Compile release fixture
+        run: cargo +stable build --release --example wx_k100
+      - name: Verify and measure native fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100
