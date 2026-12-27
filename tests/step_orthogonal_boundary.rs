@@ -92,7 +92,7 @@ fn step_reject_duplicate_face(){bad_step(&cube(),|t|{let l=t.lines().find(|l|l.c
 fn step_edge_identity(){let f=StepFile::parse(&export_orthogonal(&cube()).unwrap()).unwrap();let s=f.shell(f.shell_ids()[0]).unwrap();assert_eq!((s.vertex_count(),s.edge_count()),(8,12));}
 
 #[test]
-fn step_inward_outer(){bad_step(&cube(),|t|*t=t.replace("=ADVANCED_FACE(","=ADVANCED_FACE(").lines().map(|l|if l.contains("=FACE_OUTER_BOUND(")||l.contains("=ADVANCED_FACE("){l.replace(".T.);",".F.);")}else{l.to_owned()}).collect::<Vec<_>>().join("\n"));}
+fn step_inward_outer(){bad_step(&cube(),|t|*t=t.lines().map(|l|if l.contains("=FACE_OUTER_BOUND(")||l.contains("=ADVANCED_FACE("){l.replace(".T.);",".F.);")}else{l.to_owned()}).collect::<Vec<_>>().join("\n"));}
 
 #[test]
 fn step_void_entity(){let t=export_orthogonal(&cavity()).unwrap();assert!(t.contains("=BREP_WITH_VOIDS("));assert_eq!(exchange(&cavity()).shell_count(),2);}
