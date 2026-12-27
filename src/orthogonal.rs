@@ -105,7 +105,11 @@ fn point(i: usize, d: GridPoint) -> GridPoint {
 
 fn neighbor(p: GridPoint, d: GridPoint, k: usize, upper: bool) -> Option<GridPoint> {
     let mut q = p;
-    q[k] = if upper { p[k].checked_add(1)? } else { p[k].checked_sub(1)? };
+    q[k] = if upper {
+        p[k].checked_add(1)?
+    } else {
+        p[k].checked_sub(1)?
+    };
     (q[k] < d[k]).then_some(q)
 }
 
@@ -136,7 +140,11 @@ fn quad(p: GridPoint, k: usize, upper: bool) -> [GridPoint; 4] {
     c[(k + 1) % 3] += 1;
     c[(k + 2) % 3] += 1;
     d[(k + 2) % 3] += 1;
-    if upper { [a, b, c, d] } else { [a, d, c, b] }
+    if upper {
+        [a, b, c, d]
+    } else {
+        [a, d, c, b]
+    }
 }
 
 fn count_bodies(occupied: &[bool], d: GridPoint) -> usize {
@@ -245,15 +253,16 @@ impl OrthogonalSolid {
         if boxes.len() > MAX_BOXES {
             return Err(Error::InvalidInput);
         }
-        let mut cuts = std::array::from_fn(|k| {
-            boxes.iter().flat_map(|b| [b.min[k], b.max[k]]).collect()
-        });
+        let mut cuts =
+            std::array::from_fn(|k| boxes.iter().flat_map(|b| [b.min[k], b.max[k]]).collect());
         sort_cuts(&mut cuts)?;
         let d = dimensions(&cuts);
         let occupied = (0..d.iter().product())
             .map(|i| {
                 let lo = coordinates(point(i, d), &cuts);
-                boxes.iter().any(|b| (0..3).all(|k| lo[k] >= b.min[k] && lo[k] < b.max[k]))
+                boxes
+                    .iter()
+                    .any(|b| (0..3).all(|k| lo[k] >= b.min[k] && lo[k] < b.max[k]))
             })
             .collect();
         Self::build(cuts, occupied)
@@ -294,10 +303,21 @@ impl OrthogonalSolid {
         }
         let shells = validate_shells(&quads)?;
         let bodies = count_bodies(&occupied, d);
-        let faces = quads.into_iter().map(|q| BoundaryFace {
-            vertices: q.map(|p| coordinates(p, &cuts)),
-        }).collect();
-        Ok(Self { cuts, occupied, faces, volume, area, bodies, shells })
+        let faces = quads
+            .into_iter()
+            .map(|q| BoundaryFace {
+                vertices: q.map(|p| coordinates(p, &cuts)),
+            })
+            .collect();
+        Ok(Self {
+            cuts,
+            occupied,
+            faces,
+            volume,
+            area,
+            bodies,
+            shells,
+        })
     }
 
     fn contains_cell(&self, lo: Point) -> bool {
@@ -316,9 +336,8 @@ impl OrthogonalSolid {
     /// Regularized set operation. Grid boundaries alone carry no volume.
     /// Reject results with nonmanifold boundary edges or vertex links.
     pub fn boolean(&self, other: &Self, op: BooleanOp) -> Result<Self, Error> {
-        let mut cuts = std::array::from_fn(|k| {
-            self.cuts[k].iter().chain(&other.cuts[k]).copied().collect()
-        });
+        let mut cuts =
+            std::array::from_fn(|k| self.cuts[k].iter().chain(&other.cuts[k]).copied().collect());
         sort_cuts(&mut cuts)?;
         let d = dimensions(&cuts);
         let occupied = (0..d.iter().product())
@@ -361,7 +380,7 @@ impl OrthogonalSolid {
             for &y in &choices[1] {
                 for &z in &choices[2] {
                     let active = match (x, y, z) {
-                        (Some(i), Some(j), Some(k)) => self.occupied[index([i,j,k], d)],
+                        (Some(i), Some(j), Some(k)) => self.occupied[index([i, j, k], d)],
                         _ => false,
                     };
                     any |= active;
@@ -369,13 +388,31 @@ impl OrthogonalSolid {
                 }
             }
         }
-        Ok(if all && any { PointLocation::Inside } else if any { PointLocation::Boundary } else { PointLocation::Outside })
+        Ok(if all && any {
+            PointLocation::Inside
+        } else if any {
+            PointLocation::Boundary
+        } else {
+            PointLocation::Outside
+        })
     }
 
-    pub fn volume_mm3(&self) -> f64 { self.volume }
-    pub fn area_mm2(&self) -> f64 { self.area }
-    pub fn faces(&self) -> &[BoundaryFace] { &self.faces }
-    pub fn body_count(&self) -> usize { self.bodies }
-    pub fn shell_count(&self) -> usize { self.shells }
-    pub fn is_empty(&self) -> bool { self.bodies == 0 }
+    pub fn volume_mm3(&self) -> f64 {
+        self.volume
+    }
+    pub fn area_mm2(&self) -> f64 {
+        self.area
+    }
+    pub fn faces(&self) -> &[BoundaryFace] {
+        &self.faces
+    }
+    pub fn body_count(&self) -> usize {
+        self.bodies
+    }
+    pub fn shell_count(&self) -> usize {
+        self.shells
+    }
+    pub fn is_empty(&self) -> bool {
+        self.bodies == 0
+    }
 }
