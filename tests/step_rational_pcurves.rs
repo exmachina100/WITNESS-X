@@ -167,7 +167,21 @@ fn wrong_winding(){let mut b=B::new();let o=b.bound(&RECT,false,true,false);let 
 fn disconnected_edge_ids(){let(mut b,id)=face(false);let p=b.data.find("=EDGE_LOOP(").unwrap();let start=b.data[..p].rfind('#').unwrap();let lid=b.data[start+1..p].parse().unwrap();b.replace_record(lid,|s|{let x=s.find("('',(").unwrap()+5;let end=s[x..].find(')').unwrap()+x;let mut parts=s[x..end].split(',').collect::<Vec<_>>();parts.swap(1,2);format!("{}{}{}",&s[..x],parts.join(","),&s[end..])});assert!(b.done().nurbs_face(id).is_err());}
 
 #[test]
-fn missing_pcurve(){let(mut b,id)=face(false);let p=b.data.find("=SURFACE_CURVE(").unwrap();let start=b.data[..p].rfind('#').unwrap();let wid=b.data[start+1..p].parse().unwrap();b.replace_record(wid,|s|{format!("#{}=B_SPLINE_CURVE_WITH_KNOTS('',1,(),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,1.),.UNSPECIFIED.);",s[1..s.find('=').unwrap()].parse::<u64>().unwrap())});assert!(b.done().nurbs_face(id).is_err());}
+fn missing_pcurve(){
+    let(mut b,id)=face(false);
+    let p=b.data.find("=SURFACE_CURVE(").unwrap();
+    let start=b.data[..p].rfind('#').unwrap();
+    let wid=b.data[start+1..p].parse::<u64>().unwrap();
+    let world=b.data[p..].split("'',#").nth(1).unwrap().split(',').next().unwrap().parse::<u64>().unwrap();
+    let edge_start=b.data.find(&format!(",#{wid},.T.);")).unwrap();
+    let record_start=b.data[..edge_start].rfind("=EDGE_CURVE(").unwrap();
+    let eid_start=b.data[..record_start].rfind('#').unwrap();
+    let eid=b.data[eid_start+1..record_start].parse::<u64>().unwrap();
+    b.replace_record(eid,|s|s.replace(&format!(",#{wid},.T.);"),&format!(",#{world},.T.);")));
+    let f=b.done();
+    assert!(f.edge(eid).is_ok());
+    assert!(f.nurbs_face(id).is_err());
+}
 
 #[test]
 fn touching_hole(){let mut b=B::new();let o=b.bound(&RECT,false,true,true);let h=b.bound(&[[0.,0.25],[0.,0.5],[0.5,0.5],[0.5,0.25]],false,false,true);let id=b.face(&[o,h],true);assert!(b.done().nurbs_face(id).is_err());}
