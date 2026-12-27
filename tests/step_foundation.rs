@@ -116,8 +116,8 @@ fn close(a:f64,b:f64) {assert!((a-b).abs()<=1e-8,"{a} != {b}");}
     let data=format!("{points}#7=B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#3,#4),(#5,#6)),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(2.,4.),(-3.,5.),.UNSPECIFIED.);#8=(BOUNDED_SURFACE() B_SPLINE_SURFACE(1,1,((#3,#4),(#5,#6)),.UNSPECIFIED.,.F.,.F.,.F.) B_SPLINE_SURFACE_WITH_KNOTS((2,2),(2,2),(2.,4.),(-3.,5.),.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE(((0.5,0.5),(1.,1.))) REPRESENTATION_ITEM('') SURFACE());");
     let d=mm(&data);let a=d.surface(7).unwrap();let b=d.surface(8).unwrap();
     assert_eq!(a.poles(),&[[0.,0.,0.],[10.,0.,0.],[0.,5.,0.],[10.,5.,2.]]);
-    assert_eq!(b.weights(),&[0.5,1.,0.5,1.]);close(a.jet(3.,1.).unwrap()[0][0],5.);
-    close(b.jet(3.,1.).unwrap()[0][0],20./3.);
+    assert_eq!(b.weights(),&[0.5,1.,0.5,1.]);close(a.jet(3.,1.).unwrap()[0][0][0],5.);
+    close(b.jet(3.,1.).unwrap()[0][0][0],20./3.);
 }
 #[test]fn deterministic_surface_geometry_roundtrip(){
     let u=Axis::new(2,vec![2.,2.,2.,3.,4.,4.,4.]).unwrap();
