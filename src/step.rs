@@ -193,7 +193,7 @@ impl Parser<'_> {
         let token=self.string_at(start,self.pos)?;
         if real {
             let x=token.parse::<f64>().map_err(|_|self.syntax())?;
-            if !x.is_finite() {return Err(self.syntax());}
+            if !x.is_finite() || (x==0.0 && token.split('E').next().is_some_and(|s|s.bytes().any(|b|matches!(b,b'1'..=b'9')))) {return Err(self.syntax());}
             Ok(Value::Real(x))
         } else {
             Ok(Value::Integer(token.parse().map_err(|_|self.syntax())?))
@@ -385,7 +385,7 @@ fn integer(v:&Value,id:u64)->Result<usize,StepError>{
     if let Value::Integer(x)=v {usize::try_from(*x).map_err(|_|invalid(id))}else{Err(invalid(id))}
 }
 fn number(v:&Value,id:u64)->Result<f64,StepError> {
-    match v {Value::Real(x)=>Ok(*x),Value::Integer(x)=>Ok(*x as f64),_=>Err(invalid(id))}
+    match v {Value::Real(x)=>Ok(*x),Value::Integer(x) if x.unsigned_abs()<=(1_u64<<53)=>Ok(*x as f64),_=>Err(invalid(id))}
 }
 fn enumeration(v:&Value,id:u64)->Result<&str,StepError>{
     if let Value::Enum(x)=v {Ok(x)}else{Err(invalid(id))}
@@ -410,9 +410,11 @@ impl StepFile {
         if active.len()>=32{return Err(StepError::Limit);}
         active.insert(id);
         let e=self.entity(id)?;
-        if e.component("LENGTH_UNIT")!=Some(&[][..]) {return Err(invalid(id));}
+        if e.components.len()!=3 || e.component("LENGTH_UNIT")!=Some(&[][..]) {return Err(invalid(id));}
+        let named=e.component("NAMED_UNIT").ok_or(invalid(id))?;
+        let [dimensions]=named else{return Err(invalid(id));};
         let scale=if let Some(a)=e.component("SI_UNIT") {
-            if e.component("CONVERSION_BASED_UNIT").is_some() {return Err(invalid(id));}
+            if e.component("CONVERSION_BASED_UNIT").is_some() || *dimensions!=Value::Derived {return Err(invalid(id));}
             let [prefix,unit]=a else{return Err(invalid(id));};
             if enumeration(unit,id)?!="METRE" {return Err(invalid(id));}
             match prefix {
@@ -427,6 +429,11 @@ impl StepFile {
         } else if let Some(a)=e.component("CONVERSION_BASED_UNIT") {
             let [label,measure]=a else{return Err(invalid(id));};
             name(label,id)?;
+            let did=reference(dimensions,id)?;
+            let exponents=self.entity(did)?.simple("DIMENSIONAL_EXPONENTS",7)?;
+            for (i,v) in exponents.iter().enumerate(){
+                if number(v,did)?!=if i==0 {1.0}else{0.0} {return Err(invalid(did));}
+            }
             let mid=reference(measure,id)?;
             let m=self.entity(mid)?.simple("LENGTH_MEASURE_WITH_UNIT",2)?;
             let x=length_measure(&m[0],mid)?;
@@ -483,8 +490,9 @@ impl StepFile {
     fn point_scaled(&self,id:u64,scale:f64)->Result<Point,StepError>{
         let a=self.entity(id)?.simple("CARTESIAN_POINT",2)?;
         name(&a[0],id)?;
-        let p=xyz(&a[1],id)?.map(|x|x*scale);
-        if !p.iter().all(|x|x.is_finite()){return Err(invalid(id));}
+        let raw=xyz(&a[1],id)?;
+        let p=raw.map(|x|x*scale);
+        if !p.iter().zip(raw).all(|(&x,y)|x.is_finite() && (x!=0.0 || y==0.0)){return Err(invalid(id));}
         Ok(p)
     }
 
@@ -557,15 +565,17 @@ fn knots(degree:&Value,mults:&Value,values:&Value,id:u64)->Result<Axis,StepError
 fn flags(form:&Value,closed:&[Value],intersect:&Value,id:u64)->Result<(),StepError>{
     enumeration(form,id)?;
     for v in closed {
-        if enumeration(v,id)?!="F" {return Err(StepError::UnsupportedEntity(id));}
+        if !matches!(enumeration(v,id)?,"F"|"U") {return Err(StepError::UnsupportedEntity(id));}
     }
     if !matches!(enumeration(intersect,id)?,"F"|"U"){return Err(StepError::UnsupportedEntity(id));}
     Ok(())
 }
 
+type SplineComponents<'a> = (&'a [Value], &'a [Value], &'a [Value]);
+
 /// Require precisely the external-mapping components of the admitted
 /// rational spline profile. No silently ignored additional subtypes.
-fn complex<'a>(e:&'a Entity,base:&str,knot:&str,rational:&str,empty:&[&str],base_len:usize,knot_len:usize)->Result<(&'a [Value],&'a [Value],&'a [Value]),StepError>{
+fn complex<'a>(e:&'a Entity,base:&str,knot:&str,rational:&str,empty:&[&str],base_len:usize,knot_len:usize)->Result<SplineComponents<'a>,StepError>{
     if e.components.len()!=empty.len()+4{return Err(StepError::UnsupportedEntity(e.id));}
     for n in empty {
         if e.component(n)!=Some(&[][..]){return Err(invalid(e.id));}
@@ -660,7 +670,7 @@ fn compressed(axis:&Axis)->(String,String){
 /// selected surface and explicit mm context. Not a full product model or
 /// an advanced-face/solid exporter; no external CAD compatibility claim.
 pub fn export_surface(surface:&Surface)->String{
-    let mut out=String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X geometry-level surface'),'2;1');\nFILE_NAME('witness-x.stp','',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n");
+    let mut out=String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X geometry-level surface'),'2;1');\nFILE_NAME('witness-x.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n");
     let (u,v)=surface.axes();
     let nu=u.pole_count();
     let nv=v.pole_count();
@@ -673,9 +683,9 @@ pub fn export_surface(surface:&Surface)->String{
     let (vm,vk)=compressed(v);
     let id=5+nu*nv;
     if surface.weights().iter().all(|&w|w==1.0){
-        let _=writeln!(out,"#{id}=B_SPLINE_SURFACE_WITH_KNOTS('',{},{},({net}),.UNSPECIFIED.,.F.,.F.,.U.,{um},{vm},{uk},{vk},.UNSPECIFIED.);",u.degree(),v.degree());
+        let _=writeln!(out,"#{id}=B_SPLINE_SURFACE_WITH_KNOTS('',{},{},({net}),.UNSPECIFIED.,.U.,.U.,.U.,{um},{vm},{uk},{vk},.UNSPECIFIED.);",u.degree(),v.degree());
     }else{
-        let _=writeln!(out,"#{id}=(BOUNDED_SURFACE() B_SPLINE_SURFACE({},{},({net}),.UNSPECIFIED.,.F.,.F.,.U.) B_SPLINE_SURFACE_WITH_KNOTS({um},{vm},{uk},{vk},.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE(({weights})) REPRESENTATION_ITEM('') SURFACE());",u.degree(),v.degree());
+        let _=writeln!(out,"#{id}=(BOUNDED_SURFACE() B_SPLINE_SURFACE({},{},({net}),.UNSPECIFIED.,.U.,.U.,.U.) B_SPLINE_SURFACE_WITH_KNOTS({um},{vm},{uk},{vk},.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE(({weights})) REPRESENTATION_ITEM('') SURFACE());",u.degree(),v.degree());
     }
     let _=writeln!(out,"#{}=GEOMETRIC_SET('',(#{id}));",id+1);
     let _=writeln!(out,"#{}=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#{}),#4);",id+2,id+1);
