@@ -102,3 +102,24 @@ fn affine_pair_with_swapped_reversed_axes_and_unequal_domains() {
     assert!(MatchedSurfaceSection::new_affine(&a,&mapped,Direction::U,true,[false,false]).is_err());
     assert!(MatchedSurfaceSection::new(&a,&mapped,Direction::U).is_err());
 }
+
+#[test]
+fn section_partitions_both_original_faces_without_refitting() {
+    use witness_x::section::SectionSide;
+    let (a,b) = pair(vec![1.0;4]);
+    let section = MatchedSurfaceSection::new(&a,&b,Direction::U).unwrap();
+    for v in [0.0,0.5,1.0] {
+        let j = section.jet(v).unwrap();
+        let u = j.uv[0][0];
+        assert_eq!(section.classify_a([u*0.5,v]).unwrap(),SectionSide::LowerParameter);
+        assert_eq!(section.classify_a([u,v]).unwrap(),SectionSide::Boundary);
+        assert_eq!(section.classify_a([(u+1.0)*0.5,v]).unwrap(),SectionSide::UpperParameter);
+        assert_eq!(section.classify_b([u,v]).unwrap(),SectionSide::Boundary);
+        let p = section.face_a_jet(SectionSide::LowerParameter,u*0.5,v).unwrap();
+        assert_eq!(p,a.jet(u*0.5,v).unwrap());
+        assert!(section.face_a_jet(SectionSide::LowerParameter,(u+1.0)*0.5,v).is_err());
+        assert!(section.face_b_jet(SectionSide::UpperParameter,u*0.5,v).is_err());
+    }
+    assert!(section.classify_a([f64::NAN,0.0]).is_err());
+    assert!(section.classify_b([1.1,0.0]).is_err());
+}
