@@ -2393,7 +2393,39 @@ pub fn compare_curved_trim_segments_partitioned(
     breaks: &[f64],
     subdivisions: usize,
 ) -> Result<TrimSeamReport, NetworkError> {
-    if !(1..=256).contains(&subdivisions)
+    let result = compare_curved_trim_segments_ordered(a, b, seam, breaks, 3, subdivisions)?;
+    Ok(TrimSeamReport {
+        max_position_gap_mm: result.max_position_gap_mm,
+        max_normal_angle_deg: result.max_normal_angle_deg.ok_or(NetworkError::Validation)?,
+        max_shape_operator_gap: result.max_shape_operator_gap.ok_or(NetworkError::Validation)?,
+        max_curvature_gradient_gap: result
+            .max_curvature_gradient_gap
+            .ok_or(NetworkError::Validation)?,
+        samples: result.samples,
+    })
+}
+
+/// Sampled diagnostics for a requested order; unmeasured higher orders
+/// are explicitly absent rather than represented by a misleading zero.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrderedTrimSeamReport {
+    pub max_position_gap_mm: f64,
+    pub max_normal_angle_deg: Option<f64>,
+    pub max_shape_operator_gap: Option<f64>,
+    pub max_curvature_gradient_gap: Option<f64>,
+    pub samples: usize,
+}
+
+pub fn compare_curved_trim_segments_ordered(
+    a: &CurvedTrimmedRegion,
+    b: &CurvedTrimmedRegion,
+    seam: TrimSeam,
+    breaks: &[f64],
+    order: usize,
+    subdivisions: usize,
+) -> Result<OrderedTrimSeamReport, NetworkError> {
+    if order > 3
+        || !(1..=256).contains(&subdivisions)
         || breaks.len() > 32
         || breaks
             .iter()
@@ -2404,17 +2436,17 @@ pub fn compare_curved_trim_segments_partitioned(
     }
     let ca = trim_arc(a, seam.a)?;
     let cb = trim_arc(b, seam.b)?;
-    validate_partition(&a.surface, ca, 3, breaks, false)?;
-    validate_partition(&b.surface, cb, 3, breaks, seam.reverse)?;
+    validate_partition(&a.surface, ca, order, breaks, false)?;
+    validate_partition(&b.surface, cb, order, breaks, seam.reverse)?;
     let bounds: Vec<_> = std::iter::once(0.0)
         .chain(breaks.iter().copied())
         .chain(std::iter::once(1.0))
         .collect();
-    let mut out = TrimSeamReport {
+    let mut out = OrderedTrimSeamReport {
         max_position_gap_mm: 0.0,
-        max_normal_angle_deg: 0.0,
-        max_shape_operator_gap: 0.0,
-        max_curvature_gradient_gap: 0.0,
+        max_normal_angle_deg: (order >= 1).then_some(0.0),
+        max_shape_operator_gap: (order >= 2).then_some(0.0),
+        max_curvature_gradient_gap: (order >= 3).then_some(0.0),
         samples: (subdivisions + 1) * (breaks.len() + 1),
     };
     for t in bounds.windows(2).flat_map(|w| {
@@ -2424,12 +2456,23 @@ pub fn compare_curved_trim_segments_partitioned(
         let y = arc_uv(cb, if seam.reverse { 1.0 - t } else { t })?;
         let p = a.surface.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
         let q = b.surface.jet(y[0], y[1]).map_err(NetworkError::Geometry)?;
-        let r = compare(&p, &q, seam.alignment).map_err(NetworkError::Geometry)?;
-        out.max_position_gap_mm = out.max_position_gap_mm.max(r.position_gap_mm);
-        out.max_normal_angle_deg = out.max_normal_angle_deg.max(r.normal_angle_deg);
-        out.max_shape_operator_gap = out.max_shape_operator_gap.max(r.shape_operator_gap);
-        out.max_curvature_gradient_gap =
-            out.max_curvature_gradient_gap.max(r.curvature_gradient_gap);
+        let gap = crate::distance(p[0][0], q[0][0]);
+        if !gap.is_finite() {
+            return Err(NetworkError::Validation);
+        }
+        out.max_position_gap_mm = out.max_position_gap_mm.max(gap);
+        if order > 0 {
+            let r = compare(&p, &q, seam.alignment).map_err(NetworkError::Geometry)?;
+            if let Some(value) = &mut out.max_normal_angle_deg {
+                *value = value.max(r.normal_angle_deg);
+            }
+            if let Some(value) = &mut out.max_shape_operator_gap {
+                *value = value.max(r.shape_operator_gap);
+            }
+            if let Some(value) = &mut out.max_curvature_gradient_gap {
+                *value = value.max(r.curvature_gradient_gap);
+            }
+        }
     }
     Ok(out)
 }
