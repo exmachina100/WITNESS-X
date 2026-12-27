@@ -169,13 +169,13 @@ fn malformed_exchange_is_rejected() {
 
 #[test]
 fn decoder_rejects_point_contact_nonmanifold_payload() {
-    let mut bytes=b"WXOS".to_vec();
-    bytes.extend_from_slice(&[1,1,1,0,3,3,3,0]);
+    let mut bytes = b"WXOS".to_vec();
+    bytes.extend_from_slice(&[1, 1, 1, 0, 3, 3, 3, 0]);
     for _ in 0..3 {
-        for x in [0.0_f64,1.0,2.0] {
+        for x in [0.0_f64, 1.0, 2.0] {
             bytes.extend_from_slice(&x.to_le_bytes());
         }
     }
-    bytes.extend_from_slice(&[1,0,0,0,0,0,0,1]);
+    bytes.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 1]);
     assert!(OrthogonalSolid::decode_wxos(&bytes).is_err());
 }
