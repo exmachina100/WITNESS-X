@@ -234,9 +234,11 @@ impl StepFile {
         {
             let (_, ids) = self.surface_curve_refs(edge.curve_id)?;
             for id in ids {
-                let p = self.explicit_pcurve(id, edge)?;
-                if p.surface_id == surface {
-                    return Ok(p);
+                let pc = self.entity(id)?.simple("PCURVE", 3)?;
+                if reference(&pc[1], id)? == surface {
+                    // All associations were validated by original edge admission.
+                    // Only translate the pcurve of this planar support here.
+                    return self.explicit_pcurve(id, edge);
                 }
             }
             return Err(StepError::UnsupportedEntity(edge.curve_id));
