@@ -1748,3 +1748,37 @@ fn shell_mixed_planar_nurbs_associations() {
         close(j.normal_angle_degrees(), (0.4 * t).atan().to_degrees());
     }
 }
+
+#[test]
+fn shell_rejects_distinct_vertices_at_same_position_after_face_admission() {
+    let (mut b, s) = sheet(false);
+    let duplicate = b.vertex([1., 0.]);
+    let down = b.edge(
+        &[[1., 1.], [1., 0.]],
+        &[1., 1.],
+        [s.vertices[2], duplicate],
+        false,
+        false,
+    );
+    let back = b.edge(
+        &[[1., 0.], [0., 0.]],
+        &[1., 1.],
+        [duplicate, s.vertices[0]],
+        false,
+        false,
+    );
+    let opposite = face_edges(
+        &mut b,
+        &[s.shared.oriented, down.oriented, back.oriented],
+        7,
+        false,
+    );
+    let id = shell_record(&mut b, &[s.faces[0], opposite], false);
+    let file = b.done();
+    assert!(file.nurbs_face(s.faces[0]).is_ok());
+    assert!(file.nurbs_face(opposite).is_ok());
+    assert!(matches!(
+        file.topological_shell(id),
+        Err(witness_x::step::StepError::InvalidEntity(rejected)) if rejected == duplicate
+    ));
+}
