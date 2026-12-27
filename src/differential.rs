@@ -66,12 +66,17 @@ pub fn analyze(jet: &Jet) -> Result<Differential, Error> {
 }
 
 fn finite_through(jet: &Jet, order: usize) -> bool {
-    order <= 3 && jet.iter().enumerate().take(order + 1).all(|(a,row)| row.iter().take(order + 1 - a).flatten().all(|x| x.is_finite()))
+    order <= 3
+        && jet.iter().enumerate().take(order + 1).all(|(a, row)| {
+            row.iter()
+                .take(order + 1 - a)
+                .flatten()
+                .all(|x| x.is_finite())
+        })
 }
 
 fn analyze_through(jet: &Jet, order: usize) -> Result<Differential, Error> {
-    if !finite_through(jet, order)
-    {
+    if !finite_through(jet, order) {
         return Err(Error::InvalidInput);
     }
     let u = jet[1][0];
@@ -103,22 +108,26 @@ fn analyze_through(jet: &Jet, order: usize) -> Result<Differential, Error> {
     let gamma: [[[f64; 2]; 2]; 2] = std::array::from_fn(|i| {
         std::array::from_fn(|j| std::array::from_fn(|k| dot(frame[k], d2[i][j])))
     });
-    let cov: [[[f64; 2]; 2]; 2] = if order == 3 { std::array::from_fn(|i| {
-        std::array::from_fn(|j| {
-            std::array::from_fn(|k| {
-                let mut value = dot(
-                    normal,
-                    third(jet, coefficients[i], coefficients[j], coefficients[k]),
-                );
-                for l in 0..2 {
-                    value -= gamma[i][j][l] * h[k][l]
-                        + gamma[i][k][l] * h[j][l]
-                        + gamma[j][k][l] * h[i][l];
-                }
-                value
+    let cov: [[[f64; 2]; 2]; 2] = if order == 3 {
+        std::array::from_fn(|i| {
+            std::array::from_fn(|j| {
+                std::array::from_fn(|k| {
+                    let mut value = dot(
+                        normal,
+                        third(jet, coefficients[i], coefficients[j], coefficients[k]),
+                    );
+                    for l in 0..2 {
+                        value -= gamma[i][j][l] * h[k][l]
+                            + gamma[i][k][l] * h[j][l]
+                            + gamma[j][k][l] * h[i][l];
+                    }
+                    value
+                })
             })
         })
-    }) } else { [[[0.0; 2]; 2]; 2] };
+    } else {
+        [[[0.0; 2]; 2]; 2]
+    };
     let shape_operator: Matrix = std::array::from_fn(|x| {
         std::array::from_fn(|y| {
             h.iter()
@@ -250,9 +259,7 @@ pub struct LocalMap {
 /// numerical test, not a whole-edge correspondence or a surface repair.
 pub fn infer_local_map(a: &Jet, b: &Jet, order: usize) -> Result<LocalMap, Error> {
     const TOL: f64 = 1e-8;
-    if !(1..=3).contains(&order)
-        || ![a, b].iter().all(|j| finite_through(j, order))
-    {
+    if !(1..=3).contains(&order) || ![a, b].iter().all(|j| finite_through(j, order)) {
         return Err(Error::InvalidInput);
     }
     let gap = distance(a[0][0], b[0][0]);
@@ -636,45 +643,64 @@ fn unit_normal(jet: &Jet) -> Result<Point, Error> {
     if !lu.is_finite() || !lv.is_finite() || lu <= 0.0 || lv <= 0.0 {
         return Err(Error::Singular);
     }
-    let n = cross(u.map(|x| x/lu), v.map(|x| x/lv));
+    let n = cross(u.map(|x| x / lu), v.map(|x| x / lv));
     let sine = norm(n);
     if !sine.is_finite() || sine < 1e-10 {
         return Err(Error::Singular);
     }
-    Ok(n.map(|x| x/sine))
+    Ok(n.map(|x| x / sine))
 }
 
-pub fn compare_ordered(a: &Jet, b: &Jet, alignment: NormalAlignment, order: usize) -> Result<OrderedSeamReport, Error> {
-    if !finite_through(a,order) || !finite_through(b,order) {
+pub fn compare_ordered(
+    a: &Jet,
+    b: &Jet,
+    alignment: NormalAlignment,
+    order: usize,
+) -> Result<OrderedSeamReport, Error> {
+    if !finite_through(a, order) || !finite_through(b, order) {
         return Err(Error::InvalidInput);
     }
-    let gap = distance(a[0][0],b[0][0]);
+    let gap = distance(a[0][0], b[0][0]);
     if !gap.is_finite() {
         return Err(Error::Singular);
     }
-    let mut report = OrderedSeamReport { position_gap_mm: gap, normal_angle_deg: None, shape_operator_gap: None, curvature_gradient_gap: None };
+    let mut report = OrderedSeamReport {
+        position_gap_mm: gap,
+        normal_angle_deg: None,
+        shape_operator_gap: None,
+        curvature_gradient_gap: None,
+    };
     if order == 0 {
         return Ok(report);
     }
     if order == 3 {
-        let full = compare(a,b,alignment)?;
+        let full = compare(a, b, alignment)?;
         report.normal_angle_deg = Some(full.normal_angle_deg);
         report.shape_operator_gap = Some(full.shape_operator_gap);
         report.curvature_gradient_gap = Some(full.curvature_gradient_gap);
         return Ok(report);
     }
-    let sign = if alignment == NormalAlignment::Same { 1.0 } else { -1.0 };
+    let sign = if alignment == NormalAlignment::Same {
+        1.0
+    } else {
+        -1.0
+    };
     let x = unit_normal(a)?;
-    let y = unit_normal(b)?.map(|n| n*sign);
-    let angle = norm(cross(x,y)).atan2(dot(x,y)).to_degrees();
+    let y = unit_normal(b)?.map(|n| n * sign);
+    let angle = norm(cross(x, y)).atan2(dot(x, y)).to_degrees();
     if !angle.is_finite() {
         return Err(Error::Singular);
     }
     report.normal_angle_deg = Some(angle);
     if order == 2 {
-        let x = analyze_through(a,2)?;
-        let y = analyze_through(b,2)?;
-        let gap = x.shape_operator.iter().flatten().zip(y.shape_operator.iter().flatten()).fold(0.0_f64,|n,(a,b)|n.hypot(a-sign*b));
+        let x = analyze_through(a, 2)?;
+        let y = analyze_through(b, 2)?;
+        let gap = x
+            .shape_operator
+            .iter()
+            .flatten()
+            .zip(y.shape_operator.iter().flatten())
+            .fold(0.0_f64, |n, (a, b)| n.hypot(a - sign * b));
         if !gap.is_finite() {
             return Err(Error::Singular);
         }
@@ -698,30 +724,37 @@ pub fn offset_sample(jet: &Jet, distance_mm: f64) -> Result<OffsetSample, Error>
     if !distance_mm.is_finite() {
         return Err(Error::InvalidInput);
     }
-    let d = analyze_through(jet,2)?;
-    let factors = d.principal.map(|k| 1.0-distance_mm*k);
+    let d = analyze_through(jet, 2)?;
+    let factors = d.principal.map(|k| 1.0 - distance_mm * k);
     // Reject focal singularities and passage through them, not merely
     // the final local Jacobian sign.
     if factors.iter().any(|x| !x.is_finite() || *x <= 1e-10) {
         return Err(Error::ConstraintViolation);
     }
     let transform = |t: Point| -> Point {
-        std::array::from_fn(|i| t[i] - distance_mm*dot(d.shape_operator[i],t))
+        std::array::from_fn(|i| t[i] - distance_mm * dot(d.shape_operator[i], t))
     };
     let out = OffsetSample {
-        point: std::array::from_fn(|i| jet[0][0][i]+distance_mm*d.normal[i]),
+        point: std::array::from_fn(|i| jet[0][0][i] + distance_mm * d.normal[i]),
         du: transform(jet[1][0]),
         dv: transform(jet[0][1]),
         normal: d.normal,
-        principal: std::array::from_fn(|i| d.principal[i]/factors[i]),
+        principal: std::array::from_fn(|i| d.principal[i] / factors[i]),
     };
-    if !out.point.iter().chain(&out.du).chain(&out.dv).chain(&out.principal).all(|x|x.is_finite()) {
+    if !out
+        .point
+        .iter()
+        .chain(&out.du)
+        .chain(&out.dv)
+        .chain(&out.principal)
+        .all(|x| x.is_finite())
+    {
         return Err(Error::Singular);
     }
-    let mut offset_jet = [[[0.0;3];4];4];
+    let mut offset_jet = [[[0.0; 3]; 4]; 4];
     offset_jet[1][0] = out.du;
     offset_jet[0][1] = out.dv;
-    if dot(unit_normal(&offset_jet)?,out.normal) <= 0.0 {
+    if dot(unit_normal(&offset_jet)?, out.normal) <= 0.0 {
         return Err(Error::ConstraintViolation);
     }
     Ok(out)
