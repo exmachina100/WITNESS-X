@@ -79,7 +79,9 @@ impl Axis {
     /// Evaluate only the requested basis derivative order (0–3).
     /// Entries above that order are zero. Native knot side convention is unchanged.
     pub fn basis_derivatives(&self, t: f64, order: usize) -> Result<Vec<[f64; 4]>, Error> {
-        if order > 3 { return Err(Error::InvalidInput); }
+        if order > 3 {
+            return Err(Error::InvalidInput);
+        }
         let [start, end] = self.domain();
         if !(start..=end).contains(&t) {
             return Err(Error::InvalidInput);
@@ -93,7 +95,12 @@ impl Axis {
         old[span][0] = 1.0;
         for degree in 1..=self.degree {
             let mut next = vec![[0.0; 4]; old.len() - 1];
-            for (i, dest) in next.iter_mut().enumerate().take(span + 1).skip(span.saturating_sub(degree)) {
+            for (i, dest) in next
+                .iter_mut()
+                .enumerate()
+                .take(span + 1)
+                .skip(span.saturating_sub(degree))
+            {
                 let a = self.knots[i + degree] - self.knots[i];
                 let b = self.knots[i + degree + 1] - self.knots[i + 1];
                 if a > 0.0 && old[i][0] != 0.0 {
@@ -169,17 +176,17 @@ impl Surface {
 
     /// Mixed parametric derivatives of total order <= 3 in the original knot domains.
     pub fn jet(&self, u: f64, v: f64) -> Result<Jet, Error> {
-        self.jet_ordered(u,v,3)
+        self.jet_ordered(u, v, 3)
     }
 
     /// Native surface derivatives through the requested total order.
     /// Higher derivatives are not computed; their entries are zero.
     pub fn jet_ordered(&self, u: f64, v: f64, order: usize) -> Result<Jet, Error> {
-        let bu = self.u.basis_derivatives(u,order)?;
-        let bv = self.v.basis_derivatives(v,order)?;
+        let bu = self.u.basis_derivatives(u, order)?;
+        let bv = self.v.basis_derivatives(v, order)?;
         let mut h = [[[0.0; 4]; 4]; 4];
-        for (a, row) in h.iter_mut().enumerate().take(order+1) {
-            for (b, entry) in row.iter_mut().enumerate().take(order+1-a) {
+        for (a, row) in h.iter_mut().enumerate().take(order + 1) {
+            for (b, entry) in row.iter_mut().enumerate().take(order + 1 - a) {
                 for (j, v_basis) in bv.iter().enumerate() {
                     if v_basis[b] == 0.0 {
                         continue;
@@ -202,8 +209,8 @@ impl Surface {
         // partition of unity. Do not turn roundoff in its derivatives into
         // fictitious rational derivatives or normalized hard constraints.
         if self.weights.iter().all(|&w| w == 1.0) {
-            for (a, row) in h.iter_mut().enumerate().take(order+1) {
-                for (b, entry) in row.iter_mut().enumerate().take(order+1-a) {
+            for (a, row) in h.iter_mut().enumerate().take(order + 1) {
+                for (b, entry) in row.iter_mut().enumerate().take(order + 1 - a) {
                     entry[3] = if a + b == 0 { 1.0 } else { 0.0 };
                 }
             }
@@ -251,13 +258,18 @@ impl Surface {
     /// Sparse analytic Jacobian of the surface jet with respect to Euclidean
     /// poles. Knots and weights are held fixed. Total derivative order <= 3.
     pub fn pole_sensitivities(&self, u: f64, v: f64) -> Result<Vec<PoleSensitivity>, Error> {
-        self.pole_sensitivities_ordered(u,v,3)
+        self.pole_sensitivities_ordered(u, v, 3)
     }
 
     /// Fixed-weight Jacobians through requested total derivative order only.
-    pub fn pole_sensitivities_ordered(&self, u: f64, v: f64, order: usize) -> Result<Vec<PoleSensitivity>, Error> {
-        let bu = self.u.basis_derivatives(u,order)?;
-        let bv = self.v.basis_derivatives(v,order)?;
+    pub fn pole_sensitivities_ordered(
+        &self,
+        u: f64,
+        v: f64,
+        order: usize,
+    ) -> Result<Vec<PoleSensitivity>, Error> {
+        let bu = self.u.basis_derivatives(u, order)?;
+        let bv = self.v.basis_derivatives(v, order)?;
         let mut denominator = [[0.0; 4]; 4];
         let mut terms = Vec::new();
         for (j, vb) in bv.iter().enumerate() {
@@ -270,8 +282,8 @@ impl Surface {
                 }
                 let index = j * self.u.count + i;
                 let mut weighted = [[0.0; 4]; 4];
-                for (a, row) in weighted.iter_mut().enumerate().take(order+1) {
-                    for (b, value) in row.iter_mut().enumerate().take(order+1-a) {
+                for (a, row) in weighted.iter_mut().enumerate().take(order + 1) {
+                    for (b, value) in row.iter_mut().enumerate().take(order + 1 - a) {
                         *value = ub[a] * vb[b] * self.weights[index];
                         denominator[a][b] += *value;
                     }
@@ -464,46 +476,58 @@ pub struct IsoCurve {
 }
 
 impl IsoCurve {
-    pub fn axis(&self) -> &Axis { &self.axis }
-    pub fn poles(&self) -> &[Point] { &self.poles }
-    pub fn weights(&self) -> &[f64] { &self.weights }
-
-    pub fn jet(&self, t: f64) -> Result<[Point;4], Error> {
-        self.jet_ordered(t,3)
+    pub fn axis(&self) -> &Axis {
+        &self.axis
+    }
+    pub fn poles(&self) -> &[Point] {
+        &self.poles
+    }
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
     }
 
-    pub fn jet_ordered(&self, t: f64, order: usize) -> Result<[Point;4], Error> {
-        let basis = self.axis.basis_derivatives(t,order)?;
-        let mut h = [[0.0;4];4];
-        for (k,b) in basis.iter().enumerate() {
-            for (d,row) in h.iter_mut().enumerate().take(order+1) {
-                let f = b[d]*self.weights[k];
-                if f == 0.0 { continue; }
-                for (x,p) in row.iter_mut().zip(self.poles[k]) {
-                    *x += f*p;
+    pub fn jet(&self, t: f64) -> Result<[Point; 4], Error> {
+        self.jet_ordered(t, 3)
+    }
+
+    pub fn jet_ordered(&self, t: f64, order: usize) -> Result<[Point; 4], Error> {
+        let basis = self.axis.basis_derivatives(t, order)?;
+        let mut h = [[0.0; 4]; 4];
+        for (k, b) in basis.iter().enumerate() {
+            for (d, row) in h.iter_mut().enumerate().take(order + 1) {
+                let f = b[d] * self.weights[k];
+                if f == 0.0 {
+                    continue;
+                }
+                for (x, p) in row.iter_mut().zip(self.poles[k]) {
+                    *x += f * p;
                 }
                 row[3] += f;
             }
         }
-        if self.weights.iter().all(|&w|w==1.0) {
-            for (d,row) in h.iter_mut().enumerate().take(order+1) {
-                row[3] = if d==0 {1.0} else {0.0};
+        if self.weights.iter().all(|&w| w == 1.0) {
+            for (d, row) in h.iter_mut().enumerate().take(order + 1) {
+                row[3] = if d == 0 { 1.0 } else { 0.0 };
             }
         }
         let w = h[0][3];
-        if !w.is_finite() || w<=0.0 { return Err(Error::Singular); }
-        let mut out = [[0.0;3];4];
+        if !w.is_finite() || w <= 0.0 {
+            return Err(Error::Singular);
+        }
+        let mut out = [[0.0; 3]; 4];
         for d in 0..=order {
-            let mut p = [h[d][0],h[d][1],h[d][2]];
+            let mut p = [h[d][0], h[d][1], h[d][2]];
             for i in 1..=d {
-                let factor = CHOOSE[d][i]*h[i][3];
-                for (x,y) in p.iter_mut().zip(out[d-i]) {
-                    *x -= factor*y;
+                let factor = CHOOSE[d][i] * h[i][3];
+                for (x, y) in p.iter_mut().zip(out[d - i]) {
+                    *x -= factor * y;
                 }
             }
-            out[d] = p.map(|x|x/w);
+            out[d] = p.map(|x| x / w);
         }
-        if !out.iter().flatten().all(|x|x.is_finite()) { return Err(Error::Singular); }
+        if !out.iter().flatten().all(|x| x.is_finite()) {
+            return Err(Error::Singular);
+        }
         Ok(out)
     }
 }
@@ -511,36 +535,54 @@ impl IsoCurve {
 impl Surface {
     /// Direction is the varying axis; fixed is a coordinate on the other
     /// axis. Preserve the original varying knots and degree exactly.
-    pub fn iso_curve(&self, direction: crate::refine::Direction, fixed: f64) -> Result<IsoCurve, Error> {
+    pub fn iso_curve(
+        &self,
+        direction: crate::refine::Direction,
+        fixed: f64,
+    ) -> Result<IsoCurve, Error> {
         use crate::refine::Direction;
-        let (axis,other) = match direction {
-            Direction::U => (&self.u,&self.v),
-            Direction::V => (&self.v,&self.u),
+        let (axis, other) = match direction {
+            Direction::U => (&self.u, &self.v),
+            Direction::V => (&self.v, &self.u),
         };
-        let basis = other.basis_derivatives(fixed,0)?;
+        let basis = other.basis_derivatives(fixed, 0)?;
         let mut poles = Vec::with_capacity(axis.count);
         let mut weights = Vec::with_capacity(axis.count);
         for i in 0..axis.count {
-            let mut q = [0.0;3];
+            let mut q = [0.0; 3];
             let mut w = 0.0;
-            for (j,b) in basis.iter().enumerate() {
+            for (j, b) in basis.iter().enumerate() {
                 let k = match direction {
-                    Direction::U => j*self.u.count+i,
-                    Direction::V => i*self.u.count+j,
+                    Direction::U => j * self.u.count + i,
+                    Direction::V => i * self.u.count + j,
                 };
-                let f = b[0]*self.weights[k];
-                for (x,p) in q.iter_mut().zip(self.poles[k]) { *x += f*p; }
+                let f = b[0] * self.weights[k];
+                for (x, p) in q.iter_mut().zip(self.poles[k]) {
+                    *x += f * p;
+                }
                 w += f;
             }
-            if !w.is_finite() || w<=0.0 { return Err(Error::Singular); }
-            let p = q.map(|x|x/w);
-            if !p.iter().all(|x|x.is_finite()) { return Err(Error::Singular); }
+            if !w.is_finite() || w <= 0.0 {
+                return Err(Error::Singular);
+            }
+            let p = q.map(|x| x / w);
+            if !p.iter().all(|x| x.is_finite()) {
+                return Err(Error::Singular);
+            }
             poles.push(p);
             weights.push(w);
         }
-        let max = weights.iter().copied().fold(0.0_f64,f64::max);
-        for w in &mut weights { *w /= max; }
-        if weights.iter().any(|x|!x.is_finite() || *x<1e-12) { return Err(Error::Singular); }
-        Ok(IsoCurve { axis:axis.clone(),poles,weights })
+        let max = weights.iter().copied().fold(0.0_f64, f64::max);
+        for w in &mut weights {
+            *w /= max;
+        }
+        if weights.iter().any(|x| !x.is_finite() || *x < 1e-12) {
+            return Err(Error::Singular);
+        }
+        Ok(IsoCurve {
+            axis: axis.clone(),
+            poles,
+            weights,
+        })
     }
 }
