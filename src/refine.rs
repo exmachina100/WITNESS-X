@@ -560,3 +560,99 @@ pub fn align_mixed_network(
     }
     Err(NetworkError::Validation)
 }
+
+/// Exact rational surface subdivision along a native interior knot.
+/// Refine to full interior multiplicity and partition the control net.
+/// At the shared edge each child evaluates its own one-sided derivatives.
+pub fn split_surface(surface: &Surface, direction: Direction, t: f64) -> Result<(Surface, Surface), Error> {
+    let a = axis(surface,direction);
+    let [lo,hi] = a.domain();
+    if !t.is_finite() || t<=lo || t>=hi {
+        return Err(Error::InvalidInput);
+    }
+    let p = a.degree();
+    let m = a.knots().iter().filter(|&&k|k==t).count();
+    let mut refined = surface.clone();
+    for _ in m..p {
+        refined = insert_knot(&refined,direction,t)?;
+    }
+    let a = axis(&refined,direction);
+    let first = a.knots().partition_point(|&x|x<t);
+    let last = a.knots().partition_point(|&x|x<=t);
+    let mut lk = a.knots()[..last].to_vec();
+    lk.push(t);
+    let mut rk = vec![t];
+    rk.extend_from_slice(&a.knots()[first..]);
+    let left = Axis::new(p,lk)?;
+    let right = Axis::new(p,rk)?;
+    let offset = left.pole_count()-1;
+    if offset+right.pole_count()!=a.pole_count() {
+        return Err(Error::ConstraintViolation);
+    }
+    let (u,v)=refined.axes();
+    let make = |part: Axis, start: usize| -> Result<Surface,Error> {
+        let (nu,nv) = match direction {
+            Direction::U => (part,v.clone()),
+            Direction::V => (u.clone(),part),
+        };
+        let mut poles = Vec::with_capacity(nu.pole_count()*nv.pole_count());
+        let mut weights = Vec::with_capacity(poles.capacity());
+        for j in 0..nv.pole_count() {
+            for i in 0..nu.pole_count() {
+                let k = match direction {
+                    Direction::U => j*u.pole_count()+i+start,
+                    Direction::V => (j+start)*u.pole_count()+i,
+                };
+                poles.push(refined.poles()[k]);
+                weights.push(refined.weights()[k]);
+            }
+        }
+        Surface::new(nu,nv,poles,weights)
+    };
+    Ok((make(left,0)?,make(right,offset)?))
+}
+
+/// Restrict the original rational support to a native UV rectangle by
+/// exact knot insertion and subdivision, not by sampled surface fitting.
+pub fn restrict_surface(surface: &Surface, bounds: [[f64;2];2]) -> Result<Surface,Error> {
+    let (u,v)=surface.axes();
+    for (axis,[lo,hi]) in [u,v].into_iter().zip(bounds) {
+        let [a,b]=axis.domain();
+        if !(a<=lo && lo<hi && hi<=b) {
+            return Err(Error::InvalidInput);
+        }
+    }
+    let mut result=surface.clone();
+    for (direction,[lo,hi]) in [Direction::U,Direction::V].into_iter().zip(bounds) {
+        let [a,b]=axis(&result,direction).domain();
+        if lo>a { result=split_surface(&result,direction,lo)?.1; }
+        if hi<b { result=split_surface(&result,direction,hi)?.0; }
+    }
+    Ok(result)
+}
+
+/// Extract native-domain rational Bezier knot rectangles in V-major
+/// then U-major order. Bound output before any allocation of cells.
+pub fn bezier_cells(surface: &Surface) -> Result<Vec<Surface>,Error> {
+    let (u,v)=surface.axes();
+    let spans = |a: &Axis| -> Vec<[f64;2]> {
+        a.knots().windows(2).filter(|w|w[0]<w[1]).map(|w|[w[0],w[1]]).collect()
+    };
+    let us=spans(u);
+    let vs=spans(v);
+    let n=us.len()*vs.len();
+    if n>128 || n*(u.degree()+1)*(v.degree()+1)>65536 {
+        return Err(Error::InvalidInput);
+    }
+    let mut cells=Vec::with_capacity(n);
+    for vr in vs {
+        for &ur in &us {
+            let cell=restrict_surface(surface,[ur,vr])?;
+            if cell.axes().0.pole_count()!=u.degree()+1 || cell.axes().1.pole_count()!=v.degree()+1 {
+                return Err(Error::ConstraintViolation);
+            }
+            cells.push(cell);
+        }
+    }
+    Ok(cells)
+}
