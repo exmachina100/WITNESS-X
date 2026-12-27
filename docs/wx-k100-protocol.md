@@ -39,3 +39,20 @@ Competitor adapters need identical fixtures and legally authorized access.
 No scoring, ranking, or claim of Parasolid superiority before matched
 comparative runs. Preserve all fifteen design-intelligence objectives;
 WX-D100 requires a separate frozen measurable suite and weights.
+
+## TOP-001 fixed public topology fixture
+
+Unit native UV domain. Outer boundary is the concave U polygon with vertices
+(0.125,0.125), (0.875,0.125), (0.875,0.875), (0.625,0.875),
+(0.625,0.375), (0.375,0.375), (0.375,0.875), (0.125,0.875).
+Subtract a circular hole centered at (0.25,0.5625), radius 0.0625, represented
+by four rational quadratic quarter circles with weights (1,1/sqrt(2),1).
+Classification is on the actual rational curves, not a tessellated polygon.
+Compare every point of a 64 x 64 midpoint grid against the independent
+rectangle/notch/disk analytic predicate; separately check four circle
+cardinal points are on the boundary. All trials must pass, with no
+mismatches. Measure admission and classification separately using three
+warmups and ten measured trials; report median/p95 and whole-process RSS.
+Run cargo run --release --example wx_k100_topology.
+This is a restricted planar UV topology fixture, not a 3D B-rep Boolean
+or general curved intersection benchmark. Competitor results remain untested.
