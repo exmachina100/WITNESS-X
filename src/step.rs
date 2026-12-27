@@ -3,6 +3,9 @@ use crate::nurbs::{Axis, Surface};
 use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod topology;
+pub use topology::{AnalyticSurface, Edge, OrientedEdge, Vertex};
+
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RECORDS: usize = 100_000;
 const MAX_DEPTH: usize = 32;
@@ -435,6 +438,16 @@ impl StepFile {
                     self.surface(id).is_ok()
                 } else if e.args("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
                     self.curve(id).is_ok()
+                } else if e.args("VERTEX_POINT").is_some() {
+                    self.vertex(id).is_ok()
+                } else if e.args("EDGE_CURVE").is_some() {
+                    self.edge(id).is_ok()
+                } else if e.args("ORIENTED_EDGE").is_some() {
+                    self.oriented_edge(id).is_ok()
+                } else if e.args("EDGE_LOOP").is_some() {
+                    self.edge_loop(id).is_ok()
+                } else if e.components.iter().any(|c| matches!(c.name.as_str(), "PLANE" | "CYLINDRICAL_SURFACE" | "SPHERICAL_SURFACE" | "CONICAL_SURFACE" | "TOROIDAL_SURFACE")) {
+                    self.analytic_surface(id).is_ok()
                 } else {
                     false
                 };
