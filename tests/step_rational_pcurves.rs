@@ -1820,3 +1820,326 @@ fn shell_rejects_disconnected_vertex_fan_in_edge_connected_faces() {
         Err(witness_x::step::StepError::InvalidEntity(rejected)) if rejected == vertices[0]
     ));
 }
+
+// Selected geometry export: re-admit the emitted records through public APIs.
+const MIXED_STEP: &str = include_str!("fixtures/mixed_shell.stp");
+
+fn mixed_file() -> StepFile {
+    StepFile::parse(MIXED_STEP).unwrap()
+}
+
+fn reimport(file: &StepFile, roots: &[u64]) -> StepFile {
+    let part = file.export_selection(roots).unwrap();
+    StepFile::parse(&part.text).unwrap()
+}
+
+fn extra_record(record: &str) -> StepFile {
+    StepFile::parse(&MIXED_STEP.replace("DATA;", &format!("DATA;{record}"))).unwrap()
+}
+
+#[test]
+fn selection_open_shell() {
+    let file = mixed_file();
+    let copy = reimport(&file, &[122]);
+    assert_eq!(file.topological_shell(122), copy.topological_shell(122));
+}
+
+#[test]
+fn selection_planar_face() {
+    let copy = reimport(&mixed_file(), &[121]);
+    assert!(copy.advanced_face(121).is_ok());
+    assert!(copy.entity(122).is_err());
+}
+
+#[test]
+fn selection_curved_face() {
+    let copy = reimport(&mixed_file(), &[108]);
+    assert_eq!(copy.nurbs_face(108).unwrap().surface_id(), 18);
+}
+
+#[test]
+fn selection_shared_pcurves() {
+    let copy = reimport(&mixed_file(), &[108]);
+    for id in [30, 36, 37, 38] {
+        assert_eq!(copy.entity(id), mixed_file().entity(id));
+    }
+}
+
+#[test]
+fn selection_rational_weights() {
+    let copy = reimport(&mixed_file(), &[114]);
+    assert_eq!(copy.curve(53).unwrap(), mixed_file().curve(53).unwrap());
+}
+
+#[test]
+fn selection_reversed_coedge() {
+    let copy = reimport(&mixed_file(), &[108]);
+    assert_eq!(copy.entity(105).unwrap(), mixed_file().entity(105).unwrap());
+}
+
+#[test]
+fn selection_seam_jets() {
+    let copy = reimport(&mixed_file(), &[122]);
+    let shell = copy.topological_shell(122).unwrap();
+    for i in 0..=32 {
+        let t = i as f64 / 32.;
+        let report = shell.seam_report(38, t, 3).unwrap();
+        close(report.normal_angle_degrees(), (0.4 * t).atan().to_degrees());
+        for gap in report.jet_gaps() {
+            close(*gap, 0.);
+        }
+    }
+}
+
+#[test]
+fn selection_closed_box() {
+    let (file, id) = box_shell();
+    let copy = reimport(&file, &[id]);
+    assert_eq!(copy.topological_shell(id).unwrap().edges().len(), 12);
+}
+
+#[test]
+fn selection_no_solid_promotion() {
+    let (b, id) = closed_duplicate();
+    let copy = reimport(&b.done(), &[id]);
+    assert!(!copy.topological_shell(id).unwrap().enclosure_verified());
+}
+
+#[test]
+fn selection_boundary_cycles() {
+    let (b, id) = annulus();
+    let copy = reimport(&b.done(), &[id]);
+    assert_eq!(copy.topological_shell(id).unwrap().boundary_cycles().len(), 2);
+}
+
+#[test]
+fn selection_trim_hole() {
+    let (b, id) = multi_face(true, false);
+    let copy = reimport(&b.done(), &[id]);
+    let face = copy.nurbs_face(id).unwrap();
+    assert_eq!(face.classify([0.375, 0.375]).unwrap(), TrimLocation::Outside);
+}
+
+#[test]
+fn selection_trim_arc_identity() {
+    let (b, id) = multi_face(false, false);
+    let copy = reimport(&b.done(), &[id]);
+    let face = copy.nurbs_face(id).unwrap();
+    for i in 0..8 {
+        let edge = face.trim_arc_edge(0, i).unwrap();
+        assert_eq!(edge, face.edge_ids(0).unwrap()[i / 2]);
+    }
+}
+
+#[test]
+fn selection_trim_derivatives() {
+    let (b, id) = multi_face(false, false);
+    let copy = reimport(&b.done(), &[id]);
+    let face = copy.nurbs_face(id).unwrap();
+    let jet = face.trim_arc_boundary_jet(0, 1, 0.5, 3).unwrap();
+    close(jet[0][0], 7.5);
+    close(jet[1][0], 5.);
+}
+
+#[test]
+fn selection_reversed_normal() {
+    let (b, id) = multi_face(false, true);
+    let copy = reimport(&b.done(), &[id]);
+    let face = copy.nurbs_face(id).unwrap();
+    assert!(face.normal([0.5, 0.5]).unwrap()[2] < 0.);
+}
+
+#[test]
+fn selection_original_support() {
+    let (b, id) = multi_face(false, false);
+    let file = b.done();
+    let copy = reimport(&file, &[id]);
+    assert_eq!(copy.surface(7).unwrap(), file.surface(7).unwrap());
+}
+
+#[test]
+fn selection_ordered_roots() {
+    let file = mixed_file();
+    let part = file.export_selection(&[121, 108]).unwrap();
+    assert_eq!(part.roots, [108, 121]);
+}
+
+#[test]
+fn selection_order_independence() {
+    let file = mixed_file();
+    let a = file.export_selection(&[114, 108]).unwrap();
+    let b = file.export_selection(&[108, 114]).unwrap();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn selection_shared_record_deduplication() {
+    let part = mixed_file().export_selection(&[108, 114]).unwrap();
+    assert_eq!(part.text.matches("#65=").count(), 1);
+}
+
+#[test]
+fn selection_overlapping_roots() {
+    let file = mixed_file();
+    let all = file.export_selection(&[122]).unwrap();
+    let both = file.export_selection(&[122, 108]).unwrap();
+    assert_eq!(both.text, all.text);
+}
+
+#[test]
+fn selection_unrelated_cycle_excluded() {
+    let file = extra_record("#900=UNKNOWN(#900);");
+    let part = file.export_selection(&[122]).unwrap();
+    assert!(!part.text.contains("#900"));
+}
+
+#[test]
+fn selection_omission_inventory() {
+    let file = extra_record("#901=UNKNOWN();#900=UNKNOWN();");
+    let part = file.export_selection(&[122]).unwrap();
+    assert!(part.omitted_ids.ends_with(&[900, 901]));
+}
+
+#[test]
+fn selection_included_inventory() {
+    let part = mixed_file().export_selection(&[122]).unwrap();
+    let copy = StepFile::parse(&part.text).unwrap();
+    for id in part.included_ids {
+        assert_eq!(copy.entity(id).unwrap(), mixed_file().entity(id).unwrap());
+    }
+}
+
+#[test]
+fn selection_fixed_point() {
+    let first = mixed_file().export_selection(&[122]).unwrap();
+    let copy = StepFile::parse(&first.text).unwrap();
+    assert_eq!(copy.export_selection(&[122]).unwrap().text, first.text);
+}
+
+#[test]
+fn selection_quote_escaping() {
+    let data = MIXED_STEP.replace("OPEN_SHELL(''", "OPEN_SHELL('O''Brien'");
+    let file = StepFile::parse(&data).unwrap();
+    let copy = reimport(&file, &[122]);
+    assert_eq!(copy.entity(122), file.entity(122));
+}
+
+#[test]
+fn selection_source_header_removed() {
+    let part = mixed_file().export_selection(&[122]).unwrap();
+    assert!(!part.text.contains("mixed shell synthetic reference"));
+}
+
+#[test]
+fn selection_units() {
+    let copy = reimport(&mixed_file(), &[108]);
+    assert_eq!(copy.length_scale_mm().unwrap(), 1.);
+}
+
+#[test]
+fn selection_uncertainty() {
+    let file = extra_record(concat!(
+        "#900=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.002),#1,'','');",
+        "#901=GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#900));"
+    ));
+    let copy = reimport(&file, &[108]);
+    assert_eq!(copy.uncertainty_mm().unwrap(), Some(0.002));
+}
+
+#[test]
+fn selection_schema_242() {
+    let copy = reimport(&mixed_file(), &[122]);
+    assert_eq!(copy.schema(), witness_x::step::Schema::Ap242);
+}
+
+#[test]
+fn selection_schema_203() {
+    let name = "CONFIG_CONTROL_DESIGN";
+    let schema = "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF";
+    let file = StepFile::parse(&MIXED_STEP.replace(schema, name)).unwrap();
+    let part = file.export_selection(&[122]).unwrap();
+    assert!(part.text.contains(name));
+}
+
+#[test]
+fn selection_schema_214() {
+    let name = "AUTOMOTIVE_DESIGN";
+    let schema = "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF";
+    let file = StepFile::parse(&MIXED_STEP.replace(schema, name)).unwrap();
+    let part = file.export_selection(&[122]).unwrap();
+    assert!(part.text.contains(name));
+}
+
+#[test]
+fn selection_schema_qualifier() {
+    let name = "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 }";
+    let schema = "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF";
+    let file = StepFile::parse(&MIXED_STEP.replace(schema, name)).unwrap();
+    let part = file.export_selection(&[122]).unwrap();
+    assert!(part.text.contains(name));
+}
+
+#[test]
+fn selection_reject_empty() {
+    assert!(mixed_file().export_selection(&[]).is_err());
+}
+
+#[test]
+fn selection_reject_duplicate_root() {
+    assert!(mixed_file().export_selection(&[108, 108]).is_err());
+}
+
+#[test]
+fn selection_reject_unknown_id() {
+    assert!(mixed_file().export_selection(&[999]).is_err());
+}
+
+#[test]
+fn selection_reject_non_geometry() {
+    assert!(mixed_file().export_selection(&[2]).is_err());
+}
+
+#[test]
+fn selection_root_budget() {
+    let ids: Vec<_> = (1..=129).collect();
+    assert_eq!(
+        mixed_file().export_selection(&ids).unwrap_err(),
+        witness_x::step::StepError::Limit
+    );
+}
+
+#[test]
+fn selection_reject_cyclic_root() {
+    let file = extra_record("#900=OPEN_SHELL('',(#900));");
+    assert_eq!(
+        file.export_selection(&[900]).unwrap_err(),
+        witness_x::step::StepError::CyclicReference(900)
+    );
+}
+
+#[test]
+fn selection_reject_false_closure() {
+    let data = MIXED_STEP.replace("OPEN_SHELL", "CLOSED_SHELL");
+    let file = StepFile::parse(&data).unwrap();
+    assert!(file.export_selection(&[122]).is_err());
+}
+
+#[test]
+fn selection_reject_ambiguous_units() {
+    let file = extra_record(concat!(
+        "#900=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.));",
+        "#901=GLOBAL_UNIT_ASSIGNED_CONTEXT((#900));"
+    ));
+    assert_eq!(
+        file.export_selection(&[108]).unwrap_err(),
+        witness_x::step::StepError::AmbiguousUnits
+    );
+}
+
+#[test]
+fn selection_atomic_rejection() {
+    let file = mixed_file();
+    let before = file.export_selection(&[108]).unwrap();
+    assert!(file.export_selection(&[108, 999]).is_err());
+    assert_eq!(file.export_selection(&[108]).unwrap(), before);
+}
