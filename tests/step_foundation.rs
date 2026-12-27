@@ -109,7 +109,8 @@ fn ap203_ap214_and_unknown_schema() {
 fn unsupported_entity_inventory() {
     let d=mm("#3=ADVANCED_FACE('',(),#4,.T.);#4=PLANE('',#5);#5=AXIS2_PLACEMENT_3D('',#6,$,$);#6=CARTESIAN_POINT('',(0.,0.,0.));");
     assert!(d.untranslated_entity_ids().contains(&3));
-    assert!(d.untranslated_entity_ids().contains(&4));
+    assert!(!d.untranslated_entity_ids().contains(&4));
+    assert!(d.analytic_surface(4).is_ok());
     assert!(!d.untranslated_entity_ids().contains(&6));
     assert!(matches!(d.surface(3), Err(StepError::UnsupportedEntity(3))));
 }
