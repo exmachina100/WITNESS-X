@@ -59,3 +59,20 @@ fn reject_crossings_overlap_and_external_holes() {
     let outside = MonotoneTrimLoop::new(B,polygon(&[[0.4375,0.5],[0.5625,0.5],[0.5625,0.625],[0.4375,0.625]])).unwrap();
     assert!(MonotoneTrimRegion::new(u_loop(),vec![outside]).is_err());
 }
+
+#[test]
+fn rational_curved_edge_and_reverse_traversal() {
+    let mut arcs = polygon(&[[0.125,0.125],[0.875,0.125],[0.875,0.875],[0.125,0.875]]);
+    arcs[1] = UvCurve::new(
+        Axis::new(2,vec![0.0,0.0,0.0,1.0,1.0,1.0]).unwrap(),
+        vec![[0.875,0.125],[0.8125,0.5],[0.875,0.875]],
+        vec![1.0,0.5,1.0],
+    ).unwrap();
+    let boundary = arcs[1].bezier_point(0.5).unwrap();
+    let reversed = arcs.iter().rev().map(|arc| arc.reversed_bezier().unwrap()).collect();
+    for loop_ in [MonotoneTrimLoop::new(B,arcs).unwrap(), MonotoneTrimLoop::new(B,reversed).unwrap()] {
+        assert_eq!(loop_.classify(boundary).unwrap(),TrimLocation::Boundary);
+        assert_eq!(loop_.classify([0.85,0.5]).unwrap(),TrimLocation::Inside);
+        assert_eq!(loop_.classify([0.86,0.5]).unwrap(),TrimLocation::Outside);
+    }
+}
