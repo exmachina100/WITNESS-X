@@ -171,10 +171,10 @@ impl<'a> PlaneSection<'a> {
         };
         let [u, v] = uv(root, fixed);
         let j = self.surface.jet(u, v)?;
-        let p = |a, b| match self.varying {
+        let p = |a: usize, b: usize| -> Point { match self.varying {
             Direction::U => j[a][b],
             Direction::V => j[b][a],
-        };
+        }};
         let f = |a, b| dot(p(a, b), self.normal);
         let residual = dot(
             std::array::from_fn(|k| j[0][0][k] - self.origin[k]),
