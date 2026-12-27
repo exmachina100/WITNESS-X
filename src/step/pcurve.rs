@@ -243,7 +243,11 @@ impl StepFile {
                 return Err(StepError::Malformed);
             }
             if self.check_iso(&p, &curve).is_err() {
-                super::curved::check_bezier_composition(&self.surface(p.support_id())?, &p, &curve)?;
+                super::curved::check_bezier_composition(
+                    &self.surface(p.support_id())?,
+                    &p,
+                    &curve,
+                )?;
             }
             ids.push(pid);
         }
