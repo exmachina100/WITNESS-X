@@ -1,5 +1,7 @@
 //! Exact analytic supports and restricted, identity-preserving line topology.
-use super::{enum_is, list, num, positive, reference, unit_vector, Placement, StepError, StepFile, Value, R};
+use super::{
+    enum_is, list, num, positive, reference, unit_vector, Placement, StepError, StepFile, Value, R,
+};
 use crate::Point;
 use std::collections::BTreeSet;
 
@@ -128,8 +130,14 @@ impl StepFile {
                     let id = reference(item)?;
                     let unit = self.get(id)?;
                     if unit.args("PLANE_ANGLE_UNIT").is_some() {
-                        let si = unit.args("SI_UNIT").ok_or(StepError::UnsupportedEntity(id))?;
-                        if local || si.len() != 2 || si[0] != Value::Omitted || !enum_is(&si[1], "RADIAN") {
+                        let si = unit
+                            .args("SI_UNIT")
+                            .ok_or(StepError::UnsupportedEntity(id))?;
+                        if local
+                            || si.len() != 2
+                            || si[0] != Value::Omitted
+                            || !enum_is(&si[1], "RADIAN")
+                        {
                             return Err(StepError::AmbiguousUnits);
                         }
                         local = true;
@@ -171,7 +179,8 @@ impl StepFile {
                 self.radians_context()?;
                 let r = num(&a[2])? * scale;
                 let angle = num(&a[3])?;
-                if !r.is_finite() || r < 0.0 || angle <= 0.0 || angle >= std::f64::consts::FRAC_PI_2 {
+                if !r.is_finite() || r < 0.0 || angle <= 0.0 || angle >= std::f64::consts::FRAC_PI_2
+                {
                     return Err(StepError::Malformed);
                 }
                 Support::Cone(r, angle)
@@ -302,7 +311,11 @@ impl StepFile {
             }
             edges.push(edge);
         }
-        if edges.iter().zip(edges.iter().cycle().skip(1)).any(|(a, b)| a.end != b.start) {
+        if edges
+            .iter()
+            .zip(edges.iter().cycle().skip(1))
+            .any(|(a, b)| a.end != b.start)
+        {
             return Err(StepError::Malformed);
         }
         Ok(edges)

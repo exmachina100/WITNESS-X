@@ -446,7 +446,16 @@ impl StepFile {
                     self.oriented_edge(id).is_ok()
                 } else if e.args("EDGE_LOOP").is_some() {
                     self.edge_loop(id).is_ok()
-                } else if e.components.iter().any(|c| matches!(c.name.as_str(), "PLANE" | "CYLINDRICAL_SURFACE" | "SPHERICAL_SURFACE" | "CONICAL_SURFACE" | "TOROIDAL_SURFACE")) {
+                } else if e.components.iter().any(|c| {
+                    matches!(
+                        c.name.as_str(),
+                        "PLANE"
+                            | "CYLINDRICAL_SURFACE"
+                            | "SPHERICAL_SURFACE"
+                            | "CONICAL_SURFACE"
+                            | "TOROIDAL_SURFACE"
+                    )
+                }) {
                     self.analytic_surface(id).is_ok()
                 } else {
                     false
