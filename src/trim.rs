@@ -808,6 +808,7 @@ pub struct TrimNetwork {
     offsets: Vec<usize>,
     rows: Vec<Constraint>,
     order: usize,
+    orders: Vec<usize>,
 }
 
 const TRIM_RESIDUAL: f64 = 1e-8;
@@ -904,7 +905,27 @@ impl TrimNetwork {
         joins: Vec<TrimJoin>,
         order: usize,
     ) -> Result<Self, NetworkError> {
-        if order > 3 {
+        let orders = vec![order; joins.len()];
+        Self::build_mixed(faces, joins, orders, order)
+    }
+
+    /// Assign an independent continuity order (0–3) to every join.
+    pub fn new_mixed(
+        faces: Vec<TrimmedSurface>,
+        joins: Vec<TrimJoin>,
+        orders: Vec<usize>,
+    ) -> Result<Self, NetworkError> {
+        let order = orders.iter().copied().min().unwrap_or(0);
+        Self::build_mixed(faces, joins, orders, order)
+    }
+
+    fn build_mixed(
+        faces: Vec<TrimmedSurface>,
+        joins: Vec<TrimJoin>,
+        orders: Vec<usize>,
+        order: usize,
+    ) -> Result<Self, NetworkError> {
+        if order > 3 || orders.len() != joins.len() || orders.iter().any(|&x| x > 3) {
             return Err(NetworkError::InvalidInput);
         }
         if faces.is_empty() || faces.len() > 16 || joins.len() > 32 {
@@ -924,7 +945,7 @@ impl TrimNetwork {
         }
         let mut used = std::collections::BTreeSet::new();
         let mut rows = Vec::new();
-        for join in &joins {
+        for (join, &order) in joins.iter().zip(&orders) {
             if join.a >= faces.len()
                 || join.b >= faces.len()
                 || join.a == join.b
@@ -1016,6 +1037,7 @@ impl TrimNetwork {
             offsets,
             rows,
             order,
+            orders,
             projected_normals: None,
         })
     }
@@ -1040,8 +1062,13 @@ impl TrimNetwork {
     pub fn faces(&self) -> &[TrimmedSurface] {
         &self.faces
     }
+    /// Minimum requested order; use join_orders for mixed networks.
     pub fn matched_order(&self) -> usize {
         self.order
+    }
+
+    pub fn join_orders(&self) -> &[usize] {
+        &self.orders
     }
     pub fn joins(&self) -> &[TrimJoin] {
         &self.joins
@@ -1124,7 +1151,7 @@ impl TrimNetwork {
             faces.push(TrimmedSurface::new(s, f.domain.clone()).map_err(NetworkError::Geometry)?);
         }
         let mut max_position_gap_mm = 0.0_f64;
-        for join in &self.joins {
+        for (join, &order) in self.joins.iter().zip(&self.orders) {
             let a = &faces[join.a];
             let b = &faces[join.b];
             let ap = a.segment(join.seam.a).map_err(NetworkError::Geometry)?;
@@ -1143,9 +1170,9 @@ impl TrimNetwork {
                     .map_err(NetworkError::Geometry)?[0];
                 let p = a.jet(x[0], x[1]).map_err(NetworkError::Geometry)?;
                 let q = b.jet(y[0], y[1]).map_err(NetworkError::Geometry)?;
-                if self.order > 0 {
-                    for (du, row) in p.iter().enumerate().take(self.order + 1) {
-                        for (dv, v) in row.iter().enumerate().take(self.order - du + 1) {
+                if order > 0 {
+                    for (du, row) in p.iter().enumerate().take(order + 1) {
+                        for (dv, v) in row.iter().enumerate().take(order - du + 1) {
                             if crate::distance(*v, q[du][dv]) > TRIM_RESIDUAL {
                                 return Err(NetworkError::Validation);
                             }
@@ -1154,8 +1181,8 @@ impl TrimNetwork {
                     let report =
                         compare(&p, &q, join.seam.alignment).map_err(NetworkError::Geometry)?;
                     if report.normal_angle_deg > TRIM_RESIDUAL
-                        || (self.order >= 2 && report.shape_operator_gap > TRIM_RESIDUAL)
-                        || (self.order >= 3 && report.curvature_gradient_gap > TRIM_RESIDUAL)
+                        || (order >= 2 && report.shape_operator_gap > TRIM_RESIDUAL)
+                        || (order >= 3 && report.curvature_gradient_gap > TRIM_RESIDUAL)
                     {
                         return Err(NetworkError::Validation);
                     }
@@ -1265,9 +1292,10 @@ impl TrimDocument {
         if candidate != p.candidate {
             return Err(NetworkError::Validation);
         }
-        let mut next = TrimNetwork::new_matched_jets(
+        let mut next = TrimNetwork::build_mixed(
             candidate.faces,
             self.network.joins.clone(),
+            self.network.orders.clone(),
             self.network.order,
         )?;
         next.projected_normals = self.network.projected_normals.clone();
@@ -1544,6 +1572,7 @@ pub struct CurvedTrimNetwork {
     offsets: Vec<usize>,
     rows: Vec<Constraint>,
     order: usize,
+    orders: Vec<usize>,
     partitions: Vec<Vec<f64>>,
 }
 
@@ -1791,7 +1820,31 @@ impl CurvedTrimNetwork {
         order: usize,
         partitions: Vec<Vec<f64>>,
     ) -> Result<Self, NetworkError> {
-        if partitions.len() != joins.len()
+        let orders = vec![order; joins.len()];
+        Self::build_mixed(faces, joins, orders, order, partitions)
+    }
+
+    /// Assign independent matched-jet orders and explicit partitions.
+    pub fn new_mixed(
+        faces: Vec<CurvedTrimmedRegion>,
+        joins: Vec<TrimJoin>,
+        orders: Vec<usize>,
+        partitions: Vec<Vec<f64>>,
+    ) -> Result<Self, NetworkError> {
+        let order = orders.iter().copied().min().unwrap_or(0);
+        Self::build_mixed(faces, joins, orders, order, partitions)
+    }
+
+    fn build_mixed(
+        faces: Vec<CurvedTrimmedRegion>,
+        joins: Vec<TrimJoin>,
+        orders: Vec<usize>,
+        order: usize,
+        partitions: Vec<Vec<f64>>,
+    ) -> Result<Self, NetworkError> {
+        if orders.len() != joins.len()
+            || orders.iter().any(|&x| x > 3)
+            || partitions.len() != joins.len()
             || partitions.iter().any(|p| {
                 p.len() > 32
                     || p.iter().any(|x| !x.is_finite() || *x <= 0.0 || *x >= 1.0)
@@ -1817,7 +1870,7 @@ impl CurvedTrimNetwork {
         }
         let mut rows = Vec::new();
         let mut used = std::collections::BTreeSet::new();
-        for (j, breaks) in joins.iter().zip(&partitions) {
+        for ((j, breaks), &order) in joins.iter().zip(&partitions).zip(&orders) {
             if j.a >= faces.len()
                 || j.b >= faces.len()
                 || j.a == j.b
@@ -1909,6 +1962,7 @@ impl CurvedTrimNetwork {
             offsets,
             rows,
             order,
+            orders,
             partitions,
             projected_normals: None,
         })
@@ -1941,8 +1995,13 @@ impl CurvedTrimNetwork {
     pub fn joins(&self) -> &[TrimJoin] {
         &self.joins
     }
+    /// Minimum requested order; use join_orders for mixed networks.
     pub fn matched_order(&self) -> usize {
         self.order
+    }
+
+    pub fn join_orders(&self) -> &[usize] {
+        &self.orders
     }
 
     fn edit_row(&self, edit: Edit) -> Result<Constraint, NetworkError> {
@@ -2023,12 +2082,12 @@ impl CurvedTrimNetwork {
             );
         }
         let mut max_position_gap_mm = 0.0_f64;
-        for (j, breaks) in self.joins.iter().zip(&self.partitions) {
+        for ((j, breaks), &order) in self.joins.iter().zip(&self.partitions).zip(&self.orders) {
             let a = &faces[j.a];
             let b = &faces[j.b];
             let ca = trim_arc(a, j.seam.a)?;
             let cb = trim_arc(b, j.seam.b)?;
-            let map = if self.order == 0 {
+            let map = if order == 0 {
                 ArcMap {
                     swap: false,
                     scale: [1.0, 1.0],
@@ -2055,9 +2114,9 @@ impl CurvedTrimNetwork {
                     return Err(NetworkError::Validation);
                 }
                 max_position_gap_mm = max_position_gap_mm.max(gap);
-                if self.order > 0 {
-                    for (du, row) in p.iter().enumerate().take(self.order + 1) {
-                        for (dv, v) in row.iter().enumerate().take(self.order - du + 1) {
+                if order > 0 {
+                    for (du, row) in p.iter().enumerate().take(order + 1) {
+                        for (dv, v) in row.iter().enumerate().take(order - du + 1) {
                             let (mu, mv) = map.orders(du, dv);
                             if crate::distance(*v, q[mu][mv].map(|x| x * map.factor(du, dv)))
                                 > TRIM_RESIDUAL
@@ -2069,8 +2128,8 @@ impl CurvedTrimNetwork {
                     let report =
                         compare(&p, &q, j.seam.alignment).map_err(NetworkError::Geometry)?;
                     if report.normal_angle_deg > TRIM_RESIDUAL
-                        || (self.order >= 2 && report.shape_operator_gap > TRIM_RESIDUAL)
-                        || (self.order >= 3 && report.curvature_gradient_gap > TRIM_RESIDUAL)
+                        || (order >= 2 && report.shape_operator_gap > TRIM_RESIDUAL)
+                        || (order >= 3 && report.curvature_gradient_gap > TRIM_RESIDUAL)
                     {
                         return Err(NetworkError::Validation);
                     }
@@ -2175,9 +2234,10 @@ impl CurvedTrimDocument {
         if candidate != p.candidate {
             return Err(NetworkError::Validation);
         }
-        let mut next = CurvedTrimNetwork::new_partitioned(
+        let mut next = CurvedTrimNetwork::build_mixed(
             candidate.faces,
             self.network.joins.clone(),
+            self.network.orders.clone(),
             self.network.order,
             self.network.partitions.clone(),
         )?;
