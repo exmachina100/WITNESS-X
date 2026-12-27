@@ -219,3 +219,22 @@ encoding throughput. Report median/p95, total exchange bytes, peak RSS
 and hardware/toolchain. Run cargo run --release --example
 wx_k100_solid_topology. WXOS is a bounded native research format,
 not STEP. No competitor results.
+
+## INTENT-001 fixed guarded solid editing fixture
+
+For i=0..31 translate by (8i,0,0) mm. Initial solid [0,4]^3 minus
+[1,2]^3 clearance; protect [0,1]^3 material and [1,2]^3 empty volume.
+Preview subtracting [2.5,3.5]^3, independently require original volume
+63 and candidate 62 mm^3, three closed shells, exact nonmutating preview.
+Create a competing proposal and a revision-bound face reference; commit
+must cold-replay identical geometry and reject the stale proposal and
+face reference. Attempt protected-material removal and clearance filling;
+both must fail without mutation. Undo restores initial snapshot; redo
+restores candidate; revision 3. Require zero mismatches and violations.
+Measure 32 complete document workflows including construction, validation,
+two previews, commit, rejected operations, undo and redo per trial,
+ten measured trials after three warmups. Report median/p95, RSS and
+hardware/toolchain. Run cargo run --release --example wx_k100_guarded_solid.
+Protection is exact regularized orthogonal material containment and
+positive-volume clearance exclusion, not a general curved collision or
+production adapter. Contact-only clearance is allowed. No competitor runs.
