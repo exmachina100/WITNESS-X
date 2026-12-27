@@ -1782,3 +1782,41 @@ fn shell_rejects_distinct_vertices_at_same_position_after_face_admission() {
         Err(witness_x::step::StepError::InvalidEntity(rejected)) if rejected == duplicate
     ));
 }
+
+#[test]
+fn shell_rejects_disconnected_vertex_fan_in_edge_connected_faces() {
+    let mut b = B::new();
+    let corners = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    let vertices = corners.map(|uv| b.vertex(uv));
+    let mut edge = |from: usize, to: usize| {
+        b.edge(
+            &[corners[from], corners[to]],
+            &[1., 1.],
+            [vertices[from], vertices[to]],
+            false,
+            false,
+        )
+    };
+    let ab = edge(0, 1);
+    let bd = edge(1, 3);
+    let da = edge(3, 0);
+    let bc = edge(1, 2);
+    let cd = edge(2, 3);
+    let ca = edge(2, 0);
+    let ad = edge(0, 3);
+    let db = oriented(&mut b, bd, false);
+    let dc = oriented(&mut b, cd, false);
+    let first = face_edges(&mut b, &[ab.oriented, bd.oriented, da.oriented], 7, true);
+    let bridge = face_edges(&mut b, &[bc.oriented, cd.oriented, db], 7, true);
+    let last = face_edges(&mut b, &[dc, ca.oriented, ad.oriented], 7, false);
+
+    let regular = shell_record(&mut b, &[first, bridge], false);
+    let pinched = shell_record(&mut b, &[first, bridge, last], false);
+    let file = b.done();
+    assert!(file.topological_shell(regular).is_ok());
+    assert!(file.nurbs_face(last).is_ok());
+    assert!(matches!(
+        file.topological_shell(pinched),
+        Err(witness_x::step::StepError::InvalidEntity(rejected)) if rejected == vertices[0]
+    ));
+}
