@@ -360,7 +360,9 @@ impl StepFile {
         let sense = boolean(&a[4], id)?;
         let (geometry_id, pcurves) = if self.entity(cid)?.component("SURFACE_CURVE").is_some() {
             self.surface_curve_refs(cid)?
-        } else { (cid, Vec::new()) };
+        } else {
+            (cid, Vec::new())
+        };
         let e = self.entity(geometry_id)?;
         let (curve, params) = if e.component("LINE").is_some() {
             let line = self.analytic_curve(geometry_id)?;
@@ -397,7 +399,9 @@ impl StepFile {
                 return Err(Error::ConstraintViolation.into());
             }
         }
-        for id in pcurves { self.explicit_pcurve(id, &edge)?; }
+        for id in pcurves {
+            self.explicit_pcurve(id, &edge)?;
+        }
         Ok(edge)
     }
 
