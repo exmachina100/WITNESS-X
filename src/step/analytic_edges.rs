@@ -8,6 +8,9 @@ use crate::{distance, Error, Jet, Point};
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
+mod planar_faces;
+pub use planar_faces::{export_box, PlanarStepEdge, PlanarStepFace, PlanarStepShell};
+
 const ENDPOINT_MM: f64 = 1e-8;
 const MAX_LOOP_EDGES: usize = 256;
 
@@ -355,16 +358,19 @@ impl StepFile {
         }
         let cid = reference(&a[3], id)?;
         let sense = boolean(&a[4], id)?;
-        let e = self.entity(cid)?;
+        let (geometry_id, pcurves) = if self.entity(cid)?.component("SURFACE_CURVE").is_some() {
+            self.surface_curve_refs(cid)?
+        } else { (cid, Vec::new()) };
+        let e = self.entity(geometry_id)?;
         let (curve, params) = if e.component("LINE").is_some() {
-            let line = self.analytic_curve(cid)?;
+            let line = self.analytic_curve(geometry_id)?;
             let params = [
                 line.line_parameter(start.point)?,
                 line.line_parameter(end.point)?,
             ];
             (EdgeGeometry::Line(line), params)
         } else if e.component("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
-            let spline = self.curve(cid)?;
+            let spline = self.curve(geometry_id)?;
             let mut params = spline.axis().domain();
             if !sense {
                 params.reverse();
@@ -391,6 +397,7 @@ impl StepFile {
                 return Err(Error::ConstraintViolation.into());
             }
         }
+        for id in pcurves { self.explicit_pcurve(id, &edge)?; }
         Ok(edge)
     }
 
