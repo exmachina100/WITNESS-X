@@ -23,6 +23,7 @@ on:
       - 'examples/wx_k100_graph_section.rs'
       - 'examples/wx_k100_step_geometry.rs'
       - 'examples/wx_k100_step_analytic_edges.rs'
+      - 'examples/wx_k100_step_boxes.rs'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
       - 'src/**'
@@ -118,3 +119,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_step_analytic_edges
       - name: Verify and measure STEP analytic edge fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_step_analytic_edges
+      - name: Compile STEP box solid fixture
+        run: cargo +stable build --release --example wx_k100_step_boxes
+      - name: Verify and measure STEP box solid fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_step_boxes
