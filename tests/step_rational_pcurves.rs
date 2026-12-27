@@ -1909,7 +1909,10 @@ fn selection_no_solid_promotion() {
 fn selection_boundary_cycles() {
     let (b, id) = annulus();
     let copy = reimport(&b.done(), &[id]);
-    assert_eq!(copy.topological_shell(id).unwrap().boundary_cycles().len(), 2);
+    assert_eq!(
+        copy.topological_shell(id).unwrap().boundary_cycles().len(),
+        2
+    );
 }
 
 #[test]
@@ -1917,7 +1920,10 @@ fn selection_trim_hole() {
     let (b, id) = multi_face(true, false);
     let copy = reimport(&b.done(), &[id]);
     let face = copy.nurbs_face(id).unwrap();
-    assert_eq!(face.classify([0.375, 0.375]).unwrap(), TrimLocation::Outside);
+    assert_eq!(
+        face.classify([0.375, 0.375]).unwrap(),
+        TrimLocation::Outside
+    );
 }
 
 #[test]
