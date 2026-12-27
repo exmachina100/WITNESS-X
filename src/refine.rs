@@ -689,68 +689,117 @@ impl UvAffineMap {
         swap: bool,
         reverse: [bool; 2],
     ) -> Result<Self, Error> {
-        if !source.iter().chain(&target).all(|r| {
-            r.iter().all(|x| x.is_finite()) && r[0] < r[1] && (r[1] - r[0]).is_finite()
-        }) {
+        if !source
+            .iter()
+            .chain(&target)
+            .all(|r| r.iter().all(|x| x.is_finite()) && r[0] < r[1] && (r[1] - r[0]).is_finite())
+        {
             return Err(Error::InvalidInput);
         }
         let scales = std::array::from_fn(|k| {
             let j = if swap { 1 - k } else { k };
             let scale = (target[k][1] - target[k][0]) / (source[j][1] - source[j][0]);
-            if reverse[k] { -scale } else { scale }
+            if reverse[k] {
+                -scale
+            } else {
+                scale
+            }
         });
         if !scales.iter().all(|s| (1e-3..=1e3).contains(&s.abs())) {
             return Err(Error::InvalidInput);
         }
-        Ok(Self { source, target, swap, reverse, scales })
+        Ok(Self {
+            source,
+            target,
+            swap,
+            reverse,
+            scales,
+        })
     }
 
-    pub fn source(&self) -> [[f64; 2]; 2] { self.source }
-    pub fn target(&self) -> [[f64; 2]; 2] { self.target }
-    pub fn reverses_orientation(&self) -> bool { self.swap ^ self.reverse[0] ^ self.reverse[1] }
+    pub fn source(&self) -> [[f64; 2]; 2] {
+        self.source
+    }
+    pub fn target(&self) -> [[f64; 2]; 2] {
+        self.target
+    }
+    pub fn reverses_orientation(&self) -> bool {
+        self.swap ^ self.reverse[0] ^ self.reverse[1]
+    }
 
     fn source_axis(&self, k: usize) -> usize {
-        if self.swap { 1-k } else { k }
+        if self.swap {
+            1 - k
+        } else {
+            k
+        }
     }
 
     fn coordinate(&self, k: usize, t: f64) -> Result<f64, Error> {
-        let [a,b] = self.source[self.source_axis(k)];
-        let [c,d] = self.target[k];
-        if !(a..=b).contains(&t) { return Err(Error::InvalidInput); }
+        let [a, b] = self.source[self.source_axis(k)];
+        let [c, d] = self.target[k];
+        if !(a..=b).contains(&t) {
+            return Err(Error::InvalidInput);
+        }
         let value = if t == a {
-            if self.reverse[k] { d } else { c }
+            if self.reverse[k] {
+                d
+            } else {
+                c
+            }
         } else if t == b {
-            if self.reverse[k] { c } else { d }
-        } else if [a,b] == [c,d] && !self.reverse[k] {
+            if self.reverse[k] {
+                c
+            } else {
+                d
+            }
+        } else if [a, b] == [c, d] && !self.reverse[k] {
             t
         } else {
-            let q = (t-a)/(b-a);
-            if self.reverse[k] { d-(d-c)*q } else { c+(d-c)*q }
+            let q = (t - a) / (b - a);
+            if self.reverse[k] {
+                d - (d - c) * q
+            } else {
+                c + (d - c) * q
+            }
         };
-        if !value.is_finite() || !(c..=d).contains(&value) { return Err(Error::Singular); }
+        if !value.is_finite() || !(c..=d).contains(&value) {
+            return Err(Error::Singular);
+        }
         Ok(value)
     }
 
     pub fn map_point(&self, uv: [f64; 2]) -> Result<[f64; 2], Error> {
-        Ok([self.coordinate(0,uv[self.source_axis(0)])?,self.coordinate(1,uv[self.source_axis(1)])?])
+        Ok([
+            self.coordinate(0, uv[self.source_axis(0)])?,
+            self.coordinate(1, uv[self.source_axis(1)])?,
+        ])
     }
 
     pub fn inverse(&self) -> Result<Self, Error> {
-        let reverse = if self.swap { [self.reverse[1], self.reverse[0]] } else { self.reverse };
-        Self::new(self.target,self.source,self.swap,reverse)
+        let reverse = if self.swap {
+            [self.reverse[1], self.reverse[0]]
+        } else {
+            self.reverse
+        };
+        Self::new(self.target, self.source, self.swap, reverse)
     }
 
     /// Convert target-native derivatives to source-native derivatives
     /// of the composed map, with no requirements on unused entries.
     pub fn pullback_jet(&self, target: &crate::Jet, order: usize) -> Result<crate::Jet, Error> {
-        if order>3 { return Err(Error::InvalidInput); }
-        let mut out = [[[0.0;3];4];4];
-        for (a,row) in out.iter_mut().enumerate().take(order+1) {
-            for (b,value) in row.iter_mut().enumerate().take(order+1-a) {
-                let (i,j) = if self.swap { (b,a) } else { (a,b) };
-                let factor = self.scales[0].powi(i as i32)*self.scales[1].powi(j as i32);
-                *value = target[i][j].map(|x|x*factor);
-                if !value.iter().all(|x|x.is_finite()) { return Err(Error::Singular); }
+        if order > 3 {
+            return Err(Error::InvalidInput);
+        }
+        let mut out = [[[0.0; 3]; 4]; 4];
+        for (a, row) in out.iter_mut().enumerate().take(order + 1) {
+            for (b, value) in row.iter_mut().enumerate().take(order + 1 - a) {
+                let (i, j) = if self.swap { (b, a) } else { (a, b) };
+                let factor = self.scales[0].powi(i as i32) * self.scales[1].powi(j as i32);
+                *value = target[i][j].map(|x| x * factor);
+                if !value.iter().all(|x| x.is_finite()) {
+                    return Err(Error::Singular);
+                }
             }
         }
         Ok(out)
@@ -762,18 +811,26 @@ impl UvAffineMap {
 /// Reject collapsed distinct knots. Reversal reverses the one-sided limit
 /// at interior derivative discontinuities.
 pub fn reparameterize(surface: &Surface, map: &UvAffineMap) -> Result<Surface, Error> {
-    let aa = [surface.axes().0,surface.axes().1];
-    if [aa[0].domain(),aa[1].domain()] != map.source {
+    let aa = [surface.axes().0, surface.axes().1];
+    if [aa[0].domain(), aa[1].domain()] != map.source {
         return Err(Error::InvalidInput);
     }
-    let mapped = |k:usize| -> Result<Axis,Error> {
+    let mapped = |k: usize| -> Result<Axis, Error> {
         let a = aa[map.source_axis(k)];
-        let mut knots = a.knots().iter().map(|&t|map.coordinate(k,t)).collect::<Result<Vec<_>,_>>()?;
-        for (x,y) in a.knots().windows(2).zip(knots.windows(2)) {
-            if x[0]!=x[1] && y[0]==y[1] { return Err(Error::ConstraintViolation); }
+        let mut knots = a
+            .knots()
+            .iter()
+            .map(|&t| map.coordinate(k, t))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (x, y) in a.knots().windows(2).zip(knots.windows(2)) {
+            if x[0] != x[1] && y[0] == y[1] {
+                return Err(Error::ConstraintViolation);
+            }
         }
-        if map.reverse[k] { knots.reverse(); }
-        Axis::new(a.degree(),knots)
+        if map.reverse[k] {
+            knots.reverse();
+        }
+        Axis::new(a.degree(), knots)
     };
     let u = mapped(0)?;
     let v = mapped(1)?;
@@ -781,38 +838,49 @@ pub fn reparameterize(surface: &Surface, map: &UvAffineMap) -> Result<Surface, E
     let mut weights = Vec::with_capacity(poles.capacity());
     for j in 0..v.pole_count() {
         for i in 0..u.pole_count() {
-            let mut native = [0;2];
-            for (k,t) in [i,j].into_iter().enumerate() {
+            let mut native = [0; 2];
+            for (k, t) in [i, j].into_iter().enumerate() {
                 let s = map.source_axis(k);
-                native[s] = if map.reverse[k] { aa[s].pole_count()-1-t } else { t };
+                native[s] = if map.reverse[k] {
+                    aa[s].pole_count() - 1 - t
+                } else {
+                    t
+                };
             }
-            let index = native[1]*aa[0].pole_count()+native[0];
+            let index = native[1] * aa[0].pole_count() + native[0];
             poles.push(surface.poles()[index]);
             weights.push(surface.weights()[index]);
         }
     }
-    Surface::new(u,v,poles,weights)
+    Surface::new(u, v, poles, weights)
 }
 
 /// Positive-weight NURBS support lies in its control hull. Bounds in mm.
 pub fn control_hull_bounds(surface: &Surface) -> [[f64; 2]; 3] {
     std::array::from_fn(|k| {
-        surface.poles().iter().fold([f64::INFINITY,f64::NEG_INFINITY],|r,p| {
-            [r[0].min(p[k]),r[1].max(p[k])]
-        })
+        surface
+            .poles()
+            .iter()
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |r, p| {
+                [r[0].min(p[k]), r[1].max(p[k])]
+            })
     })
 }
 
 /// World projection bounds in mm along a normalized supplied direction.
-pub fn projected_hull_range(surface: &Surface, direction: Point) -> Result<[f64;2], Error> {
+pub fn projected_hull_range(surface: &Surface, direction: Point) -> Result<[f64; 2], Error> {
     let n = crate::norm(direction);
-    if !n.is_finite() || n<=0.0 { return Err(Error::InvalidInput); }
-    let unit = direction.map(|x|x/n);
-    let mut range = [f64::INFINITY,f64::NEG_INFINITY];
+    if !n.is_finite() || n <= 0.0 {
+        return Err(Error::InvalidInput);
+    }
+    let unit = direction.map(|x| x / n);
+    let mut range = [f64::INFINITY, f64::NEG_INFINITY];
     for p in surface.poles() {
-        let x: f64 = p.iter().zip(unit).map(|(a,b)|a*b).sum();
-        if !x.is_finite() { return Err(Error::Singular); }
-        range = [range[0].min(x),range[1].max(x)];
+        let x: f64 = p.iter().zip(unit).map(|(a, b)| a * b).sum();
+        if !x.is_finite() {
+            return Err(Error::Singular);
+        }
+        range = [range[0].min(x), range[1].max(x)];
     }
     Ok(range)
 }
@@ -822,8 +890,10 @@ pub fn projected_hull_range(surface: &Surface, direction: Point) -> Result<[f64;
 /// are bounded by their minimum weights. Use a common local origin to
 /// avoid scaling the bound with absolute world coordinates.
 /// Floating-point coefficient arithmetic, not a rigorous interval enclosure.
-pub fn surface_deviation_bound(a: &Surface,b: &Surface) -> Result<f64, Error> {
-    if a.axes()!=b.axes() { return Err(Error::InvalidInput); }
+pub fn surface_deviation_bound(a: &Surface, b: &Surface) -> Result<f64, Error> {
+    if a.axes() != b.axes() {
+        return Err(Error::InvalidInput);
+    }
     let origin = a.poles()[0];
     let mut pole_gap = 0.0_f64;
     let mut h_gap = 0.0_f64;
@@ -832,29 +902,38 @@ pub fn surface_deviation_bound(a: &Surface,b: &Surface) -> Result<f64, Error> {
     let mut radius_b = 0.0_f64;
     let mut min_a = 1.0_f64;
     let mut min_b = 1.0_f64;
-    for ((p,q),(&wa,&wb)) in a.poles().iter().zip(b.poles()).zip(a.weights().iter().zip(b.weights())) {
-        let x: Point = std::array::from_fn(|k|p[k]-origin[k]);
-        let y: Point = std::array::from_fn(|k|q[k]-origin[k]);
-        let h: Point = std::array::from_fn(|k|wa*x[k]-wb*y[k]);
-        let gap = crate::distance(*p,*q);
+    for ((p, q), (&wa, &wb)) in a
+        .poles()
+        .iter()
+        .zip(b.poles())
+        .zip(a.weights().iter().zip(b.weights()))
+    {
+        let x: Point = std::array::from_fn(|k| p[k] - origin[k]);
+        let y: Point = std::array::from_fn(|k| q[k] - origin[k]);
+        let h: Point = std::array::from_fn(|k| wa * x[k] - wb * y[k]);
+        let gap = crate::distance(*p, *q);
         let hx = crate::norm(h);
         let rx = crate::norm(x);
         let ry = crate::norm(y);
-        if ![gap,hx,rx,ry].iter().all(|v|v.is_finite()) { return Err(Error::Singular); }
+        if ![gap, hx, rx, ry].iter().all(|v| v.is_finite()) {
+            return Err(Error::Singular);
+        }
         pole_gap = pole_gap.max(gap);
         h_gap = h_gap.max(hx);
-        w_gap = w_gap.max((wa-wb).abs());
+        w_gap = w_gap.max((wa - wb).abs());
         radius_a = radius_a.max(rx);
         radius_b = radius_b.max(ry);
         min_a = min_a.min(wa);
         min_b = min_b.min(wb);
     }
-    let bound = if a.weights()==b.weights() {
+    let bound = if a.weights() == b.weights() {
         pole_gap
     } else {
-        ((h_gap+w_gap*radius_b)/min_a).min((h_gap+w_gap*radius_a)/min_b)
+        ((h_gap + w_gap * radius_b) / min_a).min((h_gap + w_gap * radius_a) / min_b)
     };
-    if !bound.is_finite() { return Err(Error::Singular); }
+    if !bound.is_finite() {
+        return Err(Error::Singular);
+    }
     Ok(bound)
 }
 
@@ -864,47 +943,77 @@ const REMOVAL_WORLD_BOUND: f64 = 1e-8;
 /// homogeneous insertion row-by-row in local coordinates; reconstruct
 /// the *returned* normalized candidate and require a fixed world bound.
 /// No approximate least-squares fitting or scale-dependent tolerance.
-pub fn remove_knot(surface: &Surface,direction: Direction,t:f64) -> Result<Surface,Error> {
-    let a = axis(surface,direction);
-    let [lo,hi] = a.domain();
-    if !t.is_finite() || t<=lo || t>=hi || !a.knots().contains(&t) || a.pole_count()<=a.degree()+1 {
+pub fn remove_knot(surface: &Surface, direction: Direction, t: f64) -> Result<Surface, Error> {
+    let a = axis(surface, direction);
+    let [lo, hi] = a.domain();
+    if !t.is_finite()
+        || t <= lo
+        || t >= hi
+        || !a.knots().contains(&t)
+        || a.pole_count() <= a.degree() + 1
+    {
         return Err(Error::InvalidInput);
     }
     let mut knots = a.knots().to_vec();
-    let position = knots.iter().position(|&x|x==t).ok_or(Error::InvalidInput)?;
+    let position = knots
+        .iter()
+        .position(|&x| x == t)
+        .ok_or(Error::InvalidInput)?;
     knots.remove(position);
-    let reduced = Axis::new(a.degree(),knots)?;
-    let (u,v) = surface.axes();
+    let reduced = Axis::new(a.degree(), knots)?;
+    let (u, v) = surface.axes();
     let nu = u.pole_count();
-    let lines = match direction { Direction::U => v.pole_count(), Direction::V => nu };
-    let count = reduced.pole_count();
-    let (new_u,new_v) = match direction {
-        Direction::U => (reduced,v.clone()),
-        Direction::V => (u.clone(),reduced),
+    let lines = match direction {
+        Direction::U => v.pole_count(),
+        Direction::V => nu,
     };
-    let mut poles = vec![[0.0;3];new_u.pole_count()*new_v.pole_count()];
-    let mut weights = vec![0.0;poles.len()];
+    let count = reduced.pole_count();
+    let (new_u, new_v) = match direction {
+        Direction::U => (reduced, v.clone()),
+        Direction::V => (u.clone(), reduced),
+    };
+    let mut poles = vec![[0.0; 3]; new_u.pole_count() * new_v.pole_count()];
+    let mut weights = vec![0.0; poles.len()];
     let origin = surface.poles()[0];
     for j in 0..lines {
-        let points: Vec<HPoint> = (0..a.pole_count()).map(|i| {
-            let k = match direction { Direction::U=>j*nu+i, Direction::V=>i*nu+j };
-            let p=surface.poles()[k];
-            let w=surface.weights()[k];
-            [(p[0]-origin[0])*w,(p[1]-origin[1])*w,(p[2]-origin[2])*w,w]
-        }).collect();
-        if !points.iter().flatten().all(|x|x.is_finite()) { return Err(Error::Singular); }
-        let (_,out)=remove_h(a.knots(),a.degree(),&points,t)?;
-        if out.len()!=count { return Err(Error::ConstraintViolation); }
-        for (i,h) in out.into_iter().enumerate() {
-            if !h.iter().all(|x|x.is_finite()) || h[3]<=0.0 { return Err(Error::Singular); }
-            let k=match direction {Direction::U=>j*count+i,Direction::V=>i*nu+j};
-            poles[k]=std::array::from_fn(|d|origin[d]+h[d]/h[3]);
-            weights[k]=h[3];
+        let points: Vec<HPoint> = (0..a.pole_count())
+            .map(|i| {
+                let k = match direction {
+                    Direction::U => j * nu + i,
+                    Direction::V => i * nu + j,
+                };
+                let p = surface.poles()[k];
+                let w = surface.weights()[k];
+                [
+                    (p[0] - origin[0]) * w,
+                    (p[1] - origin[1]) * w,
+                    (p[2] - origin[2]) * w,
+                    w,
+                ]
+            })
+            .collect();
+        if !points.iter().flatten().all(|x| x.is_finite()) {
+            return Err(Error::Singular);
+        }
+        let (_, out) = remove_h(a.knots(), a.degree(), &points, t)?;
+        if out.len() != count {
+            return Err(Error::ConstraintViolation);
+        }
+        for (i, h) in out.into_iter().enumerate() {
+            if !h.iter().all(|x| x.is_finite()) || h[3] <= 0.0 {
+                return Err(Error::Singular);
+            }
+            let k = match direction {
+                Direction::U => j * count + i,
+                Direction::V => i * nu + j,
+            };
+            poles[k] = std::array::from_fn(|d| origin[d] + h[d] / h[3]);
+            weights[k] = h[3];
         }
     }
-    let candidate=Surface::new(new_u,new_v,poles,weights)?;
-    let restored=insert_knot(&candidate,direction,t)?;
-    if surface_deviation_bound(surface,&restored)?>REMOVAL_WORLD_BOUND {
+    let candidate = Surface::new(new_u, new_v, poles, weights)?;
+    let restored = insert_knot(&candidate, direction, t)?;
+    if surface_deviation_bound(surface, &restored)? > REMOVAL_WORLD_BOUND {
         return Err(Error::ConstraintViolation);
     }
     Ok(candidate)
@@ -913,17 +1022,19 @@ pub fn remove_knot(surface: &Surface,direction: Direction,t:f64) -> Result<Surfa
 /// Atomic sequence of at most 32 removals. Reinsert in reverse order
 /// and check the complete cumulative world-position bound, not just
 /// per-operation residuals.
-pub fn remove_knots(surface: &Surface,steps: &[(Direction,f64)]) -> Result<Surface,Error> {
-    if steps.len()>32 { return Err(Error::InvalidInput); }
-    let mut candidate=surface.clone();
-    for &(direction,t) in steps {
-        candidate=remove_knot(&candidate,direction,t)?;
+pub fn remove_knots(surface: &Surface, steps: &[(Direction, f64)]) -> Result<Surface, Error> {
+    if steps.len() > 32 {
+        return Err(Error::InvalidInput);
     }
-    let mut restored=candidate.clone();
-    for &(direction,t) in steps.iter().rev() {
-        restored=insert_knot(&restored,direction,t)?;
+    let mut candidate = surface.clone();
+    for &(direction, t) in steps {
+        candidate = remove_knot(&candidate, direction, t)?;
     }
-    if surface_deviation_bound(surface,&restored)?>REMOVAL_WORLD_BOUND {
+    let mut restored = candidate.clone();
+    for &(direction, t) in steps.iter().rev() {
+        restored = insert_knot(&restored, direction, t)?;
+    }
+    if surface_deviation_bound(surface, &restored)? > REMOVAL_WORLD_BOUND {
         return Err(Error::ConstraintViolation);
     }
     Ok(candidate)
