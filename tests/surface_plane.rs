@@ -36,3 +36,15 @@ fn iso_plane_no_hit_and_ambiguous_cases() {
     assert!(s.isolate_iso_plane_crossings(Direction::U,9.0,[0.0;3],[1.0,0.0,0.0]).is_err());
     assert!(s.isolate_iso_plane_crossings(Direction::U,1.0,[0.0;3],[0.0;3]).is_err());
 }
+
+#[test]
+fn refined_surface_plane_crossing_preserves_native_parameter() {
+    use witness_x::refine::insert_knot;
+    let s = cylinder();
+    let refined = insert_knot(&s,Direction::U,2.5).unwrap();
+    let a = s.isolate_iso_plane_crossings(Direction::U,1.0,[50.0,0.0,0.0],[1.0,0.0,0.0]).unwrap();
+    let b = refined.isolate_iso_plane_crossings(Direction::U,1.0,[50.0,0.0,0.0],[1.0,0.0,0.0]).unwrap();
+    assert_eq!(a.len(),1);
+    assert_eq!(b.len(),1);
+    assert!(a[0][0]<=b[0][1] && b[0][0]<=a[0][1]);
+}
