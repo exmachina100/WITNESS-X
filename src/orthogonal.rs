@@ -871,7 +871,7 @@ impl SolidDocument {
     pub fn new(solid: OrthogonalSolid, guards: SolidGuards) -> Result<Self, Error> {
         guards.validate(&solid)?;
         solid.topology()?;
-        let id = NEXT_SOLID_DOCUMENT.fetch_update(
+        let id = NEXT_SOLID_DOCUMENT.try_update(
             std::sync::atomic::Ordering::Relaxed,
             std::sync::atomic::Ordering::Relaxed,
             |x| x.checked_add(1),
