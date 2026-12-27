@@ -497,25 +497,37 @@ impl UvCurve {
         {
             return Err(Error::InvalidInput);
         }
-        let k = (0..2).find(|&k| {
-            self.poles.iter().zip(&other.poles).all(|(a,b)| a[k] == b[k])
-                && (self.poles.windows(2).all(|w| w[0][k] < w[1][k])
-                    || self.poles.windows(2).all(|w| w[0][k] > w[1][k]))
-        }).ok_or(Error::InvalidInput)?;
-        let d = 1-k;
-        let poles: Vec<_> = self.poles.iter().zip(&other.poles)
-            .map(|(a,b)| [a[k], a[d]-b[d]]).collect();
+        let k = (0..2)
+            .find(|&k| {
+                self.poles
+                    .iter()
+                    .zip(&other.poles)
+                    .all(|(a, b)| a[k] == b[k])
+                    && (self.poles.windows(2).all(|w| w[0][k] < w[1][k])
+                        || self.poles.windows(2).all(|w| w[0][k] > w[1][k]))
+            })
+            .ok_or(Error::InvalidInput)?;
+        let d = 1 - k;
+        let poles: Vec<_> = self
+            .poles
+            .iter()
+            .zip(&other.poles)
+            .map(|(a, b)| [a[k], a[d] - b[d]])
+            .collect();
         let difference = Self::new(self.axis.clone(), poles, self.weights.clone())?;
-        let roots = difference.isolate_bezier_line_crossings([0.0,0.0],[1.0,0.0])?;
+        let roots = difference.isolate_bezier_line_crossings([0.0, 0.0], [1.0, 0.0])?;
         for &[lo, hi] in &roots {
             let delta = |t| -> Result<f64, Error> {
                 let a = self.bezier_unit_point(t)?;
                 let b = other.bezier_unit_point(t)?;
-                Ok(a[d]-b[d])
+                Ok(a[d] - b[d])
             };
             let a = delta(lo)?;
             let b = delta(hi)?;
-            if !a.is_finite() || !b.is_finite() || a == 0.0 || b == 0.0
+            if !a.is_finite()
+                || !b.is_finite()
+                || a == 0.0
+                || b == 0.0
                 || a.is_sign_positive() == b.is_sign_positive()
             {
                 return Err(Error::ConstraintViolation);
@@ -536,31 +548,39 @@ impl UvCurve {
         let d = sub(b, a);
         let norm = length(d);
         let unit = d.map(|v| v / norm);
-        let project = |p: Uv| dot(sub(p,a),unit) / norm;
-        let [start,end] = self.axis.domain();
+        let project = |p: Uv| dot(sub(p, a), unit) / norm;
+        let [start, end] = self.axis.domain();
         let mut hits = Vec::new();
-        for [lo,hi] in roots {
-            let low = start + (end-start)*lo;
-            let high = start + (end-start)*hi;
-            let (_,right) = self.split_bezier(low)?;
-            let (cell,_) = right.split_bezier(high)?;
-            let min = cell.poles.iter().map(|&p| project(p)).fold(f64::INFINITY,f64::min);
-            let max = cell.poles.iter().map(|&p| project(p)).fold(f64::NEG_INFINITY,f64::max);
+        for [lo, hi] in roots {
+            let low = start + (end - start) * lo;
+            let high = start + (end - start) * hi;
+            let (_, right) = self.split_bezier(low)?;
+            let (cell, _) = right.split_bezier(high)?;
+            let min = cell
+                .poles
+                .iter()
+                .map(|&p| project(p))
+                .fold(f64::INFINITY, f64::min);
+            let max = cell
+                .poles
+                .iter()
+                .map(|&p| project(p))
+                .fold(f64::NEG_INFINITY, f64::max);
             if !min.is_finite() || !max.is_finite() {
                 return Err(Error::ConstraintViolation);
             }
             // Small outward floating-point safety pad; this is not a
             // rigorous interval arithmetic enclosure.
             let pad = 64.0 * f64::EPSILON * min.abs().max(max.abs()).max(1.0);
-            let bounds = [min-pad,max+pad];
-            if bounds[1] < -EPS || bounds[0] > 1.0+EPS {
+            let bounds = [min - pad, max + pad];
+            if bounds[1] < -EPS || bounds[0] > 1.0 + EPS {
                 continue;
             }
-            if bounds[0] <= EPS || bounds[1] >= 1.0-EPS {
+            if bounds[0] <= EPS || bounds[1] >= 1.0 - EPS {
                 return Err(Error::ConstraintViolation);
             }
             hits.push(CurveSegmentCrossing {
-                curve_parameter: [lo,hi],
+                curve_parameter: [lo, hi],
                 segment_parameter: bounds,
             });
         }
