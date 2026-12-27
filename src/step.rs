@@ -4,7 +4,9 @@ use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod pcurve;
+mod solid;
 mod topology;
+pub use solid::{ConvexSolid, ConvexSolidReport, SolidLocation};
 pub use pcurve::{ImportedPcurve, ImportedSurfaceCurve, NurbsFace};
 pub use topology::{AnalyticSurface, Edge, OrientedEdge, PlanarFace, PlanarShellReport, Vertex};
 
@@ -852,6 +854,10 @@ fn knots(a: &Axis) -> (String, String) {
 }
 /// Deterministic geometry-only exchange; not an AP242 product or solid.
 pub fn export_surface(s: &Surface) -> String {
+    export_surface_weights(s, s.weights())
+}
+
+fn export_surface_weights(s: &Surface, source_weights: &[f64]) -> String {
     use std::fmt::Write as _;
     let (u, v) = s.axes();
     let nu = u.pole_count();
@@ -868,7 +874,7 @@ pub fn export_surface(s: &Surface) -> String {
     let points =
         aggregate((0..nu).map(|i| aggregate((0..nv).map(|j| format!("#{}", 3 + j * nu + i)))));
     let weights =
-        aggregate((0..nu).map(|i| aggregate((0..nv).map(|j| real(s.weights()[j * nu + i])))));
+        aggregate((0..nu).map(|i| aggregate((0..nv).map(|j| real(source_weights[j * nu + i])))));
     let (um, uk) = knots(u);
     let (vm, vk) = knots(v);
     let _=writeln!(out,"#{}=(BOUNDED_SURFACE() B_SPLINE_SURFACE({},{},{},.UNSPECIFIED.,.F.,.F.,.F.) B_SPLINE_SURFACE_WITH_KNOTS({um},{vm},{uk},{vk},.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE({weights}) REPRESENTATION_ITEM('') SURFACE());",3+nu*nv,u.degree(),v.degree(),points);
