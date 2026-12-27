@@ -3,7 +3,9 @@ use crate::nurbs::{Axis, Surface};
 use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod pcurve;
 mod topology;
+pub use pcurve::{ImportedPcurve, ImportedSurfaceCurve, NurbsFace};
 pub use topology::{AnalyticSurface, Edge, OrientedEdge, PlanarFace, PlanarShellReport, Vertex};
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;

@@ -106,7 +106,7 @@ fn norm(p: Point) -> f64 {
 }
 
 impl StepFile {
-    fn simple(&self, id: u64, name: &str, count: usize) -> R<&[Value]> {
+    pub(super) fn simple(&self, id: u64, name: &str, count: usize) -> R<&[Value]> {
         let e = self.get(id)?;
         if e.components.len() != 1 {
             return Err(StepError::UnsupportedEntity(id));
@@ -239,11 +239,12 @@ impl StepFile {
         }
         let p = self.vertex(start)?.point;
         let q = self.vertex(end)?.point;
-        if self.get(geometry)?.args("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
-            self.validate_spline_edge(geometry, p, q, same_sense)?;
+        let support = self.edge_support_id(geometry)?;
+        if self.get(support)?.args("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
+            self.validate_spline_edge(support, p, q, same_sense)?;
             return Ok(Edge { id, start, end, geometry, same_sense });
         }
-        let line = self.simple(geometry, "LINE", 3)?;
+        let line = self.simple(support, "LINE", 3)?;
         let origin = self.point(reference(&line[1])?)?;
         let vector_id = reference(&line[2])?;
         let vector = self.simple(vector_id, "VECTOR", 3)?;
@@ -415,15 +416,16 @@ impl StepFile {
     /// Source parameter domain for an admitted full-domain spline edge.
     pub fn edge_curve_domain(&self, id:u64) -> R<[f64;2]> {
         let e = self.edge(id)?;
-        Ok(self.curve(e.geometry)?.axis().domain())
+        Ok(self.curve(self.edge_support_id(e.geometry)?)?.axis().domain())
     }
 
     /// Evaluate on the source support, oriented from topological start to end.
     pub fn edge_point(&self, id:u64, t:f64) -> R<Point> {
         if !(0.0..=1.0).contains(&t) { return Err(StepError::Malformed); }
         let e = self.edge(id)?;
-        if self.get(e.geometry)?.args("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
-            let c = self.curve(e.geometry)?;
+        let support = self.edge_support_id(e.geometry)?;
+        if self.get(support)?.args("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
+            let c = self.curve(support)?;
             let [a,b] = c.axis().domain();
             let t = if e.same_sense { t } else { 1.0-t };
             let u = if t==1.0 { b } else { a+t*(b-a) };
