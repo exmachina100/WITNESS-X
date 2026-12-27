@@ -248,3 +248,19 @@ normal offsets -20 and +25 mm, radius 80/125 mm, principal curvatures
 principal error <=1e-12 inverse mm. Three warmups, ten timed trials;
 timing includes evaluation/reference checks. Report median/p95/RSS.
 Local offsets only; no offset reconstruction or competitor scores.
+
+## EVAL-001 ordered evaluation and exact rational extraction fixture
+Use quadratic axes U knots [2,2,2,3,4,4,4], V knots [-3,-3,-3,1,5,5,5],
+poles (10i,5j,ij), weights 1+0.125(i+j), i,j=0..3. Extract four
+native Bezier cells, split at U=2.75, restrict to [2.25,3.75] x [-1,3],
+and contract U-isocurve at V=0.5. For i=0..127 sample
+u=2.25+1.5(i+0.5)/128, v=-1+4((37i mod 128)+0.5)/128.
+Require identical requested-order entries and zero unrequested entries;
+each extracted surface and isocurve jet must agree with original
+native surface jet through total order 3 to 1e-8 per component
+(in native parameter derivative units). This is an invariance
+reference, not an independent external kernel or analytic ground truth.
+Measure extraction and all evaluations/reference comparisons together
+over ten trials after three warmups. Record median/p95, maximum error
+and RSS. No fitting, no claim of global regularity, no competitor score.
+Run cargo run --release --example wx_k100_ordered_extraction.
