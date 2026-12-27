@@ -228,6 +228,15 @@ impl<'a> PlaneSection<'a> {
     }
 }
 
+/// Side of an admitted section in A's common varying parameter.
+/// B uses the same orientation, even when its native axis is reversed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SectionSide {
+    LowerParameter,
+    Boundary,
+    UpperParameter,
+}
+
 /// A continuous intersection of two surfaces along their matched UV graph.
 /// The UV derivatives use the shared native fixed parameter.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -382,5 +391,95 @@ impl<'a> MatchedSurfaceSection<'a> {
             max_position_gap_mm,
             max_jet_gap,
         })
+    }
+}
+
+impl MatchedSurfaceSection<'_> {
+    fn classify_common(
+        &self,
+        uv: [f64; 2],
+        original: &Surface,
+        original_uv: [f64; 2],
+    ) -> Result<SectionSide, Error> {
+        let axes = [self.a.axes().0, self.a.axes().1];
+        for k in 0..2 {
+            let [lo, hi] = axes[k].domain();
+            if !(lo..=hi).contains(&uv[k]) {
+                return Err(Error::InvalidInput);
+            }
+        }
+        let varying = match self.varying {
+            Direction::U => 0,
+            Direction::V => 1,
+        };
+        let section = self.jet(uv[1 - varying])?;
+        let [lo, hi] = axes[varying].domain();
+        let delta = (uv[varying] - section.uv[0][varying]) / (hi - lo);
+        // Numerical boundary band, not a snapped geometric point.
+        // Independently require the original world position to agree.
+        if delta.abs() <= 1e-12 {
+            let p = original.jet(original_uv[0], original_uv[1])?[0][0];
+            if crate::distance(p, section.xyz[0]) > 1e-8 {
+                return Err(Error::ConstraintViolation);
+            }
+            return Ok(SectionSide::Boundary);
+        }
+        Ok(if delta < 0.0 {
+            SectionSide::LowerParameter
+        } else {
+            SectionSide::UpperParameter
+        })
+    }
+
+    /// Classify a point in A's original native parameter rectangle.
+    pub fn classify_a(&self, uv: [f64; 2]) -> Result<SectionSide, Error> {
+        self.classify_common(uv, self.a, uv)
+    }
+
+    /// Classify a point in B's native rectangle, with sides oriented
+    /// consistently with A. Does not change either original support.
+    pub fn classify_b(&self, uv: [f64; 2]) -> Result<SectionSide, Error> {
+        let aa = [self.a.axes().0, self.a.axes().1];
+        let bb = [self.b.axes().0, self.b.axes().1];
+        let mut mapped = [0.0; 2];
+        for k in 0..2 {
+            let j = if self.swap { 1 - k } else { k };
+            let [lo, hi] = aa[j].domain();
+            let [bl, bh] = bb[k].domain();
+            if !(bl..=bh).contains(&uv[k]) {
+                return Err(Error::InvalidInput);
+            }
+            mapped[j] = if !self.reverse[k] && [lo, hi] == [bl, bh] {
+                uv[k]
+            } else {
+                let q = if self.reverse[k] {
+                    (bh - uv[k]) / (bh - bl)
+                } else {
+                    (uv[k] - bl) / (bh - bl)
+                };
+                lo + (hi - lo) * q
+            };
+        }
+        self.classify_common(mapped, self.b, uv)
+    }
+
+    /// Evaluate the original NURBS support, restricted to one section
+    /// side and the shared boundary. This is a logical face partition,
+    /// not an exported trim curve or a closed solid Boolean.
+    pub fn face_a_jet(&self, side: SectionSide, u: f64, v: f64) -> Result<crate::Jet, Error> {
+        let actual = self.classify_a([u, v])?;
+        if actual != side && actual != SectionSide::Boundary {
+            return Err(Error::ConstraintViolation);
+        }
+        self.a.jet(u, v)
+    }
+
+    /// Same face restriction on B, in B's native UV coordinates.
+    pub fn face_b_jet(&self, side: SectionSide, u: f64, v: f64) -> Result<crate::Jet, Error> {
+        let actual = self.classify_b([u, v])?;
+        if actual != side && actual != SectionSide::Boundary {
+            return Err(Error::ConstraintViolation);
+        }
+        self.b.jet(u, v)
     }
 }
