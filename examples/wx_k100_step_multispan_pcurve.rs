@@ -50,26 +50,40 @@ fn main() {
             let f = StepFile::parse(FIXTURE).unwrap();
             let p = f.nurbs_pcurve(26, 35).unwrap();
             assert_eq!(p.surface_id(), 20);
-            assert_eq!(p.partitions(), &[[0.,0.25],[0.25,0.5],[0.5,0.75],[0.75,1.]]);
+            assert_eq!(
+                p.partitions(),
+                &[[0., 0.25], [0.25, 0.5], [0.5, 0.75], [0.75, 1.]]
+            );
             assert_eq!(p.composition_degree(), 4);
             max_bound = max_bound.max(p.position_bound_mm());
             assert!(max_bound <= 1e-8);
             for i in 0..=32 {
                 let t = i as f64 / 32.0;
-                let expected = [[10.*t,10.*t,4.*t*t],[10.,10.,8.*t],[0.,0.,8.],[0.;3]];
+                let expected = [
+                    [10. * t, 10. * t, 4. * t * t],
+                    [10., 10., 8. * t],
+                    [0., 0., 8.],
+                    [0.; 3],
+                ];
                 let actual = p.jet(t, 3).unwrap();
-                for (a,b) in actual.iter().zip(expected) {
-                    for (&x,y) in a.iter().zip(b) {
-                        max_error = max_error.max((x-y).abs());
+                for (a, b) in actual.iter().zip(expected) {
+                    for (&x, y) in a.iter().zip(b) {
+                        max_error = max_error.max((x - y).abs());
                     }
                 }
                 assert!(max_error <= 1e-8);
             }
         }
-        if trial >= 3 { times.push(start.elapsed().as_secs_f64()*1000.0); }
+        if trial >= 3 {
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
     }
     times.sort_by(f64::total_cmp);
     println!("fixture=WX-K100-EXCHANGE-006 status=pass imports=16 samples=528 intervals=64 order=3 warmups=3 trials=10");
     println!("max_position_bound_mm={max_bound:.12e} max_analytic_jet_error={max_error:.12e}");
-    println!("median_ms={:.6} p95_ms={:.6} external_cad_comparison=untested",(times[4]+times[5])*0.5,times[9]);
+    println!(
+        "median_ms={:.6} p95_ms={:.6} external_cad_comparison=untested",
+        (times[4] + times[5]) * 0.5,
+        times[9]
+    );
 }
