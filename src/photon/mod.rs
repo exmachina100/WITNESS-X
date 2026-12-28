@@ -1,5 +1,5 @@
 //! Deterministic forward optics on native rational surfaces.
-//! Point-source ray correspondence only; no visibility or image projection.
+//! Point-source and finite light-centerline correspondence; no visibility or image projection.
 use crate::{cross, norm, nurbs::Surface, Error, Point};
 
 pub const MAX_GRID_SAMPLES: usize = 65_536;
@@ -116,4 +116,102 @@ pub fn sample_reflection_grid(
         }
     }
     Ok(samples)
+}
+
+/// Finite studio light centerline in world-space millimetres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightBar {
+    start: Point,
+    direction: Point,
+    length: f64,
+}
+
+fn bounded_position(p: Point) -> bool {
+    p.iter().all(|x| x.is_finite() && x.abs() <= 1e100)
+}
+
+impl LightBar {
+    /// Reject coincident endpoints and positions outside the optical domain.
+    pub fn new(start: Point, end: Point) -> Result<Self, Error> {
+        if !bounded_position(start) || !bounded_position(end) {
+            return Err(Error::InvalidInput);
+        }
+        let delta = std::array::from_fn(|k| end[k] - start[k]);
+        Ok(Self {
+            start,
+            direction: unit(delta)?,
+            length: norm(delta),
+        })
+    }
+}
+
+/// Closest correspondence between the reciprocal mirror ray and light bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightBarSample {
+    pub uv: [f64; 2],
+    pub point_mm: Point,
+    pub normal: Point,
+    pub mirror_direction: Point,
+    pub bar_fraction: f64,
+    pub ray_distance_mm: f64,
+    pub ray_point_mm: Point,
+    pub light_point_mm: Point,
+    pub gap_mm: f64,
+}
+
+/// Evaluate geometric centerline correspondence, not physical visibility.
+/// Near-parallel ray/bar pairs are rejected as ill-conditioned.
+pub fn evaluate_light_bar(
+    surface: &Surface,
+    uv: [f64; 2],
+    camera_mm: Point,
+    bar: &LightBar,
+) -> Result<LightBarSample, Error> {
+    if !bounded_position(camera_mm) {
+        return Err(Error::InvalidInput);
+    }
+    let jet = surface.jet_ordered(uv[0], uv[1], 1)?;
+    let point_mm = jet[0][0];
+    if !bounded_position(point_mm) {
+        return Err(Error::InvalidInput);
+    }
+    let su = unit(jet[1][0])?;
+    let sv = unit(jet[0][1])?;
+    let raw = cross(su, sv);
+    if norm(raw) <= MIN_TANGENT_SINE {
+        return Err(Error::Singular);
+    }
+    let normal = unit(raw)?;
+    let toward_surface = std::array::from_fn(|k| point_mm[k] - camera_mm[k]);
+    let d = reflected_direction(toward_surface, normal)?;
+    let w = std::array::from_fn(|k| bar.start[k] - point_mm[k]);
+    // Orthogonal projection removes the unconstrained ray coordinate.
+    let b_perp = cross(d, bar.direction);
+    let sine = norm(b_perp);
+    if sine <= MIN_TANGENT_SINE {
+        return Err(Error::Singular);
+    }
+    let w_perp = cross(d, w);
+    let mut along = (-dot(w_perp, b_perp) / (sine * sine)).clamp(0.0, bar.length);
+    let mut t = dot(w, d) + along * dot(bar.direction, d);
+    // If the nearest infinite-line point is behind the ray, the optimum
+    // is on its origin boundary. Minimize distance to the segment there.
+    if t < 0.0 {
+        along = (-dot(w, bar.direction)).clamp(0.0, bar.length);
+        t = 0.0;
+    }
+    let ray_point_mm = std::array::from_fn(|k| point_mm[k] + t * d[k]);
+    let light_point_mm = std::array::from_fn(|k| bar.start[k] + along * bar.direction[k]);
+    let gap_mm = norm(std::array::from_fn(|k| ray_point_mm[k] - light_point_mm[k]));
+    Ok(LightBarSample {
+        uv,
+        point_mm,
+        normal,
+        mirror_direction: d,
+        bar_fraction: along / bar.length,
+        ray_distance_mm: t,
+        ray_point_mm,
+        light_point_mm,
+        gap_mm,
+    })
 }
