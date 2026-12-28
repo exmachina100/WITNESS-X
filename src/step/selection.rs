@@ -152,7 +152,7 @@ impl StepFile {
         }
         let mut records = Vec::with_capacity(required.len());
         let mut omitted_ids = Vec::new();
-        for (&id, entity) in &self.entities {
+        for (&id, entity) in self.entities.iter() {
             if required.contains(&id) {
                 records.push(entity);
             } else {

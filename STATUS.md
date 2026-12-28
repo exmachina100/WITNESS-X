@@ -339,3 +339,8 @@
 - Isolated integration retains both original STEP profiles; canonical `step` remains unchanged, `step_compat` is transitional and explicitly selected. Preserved native-step history in docs/x04-native-step-history.md, added cross-profile agreement and conservative unknown-flag rejection regressions. Initial cross-profile test exposed the `.U.` versus `.F.` admission difference; no guard was weakened. See docs/x04-branch-reconciliation.md. Not a unified parser or X0.4 exit.
 
 - Local Linux validation (Rust 1.101.0): 981 test executions passed across both profiles, including the two new cross-profile tests; strict Clippy, rustfmt, and four independent Python reference tests passed. The 981 count includes overlapping profile tests, not 981 distinct capabilities. Windows and release workflow verification remain pending before integration ref promotion.
+
+## X0.4 unified STEP candidate
+- Single bounded Part 21 parser and immutable record store; explicit strict geometry facade consumes same records, canonical interface exposes unique former STEP-profile operations. New callers use canonical `step::StepFile`; legacy facade remains source-compatible for regression callers. No geometry admission tolerance changes or fallback. See docs/x04-unified-step.md.
+
+- Local Rust 1.101.0: test-first missing-API red observed; 695 STEP test executions passed (including seven added across canonical/compatibility test targets), strict Clippy, rustfmt and four Python reference tests passed. Full local all-target suite also passed 988 test executions, including overlapping profile coverage. Cross-platform and release CI pending at candidate publication.

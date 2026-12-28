@@ -437,3 +437,18 @@ fn source_export_deterministic() {
 fn source_export_rejects_wrong_entity() {
     assert!(parse(SURF).export_source_surface(10).is_err());
 }
+
+#[test]
+fn canonical_document_exposes_convex_solid_and_source_export() {
+    let encoded = format!(
+        "{HEADER}{UNITS}{}ENDSEC;END-ISO-10303-21;",
+        mesh(&TETRA, &FACES)
+    );
+    let canonical = witness_x::step::StepFile::parse(&encoded).unwrap();
+    let solid = canonical.convex_solid(9001).unwrap();
+    near(solid.report().volume_mm3, 1000. / 6.);
+    assert_eq!(solid.report(), tetra().convex_solid(9001).unwrap().report());
+    let out = canonical.export_convex_solid(9001).unwrap();
+    let round = witness_x::step::StepFile::parse(&out).unwrap();
+    assert_eq!(round.convex_solid(9001).unwrap().report(), solid.report());
+}

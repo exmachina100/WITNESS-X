@@ -16,7 +16,8 @@ pub mod refine;
 pub mod section;
 pub mod spline_network;
 pub mod step;
-/// Transitional native STEP profile, isolated for cross-profile regression validation.
+/// Legacy strict geometry facade. Parsing and record storage now use `step::StepFile`.
+/// New callers should use the canonical STEP interface.
 pub mod step_compat;
 pub mod trim;
 

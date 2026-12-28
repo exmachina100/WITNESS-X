@@ -4,9 +4,11 @@ use crate::nurbs::{Axis, IsoCurve, Surface};
 use crate::{cross, norm, Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 mod analytic_edges;
 mod selection;
+mod unified;
 pub use analytic_edges::{
     export_box, export_orthogonal, AnalyticCurve, AnalyticSurface, NurbsStepFace, NurbsStepPcurve,
     OrientedStepEdge, PlanarStepEdge, PlanarStepFace, PlanarStepShell, StepEdge, StepEdgeLoop,
@@ -14,6 +16,7 @@ pub use analytic_edges::{
     TopologicalStepShell,
 };
 pub use selection::StepSelection;
+pub use unified::*;
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ENTITIES: usize = 100_000;
@@ -51,6 +54,10 @@ impl Entity {
             .iter()
             .find(|c| c.name == name)
             .map(|c| c.args.as_slice())
+    }
+
+    pub(crate) fn args(&self, name: &str) -> Option<&[Value]> {
+        self.component(name)
     }
 
     fn simple(&self, name: &str, count: usize) -> Result<&[Value], StepError> {
@@ -116,6 +123,7 @@ struct Parser<'a> {
     bytes: &'a [u8],
     pos: usize,
     values: usize,
+    max_args: usize,
 }
 
 impl Parser<'_> {
@@ -248,7 +256,7 @@ impl Parser<'_> {
         if digits == 0 {
             return Err(self.syntax());
         }
-        if self.bytes.get(self.pos) == Some(&b'E') {
+        if matches!(self.bytes.get(self.pos), Some(b'E' | b'e')) {
             self.pos += 1;
             real = true;
             if matches!(self.bytes.get(self.pos), Some(b'+' | b'-')) {
@@ -264,7 +272,7 @@ impl Parser<'_> {
             if !x.is_finite()
                 || (x == 0.0
                     && token
-                        .split('E')
+                        .split(['E', 'e'])
                         .next()
                         .is_some_and(|s| s.bytes().any(|b| matches!(b, b'1'..=b'9'))))
             {
@@ -288,6 +296,7 @@ impl Parser<'_> {
         }
         loop {
             out.push(self.value(depth + 1)?);
+            self.max_args = self.max_args.max(out.len());
             match self.peek()? {
                 Some(b',') => self.pos += 1,
                 Some(b')') => {
@@ -374,7 +383,10 @@ impl Parser<'_> {
 pub struct StepFile {
     schema: Schema,
     schema_name: String,
-    entities: BTreeMap<u64, Entity>,
+    entities: Arc<BTreeMap<u64, Entity>>,
+    source_bytes: usize,
+    max_args: usize,
+    strict_header: bool,
 }
 
 fn schema_of(args: &[Value]) -> Result<(Schema, String), StepError> {
@@ -416,10 +428,12 @@ impl StepFile {
             bytes: text.as_bytes(),
             pos: 0,
             values: 0,
+            max_args: 0,
         };
         p.keyword("ISO-10303-21")?;
         p.keyword("HEADER")?;
         let mut header = BTreeSet::new();
+        let mut header_order = Vec::new();
         let mut schema = None;
         loop {
             let name = p.word()?;
@@ -430,6 +444,7 @@ impl StepFile {
             if !header.insert(name.clone()) {
                 return Err(p.syntax());
             }
+            header_order.push(name.clone());
             let args = p.args(0)?;
             p.expect(b';')?;
             match name.as_str() {
@@ -463,7 +478,10 @@ impl StepFile {
         let out = Self {
             schema,
             schema_name,
-            entities,
+            entities: Arc::new(entities),
+            source_bytes: text.len(),
+            max_args: p.max_args,
+            strict_header: header_order == ["FILE_DESCRIPTION", "FILE_NAME", "FILE_SCHEMA"],
         };
         for entity in out.entities.values() {
             for id in entity.references() {
