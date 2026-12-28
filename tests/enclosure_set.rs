@@ -132,7 +132,7 @@ fn unresolved_native_uv_and_reversed_inputs() {
 #[test]
 fn tolerance_and_signed_coordinates() {
     let a = panel(-4., -8., -2.);
-    let b = panel(-4., -8., -0.999);
+    let b = panel(-4., -8., -1.999);
     assert!(screen_surface_set(&[a.clone(), b.clone()], 0.0001, 2)
         .unwrap()
         .all_separated());
