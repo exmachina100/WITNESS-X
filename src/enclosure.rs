@@ -6,6 +6,7 @@
 //! enclosure, or a valid solid.
 use crate::{
     nurbs::{Axis, Surface},
+    refine::restrict_surface,
     Error, Point,
 };
 
@@ -497,4 +498,134 @@ pub fn screen_surface_set_directions(
             screen_surface_pair_directions(a, b, directions, tolerance, budget)
         },
     )
+}
+
+/// An original native parameter rectangle still requiring geometric work.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RefinedCandidate {
+    pub a_uv: [[f64; 2]; 2],
+    pub b_uv: [[f64; 2]; 2],
+    pub depth: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RefinedScreenState {
+    Separated,
+    Unresolved,
+    BudgetExhausted,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefinementScreening {
+    pub state: RefinedScreenState,
+    pub initial_checked_pairs: usize,
+    pub initial_total_pairs: usize,
+    pub checked_nodes: usize,
+    /// Unresolved leaf rectangles, or the remaining unvisited work when
+    /// the node budget is exhausted. The initial-stage exhaustion may
+    /// omit untested knot pairs and is never a separation certificate.
+    pub candidates: Vec<RefinedCandidate>,
+}
+
+/// Try exact rational subdivision on the existing conservative span
+/// candidates. A completed search with no remaining candidate proves
+/// separation of the untrimmed supports beyond the given mm tolerance.
+/// It never establishes contact, intersection, or enclosed volume.
+pub fn refine_surface_pair(
+    a: &Surface,
+    b: &Surface,
+    tolerance_mm: f64,
+    pair_budget: usize,
+    node_budget: usize,
+    max_depth: usize,
+) -> Result<RefinementScreening, Error> {
+    validate_tolerance(tolerance_mm)?;
+    if !(1..=4096).contains(&node_budget) || max_depth > 8 {
+        return Err(Error::InvalidInput);
+    }
+    let initial = screen_surface_pair(a, b, tolerance_mm, pair_budget)?;
+    let mut result = RefinementScreening {
+        state: RefinedScreenState::Separated,
+        initial_checked_pairs: initial.checked_pairs,
+        initial_total_pairs: initial.total_pairs,
+        checked_nodes: 0,
+        candidates: Vec::new(),
+    };
+    if initial.state == SpanScreenState::Separated {
+        return Ok(result);
+    }
+    let mut pending = initial
+        .candidates
+        .into_iter()
+        .rev()
+        .map(|c| RefinedCandidate {
+            a_uv: c.a_uv,
+            b_uv: c.b_uv,
+            depth: 0,
+        })
+        .collect::<Vec<_>>();
+    if initial.state == SpanScreenState::BudgetExhausted {
+        result.state = RefinedScreenState::BudgetExhausted;
+        result.candidates = pending.into_iter().rev().collect();
+        return Ok(result);
+    }
+    while let Some(work) = pending.pop() {
+        if result.checked_nodes == node_budget {
+            result.state = RefinedScreenState::BudgetExhausted;
+            result.candidates.push(work);
+            result.candidates.extend(pending.into_iter().rev());
+            return Ok(result);
+        }
+        result.checked_nodes += 1;
+        let a_child = restrict_surface(a, work.a_uv)?;
+        let b_child = restrict_surface(b, work.b_uv)?;
+        if SurfaceBounds::from_surface(&a_child)?
+            .relation(&SurfaceBounds::from_surface(&b_child)?, tolerance_mm)?
+            == BoundsRelation::Separated
+        {
+            continue;
+        }
+        if work.depth == max_depth {
+            result.candidates.push(work);
+            continue;
+        }
+        let widths = [
+            work.a_uv[0][1] - work.a_uv[0][0],
+            work.b_uv[0][1] - work.b_uv[0][0],
+            work.a_uv[1][1] - work.a_uv[1][0],
+            work.b_uv[1][1] - work.b_uv[1][0],
+        ];
+        let axis = (0..4)
+            .max_by(|&i, &j| widths[i].total_cmp(&widths[j]).then_with(|| j.cmp(&i)))
+            .ok_or(Error::InvalidInput)?;
+        let side = axis % 2;
+        let direction = axis / 2;
+        let interval = if side == 0 {
+            work.a_uv[direction]
+        } else {
+            work.b_uv[direction]
+        };
+        let midpoint = interval[0] + (interval[1] - interval[0]) * 0.5;
+        if midpoint <= interval[0] || midpoint >= interval[1] {
+            result.candidates.push(work);
+            continue;
+        }
+        let mut left = work;
+        let mut right = work;
+        left.depth += 1;
+        right.depth += 1;
+        if side == 0 {
+            left.a_uv[direction][1] = midpoint;
+            right.a_uv[direction][0] = midpoint;
+        } else {
+            left.b_uv[direction][1] = midpoint;
+            right.b_uv[direction][0] = midpoint;
+        }
+        pending.push(right);
+        pending.push(left);
+    }
+    if !result.candidates.is_empty() {
+        result.state = RefinedScreenState::Unresolved;
+    }
+    Ok(result)
 }
