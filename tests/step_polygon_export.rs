@@ -284,7 +284,10 @@ fn solid_export_deterministic() {
 }
 #[test]
 fn solid_export_ap242() {
-    assert_eq!(round(&cube()).schema(), witness_x::step_native::Schema::Ap242);
+    assert_eq!(
+        round(&cube()).schema(),
+        witness_x::step_native::Schema::Ap242
+    );
 }
 #[test]
 fn solid_export_preserves_root() {
