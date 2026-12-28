@@ -489,7 +489,12 @@ pub fn screen_surface_set_directions(
     for &direction in directions {
         unit_direction(direction)?;
     }
-    screen_surface_set_inner(surfaces, tolerance_mm, pair_budget, |a, b, tolerance, budget| {
-        screen_surface_pair_directions(a, b, directions, tolerance, budget)
-    })
+    screen_surface_set_inner(
+        surfaces,
+        tolerance_mm,
+        pair_budget,
+        |a, b, tolerance, budget| {
+            screen_surface_pair_directions(a, b, directions, tolerance, budget)
+        },
+    )
 }
