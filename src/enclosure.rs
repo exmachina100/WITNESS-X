@@ -540,7 +540,7 @@ pub fn refine_surface_pair(
     max_depth: usize,
 ) -> Result<RefinementScreening, Error> {
     validate_tolerance(tolerance_mm)?;
-    if !(1..=4096).contains(&node_budget) || max_depth > 8 {
+    if !(1..=4096).contains(&node_budget) || max_depth > 12 {
         return Err(Error::InvalidInput);
     }
     let initial = screen_surface_pair(a, b, tolerance_mm, pair_budget)?;
