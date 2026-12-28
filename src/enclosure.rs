@@ -288,6 +288,15 @@ pub fn screen_surface_set(
     tolerance_mm: f64,
     pair_budget: usize,
 ) -> Result<SetScreening, Error> {
+    screen_surface_set_inner(surfaces, tolerance_mm, pair_budget, screen_surface_pair)
+}
+
+fn screen_surface_set_inner(
+    surfaces: &[Surface],
+    tolerance_mm: f64,
+    pair_budget: usize,
+    screen: impl Fn(&Surface, &Surface, f64, usize) -> Result<SpanScreening, Error>,
+) -> Result<SetScreening, Error> {
     validate_tolerance(tolerance_mm)?;
     if surfaces.len() > MAX_SHELL_FACES || !(1..=MAX_SPAN_PAIR_CHECKS).contains(&pair_budget) {
         return Err(Error::InvalidInput);
@@ -328,7 +337,7 @@ pub fn screen_surface_set(
                         candidates: Vec::new(),
                     }
                 } else {
-                    screen_surface_pair(
+                    screen(
                         &surfaces[i],
                         &surfaces[j],
                         tolerance_mm,
@@ -462,4 +471,25 @@ pub fn screen_surface_pair_directions(
         result.state = SpanScreenState::Separated;
     }
     Ok(result)
+}
+
+/// Apply directional knot-span screening to every unordered surface pair
+/// under one shared local-pair budget. All returned pairs preserve the
+/// original input indices. A separated global AABB consumes no budget;
+/// an unvisited overlapping pair is explicitly BudgetExhausted.
+pub fn screen_surface_set_directions(
+    surfaces: &[Surface],
+    directions: &[Point],
+    tolerance_mm: f64,
+    pair_budget: usize,
+) -> Result<SetScreening, Error> {
+    if directions.is_empty() || directions.len() > 16 {
+        return Err(Error::InvalidInput);
+    }
+    for &direction in directions {
+        unit_direction(direction)?;
+    }
+    screen_surface_set_inner(surfaces, tolerance_mm, pair_budget, |a, b, tolerance, budget| {
+        screen_surface_pair_directions(a, b, directions, tolerance, budget)
+    })
 }
