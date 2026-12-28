@@ -110,7 +110,9 @@ pub fn sample_reflection_grid(
                 grid_parameter(u.domain(), i, nu),
                 grid_parameter(v.domain(), j, nv),
             ];
-            samples.push(evaluate_reflection_sample(surface, uv, light_mm, camera_mm)?);
+            samples.push(evaluate_reflection_sample(
+                surface, uv, light_mm, camera_mm,
+            )?);
         }
     }
     Ok(samples)
