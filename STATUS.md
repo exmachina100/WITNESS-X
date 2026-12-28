@@ -339,3 +339,12 @@
 - Isolated integration retains both original STEP profiles; canonical `step` remains unchanged, `step_compat` is transitional and explicitly selected. Preserved native-step history in docs/x04-native-step-history.md, added cross-profile agreement and conservative unknown-flag rejection regressions. Initial cross-profile test exposed the `.U.` versus `.F.` admission difference; no guard was weakened. See docs/x04-branch-reconciliation.md. Not a unified parser or X0.4 exit.
 
 - Local Linux validation (Rust 1.101.0): 981 test executions passed across both profiles, including the two new cross-profile tests; strict Clippy, rustfmt, and four independent Python reference tests passed. The 981 count includes overlapping profile tests, not 981 distinct capabilities. Windows and release workflow verification remain pending before integration ref promotion.
+
+## X0.4 unified STEP candidate
+- Single bounded Part 21 parser and immutable record store; explicit strict geometry facade consumes same records, canonical interface exposes unique former STEP-profile operations. New callers use canonical `step::StepFile`; legacy facade remains source-compatible for regression callers. No geometry admission tolerance changes or fallback. See docs/x04-unified-step.md.
+
+- Local Rust 1.101.0: test-first missing-API red observed; 695 STEP test executions passed (including seven added across canonical/compatibility test targets), strict Clippy, rustfmt and four Python reference tests passed. Full local all-target suite also passed 988 test executions, including overlapping profile coverage. Cross-platform and release CI pending at candidate publication.
+
+## X0.4 final consolidation handoff — 2026-12-28
+- Merge canonical STEP unification (6f20bb62) into the final candidate (1e1676f8), preserving transferred free trim, hybrid solver, guarded boundary diagnostics, UV crossing and curved-shell code and tests. Restored boundary_source_uv removed by the UV port: CI 52224422344 and local compilation reproduced E0599 on the existing source-UV regressions. This restoration returns the original stored source curve, with no geometry tolerance changes.
+- Preserved WITNESS 3DX product memory and historical guarded benchmark evidence from 8125205 and 587de03; current PLAN.md remains authoritative. Added final-consolidation branch to WX-K100 workflow triggers. Candidate validation still required; main untouched.

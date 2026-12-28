@@ -573,3 +573,16 @@ fn multi_uv_export_idempotent() {
         round(&doc).export_curved_face(9000).unwrap()
     );
 }
+
+#[test]
+fn canonical_document_exposes_original_multispan_face_and_export() {
+    let input = format!("{HEADER}{}ENDSEC;END-ISO-10303-21;", data());
+    let doc = witness_x::step::StepFile::parse(&input).unwrap();
+    let face = doc.curved_nurbs_face(9000).unwrap();
+    assert_eq!(face, f());
+    let exported = doc.export_curved_face(9000).unwrap();
+    let round = witness_x::step::StepFile::parse(&exported).unwrap();
+    assert_eq!(round.curved_nurbs_face(9000).unwrap(), face);
+    let id = e(&d());
+    close(doc.edge_point(id, 0.25).unwrap(), crossing_at(0.25));
+}

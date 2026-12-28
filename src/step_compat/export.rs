@@ -70,7 +70,7 @@ impl StepFile {
     fn export_closure(&self, id: u64) -> R<String> {
         self.uncertainty_mm()?;
         let mut work = vec![id];
-        for (&id, e) in &self.entities {
+        for (&id, e) in self.entities.iter() {
             if e.args("GLOBAL_UNIT_ASSIGNED_CONTEXT").is_some()
                 || e.args("GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT").is_some()
             {

@@ -586,6 +586,14 @@ impl CurvedNurbsFace {
     pub fn point(&self, u: f64, v: f64) -> R<Point> {
         Ok(self.jet_ordered(u, v, 0)?[0][0])
     }
+    /// Original imported UV geometry, in source curve parameter order.
+    pub fn boundary_source_uv(&self, edge: u64) -> R<&UvCurve> {
+        Ok(&self
+            .edges
+            .get(&edge)
+            .ok_or(StepError::MissingReference(edge))?
+            .0)
+    }
     /// Lift in normalized traversal; refuse ambiguous derivative orders
     /// at internal support knots, while retaining exact point evaluation.
     pub fn boundary_jet(&self, edge: u64, t: f64) -> R<[Point; 4]> {

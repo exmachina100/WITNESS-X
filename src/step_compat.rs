@@ -1,9 +1,11 @@
-//! Transitional native STEP compatibility profile.
-//! Separate from the canonical `step` API while overlapping geometry semantics are reconciled.
+//! Legacy API facade for explicitly strict STEP geometry admission.
+//! Parsing and record storage are shared with the canonical `step::StepFile`.
 //! Do not silently fall back to this profile or infer general B-rep conformance.
 use crate::nurbs::{Axis, Surface};
+pub use crate::step::{Component, Entity, Schema, Value};
 use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 mod curved;
 mod export;
@@ -18,27 +20,8 @@ pub use solid::{ConvexSolid, ConvexSolidReport, SolidLocation};
 pub use topology::{AnalyticSurface, Edge, OrientedEdge, PlanarFace, PlanarShellReport, Vertex};
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;
-const MAX_RECORDS: usize = 100_000;
 const MAX_DEPTH: usize = 32;
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Value {
-    Integer(i64),
-    Real(f64),
-    Text(String),
-    Enum(String),
-    Ref(u64),
-    List(Vec<Value>),
-    Typed(String, Vec<Value>),
-    Omitted,
-    Derived,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Schema {
-    Ap242,
-    Ap203,
-    Ap214,
-}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepError {
     Malformed,
@@ -57,206 +40,46 @@ impl From<Error> for StepError {
     }
 }
 #[derive(Clone, Debug)]
-pub struct Component {
-    pub name: String,
-    pub args: Vec<Value>,
-}
-#[derive(Clone, Debug)]
-pub struct Entity {
-    pub components: Vec<Component>,
-}
-impl Entity {
-    fn args(&self, name: &str) -> Option<&[Value]> {
-        self.components
-            .iter()
-            .find(|c| c.name == name)
-            .map(|c| c.args.as_slice())
-    }
-}
-#[derive(Clone, Debug)]
 pub struct StepFile {
     schema: Schema,
-    entities: BTreeMap<u64, Entity>,
+    entities: Arc<BTreeMap<u64, Entity>>,
 }
 type R<T> = Result<T, StepError>;
-struct Parser<'a> {
-    s: &'a [u8],
-    i: usize,
-}
-impl Parser<'_> {
-    fn skip(&mut self) -> R<()> {
-        loop {
-            while self.s.get(self.i).is_some_and(u8::is_ascii_whitespace) {
-                self.i += 1;
-            }
-            if self.s[self.i..].starts_with(b"/*") {
-                let end = self.s[self.i + 2..]
-                    .windows(2)
-                    .position(|w| w == b"*/")
-                    .ok_or(StepError::Malformed)?;
-                self.i += end + 4;
-            } else {
-                return Ok(());
-            }
+
+impl From<crate::step::StepError> for StepError {
+    fn from(e: crate::step::StepError) -> Self {
+        use crate::step::StepError as C;
+        match e {
+            C::Syntax(_) | C::InvalidEntity(_) => Self::Malformed,
+            C::Limit => Self::Limit,
+            C::DuplicateId(id) => Self::DuplicateId(id),
+            C::MissingReference(id) => Self::MissingReference(id),
+            C::CyclicReference(id) => Self::CyclicReference(id),
+            C::UnsupportedSchema => Self::UnsupportedSchema,
+            C::UnsupportedEntity(id) => Self::UnsupportedEntity(id),
+            C::AmbiguousUnits => Self::AmbiguousUnits,
+            C::Geometry(err) => Self::InvalidGeometry(err),
         }
-    }
-    fn peek(&mut self) -> R<Option<u8>> {
-        self.skip()?;
-        Ok(self.s.get(self.i).copied())
-    }
-    fn eat(&mut self, b: u8) -> R<bool> {
-        if self.peek()? == Some(b) {
-            self.i += 1;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
-    }
-    fn need(&mut self, b: u8) -> R<()> {
-        if self.eat(b)? {
-            Ok(())
-        } else {
-            Err(StepError::Malformed)
-        }
-    }
-    fn marker(&mut self, s: &str) -> R<()> {
-        self.skip()?;
-        if !self.s[self.i..].starts_with(s.as_bytes()) {
-            return Err(StepError::Malformed);
-        }
-        self.i += s.len();
-        self.need(b';')
-    }
-    fn word(&mut self) -> R<String> {
-        self.skip()?;
-        let start = self.i;
-        while self
-            .s
-            .get(self.i)
-            .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_')
-        {
-            self.i += 1;
-        }
-        if start == self.i || !self.s[start].is_ascii_uppercase() {
-            return Err(StepError::Malformed);
-        }
-        Ok(std::str::from_utf8(&self.s[start..self.i])
-            .map_err(|_| StepError::Malformed)?
-            .to_owned())
-    }
-    fn id(&mut self) -> R<u64> {
-        self.need(b'#')?;
-        let start = self.i;
-        while self.s.get(self.i).is_some_and(u8::is_ascii_digit) {
-            self.i += 1;
-        }
-        let n = std::str::from_utf8(&self.s[start..self.i])
-            .map_err(|_| StepError::Malformed)?
-            .parse::<u64>()
-            .map_err(|_| StepError::Malformed)?;
-        if n == 0 {
-            Err(StepError::Malformed)
-        } else {
-            Ok(n)
-        }
-    }
-    fn string(&mut self) -> R<String> {
-        self.need(b'\'')?;
-        let mut out = Vec::new();
-        loop {
-            let c = *self.s.get(self.i).ok_or(StepError::Malformed)?;
-            self.i += 1;
-            if c == b'\'' {
-                if self.s.get(self.i) != Some(&b'\'') {
-                    break;
-                }
-                self.i += 1;
-            }
-            // Preserve ASCII apostrophe escaping; reject unimplemented STEP directives.
-            if !(32..=126).contains(&c) || c == b'\\' {
-                return Err(StepError::Malformed);
-            }
-            out.push(c);
-        }
-        String::from_utf8(out).map_err(|_| StepError::Malformed)
-    }
-    fn number(&mut self) -> R<Value> {
-        let start = self.i;
-        while self
-            .s
-            .get(self.i)
-            .is_some_and(|c| c.is_ascii_digit() || matches!(c, b'+' | b'-' | b'.' | b'E' | b'e'))
-        {
-            self.i += 1;
-        }
-        let s = std::str::from_utf8(&self.s[start..self.i]).map_err(|_| StepError::Malformed)?;
-        if s.contains(['.', 'E', 'e']) {
-            let v = s.parse::<f64>().map_err(|_| StepError::Malformed)?;
-            if !v.is_finite() {
-                return Err(StepError::Malformed);
-            }
-            Ok(Value::Real(v))
-        } else {
-            Ok(Value::Integer(s.parse().map_err(|_| StepError::Malformed)?))
-        }
-    }
-    fn list(&mut self, depth: usize) -> R<Vec<Value>> {
-        if depth > MAX_DEPTH {
-            return Err(StepError::Limit);
-        }
-        self.need(b'(')?;
-        let mut values = Vec::new();
-        if self.eat(b')')? {
-            return Ok(values);
-        }
-        loop {
-            if values.len() >= MAX_RECORDS {
-                return Err(StepError::Limit);
-            }
-            values.push(self.value(depth + 1)?);
-            if self.eat(b')')? {
-                return Ok(values);
-            }
-            self.need(b',')?;
-        }
-    }
-    fn value(&mut self, depth: usize) -> R<Value> {
-        if depth > MAX_DEPTH {
-            return Err(StepError::Limit);
-        }
-        match self.peek()?.ok_or(StepError::Malformed)? {
-            b'\'' => Ok(Value::Text(self.string()?)),
-            b'#' => Ok(Value::Ref(self.id()?)),
-            b'$' => {
-                self.i += 1;
-                Ok(Value::Omitted)
-            }
-            b'*' => {
-                self.i += 1;
-                Ok(Value::Derived)
-            }
-            b'(' => Ok(Value::List(self.list(depth)?)),
-            b'.' if self.s.get(self.i + 1).is_some_and(u8::is_ascii_uppercase) => {
-                self.i += 1;
-                let name = self.word()?;
-                self.need(b'.')?;
-                Ok(Value::Enum(name))
-            }
-            b'+' | b'-' | b'.' | b'0'..=b'9' => self.number(),
-            b'A'..=b'Z' => {
-                let name = self.word()?;
-                Ok(Value::Typed(name, self.list(depth)?))
-            }
-            _ => Err(StepError::Malformed),
-        }
-    }
-    fn component(&mut self) -> R<Component> {
-        Ok(Component {
-            name: self.word()?,
-            args: self.list(0)?,
-        })
     }
 }
+
+impl StepError {
+    pub(crate) fn canonical(self, id: u64) -> crate::step::StepError {
+        use crate::step::StepError as C;
+        match self {
+            Self::Malformed => C::InvalidEntity(id),
+            Self::Limit => C::Limit,
+            Self::DuplicateId(id) => C::DuplicateId(id),
+            Self::MissingReference(id) => C::MissingReference(id),
+            Self::CyclicReference(id) => C::CyclicReference(id),
+            Self::UnsupportedSchema => C::UnsupportedSchema,
+            Self::UnsupportedEntity(id) => C::UnsupportedEntity(id),
+            Self::AmbiguousUnits => C::AmbiguousUnits,
+            Self::InvalidGeometry(err) => C::Geometry(err),
+        }
+    }
+}
+
 fn refs(values: &[Value], visit: &mut impl FnMut(u64) -> R<()>) -> R<()> {
     for value in values {
         match value {
@@ -312,95 +135,16 @@ fn positive(x: f64) -> R<f64> {
     }
 }
 impl StepFile {
+    /// Compatibility entry point: parse once through the canonical bounded parser,
+    /// then select the original strict geometry admission profile.
     pub fn parse(input: &str) -> R<Self> {
         if input.len() > MAX_BYTES {
             return Err(StepError::Limit);
         }
-        let mut p = Parser {
-            s: input.as_bytes(),
-            i: 0,
-        };
-        p.marker("ISO-10303-21")?;
-        p.marker("HEADER")?;
-        let desc = p.component()?;
-        p.need(b';')?;
-        let name = p.component()?;
-        p.need(b';')?;
-        let schema = p.component()?;
-        p.need(b';')?;
-        if desc.name != "FILE_DESCRIPTION"
-            || name.name != "FILE_NAME"
-            || schema.name != "FILE_SCHEMA"
-        {
-            return Err(StepError::Malformed);
-        }
-        let names = list(arg(&schema.args, 0)?)?;
-        if schema.args.len() != 1 || names.len() != 1 {
-            return Err(StepError::UnsupportedSchema);
-        }
-        let Value::Text(name) = &names[0] else {
-            return Err(StepError::Malformed);
-        };
-        let schema = match name.split_ascii_whitespace().next() {
-            Some("AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF") => Schema::Ap242,
-            Some("CONFIG_CONTROL_DESIGN") => Schema::Ap203,
-            Some("AUTOMOTIVE_DESIGN") => Schema::Ap214,
-            _ => return Err(StepError::UnsupportedSchema),
-        };
-        p.marker("ENDSEC")?;
-        p.marker("DATA")?;
-        let mut entities = BTreeMap::new();
-        while p.peek()? == Some(b'#') {
-            if entities.len() >= MAX_RECORDS {
-                return Err(StepError::Limit);
-            }
-            let id = p.id()?;
-            p.need(b'=')?;
-            let components = if p.eat(b'(')? {
-                let mut c = Vec::new();
-                let mut names = BTreeSet::new();
-                loop {
-                    if p.eat(b')')? {
-                        break;
-                    }
-                    if c.len() >= 64 {
-                        return Err(StepError::Limit);
-                    }
-                    let v = p.component()?;
-                    if !names.insert(v.name.clone()) {
-                        return Err(StepError::Malformed);
-                    }
-                    c.push(v);
-                }
-                if c.is_empty() {
-                    return Err(StepError::Malformed);
-                }
-                c
-            } else {
-                vec![p.component()?]
-            };
-            p.need(b';')?;
-            if entities.insert(id, Entity { components }).is_some() {
-                return Err(StepError::DuplicateId(id));
-            }
-        }
-        p.marker("ENDSEC")?;
-        p.marker("END-ISO-10303-21")?;
-        if p.peek()?.is_some() {
-            return Err(StepError::Malformed);
-        }
-        for e in entities.values() {
-            for c in &e.components {
-                refs(&c.args, &mut |id| {
-                    if entities.contains_key(&id) {
-                        Ok(())
-                    } else {
-                        Err(StepError::MissingReference(id))
-                    }
-                })?;
-            }
-        }
-        Ok(Self { schema, entities })
+        Ok(crate::step::StepFile::parse(input)?.strict_profile()?)
+    }
+    pub(crate) fn from_shared(schema: Schema, entities: Arc<BTreeMap<u64, Entity>>) -> Self {
+        Self { schema, entities }
     }
     pub fn schema(&self) -> Schema {
         self.schema
