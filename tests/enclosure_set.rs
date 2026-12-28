@@ -66,9 +66,11 @@ fn complete_ordered_pair_inventory_and_original_indices() {
         vec![(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
     );
     assert_eq!(result.pairs[3].screening.state, SpanScreenState::Unresolved);
-    assert!(result.pairs.iter().enumerate().all(|(i, p)| {
-        i == 3 || p.screening.state == SpanScreenState::Separated
-    }));
+    assert!(result
+        .pairs
+        .iter()
+        .enumerate()
+        .all(|(i, p)| { i == 3 || p.screening.state == SpanScreenState::Separated }));
     assert!(!result.all_separated());
     assert_eq!(result, screen_surface_set(&s, 0., 6).unwrap());
 }
@@ -106,12 +108,18 @@ fn local_disjoint_hulls_need_complete_aggregate_work() {
     let a = bent_wall();
     let b = panel(5., 3., 1.);
     let one = screen_surface_set(&[a.clone(), b.clone()], 0., 1).unwrap();
-    assert_eq!(one.pairs[0].screening.state, SpanScreenState::BudgetExhausted);
+    assert_eq!(
+        one.pairs[0].screening.state,
+        SpanScreenState::BudgetExhausted
+    );
     assert_eq!(one.pairs[0].screening.total_pairs, 2);
     assert!(!one.all_separated());
     let complete = screen_surface_set(&[a, b], 0., 2).unwrap();
     assert_eq!(complete.checked_pairs, 2);
-    assert_eq!(complete.pairs[0].screening.state, SpanScreenState::Separated);
+    assert_eq!(
+        complete.pairs[0].screening.state,
+        SpanScreenState::Separated
+    );
     assert!(complete.all_separated());
 }
 
@@ -137,7 +145,9 @@ fn tolerance_and_signed_coordinates() {
         .unwrap()
         .all_separated());
     assert_eq!(
-        screen_surface_set(&[a, b], 0.01, 2).unwrap().pairs[0].screening.state,
+        screen_surface_set(&[a, b], 0.01, 2).unwrap().pairs[0]
+            .screening
+            .state,
         SpanScreenState::Unresolved
     );
 }
