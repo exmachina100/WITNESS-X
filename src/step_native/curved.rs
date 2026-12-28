@@ -191,30 +191,62 @@ fn cell_for(s: &Surface, pc: &UvCurve) -> R<Option<Surface>> {
 
 /// Extract native UV Bézier pieces without altering the source curve.
 fn uv_pieces(pc: &UvCurve, id: u64) -> R<Vec<UvCurve>> {
-    let n=pc.axis().degree();
-    if !(1..=3).contains(&n) {return Err(StepError::UnsupportedEntity(id));}
-    if bezier_arc(pc) {return Ok(vec![pc.clone()]);}
-    let cuts:Vec<_>=pc.axis().knots().windows(2).filter(|w|w[0]<w[1]).map(|w|w[1]).collect();
-    if cuts.len()>64 {return Err(StepError::Limit);}
-    let points:Vec<_>=pc.poles().iter().map(|p|[p[0],p[1],0.]).collect();
-    let mut poles=points.clone();
+    let n = pc.axis().degree();
+    if !(1..=3).contains(&n) {
+        return Err(StepError::UnsupportedEntity(id));
+    }
+    if bezier_arc(pc) {
+        return Ok(vec![pc.clone()]);
+    }
+    let cuts: Vec<_> = pc
+        .axis()
+        .knots()
+        .windows(2)
+        .filter(|w| w[0] < w[1])
+        .map(|w| w[1])
+        .collect();
+    if cuts.len() > 64 {
+        return Err(StepError::Limit);
+    }
+    let points: Vec<_> = pc.poles().iter().map(|p| [p[0], p[1], 0.]).collect();
+    let mut poles = points.clone();
     poles.extend(points);
-    let mut weights=pc.weights().to_vec();
+    let mut weights = pc.weights().to_vec();
     weights.extend_from_slice(pc.weights());
-    let mut strip=Surface::new(pc.axis().clone(),crate::nurbs::Axis::new(1,vec![0.,0.,1.,1.])?,poles,weights)?;
-    let mut result=Vec::new();
-    let hi=pc.axis().domain()[1];
+    let mut strip = Surface::new(
+        pc.axis().clone(),
+        crate::nurbs::Axis::new(1, vec![0., 0., 1., 1.])?,
+        poles,
+        weights,
+    )?;
+    let mut result = Vec::new();
+    let hi = pc.axis().domain()[1];
     for end in cuts {
-        let piece=if end==hi {strip.clone()}else{
-            let (left,right)=crate::refine::split_surface(&strip,crate::refine::Direction::U,end)?;
-            strip=right;
+        let piece = if end == hi {
+            strip.clone()
+        } else {
+            let (left, right) =
+                crate::refine::split_surface(&strip, crate::refine::Direction::U, end)?;
+            strip = right;
             left
         };
-        let axis=piece.axes().0.clone();
-        if axis.pole_count()!=n+1 {return Err(StepError::Malformed);}
-        result.push(UvCurve::new(axis,piece.poles()[..n+1].iter().map(|p|[p[0],p[1]]).collect(),piece.weights()[..n+1].to_vec())?);
+        let axis = piece.axes().0.clone();
+        if axis.pole_count() != n + 1 {
+            return Err(StepError::Malformed);
+        }
+        result.push(UvCurve::new(
+            axis,
+            piece.poles()[..n + 1]
+                .iter()
+                .map(|p| [p[0], p[1]])
+                .collect(),
+            piece.weights()[..n + 1].to_vec(),
+        )?);
     }
-    if result.windows(2).any(|w|w[0].poles().last()!=w[1].poles().first()) {
+    if result
+        .windows(2)
+        .any(|w| w[0].poles().last() != w[1].poles().first())
+    {
         return Err(StepError::Malformed);
     }
     Ok(result)
@@ -222,13 +254,19 @@ fn uv_pieces(pc: &UvCurve, id: u64) -> R<Vec<UvCurve>> {
 
 /// Validate every source UV span against the corresponding source world
 /// interval, retaining the original source knots and topological edge.
-pub(super) fn check_bezier_composition(s:&Surface,p:&ImportedPcurve,c:&StepCurve)->R<()> {
-    let pc=p.curve();
-    if pc.axis().domain()!=c.axis().domain() {return Err(StepError::Malformed);}
-    if bezier_arc(pc) {return check_arc_composition(s,pc,c,p.curve_id());}
-    for arc in uv_pieces(pc,p.curve_id())? {
-        let world=StepCurve{surface:crate::refine::restrict_surface(&c.surface,[arc.axis().domain(),[0.,1.]])?};
-        check_arc_composition(s,&arc,&world,p.curve_id())?;
+pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
+    let pc = p.curve();
+    if pc.axis().domain() != c.axis().domain() {
+        return Err(StepError::Malformed);
+    }
+    if bezier_arc(pc) {
+        return check_arc_composition(s, pc, c, p.curve_id());
+    }
+    for arc in uv_pieces(pc, p.curve_id())? {
+        let world = StepCurve {
+            surface: crate::refine::restrict_surface(&c.surface, [arc.axis().domain(), [0., 1.]])?,
+        };
+        check_arc_composition(s, &arc, &world, p.curve_id())?;
     }
     Ok(())
 }
@@ -238,7 +276,7 @@ pub(super) fn check_bezier_composition(s:&Surface,p:&ImportedPcurve,c:&StepCurve
 /// parameters. Rational de Casteljau subdivision and positive-weight
 /// control-hull containment certify each subarc belongs to one knot cell.
 /// This avoids root guessing, approximate snapping, or sampled matching.
-fn check_arc_composition(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id:u64) -> R<()> {
+fn check_arc_composition(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id: u64) -> R<()> {
     let unsupported = StepError::UnsupportedEntity(curve_id);
     if !bezier_arc(pc) || pc.axis().domain() != c.axis().domain() {
         return Err(unsupported);
@@ -251,13 +289,21 @@ fn check_arc_composition(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id:u64)
         return Err(unsupported);
     }
     let domains = [u.domain(), v.domain()];
-    if pc.poles().iter().any(|p| {
-        p.iter().zip(domains).any(|(&x, d)| x < d[0] || x > d[1])
-    }) {
+    if pc
+        .poles()
+        .iter()
+        .any(|p| p.iter().zip(domains).any(|(&x, d)| x < d[0] || x > d[1]))
+    {
         return Err(StepError::Malformed);
     }
     let [lo, hi] = pc.axis().domain();
-    let mut cuts: Vec<_> = c.axis().knots().iter().copied().filter(|&t| lo < t && t < hi).collect();
+    let mut cuts: Vec<_> = c
+        .axis()
+        .knots()
+        .iter()
+        .copied()
+        .filter(|&t| lo < t && t < hi)
+        .collect();
     cuts.dedup();
     if cuts.is_empty() || cuts.len() > 63 {
         return Err(unsupported);
@@ -388,7 +434,7 @@ pub struct CurvedNurbsFace {
     same_sense: bool,
     surface: Surface,
     domain: MonotoneTrimRegion,
-    edges: BTreeMap<u64, (UvCurve,bool)>,
+    edges: BTreeMap<u64, (UvCurve, bool)>,
 }
 impl CurvedNurbsFace {
     pub fn id(&self) -> u64 {
@@ -422,8 +468,12 @@ impl CurvedNurbsFace {
         Ok(self.jet_ordered(u, v, 0)?[0][0])
     }
     /// Original imported UV geometry, in source curve parameter order.
-    pub fn boundary_source_uv(&self,edge:u64)->R<&UvCurve>{
-        Ok(&self.edges.get(&edge).ok_or(StepError::MissingReference(edge))?.0)
+    pub fn boundary_source_uv(&self, edge: u64) -> R<&UvCurve> {
+        Ok(&self
+            .edges
+            .get(&edge)
+            .ok_or(StepError::MissingReference(edge))?
+            .0)
     }
     /// Lift in normalized traversal; refuse ambiguous derivative orders
     /// at internal support knots, while retaining exact point evaluation.
@@ -434,16 +484,24 @@ impl CurvedNurbsFace {
         if !(0.0..=1.0).contains(&t) || order > 3 {
             return Err(StepError::Malformed);
         }
-        let (c,forward) = self
+        let (c, forward) = self
             .edges
             .get(&edge)
             .ok_or(StepError::MissingReference(edge))?;
         let [a, b] = c.axis().domain();
-        let h = if *forward {b-a}else{a-b};
+        let h = if *forward { b - a } else { a - b };
         let u = if *forward {
-            if t==1.0{b}else{a+t*h}
-        }else if t==1.0{a}else{b+t*h};
-        knot_guard(c.axis(),u,order)?;
+            if t == 1.0 {
+                b
+            } else {
+                a + t * h
+            }
+        } else if t == 1.0 {
+            a
+        } else {
+            b + t * h
+        };
+        knot_guard(c.axis(), u, order)?;
         let uv = c.jet(u)?[0];
         let (ua, va) = self.surface.axes();
         for (k, axis) in [ua, va].into_iter().enumerate() {
@@ -530,16 +588,18 @@ impl StepFile {
                 }
                 let p = pc.ok_or(StepError::UnsupportedEntity(edge.geometry))?;
                 let c = p.curve();
-                let forward=edge.same_sense==e.orientation;
-                let pieces=uv_pieces(c,p.curve_id())?;
-                if arcs.len()+pieces.len()>64 {return Err(StepError::Limit);}
-                if edges.insert(e.edge,(c.clone(),forward)).is_some(){
+                let forward = edge.same_sense == e.orientation;
+                let pieces = uv_pieces(c, p.curve_id())?;
+                if arcs.len() + pieces.len() > 64 {
+                    return Err(StepError::Limit);
+                }
+                if edges.insert(e.edge, (c.clone(), forward)).is_some() {
                     return Err(StepError::Malformed);
                 }
                 if forward {
                     arcs.extend(pieces);
-                }else{
-                    for piece in pieces.iter().rev(){
+                } else {
+                    for piece in pieces.iter().rev() {
                         arcs.push(piece.reversed_bezier()?);
                     }
                 }
