@@ -304,31 +304,32 @@ pub fn screen_surface_set(
     };
     for i in 0..surfaces.len() {
         for j in i + 1..surfaces.len() {
-            let total_pairs = counts[i].checked_mul(counts[j]).ok_or(Error::InvalidInput)?;
-            let screening = if bounds[i].relation(&bounds[j], tolerance_mm)?
-                == BoundsRelation::Separated
-            {
-                SpanScreening {
-                    state: SpanScreenState::Separated,
-                    checked_pairs: 0,
-                    total_pairs,
-                    candidates: Vec::new(),
-                }
-            } else if result.checked_pairs == pair_budget {
-                SpanScreening {
-                    state: SpanScreenState::BudgetExhausted,
-                    checked_pairs: 0,
-                    total_pairs,
-                    candidates: Vec::new(),
-                }
-            } else {
-                screen_surface_pair(
-                    &surfaces[i],
-                    &surfaces[j],
-                    tolerance_mm,
-                    pair_budget - result.checked_pairs,
-                )?
-            };
+            let total_pairs = counts[i]
+                .checked_mul(counts[j])
+                .ok_or(Error::InvalidInput)?;
+            let screening =
+                if bounds[i].relation(&bounds[j], tolerance_mm)? == BoundsRelation::Separated {
+                    SpanScreening {
+                        state: SpanScreenState::Separated,
+                        checked_pairs: 0,
+                        total_pairs,
+                        candidates: Vec::new(),
+                    }
+                } else if result.checked_pairs == pair_budget {
+                    SpanScreening {
+                        state: SpanScreenState::BudgetExhausted,
+                        checked_pairs: 0,
+                        total_pairs,
+                        candidates: Vec::new(),
+                    }
+                } else {
+                    screen_surface_pair(
+                        &surfaces[i],
+                        &surfaces[j],
+                        tolerance_mm,
+                        pair_budget - result.checked_pairs,
+                    )?
+                };
             result.checked_pairs += screening.checked_pairs;
             result.pairs.push(SetPairScreening {
                 a: i,
