@@ -23,3 +23,14 @@ modules and reconcile error reporting, tolerance policies, pcurve parameter
 mapping, solid enclosure and export coverage. Reject unsupported records
 explicitly. Preserve the existing X0.4 acceptance gates. Neither branch's
 test count alone establishes industrial STEP interoperability or kernel parity.
+
+## Cross-implementation check
+
+`tests/step_cross_implementation.rs` exchanges the same rational tensor-product
+surface in both directions. The living exporter emits STEP logical `.U.`
+values for spline flags. The native parser now admits `.U.` alongside
+`.F.`, matching the living parser's nonperiodic admission rule. The
+cross-check compares the exact native `Surface` reconstructed by each parser.
+This is a geometry-level surface exchange check, not a topology or industrial
+round-trip claim. The two module APIs remain provisional until the broader
+acceptance profile is reconciled.
