@@ -8,6 +8,7 @@ on:
       - experiment/x04-integration
       - experiment/x04-step-unified-candidate
       - integration/x04-final-consolidation
+      - experiment/x04-enclosure-bounds-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
