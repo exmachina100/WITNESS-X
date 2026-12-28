@@ -351,3 +351,9 @@
 
 ## X0.4 consolidated lane promotion
 - Exact candidate dfa3b7b4a35d4f8ca999cf591eb4662d31ea8eef passed [Geometry evidence 52225145255](https://github.com/exmachina100/WITNESS-X/actions/runs/52225145255) and [WX-K100 native evidence 52225145246](https://github.com/exmachina100/WITNESS-X/actions/runs/52225145246). Both integration refs were confirmed identical and the non-forced ref update succeeded. Continue only on experiment/x04-integration; historical refs retained for provenance pending retirement audit. Next incomplete gates remain embedded curved enclosure, general curved B-rep, edited STEP export and independent industrial exchange. No X0.4 exit or competitive score claim.
+
+## PHOTON P01 — isolated research kickoff (2026-12-28)
+- Branch contract: [docs/photon.md](docs/photon.md), commit 3e8e729db211a41abfc50b4de981b7a79abee56a. Owner-approved parallel research; no X0.6 release or WX-D100 credit implied.
+- Seven forward optics regressions in daf5c5460c07b36365008cbee23f7fed19f81654. Expected red observed on Linux: [52304757737](https://github.com/exmachina100/WITNESS-X/actions/runs/52304757737), E0432 missing witness_x::photon in photon_forward test. Independent existing Python reference job passed.
+- Native fixed point-light/camera forward optics implemented in 8ba09b63a4e73f080b242b18a19148e6e9d061dc, exported in 0a0fe7fcfde65402d6f75885ace8c8bbd1b91b1f. [Green candidate CI 52305056097](https://github.com/exmachina100/WITNESS-X/actions/runs/52305056097) in progress when recorded. Local Cargo unavailable; do not count tests as passing until remote evidence. No geometry mutation, finite light-bar, image projection, occlusion, inverse solving or multi-panel editing yet.
+- Resume by inspecting exact-SHA native CI, fixing any lint/format/test failures; add genuinely rational curved fixtures and independent forward benchmark before P02. No changes to integration/main or production Witness 3D.
