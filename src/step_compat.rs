@@ -7,8 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod curved;
 mod export;
-pub use curved::CurvedNurbsFace;
+pub use curved::{CurvedAdjacency, CurvedNurbsFace, TrimAudit, TrimIssue, TrimTrace};
 mod pcurve;
+mod shell;
+pub use shell::CurvedShellReport;
 mod solid;
 mod topology;
 pub use pcurve::{ImportedPcurve, ImportedSurfaceCurve, NurbsFace};
