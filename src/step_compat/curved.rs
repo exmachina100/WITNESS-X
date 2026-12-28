@@ -5,7 +5,7 @@ use crate::trim::{MonotoneTrimLoop, MonotoneTrimRegion, TrimLocation, UvCurve};
 use crate::{Jet, Point};
 use std::collections::BTreeMap;
 
-const MATCH_MM: f64 = 1e-9;
+pub(super) const MATCH_MM: f64 = 1e-9;
 const MAX_COORD: f64 = 1e6;
 
 fn choose(n: usize, k: usize) -> f64 {
@@ -13,6 +13,28 @@ fn choose(n: usize, k: usize) -> f64 {
         return 0.0;
     }
     (0..k).fold(1.0, |v, i| v * (n - i) as f64 / (i + 1) as f64)
+}
+
+// Duplicate the UV row to reuse native rational knot insertion.
+fn uv_strip(pc: &UvCurve) -> R<Surface> {
+    let row: Vec<_> = pc.poles().iter().map(|&[u, v]| [u, v, 0.]).collect();
+    Ok(Surface::new(
+        pc.axis().clone(),
+        crate::nurbs::Axis::new(1, vec![0., 0., 1., 1.])?,
+        row.repeat(2),
+        pc.weights().repeat(2),
+    )?)
+}
+
+fn uv_span(strip: &Surface, start: f64, end: f64) -> R<UvCurve> {
+    let part = crate::refine::restrict_surface(strip, [[start, end], [0., 1.]])?;
+    let axis = part.axes().0;
+    let n = axis.pole_count();
+    Ok(UvCurve::new(
+        axis.clone(),
+        part.poles()[..n].iter().map(|q| [q[0], q[1]]).collect(),
+        part.weights()[..n].to_vec(),
+    )?)
 }
 
 fn bezier_arc(c: &UvCurve) -> bool {
@@ -54,7 +76,68 @@ fn homogeneous_basis(low: &[f64], high: &[f64], degree: usize) -> Vec<Vec<f64>> 
 /// Compose a single-span rational tensor surface with a rational UV
 /// Bézier arc. A bounded homogeneous coefficient comparison establishes
 /// a pointwise world-space discrepancy bound; no samples or refitting.
-fn check_cell(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id: u64) -> R<()> {
+/// Diagnostic detail supplements, never replaces, the original STEP error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrimIssue {
+    SourceSpanLimit,
+    DepthLimit,
+    PieceLimit,
+    UnresolvedCut,
+    CellValidation,
+    BoundExceeded,
+    Composition,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrimTrace {
+    pub pcurve_id: u64,
+    pub support_id: u64,
+    pub uv_curve_id: u64,
+    pub source_spans: usize,
+    pub checked_cells: usize,
+    pub max_depth: usize,
+    /// None for an iso check or a failure before a finite comparison.
+    pub max_bound_mm: Option<f64>,
+    /// Current source parameter interval on failure.
+    pub interval: Option<[f64; 2]>,
+    pub failure: Option<TrimIssue>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimAudit {
+    pub edge_id: u64,
+    pub surface_curve_id: u64,
+    pub world_id: u64,
+    pub trims: Vec<TrimTrace>,
+    /// Surface-curve validation only. Vertex and winding checks require edge/face admission.
+    pub result: Result<(), StepError>,
+}
+
+fn check_cell(
+    s: &Surface,
+    pc: &UvCurve,
+    c: &StepCurve,
+    curve_id: u64,
+    trace: &mut TrimTrace,
+) -> R<()> {
+    trace.interval = Some(pc.axis().domain());
+    trace.checked_cells += 1;
+    let result = compare_cell(s, pc, c, curve_id, trace);
+    if result.is_err() {
+        trace.failure.get_or_insert(TrimIssue::CellValidation);
+    } else {
+        trace.interval = None;
+    }
+    result
+}
+
+fn compare_cell(
+    s: &Surface,
+    pc: &UvCurve,
+    c: &StepCurve,
+    curve_id: u64,
+    trace: &mut TrimTrace,
+) -> R<()> {
     let (u, v) = s.axes();
     let n = pc.axis().degree();
     let (du, dv) = (u.degree(), v.degree());
@@ -153,7 +236,11 @@ fn check_cell(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id: u64) -> R<()> 
     // A positive rational Bernstein reweighting changes normalized
     // coefficients by at most (max/min - 1) in L1. Global scale cancels.
     let bound = pole_gap + radius * ((max_ratio - min_ratio) / min_ratio);
+    if bound.is_finite() {
+        trace.max_bound_mm = Some(trace.max_bound_mm.map_or(bound, |m| m.max(bound)));
+    }
     if !bound.is_finite() || bound > MATCH_MM {
+        trace.failure = Some(TrimIssue::BoundExceeded);
         return Err(StepError::Malformed);
     }
     Ok(())
@@ -189,100 +276,120 @@ fn cell_for(s: &Surface, pc: &UvCurve) -> R<Option<Surface>> {
     Ok(Some(crate::refine::restrict_surface(s, [ur, vr])?))
 }
 
-/// Extract native UV Bézier pieces without altering the source curve.
-fn uv_pieces(pc: &UvCurve, id: u64) -> R<Vec<UvCurve>> {
-    let n = pc.axis().degree();
-    if !(1..=3).contains(&n) {
-        return Err(StepError::UnsupportedEntity(id));
-    }
-    if bezier_arc(pc) {
-        return Ok(vec![pc.clone()]);
-    }
-    let cuts: Vec<_> = pc
-        .axis()
-        .knots()
-        .windows(2)
-        .filter(|w| w[0] < w[1])
-        .map(|w| w[1])
-        .collect();
-    if cuts.len() > 64 {
-        return Err(StepError::Limit);
-    }
-    let points: Vec<_> = pc.poles().iter().map(|p| [p[0], p[1], 0.]).collect();
-    let mut poles = points.clone();
-    poles.extend(points);
-    let mut weights = pc.weights().to_vec();
-    weights.extend_from_slice(pc.weights());
-    let mut strip = Surface::new(
-        pc.axis().clone(),
-        crate::nurbs::Axis::new(1, vec![0., 0., 1., 1.])?,
-        poles,
-        weights,
-    )?;
-    let mut result = Vec::new();
-    let hi = pc.axis().domain()[1];
-    for end in cuts {
-        let piece = if end == hi {
-            strip.clone()
-        } else {
-            let (left, right) =
-                crate::refine::split_surface(&strip, crate::refine::Direction::U, end)?;
-            strip = right;
-            left
+// A candidate cut never establishes correspondence. Both children must
+// independently pass full hull containment and homogeneous comparison.
+fn crossing_cut(s: &Surface, arc: &UvCurve) -> Option<f64> {
+    let [a, b] = arc.axis().domain();
+    let poles = arc.poles();
+    for (k, axis) in [s.axes().0, s.axes().1].into_iter().enumerate() {
+        let first = poles[0][k];
+        let last = poles.last()?[k];
+        let Some(&line) = axis
+            .knots()
+            .iter()
+            .find(|&&x| first.min(last) < x && x < first.max(last))
+        else {
+            continue;
         };
-        let axis = piece.axes().0.clone();
-        if axis.pole_count() != n + 1 {
-            return Err(StepError::Malformed);
+        let (mut lo, mut hi) = (a, b);
+        for _ in 0..54 {
+            let t = lo + (hi - lo) * 0.5;
+            if !(lo < t && t < hi) {
+                break;
+            }
+            let (left, _) = arc.split_bezier(t).ok()?;
+            let x = left.poles().last()?[k];
+            if x == line {
+                return Some(t);
+            }
+            if (x < line) == (first < last) {
+                lo = t;
+            } else {
+                hi = t;
+            }
         }
-        result.push(UvCurve::new(
-            axis,
-            piece.poles()[..n + 1]
-                .iter()
-                .map(|p| [p[0], p[1]])
-                .collect(),
-            piece.weights()[..n + 1].to_vec(),
-        )?);
+        return None;
     }
-    if result
-        .windows(2)
-        .any(|w| w[0].poles().last() != w[1].poles().first())
-    {
-        return Err(StepError::Malformed);
-    }
-    Ok(result)
+    // Equal-side endpoints may hide multiple crossings or a tangency.
+    let mid = a + (b - a) * 0.5;
+    (a < mid && mid < b).then_some(mid)
 }
 
-/// Validate every source UV span against the corresponding source world
-/// interval, retaining the original source knots and topological edge.
-pub(super) fn check_bezier_composition(s: &Surface, p: &ImportedPcurve, c: &StepCurve) -> R<()> {
-    let pc = p.curve();
-    if pc.axis().domain() != c.axis().domain() {
-        return Err(StepError::Malformed);
+fn split_budget(source_spans: usize) -> Result<usize, TrimIssue> {
+    64usize
+        .checked_sub(source_spans)
+        .ok_or(TrimIssue::SourceSpanLimit)
+}
+
+fn allow_split(depth: usize, budget: usize) -> Result<(), TrimIssue> {
+    if depth >= 12 {
+        Err(TrimIssue::DepthLimit)
+    } else if budget == 0 {
+        Err(TrimIssue::PieceLimit)
+    } else {
+        Ok(())
     }
-    if bezier_arc(pc) {
-        return check_arc_composition(s, pc, c, p.curve_id());
-    }
-    for arc in uv_pieces(pc, p.curve_id())? {
-        let world = StepCurve {
-            surface: crate::refine::restrict_surface(&c.surface, [arc.axis().domain(), [0., 1.]])?,
-        };
-        check_arc_composition(s, &arc, &world, p.curve_id())?;
+}
+
+fn check_pieces(
+    s: &Surface,
+    arc: UvCurve,
+    c: &StepCurve,
+    id: u64,
+    budget: &mut usize,
+    trace: &mut TrimTrace,
+) -> R<()> {
+    let mut pending = vec![(arc, 0)];
+    while let Some((piece, depth)) = pending.pop() {
+        trace.interval = Some(piece.axis().domain());
+        trace.max_depth = trace.max_depth.max(depth);
+        if let Some(cell) = cell_for(s, &piece)? {
+            let world = StepCurve {
+                surface: crate::refine::restrict_surface(
+                    &c.surface,
+                    [piece.axis().domain(), [0., 1.]],
+                )?,
+            };
+            check_cell(&cell, &piece, &world, id, trace)?;
+        } else {
+            if let Err(issue) = allow_split(depth, *budget) {
+                trace.failure = Some(issue);
+                return Err(StepError::UnsupportedEntity(id));
+            }
+            *budget -= 1;
+            let t = crossing_cut(s, &piece).ok_or_else(|| {
+                trace.failure = Some(TrimIssue::UnresolvedCut);
+                StepError::UnsupportedEntity(id)
+            })?;
+            let (left, right) = piece.split_bezier(t)?;
+            pending.push((right, depth + 1));
+            pending.push((left, depth + 1));
+        }
     }
     Ok(())
 }
 
-/// Validate a single-span UV Bézier arc against the original 3D curve.
-/// For crossings, the source 3D internal knots supply explicit candidate
+/// Validate a rational UV spline against the original 3D curve.
+/// For crossings, both source knot vectors supply explicit candidate
 /// parameters. Rational de Casteljau subdivision and positive-weight
 /// control-hull containment certify each subarc belongs to one knot cell.
 /// This avoids root guessing, approximate snapping, or sampled matching.
-fn check_arc_composition(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id: u64) -> R<()> {
-    let unsupported = StepError::UnsupportedEntity(curve_id);
-    if !bezier_arc(pc) || pc.axis().domain() != c.axis().domain() {
+pub(super) fn check_bezier_composition(
+    s: &Surface,
+    p: &ImportedPcurve,
+    c: &StepCurve,
+    trace: &mut TrimTrace,
+) -> R<()> {
+    let pc = p.curve();
+    let unsupported = StepError::UnsupportedEntity(p.curve_id());
+    if !(1..=3).contains(&pc.axis().degree()) || pc.axis().domain() != c.axis().domain() {
         return Err(unsupported);
     }
-    if let Some(cell) = cell_for(s, pc)? {
-        return check_cell(&cell, pc, c, curve_id);
+    if bezier_arc(pc) {
+        if let Some(cell) = cell_for(s, pc)? {
+            trace.source_spans = 1;
+            return check_cell(&cell, pc, c, p.curve_id(), trace);
+        }
     }
     let (u, v) = s.axes();
     if !(1..=3).contains(&u.degree()) || !(1..=3).contains(&v.degree()) {
@@ -304,26 +411,36 @@ fn check_arc_composition(s: &Surface, pc: &UvCurve, c: &StepCurve, curve_id: u64
         .copied()
         .filter(|&t| lo < t && t < hi)
         .collect();
+    // Work on the common refinement without changing either source curve.
+    cuts.extend(
+        pc.axis()
+            .knots()
+            .iter()
+            .copied()
+            .filter(|&t| lo < t && t < hi),
+    );
+    cuts.sort_by(f64::total_cmp);
     cuts.dedup();
-    if cuts.is_empty() || cuts.len() > 63 {
-        return Err(unsupported);
-    }
+    trace.source_spans = cuts.len() + 1;
+    let mut budget = split_budget(trace.source_spans).map_err(|issue| {
+        trace.failure = Some(issue);
+        unsupported
+    })?;
     cuts.push(hi);
+    let strip = (!bezier_arc(pc)).then(|| uv_strip(pc)).transpose()?;
     let mut remaining = pc.clone();
     let mut start = lo;
     for end in cuts {
-        let arc = if end == hi {
+        let arc = if let Some(strip) = &strip {
+            uv_span(strip, start, end)?
+        } else if end == hi {
             remaining.clone()
         } else {
             let (left, right) = remaining.split_bezier(end)?;
             remaining = right;
             left
         };
-        let cell = cell_for(s, &arc)?.ok_or(StepError::UnsupportedEntity(curve_id))?;
-        let world = StepCurve {
-            surface: crate::refine::restrict_surface(&c.surface, [[start, end], [0., 1.]])?,
-        };
-        check_cell(&cell, &arc, &world, curve_id)?;
+        check_pieces(s, arc, c, p.curve_id(), &mut budget, trace)?;
         start = end;
     }
     Ok(())
@@ -435,6 +552,8 @@ pub struct CurvedNurbsFace {
     surface: Surface,
     domain: MonotoneTrimRegion,
     edges: BTreeMap<u64, (UvCurve, bool)>,
+    /// Source vertices ordered by effective face traversal.
+    pub(super) endpoints: BTreeMap<u64, (u64, u64)>,
 }
 impl CurvedNurbsFace {
     pub fn id(&self) -> u64 {
@@ -467,14 +586,6 @@ impl CurvedNurbsFace {
     pub fn point(&self, u: f64, v: f64) -> R<Point> {
         Ok(self.jet_ordered(u, v, 0)?[0][0])
     }
-    /// Original imported UV geometry, in source curve parameter order.
-    pub fn boundary_source_uv(&self, edge: u64) -> R<&UvCurve> {
-        Ok(&self
-            .edges
-            .get(&edge)
-            .ok_or(StepError::MissingReference(edge))?
-            .0)
-    }
     /// Lift in normalized traversal; refuse ambiguous derivative orders
     /// at internal support knots, while retaining exact point evaluation.
     pub fn boundary_jet(&self, edge: u64, t: f64) -> R<[Point; 4]> {
@@ -484,23 +595,14 @@ impl CurvedNurbsFace {
         if !(0.0..=1.0).contains(&t) || order > 3 {
             return Err(StepError::Malformed);
         }
-        let (c, forward) = self
+        let (c, reversed) = self
             .edges
             .get(&edge)
             .ok_or(StepError::MissingReference(edge))?;
         let [a, b] = c.axis().domain();
-        let h = if *forward { b - a } else { a - b };
-        let u = if *forward {
-            if t == 1.0 {
-                b
-            } else {
-                a + t * h
-            }
-        } else if t == 1.0 {
-            a
-        } else {
-            b + t * h
-        };
+        let (a, b) = if *reversed { (b, a) } else { (a, b) };
+        let h = b - a;
+        let u = if t == 1.0 { b } else { a + t * h };
         knot_guard(c.axis(), u, order)?;
         let uv = c.jet(u)?[0];
         let (ua, va) = self.surface.axes();
@@ -533,6 +635,75 @@ impl CurvedNurbsFace {
     }
 }
 
+pub(super) fn compare_edge(
+    a: &CurvedNurbsFace,
+    b: &CurvedNurbsFace,
+    edge_id: u64,
+) -> R<([bool; 2], f64, f64)> {
+    if a.support_id == b.support_id {
+        return Err(StepError::UnsupportedEntity(b.id));
+    }
+    let reversed = [a.edges[&edge_id].1, b.edges[&edge_id].1];
+    if reversed[0] == reversed[1] {
+        return Err(StepError::Malformed);
+    }
+    let gap_bound_mm = 2. * MATCH_MM;
+    let mut max_sample_gap_mm = 0_f64;
+    for i in 0..=20 {
+        let p = a.boundary_jet_ordered(edge_id, f64::from(i) / 20., 0)?[0];
+        let q = b.boundary_jet_ordered(edge_id, f64::from(20 - i) / 20., 0)?[0];
+        let gap = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
+        if !gap.is_finite() || gap > gap_bound_mm {
+            return Err(StepError::Malformed);
+        }
+        max_sample_gap_mm = max_sample_gap_mm.max(gap);
+    }
+    Ok((reversed, gap_bound_mm, max_sample_gap_mm))
+}
+
+/// One common source edge. This positional check makes no G1-G3 claim.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurvedAdjacency {
+    pub face_ids: [u64; 2],
+    pub support_ids: [u64; 2],
+    pub edge_id: u64,
+    /// Per-face traversal relative to the original 3D curve.
+    pub reversed: [bool; 2],
+    /// Sum of the two admitted pointwise tolerances in mm.
+    pub gap_bound_mm: f64,
+    /// Largest observed separation at 21 equally spaced edge parameters.
+    pub max_sample_gap_mm: f64,
+}
+
+impl StepFile {
+    /// Require exactly one shared topological edge on distinct supports.
+    /// Each pcurve must already match the same world curve over its full domain.
+    pub fn curved_adjacency(&self, first: u64, second: u64) -> R<CurvedAdjacency> {
+        if first == second {
+            return Err(StepError::Malformed);
+        }
+        let a = self.curved_nurbs_face(first)?;
+        let b = self.curved_nurbs_face(second)?;
+        if a.support_id == b.support_id {
+            return Err(StepError::UnsupportedEntity(second));
+        }
+        let mut shared = a.edges.keys().filter(|id| b.edges.contains_key(id));
+        let &edge_id = shared.next().ok_or(StepError::Malformed)?;
+        if shared.next().is_some() {
+            return Err(StepError::UnsupportedEntity(second));
+        }
+        let (reversed, gap_bound_mm, max_sample_gap_mm) = compare_edge(&a, &b, edge_id)?;
+        Ok(CurvedAdjacency {
+            face_ids: [first, second],
+            support_ids: [a.support_id, b.support_id],
+            edge_id,
+            reversed,
+            gap_bound_mm,
+            max_sample_gap_mm,
+        })
+    }
+}
+
 impl StepFile {
     /// Exact original NURBS support with monotone rational trim arcs.
     /// Explicit face orientation and separated holes; no refitting or healing.
@@ -550,6 +721,7 @@ impl StepFile {
         let mut outer = None;
         let mut holes = Vec::new();
         let mut edges = BTreeMap::new();
+        let mut endpoints = BTreeMap::new();
         for bound in bounds {
             let bid = reference(bound)?;
             let is_outer = self.get(bid)?.args("FACE_OUTER_BOUND").is_some();
@@ -578,6 +750,14 @@ impl StepFile {
                     return Err(StepError::Limit);
                 }
                 let edge = self.edge(e.edge)?;
+                endpoints.insert(
+                    e.edge,
+                    if e.orientation {
+                        (edge.start, edge.end)
+                    } else {
+                        (edge.end, edge.start)
+                    },
+                );
                 let sc = self.surface_curve(edge.geometry)?;
                 let mut pc = None;
                 for &pid in sc.pcurve_ids() {
@@ -588,20 +768,39 @@ impl StepFile {
                 }
                 let p = pc.ok_or(StepError::UnsupportedEntity(edge.geometry))?;
                 let c = p.curve();
-                let forward = edge.same_sense == e.orientation;
-                let pieces = uv_pieces(c, p.curve_id())?;
-                if arcs.len() + pieces.len() > 64 {
-                    return Err(StepError::Limit);
-                }
-                if edges.insert(e.edge, (c.clone(), forward)).is_some() {
+                let reversed = edge.same_sense != e.orientation;
+                if edges.insert(e.edge, (c.clone(), reversed)).is_some() {
                     return Err(StepError::Malformed);
                 }
-                if forward {
-                    arcs.extend(pieces);
-                } else {
-                    for piece in pieces.iter().rev() {
-                        arcs.push(piece.reversed_bezier()?);
-                    }
+                if bezier_arc(c) {
+                    arcs.push(if reversed {
+                        c.reversed_bezier()?
+                    } else {
+                        c.clone()
+                    });
+                    continue;
+                }
+                let spans: Vec<_> = c
+                    .axis()
+                    .knots()
+                    .windows(2)
+                    .filter(|w| w[0] < w[1])
+                    .collect();
+                if !(1..=3).contains(&c.axis().degree()) || spans.len() > 64 {
+                    return Err(StepError::UnsupportedEntity(p.curve_id()));
+                }
+                let strip = uv_strip(c)?;
+                let first = arcs.len();
+                for span in spans {
+                    let arc = uv_span(&strip, span[0], span[1])?;
+                    arcs.push(if reversed {
+                        arc.reversed_bezier()?
+                    } else {
+                        arc
+                    });
+                }
+                if reversed {
+                    arcs[first..].reverse();
                 }
             }
             let loop_ = MonotoneTrimLoop::new(domains, arcs)?;
@@ -624,6 +823,78 @@ impl StepFile {
             surface,
             domain,
             edges,
+            endpoints,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nurbs::Axis;
+
+    #[test]
+    fn exhausted_partition_budget_rejects_before_subdivision() {
+        let linear = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let arc = UvCurve::new(linear.clone(), vec![[0., 0.], [1., 1.]], vec![1.; 2]).unwrap();
+        let support = Surface::new(
+            Axis::new(1, vec![0., 0., 0.5, 1., 1.]).unwrap(),
+            linear,
+            vec![[0.; 3]; 6],
+            vec![1.; 6],
+        )
+        .unwrap();
+        let world = StepCurve {
+            surface: uv_strip(&arc).unwrap(),
+        };
+        let mut trace = TrimTrace::default();
+        let mut budget = 0;
+        assert!(matches!(
+            check_pieces(&support, arc, &world, 17, &mut budget, &mut trace),
+            Err(StepError::UnsupportedEntity(17))
+        ));
+        assert_eq!(trace.failure, Some(TrimIssue::PieceLimit));
+    }
+
+    #[test]
+    fn source_span_budget_boundary() {
+        assert_eq!(split_budget(63), Ok(1));
+        assert_eq!(split_budget(64), Ok(0));
+        assert_eq!(split_budget(65), Err(TrimIssue::SourceSpanLimit));
+    }
+
+    #[test]
+    fn subdivision_depth_boundary() {
+        assert_eq!(allow_split(11, 1), Ok(()));
+        assert_eq!(allow_split(12, 1), Err(TrimIssue::DepthLimit));
+        assert_eq!(allow_split(13, 1), Err(TrimIssue::DepthLimit));
+        assert_eq!(allow_split(12, 0), Err(TrimIssue::DepthLimit));
+        assert_eq!(allow_split(11, 0), Err(TrimIssue::PieceLimit));
+    }
+
+    #[test]
+    fn unresolved_crossing_reports_original_interval() {
+        let linear = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let arc = UvCurve::new(linear.clone(), vec![[0., 0.], [1., 1.]], vec![1.; 2]).unwrap();
+        // This knot cannot be reached within 54 midpoint iterations.
+        let support = Surface::new(
+            Axis::new(1, vec![0., 0., 2f64.powi(-55), 1., 1.]).unwrap(),
+            linear,
+            vec![[0.; 3]; 6],
+            vec![1.; 6],
+        )
+        .unwrap();
+        let world = StepCurve {
+            surface: uv_strip(&arc).unwrap(),
+        };
+        let mut trace = TrimTrace::default();
+        let mut budget = 63;
+        assert_eq!(
+            check_pieces(&support, arc, &world, 17, &mut budget, &mut trace),
+            Err(StepError::UnsupportedEntity(17))
+        );
+        assert_eq!(trace.failure, Some(TrimIssue::UnresolvedCut));
+        assert_eq!(trace.interval, Some([0., 1.]));
+        assert_eq!(trace.max_bound_mm, None);
     }
 }
