@@ -247,3 +247,95 @@ pub fn screen_surface_pair(
     }
     Ok(result)
 }
+
+/// One unordered pair in original input order. The result retains the
+/// pair's native parameter regions and its own checked/total work counts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetPairScreening {
+    pub a: usize,
+    pub b: usize,
+    pub screening: SpanScreening,
+}
+
+/// An exhaustive inventory of unordered input pairs. The shared work count
+/// never exceeds the caller's aggregate budget. An exhausted pair cannot
+/// be interpreted as separated.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetScreening {
+    pub pairs: Vec<SetPairScreening>,
+    pub checked_pairs: usize,
+}
+
+impl SetScreening {
+    pub fn all_separated(&self) -> bool {
+        self.pairs
+            .iter()
+            .all(|p| p.screening.state == SpanScreenState::Separated)
+    }
+}
+
+/// Screen a bounded set of independent positive-weight supports without
+/// changing geometry. Global hull separation consumes no local pair budget.
+/// Every other pair receives the remaining shared budget or an explicit
+/// BudgetExhausted result. This is a conservative broad phase only.
+pub fn screen_surface_set(
+    surfaces: &[Surface],
+    tolerance_mm: f64,
+    pair_budget: usize,
+) -> Result<SetScreening, Error> {
+    validate_tolerance(tolerance_mm)?;
+    if surfaces.len() > MAX_SHELL_FACES || !(1..=MAX_SPAN_PAIR_CHECKS).contains(&pair_budget) {
+        return Err(Error::InvalidInput);
+    }
+    let bounds = surfaces
+        .iter()
+        .map(SurfaceBounds::from_surface)
+        .collect::<Result<Vec<_>, _>>()?;
+    let counts = surfaces
+        .iter()
+        .map(|s| {
+            let (u, v) = s.axes();
+            active_spans(u).len() * active_spans(v).len()
+        })
+        .collect::<Vec<_>>();
+    let mut result = SetScreening {
+        pairs: Vec::with_capacity(surfaces.len() * surfaces.len().saturating_sub(1) / 2),
+        checked_pairs: 0,
+    };
+    for i in 0..surfaces.len() {
+        for j in i + 1..surfaces.len() {
+            let total_pairs = counts[i].checked_mul(counts[j]).ok_or(Error::InvalidInput)?;
+            let screening = if bounds[i].relation(&bounds[j], tolerance_mm)?
+                == BoundsRelation::Separated
+            {
+                SpanScreening {
+                    state: SpanScreenState::Separated,
+                    checked_pairs: 0,
+                    total_pairs,
+                    candidates: Vec::new(),
+                }
+            } else if result.checked_pairs == pair_budget {
+                SpanScreening {
+                    state: SpanScreenState::BudgetExhausted,
+                    checked_pairs: 0,
+                    total_pairs,
+                    candidates: Vec::new(),
+                }
+            } else {
+                screen_surface_pair(
+                    &surfaces[i],
+                    &surfaces[j],
+                    tolerance_mm,
+                    pair_budget - result.checked_pairs,
+                )?
+            };
+            result.checked_pairs += screening.checked_pairs;
+            result.pairs.push(SetPairScreening {
+                a: i,
+                b: j,
+                screening,
+            });
+        }
+    }
+    Ok(result)
+}
