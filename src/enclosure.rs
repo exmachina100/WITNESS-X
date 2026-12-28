@@ -4,7 +4,10 @@
 //! hull of its control points. Its axis-aligned hull is sufficient to reject
 //! disjoint pairs, but overlap does not establish an actual intersection,
 //! enclosure, or a valid solid.
-use crate::{nurbs::Surface, Error, Point};
+use crate::{
+    nurbs::{Axis, Surface},
+    Error, Point,
+};
 
 const MAX_SHELL_FACES: usize = 128;
 
@@ -42,9 +45,14 @@ impl SurfaceBounds {
         {
             return Err(Error::InvalidInput);
         }
+        Self::from_points(surface.poles().iter().copied())
+    }
+
+    /// Apply the same outward rounding to a local active support.
+    fn from_points(points: impl IntoIterator<Item = Point>) -> Result<Self, Error> {
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
-        for p in surface.poles() {
+        for p in points {
             for (axis, value) in p.iter().enumerate() {
                 min[axis] = min[axis].min(*value);
                 max[axis] = max[axis].max(*value);
@@ -112,4 +120,130 @@ pub fn candidate_pairs(
         }
     }
     Ok(pairs)
+}
+
+/// Closed native parameter cell, U then V. Adjacent cells share their
+/// knot-boundary points; repeated knots do not create zero-area cells.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpanBounds {
+    pub uv: [[f64; 2]; 2],
+    pub bounds: SurfaceBounds,
+}
+
+/// A pair not proven separate by local control hulls. Parameter regions
+/// are in the original native knot domains, not normalized or sampled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpanCandidate {
+    pub a_uv: [[f64; 2]; 2],
+    pub b_uv: [[f64; 2]; 2],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SpanScreenState {
+    /// Every possible point pair is separated beyond tolerance.
+    Separated,
+    /// All local pairs were checked, but at least one remains possible.
+    Unresolved,
+    /// The search ended before all pairs were checked. No conclusion.
+    BudgetExhausted,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpanScreening {
+    pub state: SpanScreenState,
+    /// Number of local pairs actually tested; zero for global separation.
+    pub checked_pairs: usize,
+    pub total_pairs: usize,
+    /// Only tested, unresolved pairs. Not exhaustive if budget exhausted.
+    pub candidates: Vec<SpanCandidate>,
+}
+
+/// Maximum number of local pair checks and retained candidates in one call.
+pub const MAX_SPAN_PAIR_CHECKS: usize = 65_536;
+
+fn active_spans(axis: &Axis) -> Vec<usize> {
+    (axis.degree()..axis.pole_count())
+        .filter(|&i| axis.knots()[i] < axis.knots()[i + 1])
+        .collect()
+}
+
+/// Local rational convex-hull bounds over every nonempty native knot
+/// rectangle. On open spans only poles i-degree..=i are active. Clamping
+/// and continuity at knots extend the bound to the cell closure. Positive
+/// weights preserve the convex combination; no approximate knot insertion
+/// or tessellation is performed. The native 256-pole cap bounds allocation.
+pub fn surface_span_bounds(surface: &Surface) -> Result<Vec<SpanBounds>, Error> {
+    let (u, v) = surface.axes();
+    let us = active_spans(u);
+    let vs = active_spans(v);
+    let mut cells = Vec::with_capacity(us.len() * vs.len());
+    for j in vs {
+        for &i in &us {
+            let points = (j - v.degree()..=j).flat_map(|row| {
+                (i - u.degree()..=i).map(move |col| surface.poles()[row * u.pole_count() + col])
+            });
+            cells.push(SpanBounds {
+                uv: [
+                    [u.knots()[i], u.knots()[i + 1]],
+                    [v.knots()[j], v.knots()[j + 1]],
+                ],
+                bounds: SurfaceBounds::from_points(points)?,
+            });
+        }
+    }
+    Ok(cells)
+}
+
+/// Conservative bounded localization of potentially interfering support
+/// regions. A global disjoint hull is a cheap early exit. Otherwise
+/// all local cell pairs are tested in V-major/U-minor order, retaining
+/// contact and near pairs. Trimmed subregions are contained in their
+/// supports. Unresolved is NOT an intersection or an enclosure proof.
+pub fn screen_surface_pair(
+    a: &Surface,
+    b: &Surface,
+    tolerance_mm: f64,
+    pair_budget: usize,
+) -> Result<SpanScreening, Error> {
+    validate_tolerance(tolerance_mm)?;
+    if !(1..=MAX_SPAN_PAIR_CHECKS).contains(&pair_budget) {
+        return Err(Error::InvalidInput);
+    }
+    let count = |surface: &Surface| {
+        let (u, v) = surface.axes();
+        active_spans(u).len() * active_spans(v).len()
+    };
+    let total_pairs = count(a).checked_mul(count(b)).ok_or(Error::InvalidInput)?;
+    let mut result = SpanScreening {
+        state: SpanScreenState::Separated,
+        checked_pairs: 0,
+        total_pairs,
+        candidates: Vec::new(),
+    };
+    if SurfaceBounds::from_surface(a)?.relation(&SurfaceBounds::from_surface(b)?, tolerance_mm)?
+        == BoundsRelation::Separated
+    {
+        return Ok(result);
+    }
+    let a_cells = surface_span_bounds(a)?;
+    let b_cells = surface_span_bounds(b)?;
+    for a_cell in &a_cells {
+        for b_cell in &b_cells {
+            if result.checked_pairs == pair_budget {
+                result.state = SpanScreenState::BudgetExhausted;
+                return Ok(result);
+            }
+            result.checked_pairs += 1;
+            if a_cell.bounds.relation(&b_cell.bounds, tolerance_mm)? == BoundsRelation::Candidate {
+                result.candidates.push(SpanCandidate {
+                    a_uv: a_cell.uv,
+                    b_uv: b_cell.uv,
+                });
+            }
+        }
+    }
+    if !result.candidates.is_empty() {
+        result.state = SpanScreenState::Unresolved;
+    }
+    Ok(result)
 }
