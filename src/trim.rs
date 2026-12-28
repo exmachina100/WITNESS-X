@@ -3166,3 +3166,8 @@ pub fn compare_curved_trim_segments_ordered<D: CurvedTrimDomain>(
     }
     Ok(out)
 }
+
+mod free;
+pub use free::ArcHit;
+pub use free::{FreeTrimDocument, FreeTrimProposal};
+pub use free::{FreeTrimRegion, SegmentHit};
