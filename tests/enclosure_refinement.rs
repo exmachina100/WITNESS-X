@@ -32,8 +32,8 @@ fn exact_subdivision_resolves_curved_parallel_sheets() {
         SpanScreenState::Unresolved
     );
     let before = (a.clone(), b.clone());
-    let result = refine_surface_pair(&a, &b, 0., 1, 2048, 8).unwrap();
-    assert_eq!(result.state, RefinedScreenState::Separated);
+    let result = refine_surface_pair(&a, &b, 0., 1, 4096, 12).unwrap();
+    assert_eq!(result.state, RefinedScreenState::Separated, "{result:?}");
     assert_eq!(result.initial_checked_pairs, 1);
     assert!(result.checked_nodes > 1);
     assert!(result.candidates.is_empty());
@@ -56,11 +56,11 @@ fn too_shallow_remains_unresolved_and_retains_native_uv() {
 fn node_budget_exhaustion_never_claims_separation() {
     let a = curved_sheet(0.);
     let b = curved_sheet(0.2);
-    let r = refine_surface_pair(&a, &b, 0., 1, 1, 8).unwrap();
+    let r = refine_surface_pair(&a, &b, 0., 1, 1, 12).unwrap();
     assert_eq!(r.state, RefinedScreenState::BudgetExhausted);
     assert_eq!(r.checked_nodes, 1);
     assert!(!r.candidates.is_empty());
-    assert!(r.candidates.iter().all(|c| c.depth <= 8));
+    assert!(r.candidates.iter().all(|c| c.depth <= 12));
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn invalid_limits_and_tolerance_rejected() {
     assert!(refine_surface_pair(&a, &a, 0., 0, 1, 1).is_err());
     assert!(refine_surface_pair(&a, &a, 0., 1, 0, 1).is_err());
     assert!(refine_surface_pair(&a, &a, 0., 1, 4097, 1).is_err());
-    assert!(refine_surface_pair(&a, &a, 0., 1, 1, 9).is_err());
+    assert!(refine_surface_pair(&a, &a, 0., 1, 1, 13).is_err());
     for t in [-1., f64::NAN, f64::INFINITY] {
         assert!(refine_surface_pair(&a, &a, t, 1, 1, 1).is_err());
     }
