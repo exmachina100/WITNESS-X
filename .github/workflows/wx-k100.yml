@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - experiment/x04-living-constraints
+      - experiment/x04-reconcile-candidate
+      - experiment/x04-integration
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'

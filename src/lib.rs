@@ -16,6 +16,8 @@ pub mod refine;
 pub mod section;
 pub mod spline_network;
 pub mod step;
+/// Transitional native STEP profile, isolated for cross-profile regression validation.
+pub mod step_compat;
 pub mod trim;
 
 pub type Point = [f64; 3];
