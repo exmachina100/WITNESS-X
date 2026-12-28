@@ -8,8 +8,9 @@ finite arithmetic; unrepresentable projections are rejected. A strictly
 positive projected gap beyond the caller's finite nonnegative mm tolerance
 is sufficient to prove separation. Overlap is only unresolved.
 
-The screening API checks the existing bounded knot-span candidates against
-up to sixteen caller-supplied directions. Native UV cell identities and the
+The pair and set screening APIs check the existing bounded knot-span candidates against
+up to sixteen caller-supplied directions. The set API shares one 65,536 local-pair
+budget across at most 128 surfaces. Native UV cell identities and the
 aggregate knot-pair budget are preserved. Exhaustion never becomes a
 separation claim, even if every tested candidate is rejected.
 
