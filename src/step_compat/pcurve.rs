@@ -3,13 +3,14 @@ use super::{
     axis, enum_is, list, num, reference, validate_components, StepCurve, StepError, StepFile,
     Value, R,
 };
+use super::{TrimAudit, TrimIssue, TrimTrace};
 use crate::nurbs::Surface;
 use crate::refine::Direction;
 use crate::trim::{TrimDomain, TrimLocation, UvCurve};
 use crate::Point;
 use std::collections::{BTreeMap, BTreeSet};
 
-const MATCH_MM: f64 = 1e-9;
+use super::curved::MATCH_MM;
 
 #[derive(Clone, Debug)]
 pub struct ImportedPcurve {
@@ -224,6 +225,31 @@ impl StepFile {
 
     /// Admit only source 3D-master curves with certified matching UV maps.
     pub fn surface_curve(&self, id: u64) -> R<ImportedSurfaceCurve> {
+        self.validate_surface_curve(id, None)
+    }
+
+    /// Inspect the SURFACE_CURVE referenced by an EDGE_CURVE without admitting topology.
+    pub fn trim_audit(&self, edge_id: u64) -> R<TrimAudit> {
+        let id = reference(&self.simple(edge_id, "EDGE_CURVE", 5)?[3])?;
+        let world_id = reference(&self.simple(id, "SURFACE_CURVE", 4)?[1])?;
+        let mut trims = Vec::new();
+        let result = self
+            .validate_surface_curve(id, Some(&mut trims))
+            .map(|_| ());
+        Ok(TrimAudit {
+            edge_id,
+            surface_curve_id: id,
+            world_id,
+            trims,
+            result,
+        })
+    }
+
+    fn validate_surface_curve(
+        &self,
+        id: u64,
+        mut traces: Option<&mut Vec<TrimTrace>>,
+    ) -> R<ImportedSurfaceCurve> {
         let a = self.simple(id, "SURFACE_CURVE", 4)?;
         if !enum_is(&a[3], "CURVE_3D") {
             return Err(StepError::UnsupportedEntity(id));
@@ -242,13 +268,29 @@ impl StepFile {
             if ids.contains(&pid) || !supports.insert(p.support_id) {
                 return Err(StepError::Malformed);
             }
-            if self.check_iso(&p, &curve).is_err() {
+            let mut trace = TrimTrace {
+                pcurve_id: pid,
+                support_id: p.support_id(),
+                uv_curve_id: p.curve_id(),
+                ..Default::default()
+            };
+            let result = if self.check_iso(&p, &curve).is_ok() {
+                Ok(())
+            } else {
                 super::curved::check_bezier_composition(
                     &self.surface(p.support_id())?,
                     &p,
                     &curve,
-                )?;
+                    &mut trace,
+                )
+            };
+            if result.is_err() {
+                trace.failure.get_or_insert(TrimIssue::Composition);
             }
+            if let Some(out) = traces.as_mut() {
+                out.push(trace);
+            }
+            result?;
             ids.push(pid);
         }
         Ok(ImportedSurfaceCurve {
