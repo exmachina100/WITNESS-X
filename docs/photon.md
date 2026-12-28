@@ -1,0 +1,29 @@
+# PHOTON — branch research contract
+
+Owner-approved parallel research, 2026-12-28. Scope: research/photon only. Base: f9ac783dd9e6b3469b8e2bd9d463c90c203c8b9f. PLAN.md, AGENTS.md and CONSTRAINTS.md remain authoritative. WX-D100 target 100/100, WX-K100 target 99/100 independently; this branch is not an X0.6 exit or authorization to release. No production Witness 3D changes.
+
+## Design intent
+Sculpt real native rational NURBS geometry by directing reflected studio highlights, rather than manually moving poles. The first useful automotive demonstration is a bonnet/fender network with protected wheel arch, shutlines and hardpoints. Fixed camera and light eliminate ambiguity; later multiple views, light bars and linked panels. The first proof is deliberately smaller: one admitted regular patch, analytic forward reflection, deterministic samples. No image-space trick, mesh substitution or simulated score.
+
+## Implementation sequence
+| Slice | Observable output |
+| --- | --- |
+| P01 | Analytic forward reflection, planar/curved/rational fixtures, degenerate rejection |
+| P02 | Fixed camera and finite studio light bar; ray-to-source correspondence and visibility limitations |
+| P03 | Reflection target representation and weighted angular/positional residuals |
+| P04 | Analytic optical Jacobian against finite differences |
+| P05 | Bounded inverse NURBS optimization with convergence/conditioning diagnostics |
+| P06 | Hard constraints, protected geometry, seam and fairness validation |
+| P07 | Immutable preview, revision-safe commit, exact undo; disposable adapter only after gate |
+| P08 | Reproducible independent optical benchmark and visual evidence |
+
+P01 kickoff: native module, point source and camera positions in mm, analytic normal, incident/reflected ray, ordered grid samples, independent planar and curved fixtures, then benchmark. P02 extends the point-source primitive into a finite light bar. P03 adds target error metric, not a claim of inverse solving. No external runtime or paid dependency.
+
+## Mathematical contract
+S(u,v) is the existing native Surface, with its actual parameter domains. N = normalize(Su cross Sv). Incident I = normalize(S - light), reflection R = I - 2(I dot N)N, outgoing view V = normalize(camera - S). Point-source mismatch is ||R - V|| (dimensionless chord residual, 0 to 2). Orientation follows Su cross Sv; ideal reflection is invariant under N reversal. This is not radiance, visibility, finite-area highlight tracing or camera image projection. Reject nonfinite inputs, coincident light/view, singular derivatives and near-parallel normalized tangent directions; do not invent normals. Samples deterministic in v-major, u-minor order; grid bounded. Later inverse optimization minimizes optical error + fairness + shape deviation while enforcing hard constraints separately.
+
+## Evidence and acceptance
+PHOTON-001 forward: plane analytic normal/reflection, curved analytic normals, mirror law, unit vectors, deterministic grid, invalid/singular input rejection. Proposed vector error <= 1e-12 on well-conditioned synthetic fixtures. No latency target claimed before release measurements. Later inverse benchmark: >=95% optical target residual reduction on admitted feasible cases; preserve existing stricter seam/perimeter tolerances (CONSTRAINTS.md), not relax to 0.01 mm; report G1 <=0.1 degrees and explicit G2/G3 where applicable, no general certification. Aspirational 30–60 FPS preview, <1 s commit, zero mutation on rejection. Measure actual residuals, latency, hardware, scope, failed/unsupported cases and exact SHA. No points for scaffolding. External CAD/competitor comparison not assumed.
+
+## Branch workflow
+Read branch instructions before edits. Test-first red, smallest green, strict Clippy/rustfmt, Windows/Linux tests and independent references. Record actual commit and CI evidence in STATUS.md. Avoid parallel changes to shared modules. Merge only after reviewed exact-SHA validation and original gate. All original 15 objectives preserved. No background execution claim.
