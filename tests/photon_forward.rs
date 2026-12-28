@@ -7,7 +7,12 @@ fn fixture(z: f64) -> Surface {
     Surface::new(
         axis.clone(),
         axis,
-        vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, z]],
+        vec![
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 1.0, z],
+        ],
         vec![1.0; 4],
     )
     .unwrap()
@@ -90,7 +95,18 @@ fn collapsed_surface_is_rejected() {
 fn non_unit_native_parameter_domain_is_preserved() {
     let u = Axis::new(1, vec![2.0, 2.0, 4.0, 4.0]).unwrap();
     let v = Axis::new(1, vec![-3.0, -3.0, -1.0, -1.0]).unwrap();
-    let s = Surface::new(u, v, vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]], vec![1.0; 4]).unwrap();
+    let s = Surface::new(
+        u,
+        v,
+        vec![
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 1.0, 0.0],
+        ],
+        vec![1.0; 4],
+    )
+    .unwrap();
     let grid = sample_reflection_grid(&s, [0.0, 0.0, 2.0], [0.0, 0.0, 3.0], [2, 2]).unwrap();
     assert_eq!(grid[0].uv, [2.0, -3.0]);
     assert_eq!(grid[3].uv, [4.0, -1.0]);
