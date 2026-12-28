@@ -1,0 +1,3 @@
+# X0.4 STEP batch 11 — source-partitioned nonlinear rational trim crossings
+
+40 acceptance cases for quadratic and cubic rational UV arcs crossing a support knot, original source 3D spline knots, exact lifted positions/jets, continuity guards, holes, orientations, source-preserving exchange and invalid partition rejection. Extend the batch 10 profile using source 3D internal knots as candidate UV split parameters. Exact rational subdivision followed by native cell containment of every positive-weight subarc control hull and homogeneous coefficient comparison proves coverage without sampled root finding. No arbitrary inferred crossing parameters, approximate snapping or refit. All unsupported partitions fail closed. Existing source geometry and tolerance unchanged.

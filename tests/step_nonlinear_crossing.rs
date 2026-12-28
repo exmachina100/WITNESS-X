@@ -1,0 +1,250 @@
+use witness_x::step_native::StepFile;
+use witness_x::trim::TrimLocation;
+type U = [f64; 2];
+type P = [f64; 3];
+const HEADER: &str = "ISO-10303-21;HEADER;FILE_DESCRIPTION(('fixture'),'2;1');FILE_NAME('fixture.stp','',(''),(''),'WX','WX','');FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));ENDSEC;DATA;";
+const BASE: &str = "#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));#2=GLOBAL_UNIT_ASSIGNED_CONTEXT((#1));#3=(GEOMETRIC_REPRESENTATION_CONTEXT(2) REPRESENTATION_CONTEXT('',''));#10=CARTESIAN_POINT('',(0.,0.,0.));#11=CARTESIAN_POINT('',(5.,0.,0.));#12=CARTESIAN_POINT('',(10.,0.,0.));#13=CARTESIAN_POINT('',(0.,20.,0.));#14=CARTESIAN_POINT('',(5.,20.,2.));#15=CARTESIAN_POINT('',(10.,20.,6.));#16=B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#10,#13),(#11,#14),(#12,#15)),.UNSPECIFIED.,.F.,.F.,.F.,(2,1,2),(2,2),(0.,0.5,1.),(0.,1.),.UNSPECIFIED.);";
+fn parse(s: &str) -> StepFile {
+    StepFile::parse(&format!("{HEADER}{s}ENDSEC;END-ISO-10303-21;")).unwrap()
+}
+fn lift([u, v]: U) -> P {
+    [
+        10. * u,
+        20. * v,
+        if u <= 0.5 {
+            4. * u * v
+        } else {
+            (8. * u - 2.) * v
+        },
+    ]
+}
+fn xyz(p: &[f64]) -> String {
+    format!(
+        "({})",
+        p.iter()
+            .map(|x| format!("{x:.17e}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+}
+fn polygon(p: &[U]) -> Vec<Vec<U>> {
+    p.iter()
+        .zip(p.iter().cycle().skip(1))
+        .map(|(&a, &b)| vec![a, b])
+        .collect()
+}
+fn outer() -> Vec<Vec<U>> {
+    let mut p=polygon(&[[0.125,0.125],[0.875,0.375],[0.875,0.875],[0.125,0.875]]);
+    p[0]=vec![[0.125,0.125],[0.5,0.125],[0.875,0.375]];
+    p
+}
+fn left_hole() -> Vec<Vec<U>> {
+    let mut p = polygon(&[[0.25, 0.25], [0.25, 0.5], [0.375, 0.5], [0.375, 0.25]]);
+    p[0] = vec![[0.25, 0.25], [0.3125, 0.375], [0.25, 0.5]];
+    p
+}
+fn right_hole()->Vec<Vec<U>>{
+    let mut p=polygon(&[[0.625,0.5],[0.625,0.75],[0.75,0.75],[0.75,0.5]]);
+    p[0]=vec![[0.625,0.5],[0.6875,0.625],[0.625,0.75]];
+    p
+}
+
+fn choose(n: usize, k: usize) -> f64 {
+    (0..k).fold(1., |x, i| x * (n - i) as f64 / (i + 1) as f64)
+}
+// Independent homogeneous half-subdivision and reference Bernstein
+// coefficients of the known piecewise bilinear graph. Keep the original
+// homogeneous scale shared by the two source curve spans.
+fn weights(n:usize)->Vec<f64>{
+    match n {1=>vec![1.,1.],2=>vec![1.,0.5,1.],3=>vec![1.,0.5,0.5,1.],_=>panic!("fixture degree")}
+}
+fn half(p:&[U],w:&[f64])->(Vec<[f64;3]>,Vec<[f64;3]>){
+    let mut a:Vec<_>=p.iter().zip(w).map(|(p,w)|[p[0]*w,p[1]*w,*w]).collect();
+    let mut l=vec![a[0]];let mut r=vec![a[a.len()-1]];
+    while a.len()>1{
+        a=a.windows(2).map(|q|std::array::from_fn(|i|0.5*(q[0][i]+q[1][i]))).collect();
+        l.push(a[0]);r.push(a[a.len()-1]);
+    }
+    r.reverse();(l,r)
+}
+fn span_poles(h:&[[f64;3]],left:bool)->Vec<(P,f64)>{
+    let n=h.len()-1;
+    let (a,b)=if left{(4.,0.)}else{(8.,-2.)};
+    (0..=2*n).map(|k|{
+        let mut q=[0.;3];let mut den=0.;
+        for i in k.saturating_sub(n)..=k.min(n){
+            let j=k-i;let f=choose(n,i)*choose(n,j)/choose(2*n,k);
+            den+=f*h[i][2]*h[j][2];
+            q[0]+=f*10.*h[i][0]*h[j][2];
+            q[1]+=f*20.*h[j][1]*h[i][2];
+            q[2]+=f*(a*h[i][0]+b*h[i][2])*h[j][1];
+        }
+        (q.map(|x|x/den),den)
+    }).collect()
+}
+fn uv_at(p:&[U],t:f64)->U{
+    let n=p.len()-1;let w=weights(n);
+    let mut q=[0.;2];let mut den=0.;
+    for (i,p) in p.iter().enumerate(){
+        let f=choose(n,i)*t.powi(i as i32)*(1.-t).powi((n-i) as i32)*w[i];
+        den+=f;for k in 0..2{q[k]+=f*p[k];}
+    }
+    q.map(|x|x/den)
+}
+fn fixture(loops: &[Vec<Vec<U>>], sense: bool, flip: bool) -> String {
+    let mut s = BASE.to_owned();
+    let mut next = 100_u64;
+    let mut add = |name: String| {
+        let id = next;
+        next += 1;
+        s.push_str(&format!("#{id}={name};"));
+        id
+    };
+    let mut bounds = Vec::new();
+    for (li, arcs) in loops.iter().enumerate() {
+        let mut verts = Vec::new();
+        for p in arcs {
+            let a = add(format!("CARTESIAN_POINT('',{})", xyz(&lift(p[0]))));
+            verts.push(add(format!("VERTEX_POINT('',#{a})")));
+        }
+        let mut oes = Vec::new();
+        for (i, p) in arcs.iter().enumerate() {
+            let n = p.len() - 1;
+            let mut uv = Vec::new();
+            for a in p {
+                uv.push(add(format!("CARTESIAN_POINT('',{})", xyz(a))));
+            }
+            let w=weights(n);
+            let a=p[0];let b=p[n];
+            let crossing=(a[0]-0.5)*(b[0]-0.5)<0.;
+            let (world,knots,mult)=if crossing {
+                let (l,r)=half(p,&w);
+                let mut world=span_poles(&l,a[0]<0.5);
+                world.extend(span_poles(&r,b[0]<0.5).into_iter().skip(1));
+                (world,vec![0.,0.5,1.],vec![2*n+1,2*n,2*n+1])
+            }else{
+                let h=p.iter().zip(&w).map(|(p,w)|[p[0]*w,p[1]*w,*w]).collect::<Vec<_>>();
+                (span_poles(&h,p.iter().all(|p|p[0]<=0.5)),vec![0.,1.],vec![2*n+1,2*n+1])
+            };
+            let ids=|v:&[u64]|v.iter().map(|x|format!("#{x}")).collect::<Vec<_>>().join(",");
+            let curve=|d:usize,v:&[u64],w:&[f64],m:&[usize],k:&[f64]| {
+                let m=m.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
+                format!("(BOUNDED_CURVE() B_SPLINE_CURVE({d},({}),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS(({m}),{},.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE({}) REPRESENTATION_ITEM(''))",ids(v),xyz(k),xyz(w))
+            };
+            let pc=add(curve(n,&uv,&w,&[n+1,n+1],&[0.,1.]));
+            let mut wp=Vec::new();
+            for (q,_) in &world {wp.push(add(format!("CARTESIAN_POINT('',{})",xyz(q))));}
+            let wc=add(curve(2*n,&wp,&world.iter().map(|(_,w)|*w).collect::<Vec<_>>(),&mult,&knots));
+            let rep = add(format!("DEFINITIONAL_REPRESENTATION('',(#{pc}),#3)"));
+            let pcurve = add(format!("PCURVE('',#16,#{rep})"));
+            let sc = add(format!("SURFACE_CURVE('',#{wc},(#{pcurve}),.CURVE_3D.)"));
+            let e = add(format!(
+                "EDGE_CURVE('',#{},#{},#{sc},.T.)",
+                verts[i],
+                verts[(i + 1) % verts.len()]
+            ));
+            oes.push(add(format!("ORIENTED_EDGE('',*,*,#{e},.T.)")));
+        }
+        let ids = oes
+            .iter()
+            .map(|x| format!("#{x}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let l = add(format!("EDGE_LOOP('',({ids}))"));
+        bounds.push(add(format!(
+            "{}('',#{l},.{}.)",
+            if li == 0 {
+                "FACE_OUTER_BOUND"
+            } else {
+                "FACE_BOUND"
+            },
+            if flip { "F" } else { "T" }
+        )));
+    }
+    let ids = bounds
+        .iter()
+        .map(|x| format!("#{x}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    s.push_str(&format!(
+        "#9000=ADVANCED_FACE('',({ids}),#16,.{}.);",
+        if sense { "T" } else { "F" }
+    ));
+    s
+}
+fn data() -> String {
+    fixture(&[outer(), left_hole(), right_hole()], true, false)
+}
+fn d() -> StepFile {
+    parse(&data())
+}
+fn f() -> witness_x::step_native::CurvedNurbsFace {
+    d().curved_nurbs_face(9000).unwrap()
+}
+fn edges(doc: &StepFile) -> Vec<u64> {
+    (100..9000)
+        .filter(|&id| {
+            doc.entity(id)
+                .is_some_and(|e| e.components[0].name == "EDGE_CURVE")
+        })
+        .collect()
+}
+fn close(a: P, b: P) {
+    for (a, b) in a.into_iter().zip(b) {
+        assert!((a - b).abs() < 1e-8, "{a} != {b}");
+    }
+}
+fn round(doc: &StepFile) -> StepFile {
+    StepFile::parse(&doc.export_curved_face(9000).unwrap()).unwrap()
+}
+
+fn crossing_doc()->StepFile{d()}
+fn cubic()->Vec<Vec<U>>{
+    let mut p=outer();
+    p[0]=vec![[0.125,0.125],[0.375,0.125],[0.625,0.25],[0.875,0.375]];
+    p
+}
+fn curve_id(doc:&StepFile,edge:u64)->u64{
+    doc.surface_curve(doc.edge(edge).unwrap().geometry).unwrap().curve_id()
+}
+fn crossing_at(t:f64)->P{lift(uv_at(&outer()[0],t))}
+#[test]fn nonlinear_crossing_face(){assert_eq!(f().id(),9000);}
+#[test]fn nonlinear_original_support(){assert_eq!(f().surface(),&d().surface(16).unwrap());}
+#[test]fn nonlinear_original_uv_degree(){assert_eq!(f().domain().outer().curves()[0].axis().degree(),2);}
+#[test]fn nonlinear_original_uv_weights(){assert_eq!(f().domain().outer().curves()[0].weights(),&[1.,0.5,1.]);}
+#[test]fn nonlinear_source_world_degree(){let doc=d();assert_eq!(doc.curve(curve_id(&doc,edges(&doc)[0])).unwrap().axis().degree(),4);}
+#[test]fn nonlinear_source_world_knots(){let doc=d();assert_eq!(doc.curve(curve_id(&doc,edges(&doc)[0])).unwrap().axis().knots(),&[0.,0.,0.,0.,0.,0.5,0.5,0.5,0.5,1.,1.,1.,1.,1.]);}
+#[test]fn nonlinear_world_domain(){assert_eq!(d().edge_curve_domain(edges(&d())[0]).unwrap(),[0.,1.]);}
+#[test]fn nonlinear_start(){close(f().boundary_jet_ordered(edges(&d())[0],0.,0).unwrap()[0],crossing_at(0.));}
+#[test]fn nonlinear_left_eighth(){close(f().boundary_jet(edges(&d())[0],0.125).unwrap()[0],crossing_at(0.125));}
+#[test]fn nonlinear_left_quarter(){close(f().boundary_jet(edges(&d())[0],0.25).unwrap()[0],crossing_at(0.25));}
+#[test]fn nonlinear_knot(){close(f().boundary_jet_ordered(edges(&d())[0],0.5,0).unwrap()[0],crossing_at(0.5));}
+#[test]fn nonlinear_right_quarter(){close(f().boundary_jet(edges(&d())[0],0.75).unwrap()[0],crossing_at(0.75));}
+#[test]fn nonlinear_right_eighth(){close(f().boundary_jet(edges(&d())[0],0.875).unwrap()[0],crossing_at(0.875));}
+#[test]fn nonlinear_end(){close(f().boundary_jet(edges(&d())[0],1.).unwrap()[0],crossing_at(1.));}
+#[test]fn nonlinear_knot_derivative_guard(){assert!(f().boundary_jet_ordered(edges(&d())[0],0.5,1).is_err());}
+#[test]fn nonlinear_knot_second_guard(){assert!(f().boundary_jet_ordered(edges(&d())[0],0.5,2).is_err());}
+#[test]fn nonlinear_knot_third_guard(){assert!(f().boundary_jet(edges(&d())[0],0.5).is_err());}
+#[test]fn nonlinear_world_agreement(){let doc=crossing_doc();let face=f();let e=edges(&doc)[0];for t in [0.,0.125,0.25,0.5,0.75,0.875,1.]{close(doc.edge_point(e,t).unwrap(),face.boundary_jet_ordered(e,t,0).unwrap()[0]);}}
+#[test]fn nonlinear_exact_left_first_jet(){let doc=d();let e=edges(&doc)[0];let world=doc.curve(curve_id(&doc,e)).unwrap();close(f().boundary_jet(e,0.25).unwrap()[1],world.jet(0.25).unwrap()[1]);}
+#[test]fn nonlinear_exact_right_second_jet(){let doc=d();let e=edges(&doc)[0];let world=doc.curve(curve_id(&doc,e)).unwrap();close(f().boundary_jet(e,0.75).unwrap()[2],world.jet(0.75).unwrap()[2]);}
+#[test]fn nonlinear_exact_right_third_jet(){let doc=d();let e=edges(&doc)[0];let world=doc.curve(curve_id(&doc,e)).unwrap();close(f().boundary_jet(e,0.75).unwrap()[3],world.jet(0.75).unwrap()[3]);}
+#[test]fn nonlinear_boundary_classification(){assert_eq!(f().domain().classify(uv_at(&outer()[0],0.25)).unwrap(),TrimLocation::Boundary);}
+#[test]fn nonlinear_interior(){assert_eq!(f().domain().classify([0.5,0.75]).unwrap(),TrimLocation::Inside);}
+#[test]fn nonlinear_holes(){assert_eq!(f().domain().holes().len(),2);}
+#[test]fn nonlinear_left_hole(){assert_eq!(f().domain().classify([0.33,0.375]).unwrap(),TrimLocation::Outside);}
+#[test]fn nonlinear_right_hole(){assert_eq!(f().domain().classify([0.705,0.625]).unwrap(),TrimLocation::Outside);}
+#[test]fn nonlinear_reversed_face(){let p:Vec<_>=outer().iter().rev().map(|a|a.iter().rev().copied().collect()).collect();assert!(!parse(&fixture(&[p],false,false)).curved_nurbs_face(9000).unwrap().same_sense());}
+#[test]fn nonlinear_reversed_bound(){let p:Vec<_>=outer().iter().rev().map(|a|a.iter().rev().copied().collect()).collect();assert!(parse(&fixture(&[p],true,true)).curved_nurbs_face(9000).is_ok());}
+#[test]fn nonlinear_cubic_arc(){let doc=parse(&fixture(&[cubic()],true,false));assert_eq!(doc.curved_nurbs_face(9000).unwrap().domain().outer().curves()[0].axis().degree(),3);}
+#[test]fn nonlinear_cubic_world_degree(){let doc=parse(&fixture(&[cubic()],true,false));assert_eq!(doc.curve(curve_id(&doc,edges(&doc)[0])).unwrap().axis().degree(),6);}
+#[test]fn nonlinear_cubic_world_match(){let p=cubic();let doc=parse(&fixture(std::slice::from_ref(&p),true,false));let face=doc.curved_nurbs_face(9000).unwrap();for t in [0.25,0.5,0.75]{close(face.boundary_jet_ordered(edges(&doc)[0],t,0).unwrap()[0],lift(uv_at(&p[0],t)));}}
+#[test]fn nonlinear_wrong_source_partition(){let s=data().replace("(0.00000000000000000e0,5.00000000000000000e-1,1.00000000000000000e0)","(0.,0.6,1.)");assert_ne!(s,data());assert!(parse(&s).curved_nurbs_face(9000).is_err());}
+#[test]fn nonlinear_mismatched_support(){assert!(parse(&data().replace("(10.,20.,6.)","(10.,20.,7.)")).curved_nurbs_face(9000).is_err());}
+#[test]fn nonlinear_wrong_sense(){assert!(parse(&fixture(&[outer()],false,false)).curved_nurbs_face(9000).is_err());}
+#[test]fn nonlinear_wrong_crossing(){let mut p=outer();p[0][1][0]=0.625;assert!(parse(&fixture(&[p],true,false)).curved_nurbs_face(9000).is_err());}
+#[test]fn nonlinear_export_face(){assert_eq!(round(&d()).curved_nurbs_face(9000).unwrap(),f());}
+#[test]fn nonlinear_export_original_surface(){assert_eq!(round(&d()).surface(16).unwrap(),d().surface(16).unwrap());}
+#[test]fn nonlinear_export_edges(){assert_eq!(edges(&round(&d())),edges(&d()));}
+#[test]fn nonlinear_export_idempotent(){let doc=d();assert_eq!(doc.export_curved_face(9000).unwrap(),round(&doc).export_curved_face(9000).unwrap());}
+#[test]fn nonlinear_export_invalid(){let doc=parse(&fixture(&[outer()],false,false));assert!(doc.export_curved_face(9000).is_err());}
