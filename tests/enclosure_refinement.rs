@@ -120,13 +120,7 @@ fn forty_rational_curved_separation_fixtures() {
             for pole in &mut translated {
                 pole[1] += shift;
             }
-            let b = Surface::new(
-                u_axis.clone(),
-                v_axis.clone(),
-                translated,
-                row.to_vec(),
-            )
-            .unwrap();
+            let b = Surface::new(u_axis.clone(), v_axis.clone(), translated, row.to_vec()).unwrap();
             for t in [0., 0.25, 0.5, 0.75, 1.] {
                 let p = a.jet_ordered(t, 0.005, 0).unwrap()[0][0];
                 let q = b.jet_ordered(t, 0.005, 0).unwrap()[0][0];
@@ -134,7 +128,11 @@ fn forty_rational_curved_separation_fixtures() {
                 assert!((q[1] - p[1] - shift).abs() < 1e-10);
             }
             let r = refine_surface_pair(&a, &b, 0., 1, 4096, 12).unwrap();
-            assert_eq!(r.state, RefinedScreenState::Separated, "fixture {i}:{j} {r:?}");
+            assert_eq!(
+                r.state,
+                RefinedScreenState::Separated,
+                "fixture {i}:{j} {r:?}"
+            );
             checked += 1;
         }
     }
