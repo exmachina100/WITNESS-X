@@ -22,12 +22,21 @@ fn set_can_prove_diagonal_separation_under_shared_budget() {
     let set = [strip(0.), strip(0.5), strip(1.)];
     let before = set.clone();
     let r = screen_surface_set_directions(&set, &[[-1., 1., 0.]], 0., 3).unwrap();
-    assert_eq!(r.pairs.iter().map(|p| (p.a, p.b)).collect::<Vec<_>>(), vec![(0, 1), (0, 2), (1, 2)]);
+    assert_eq!(
+        r.pairs.iter().map(|p| (p.a, p.b)).collect::<Vec<_>>(),
+        vec![(0, 1), (0, 2), (1, 2)]
+    );
     assert_eq!(r.checked_pairs, 3);
     assert!(r.all_separated());
-    assert!(r.pairs.iter().all(|p| p.screening.state == SpanScreenState::Separated));
+    assert!(r
+        .pairs
+        .iter()
+        .all(|p| p.screening.state == SpanScreenState::Separated));
     assert_eq!(set, before);
-    assert_eq!(r, screen_surface_set_directions(&set, &[[-1., 1., 0.]], 0., 3).unwrap());
+    assert_eq!(
+        r,
+        screen_surface_set_directions(&set, &[[-1., 1., 0.]], 0., 3).unwrap()
+    );
 }
 
 #[test]
@@ -57,5 +66,8 @@ fn uncertain_set_keeps_original_native_uv_candidates() {
 fn invalid_direction_is_rejected_for_empty_or_distant_set() {
     assert!(screen_surface_set_directions(&[], &[], 0., 1).is_err());
     assert!(screen_surface_set_directions(&[], &[[0., 0., 0.]], 0., 1).is_err());
-    assert!(screen_surface_set_directions(&[strip(0.), strip(100.)], &[[f64::NAN, 0., 0.]], 0., 1).is_err());
+    assert!(
+        screen_surface_set_directions(&[strip(0.), strip(100.)], &[[f64::NAN, 0., 0.]], 0., 1)
+            .is_err()
+    );
 }
