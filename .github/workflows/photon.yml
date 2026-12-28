@@ -1,0 +1,16 @@
+name: PHOTON-001 optical evidence
+on:
+  push:
+    branches: [research/photon]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release-optics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustc +stable -Vv
+      - run: lscpu
+      - run: cargo +stable run --release --example photon_001
