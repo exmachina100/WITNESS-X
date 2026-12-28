@@ -18,3 +18,15 @@ This is a restricted disjointness proof for admitted finite floating-point
 arithmetic with outward margins. It does not locate an intersection,
 validate an embedded closed shell, certify interval arithmetic, construct
 a solid or perform a Boolean.
+
+## Forty rational regression fixtures
+
+Five positive-weight control lattices, including the unit polynomial case,
+are crossed with eight native-mm offsets (0.12 through 0.26 mm). Each
+fixture checks the same-parameter world X identity and exact Y translation
+at five independent parameter stations, then requires a completed exact
+subdivision separation result under the 4,096-node and depth-twelve caps.
+The matrix validates forty geometric inputs to one new algorithm. It is not
+forty independent features or a general curved intersection certificate.
+Additional tests cover shallow unresolved leaves, node exhaustion, first
+stage exhaustion, true contact and invalid limits.
