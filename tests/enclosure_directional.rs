@@ -119,7 +119,10 @@ fn other_directions_retain_original_uv_and_deterministic_order() {
     assert_eq!(r.candidates.len(), 2);
     assert_eq!(r.candidates[0].a_uv, [[0., 1.], [0., 1.]]);
     assert_eq!(r.candidates[1].a_uv, [[1., 2.], [0., 1.]]);
-    assert_eq!(r, screen_surface_pair_directions(&a, &b, &dirs, 0., 2).unwrap());
+    assert_eq!(
+        r,
+        screen_surface_pair_directions(&a, &b, &dirs, 0., 2).unwrap()
+    );
 }
 
 #[test]
