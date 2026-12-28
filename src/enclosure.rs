@@ -136,6 +136,9 @@ pub struct SpanBounds {
 pub struct SpanCandidate {
     pub a_uv: [[f64; 2]; 2],
     pub b_uv: [[f64; 2]; 2],
+    /// Indices in the V-major/U-minor nonzero knot-cell inventories.
+    pub a_cell: usize,
+    pub b_cell: usize,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -227,8 +230,8 @@ pub fn screen_surface_pair(
     }
     let a_cells = surface_span_bounds(a)?;
     let b_cells = surface_span_bounds(b)?;
-    for a_cell in &a_cells {
-        for b_cell in &b_cells {
+    for (a_index, a_cell) in a_cells.iter().enumerate() {
+        for (b_index, b_cell) in b_cells.iter().enumerate() {
             if result.checked_pairs == pair_budget {
                 result.state = SpanScreenState::BudgetExhausted;
                 return Ok(result);
@@ -238,6 +241,8 @@ pub fn screen_surface_pair(
                 result.candidates.push(SpanCandidate {
                     a_uv: a_cell.uv,
                     b_uv: b_cell.uv,
+                    a_cell: a_index,
+                    b_cell: b_index,
                 });
             }
         }
@@ -337,6 +342,124 @@ pub fn screen_surface_set(
                 screening,
             });
         }
+    }
+    Ok(result)
+}
+
+/// Outward-rounded projection of a positive-weight control hull on a
+/// validated unit direction. The interval is measured in native mm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProjectedBounds {
+    pub min: f64,
+    pub max: f64,
+}
+
+fn unit_direction(direction: Point) -> Result<Point, Error> {
+    if !direction.iter().all(|x| x.is_finite()) {
+        return Err(Error::InvalidInput);
+    }
+    let scale = direction.iter().fold(0.0_f64, |a, x| a.max(x.abs()));
+    if scale == 0.0 {
+        return Err(Error::InvalidInput);
+    }
+    let scaled = direction.map(|x| x / scale);
+    let length = scaled.iter().map(|x| x * x).sum::<f64>().sqrt();
+    Ok(scaled.map(|x| x / length))
+}
+
+impl ProjectedBounds {
+    pub fn from_surface(surface: &Surface, direction: Point) -> Result<Self, Error> {
+        let unit = unit_direction(direction)?;
+        Self::from_points(surface.poles().iter().copied(), unit)
+    }
+
+    fn from_points(points: impl IntoIterator<Item = Point>, unit: Point) -> Result<Self, Error> {
+        let mut min = f64::INFINITY;
+        let mut max = f64::NEG_INFINITY;
+        let mut magnitude = 0.0_f64;
+        for p in points {
+            let terms = [p[0] * unit[0], p[1] * unit[1], p[2] * unit[2]];
+            let sum = terms[0] + terms[1] + terms[2];
+            let absolute = terms[0].abs() + terms[1].abs() + terms[2].abs();
+            if !sum.is_finite() || !absolute.is_finite() {
+                return Err(Error::InvalidInput);
+            }
+            min = min.min(sum);
+            max = max.max(sum);
+            magnitude = magnitude.max(absolute);
+        }
+        let margin = magnitude * (64.0 * f64::EPSILON);
+        min = (min - margin).next_down();
+        max = (max + margin).next_up();
+        if !min.is_finite() || !max.is_finite() {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self { min, max })
+    }
+
+    pub fn relation(&self, other: &Self, tolerance_mm: f64) -> Result<BoundsRelation, Error> {
+        validate_tolerance(tolerance_mm)?;
+        let gap = (other.min - self.max).max(self.min - other.max);
+        Ok(if gap.next_down() > tolerance_mm {
+            BoundsRelation::Separated
+        } else {
+            BoundsRelation::Candidate
+        })
+    }
+}
+
+fn span_projections(surface: &Surface, unit: Point) -> Result<Vec<ProjectedBounds>, Error> {
+    let (u, v) = surface.axes();
+    let mut projected = Vec::new();
+    for j in active_spans(v) {
+        for i in active_spans(u) {
+            let points = (j - v.degree()..=j).flat_map(|row| {
+                (i - u.degree()..=i).map(move |col| surface.poles()[row * u.pole_count() + col])
+            });
+            projected.push(ProjectedBounds::from_points(points, unit)?);
+        }
+    }
+    Ok(projected)
+}
+
+/// Further reject fully checked AABB candidates by caller-specified
+/// separating directions. Unknown/contact pairs remain candidates.
+/// An exhausted AABB search stays exhausted regardless of filtered
+/// candidates because untested cells may still intersect.
+pub fn screen_surface_pair_directions(
+    a: &Surface,
+    b: &Surface,
+    directions: &[Point],
+    tolerance_mm: f64,
+    pair_budget: usize,
+) -> Result<SpanScreening, Error> {
+    if directions.is_empty() || directions.len() > 16 {
+        return Err(Error::InvalidInput);
+    }
+    let units = directions
+        .iter()
+        .copied()
+        .map(unit_direction)
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut result = screen_surface_pair(a, b, tolerance_mm, pair_budget)?;
+    for unit in units {
+        if result.candidates.is_empty() {
+            break;
+        }
+        let a_spans = span_projections(a, unit)?;
+        let b_spans = span_projections(b, unit)?;
+        let mut retained = Vec::with_capacity(result.candidates.len());
+        for candidate in result.candidates.drain(..) {
+            if a_spans[candidate.a_cell].relation(&b_spans[candidate.b_cell], tolerance_mm)?
+                == BoundsRelation::Candidate
+            {
+                retained.push(candidate);
+            }
+        }
+        result.candidates = retained;
+    }
+    if result.state == SpanScreenState::Unresolved && result.candidates.is_empty() {
+        result.state = SpanScreenState::Separated;
     }
     Ok(result)
 }
