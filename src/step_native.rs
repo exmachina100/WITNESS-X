@@ -711,9 +711,10 @@ impl StepFile {
             )?;
             (e.args("B_SPLINE_SURFACE").ok_or(StepError::Malformed)?, k)
         };
-        if b.len() != 7 || k.len() != 5 || !b[4..7]
-            .iter()
-            .all(|x| enum_is(x, "F") || enum_is(x, "U")) {
+        if b.len() != 7
+            || k.len() != 5
+            || !b[4..7].iter().all(|x| enum_is(x, "F") || enum_is(x, "U"))
+        {
             return Err(StepError::UnsupportedEntity(id));
         }
         let u = axis(&b[0], &k[0], &k[2])?;
