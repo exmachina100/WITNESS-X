@@ -765,5 +765,5 @@ pub use clipped::{
 };
 
 mod torus;
-pub use torus::{export_rational_torus, RationalTorusStepImport};
 pub(super) use torus::torus_patch_admitted;
+pub use torus::{export_rational_torus, RationalTorusStepImport};
