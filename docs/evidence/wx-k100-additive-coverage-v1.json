@@ -1,0 +1,836 @@
+{
+  "schema": "WX-K100-additive-selected-coverage-v1",
+  "official_score": null,
+  "rank": null,
+  "normative_complete": false,
+  "reason": "Separate selected evidence; not a complete matched normative suite or commercial-kernel parity/ranking.",
+  "original_B40_unchanged": {
+    "published_json_sha256": "7564dd3939757be770dfb53a554b6a13feff086ccc1b687fb7abd86f30c4a2ee",
+    "published_csv_sha256": "e4a3257ff8f4ffcdd098815d8919bc142d499f600456eb53557b5fd4e849c33e",
+    "byte_identical_regeneration": true,
+    "requirement_provider_records": 32,
+    "matched_input_acceptance_observations": 4,
+    "original_categories": [
+      {
+        "category": "Mathematical accuracy",
+        "normative_weight_metadata": 10,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 0,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 2,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 2,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 2,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 2,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 2,
+            "measured_geometry_requirements": 2,
+            "distinct_measured_geometry_executions": 2,
+            "distinct_measured_api_executions": 2,
+            "overall_operation_fail_requirements": 0,
+            "pass": 2,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 2,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 2,
+            "coverage_note": "observed selected evidence only"
+          }
+        ]
+      },
+      {
+        "category": "Surface continuity/fairness",
+        "normative_weight_metadata": 15,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 4,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 4,
+            "distinct_measured_geometry_executions": 4,
+            "distinct_measured_api_executions": 4,
+            "overall_operation_fail_requirements": 4,
+            "pass": 0,
+            "fail": 4,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 1,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 1,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 1,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 5,
+            "distinct_measured_geometry_executions": 3,
+            "distinct_measured_api_executions": 3,
+            "overall_operation_fail_requirements": 0,
+            "pass": 5,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 1,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 1,
+            "coverage_note": "observed selected evidence only"
+          }
+        ]
+      },
+      {
+        "category": "Topology",
+        "normative_weight_metadata": 15,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 0,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 8,
+            "measured_geometry_requirements": 4,
+            "distinct_measured_geometry_executions": 4,
+            "distinct_measured_api_executions": 4,
+            "overall_operation_fail_requirements": 4,
+            "pass": 4,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 2,
+            "unsupported": 2,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 2,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 2,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 8,
+            "measured_geometry_requirements": 5,
+            "distinct_measured_geometry_executions": 3,
+            "distinct_measured_api_executions": 6,
+            "overall_operation_fail_requirements": 0,
+            "pass": 5,
+            "fail": 0,
+            "refused": 3,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 2,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 2,
+            "coverage_note": "observed selected evidence only"
+          }
+        ]
+      },
+      {
+        "category": "Booleans",
+        "normative_weight_metadata": 10,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 0,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          }
+        ]
+      },
+      {
+        "category": "Blending/offsetting/trimming",
+        "normative_weight_metadata": 10,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 4,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 9,
+            "measured_geometry_requirements": 4,
+            "distinct_measured_geometry_executions": 4,
+            "distinct_measured_api_executions": 4,
+            "overall_operation_fail_requirements": 4,
+            "pass": 0,
+            "fail": 4,
+            "refused": 0,
+            "preflight_refused": 2,
+            "unsupported": 3,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 3,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 3,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 9,
+            "measured_geometry_requirements": 6,
+            "distinct_measured_geometry_executions": 4,
+            "distinct_measured_api_executions": 7,
+            "overall_operation_fail_requirements": 0,
+            "pass": 6,
+            "fail": 0,
+            "refused": 3,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 3,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 3,
+            "coverage_note": "observed selected evidence only"
+          }
+        ]
+      },
+      {
+        "category": "Performance",
+        "normative_weight_metadata": 10,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 0,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 5,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 5,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 4,
+            "distinct_measured_geometry_executions": 4,
+            "distinct_measured_api_executions": 5,
+            "overall_operation_fail_requirements": 0,
+            "pass": 4,
+            "fail": 0,
+            "refused": 1,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 5,
+            "coverage_note": "observed selected evidence only"
+          }
+        ]
+      },
+      {
+        "category": "Numerical stability",
+        "normative_weight_metadata": 10,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 0,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          }
+        ]
+      },
+      {
+        "category": "Design intent/constraints",
+        "normative_weight_metadata": 10,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 0,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 1,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 1,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 1,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 1,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 1,
+            "measured_geometry_requirements": 1,
+            "distinct_measured_geometry_executions": 1,
+            "distinct_measured_api_executions": 1,
+            "overall_operation_fail_requirements": 0,
+            "pass": 1,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 1,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 1,
+            "coverage_note": "observed selected evidence only"
+          }
+        ]
+      },
+      {
+        "category": "Interoperability",
+        "normative_weight_metadata": 5,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 0,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 0,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "no evidence in B36/B38 selected families"
+          }
+        ]
+      },
+      {
+        "category": "Memory/scalability",
+        "normative_weight_metadata": 5,
+        "normative_complete": false,
+        "matched_input_acceptance_observations": 0,
+        "providers": [
+          {
+            "provider": "occt",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 5,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "parasolid",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 5,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "witness-x-native",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 4,
+            "distinct_measured_geometry_executions": 4,
+            "distinct_measured_api_executions": 5,
+            "overall_operation_fail_requirements": 0,
+            "pass": 4,
+            "fail": 0,
+            "refused": 1,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 0,
+            "coverage_note": "observed selected evidence only"
+          },
+          {
+            "provider": "xnurbs",
+            "requirements_observed": 5,
+            "measured_geometry_requirements": 0,
+            "distinct_measured_geometry_executions": 0,
+            "distinct_measured_api_executions": 0,
+            "overall_operation_fail_requirements": 0,
+            "pass": 0,
+            "fail": 0,
+            "refused": 0,
+            "preflight_refused": 0,
+            "unsupported": 0,
+            "unavailable": 5,
+            "coverage_note": "observed selected evidence only"
+          }
+        ]
+      }
+    ],
+    "official_score": null,
+    "rank": null
+  },
+  "additional_records": [
+    {
+      "selected_evidence_id": "B35-STEP-FUSED-BLEND-OCCT001-aggregate",
+      "provider": "occt-independent-step-readback",
+      "provider_version": "7.8.1.1",
+      "evidence_kind": "actual independent OCCT STEP readback of native exported solids",
+      "scope": "Independent actual OCCT STEP import validity, topology and geometry on admitted native fused/blended/directional-thickness profiles, not matched modeling operation rankings.",
+      "granularity": "one recorded aggregate; no case IDs or per-case results reconstructed",
+      "categories": [
+        "Interoperability",
+        "Topology",
+        "Mathematical accuracy"
+      ],
+      "aggregate_observations": 1,
+      "reported_files": 10,
+      "reported_accepted": 10,
+      "reported_original_face_stations": 2808,
+      "status": "pass",
+      "absolute_metrics": {
+        "max_world_gap": {
+          "value": 1.0175362097255202e-15,
+          "unit": "mm",
+          "limit": 0.001
+        },
+        "max_analytic_volume_error": {
+          "value": 2.6645352591003757e-15,
+          "unit": "mm^3",
+          "limit": null
+        },
+        "max_native_interval_exceedance": {
+          "value": 0.0,
+          "unit": "mm^3",
+          "limit": null
+        },
+        "load_diagnostic_files": {
+          "value": 0,
+          "unit": "files",
+          "limit": 0
+        },
+        "transfer_diagnostic_files": {
+          "value": 0,
+          "unit": "files",
+          "limit": 0
+        }
+      },
+      "acceptance": {
+        "closed_valid_topology_exact_inventory": "reported passed for all ten by pinned reader",
+        "max_world_gap_mm": 0.001,
+        "relative_analytic_volume_error_limit": 1e-09,
+        "relative_volume_acceptance": "reported passed by pinned reader; aggregate has no denominators for independent recomputation",
+        "native_volume_interval_exceedance": "reported absolute observation, no new threshold inferred",
+        "original_face_assignment": "one-to-one actual trimmed face assignment, 26 stations per source face"
+      },
+      "provenance": {
+        "summary_sha256": "7d87b0be537eda9401a9eac1f23db153501ba5413c3600d64eb7c820ed27402b",
+        "reference_document_sha256": "9baef4e694edde92397de30ef11314c0e1f781a95f3ec0fb88408abaf7d58991",
+        "historical_execution_source_commit": "b23b0f2deb37c22662b96ae7e562532573152eff",
+        "implementation_source_commit": "7dab9323055ef03a28a2c628ff72302d2ac7bc1b",
+        "historical_workflow_blob_sha1": "8f6c306794548c3eac03d5755f7523a506e4afcc",
+        "source_blobs": {
+          "tools/occt_fused_blend_reference.py": {
+            "git_blob_sha1": "88ad13cfb8b01c2507be75de29534000e5c0875b",
+            "sha256": "adaa83f45c85348c220861977b787018bda404d5ed024fd0f259b756313412d6"
+          },
+          "examples/wx_k100_fused_blend_reference.rs": {
+            "git_blob_sha1": "6e6c9002c400881c0b4d9506958645ff23da4e2c",
+            "sha256": "831cb49cb275a00bcd95d632e0fa2ce069eb17da2603e8ca711e0c80af792a84"
+          }
+        },
+        "workflow_run_id": 52513315432,
+        "job_id": 162464215952,
+        "workflow_run_url": "https://github.com/exmachina100/WITNESS-X/actions/runs/52513315432",
+        "raw_case_artifact_ingested": false
+      },
+      "matched_modeling_operation": false,
+      "matched_timing": false,
+      "comparison_ready": false,
+      "rank": null,
+      "normative_complete": false
+    }
+  ],
+  "additional_categories": [
+    {
+      "category": "Mathematical accuracy",
+      "normative_weight_metadata": 10,
+      "normative_complete": false,
+      "selected_observations": [
+        {
+          "selected_evidence_id": "B35-STEP-FUSED-BLEND-OCCT001-aggregate",
+          "provider": "occt-independent-step-readback",
+          "status": "pass",
+          "aggregate_observations": 1,
+          "reported_case_count": 10,
+          "reported_accepted_or_passed": 10,
+          "granularity": "one recorded aggregate; no case IDs or per-case results reconstructed",
+          "matched_modeling_operation": false,
+          "matched_timing": false
+        }
+      ]
+    },
+    {
+      "category": "Topology",
+      "normative_weight_metadata": 15,
+      "normative_complete": false,
+      "selected_observations": [
+        {
+          "selected_evidence_id": "B35-STEP-FUSED-BLEND-OCCT001-aggregate",
+          "provider": "occt-independent-step-readback",
+          "status": "pass",
+          "aggregate_observations": 1,
+          "reported_case_count": 10,
+          "reported_accepted_or_passed": 10,
+          "granularity": "one recorded aggregate; no case IDs or per-case results reconstructed",
+          "matched_modeling_operation": false,
+          "matched_timing": false
+        }
+      ]
+    },
+    {
+      "category": "Interoperability",
+      "normative_weight_metadata": 5,
+      "normative_complete": false,
+      "selected_observations": [
+        {
+          "selected_evidence_id": "B35-STEP-FUSED-BLEND-OCCT001-aggregate",
+          "provider": "occt-independent-step-readback",
+          "status": "pass",
+          "aggregate_observations": 1,
+          "reported_case_count": 10,
+          "reported_accepted_or_passed": 10,
+          "granularity": "one recorded aggregate; no case IDs or per-case results reconstructed",
+          "matched_modeling_operation": false,
+          "matched_timing": false
+        }
+      ]
+    }
+  ],
+  "counting_policy": "B35 recorded aggregate is one observation, 10 reported files, not 10 reconstructed per-case rows. Never sum this with B40 requirement counts or protocol weights."
+}
