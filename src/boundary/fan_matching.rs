@@ -117,6 +117,13 @@ pub enum FanMatchError {
         cause: NetworkError,
         max_input_boundary_gap_mm: f64,
     },
+    /// Fixed rational denominator jets are incompatible under the selected map.
+    DenominatorConflict {
+        seam_index: usize,
+        requested_order: usize,
+        max_normalized_weight_jet_gap: f64,
+        target: f64,
+    },
     CornerConflict {
         boundary_a: usize,
         boundary_b: usize,
@@ -485,6 +492,22 @@ pub fn match_corner_fan_neighbors(
     }
     // Refine only actual connected seam axes; preserve every native domain.
     let surfaces = align_fan_spaces(surfaces, &seams).map_err(fail)?;
+    for (i, seam) in seams.iter().enumerate() {
+        if shears[i] == [0.; 2] {
+            if let Some(gap) =
+                super::fan_spaces::denominator_residual(&surfaces, seam, maps[i]).map_err(fail)?
+            {
+                if gap > 1e-12 {
+                    return Err(FanMatchError::DenominatorConflict {
+                        seam_index: i,
+                        requested_order: seam.order,
+                        max_normalized_weight_jet_gap: gap,
+                        target: 1e-12,
+                    });
+                }
+            }
+        }
+    }
     let mut locks = Vec::new();
     for (i, s) in surfaces.iter().enumerate() {
         let (nu, nv) = (s.axes().0.pole_count(), s.axes().1.pole_count());

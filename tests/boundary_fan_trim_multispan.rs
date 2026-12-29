@@ -382,3 +382,51 @@ fn joint_rational_multispan_trim_g1_g2_preserves_denominator_and_sources() {
     );
     println!("RATIONAL-FAN mixed G1/G2 gap={max_gap:.12e} angle={max_angle:.12e} shape={max_shape:.12e} movement={movement:.12e}");
 }
+
+#[test]
+fn rational_fixed_weight_jet_incompatibility_is_measured_without_edit() {
+    use witness_x::boundary::{FanMatchError, TrimEdgeMatch};
+    let (fill, neighbors) = rational_fan_fixture();
+    let immutable = (fill.clone(), neighbors.clone());
+    let halves = std::array::from_fn(|h| {
+        let mut m = TrimEdgeMatch::new(
+            if h == 0 { Edge::VMin } else { Edge::UMin },
+            &neighbors[h],
+            0,
+            0,
+            [0., 1.],
+            false,
+            2,
+            [0., -0.25],
+        );
+        m.map.scale = if h == 0 { 3. } else { 4. };
+        m
+    });
+    let result = match_corner_fan_mixed_neighbors(
+        &fill,
+        &[],
+        &[FanTrimEdgeMatch {
+            boundary_index: 0,
+            halves,
+        }],
+        &[0; 4],
+        [0., 0., 1.],
+    );
+    match result {
+        Err(FanTrimMatchError::Fan(FanMatchError::DenominatorConflict {
+            seam_index,
+            requested_order,
+            max_normalized_weight_jet_gap,
+            target,
+        })) => {
+            assert_eq!(seam_index, 4);
+            assert_eq!(requested_order, 2);
+            assert!(
+                max_normalized_weight_jet_gap > target && max_normalized_weight_jet_gap.is_finite()
+            );
+            println!("RATIONAL-DENOMINATOR-REFUSAL residual={max_normalized_weight_jet_gap:.12e} target={target:.12e}");
+        }
+        other => panic!("expected measured denominator conflict, got {other:?}"),
+    }
+    assert_eq!((fill, neighbors), immutable);
+}
