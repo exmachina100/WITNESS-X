@@ -72,3 +72,35 @@ fn empty_singleton_and_invalid_limits() {
         assert!(refine_surface_set(&[], tolerance, 1, 1, 0).is_err());
     }
 }
+
+#[test]
+fn forty_weighted_curved_set_acceptance_cases() {
+    let base = curved(0.);
+    let (u, v) = base.axes();
+    let weights = [
+        [1., 1., 1., 1., 1., 1.],
+        [1., 0.8, 1.2, 1., 0.8, 1.2],
+        [1.2, 1., 0.8, 1.2, 1., 0.8],
+        [0.75, 1.1, 1.25, 0.75, 1.1, 1.25],
+        [1.4, 0.9, 0.7, 1.4, 0.9, 0.7],
+    ];
+    let offsets = [0.12, 0.14, 0.16, 0.18, 0.20, 0.22, 0.24, 0.26];
+    let mut cases = 0;
+    for (wi, row) in weights.iter().enumerate() {
+        let a = Surface::new(u.clone(), v.clone(), base.poles().to_vec(), row.to_vec()).unwrap();
+        for (oi, offset) in offsets.iter().enumerate() {
+            let b = Surface::new(
+                u.clone(),
+                v.clone(),
+                a.poles().iter().map(|p| [p[0], p[1] + offset, p[2]]).collect(),
+                row.to_vec(),
+            ).unwrap();
+            let result = refine_surface_set(&[a.clone(), b], 0., 1, 4096, 12).unwrap();
+            assert!(result.all_separated(), "case {wi}:{oi} {result:?}");
+            assert_eq!(result.pairs.len(), 1);
+            assert_eq!(result.checked_pairs, 1);
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 40);
+}
