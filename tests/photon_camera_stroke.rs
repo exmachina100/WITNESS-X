@@ -2734,3 +2734,292 @@ fn cross_panel_protected_source_cannot_be_hidden_by_dominant_other_source() {
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
+
+// PHOTON-014: shared moving seam plus two actual independent interiors.
+use witness_x::photon::{moving_seam_mode_coefficients, PhotonProtectedMovingSeamModeDocument};
+fn moving_seam_panels(occluder: bool) -> Vec<NativeTrimmedPhotonPanel> {
+    let axis = Axis::new(10, [vec![0.; 11], vec![1.; 11]].concat()).unwrap();
+    let modes = moving_seam_mode_coefficients();
+    let make = |panel: usize| {
+        let poles = (0..11)
+            .flat_map(|j| {
+                let modes = &modes;
+                (0..11).map(move |i| {
+                    let x = if panel == 2 {
+                        2. * i as f64
+                    } else {
+                        10. * panel as f64 + i as f64
+                    };
+                    let k = j * 11 + if panel == 1 { 10 - i } else { i };
+                    let z = if panel == 2 {
+                        if occluder {
+                            x / 2.
+                        } else {
+                            0.
+                        }
+                    } else {
+                        x / 8. + 2. * modes[0][k] + [12., -8.][panel] * modes[1][k]
+                    };
+                    [x, j as f64 * 0.25, z]
+                })
+            })
+            .collect();
+        Surface::new(axis.clone(), axis.clone(), poles, vec![1.; 121]).unwrap()
+    };
+    ["native-left", "native-right", "fixed-support"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, id)| NativeTrimmedPhotonPanel {
+            source_id: id.into(),
+            region: FreeTrimRegion::new(
+                make(i),
+                trim_rectangle(),
+                if i < 2 {
+                    vec![exact_rational_circle(false)]
+                } else {
+                    vec![]
+                },
+            )
+            .unwrap(),
+        })
+        .collect()
+}
+fn moving_seam_options() -> [ProtectedTrimModeOptions; 2] {
+    let mut o = cross_protected_options();
+    o[1].hardpoints = vec![[0.875, 0.5]];
+    o
+}
+fn analytic_moving_seam_mode(s: f64, v: f64) -> [f64; 2] {
+    let q = (4. * s - 2.).powi(2) + (4. * v - 2.).powi(2) - 1.;
+    let q0 = 3. + (4. * v - 2.).powi(2);
+    let f = s.powi(2) * (8. * s - 1.).powi(2) * q.powi(2) * v.powi(2) * (1. - v).powi(2);
+    [
+        2520_f64.powi(2) / 137438953472. * f * (49. * q0 + (1. - s) * (210. * q0 + 1568.)),
+        2520_f64.powi(2) / 33554432. * f * (1. - s).powi(2),
+    ]
+}
+#[test]
+fn moving_protected_shared_seam_and_both_interiors_jointly_edit_native_geometry() {
+    let panels = moving_seam_panels(false);
+    let options = moving_seam_options();
+    let ids = options.clone().map(|o| o.source_id);
+    let views = cross_protected_views();
+    let mut doc = PhotonProtectedMovingSeamModeDocument::new(
+        panels.clone(),
+        cross_protected_seams(),
+        ids.clone(),
+    )
+    .unwrap();
+    let proposal = doc.preview(&views, &options, 8.).unwrap();
+    let preview = proposal.preview();
+    assert_eq!(preview.normal_matrix_rank, 3);
+    assert_eq!(preview.shared_seam_indices, [0]);
+    assert_eq!(preview.shared_amplitude_mm, -2.);
+    assert_eq!(
+        preview.source_proofs.clone().map(|p| p.amplitude_mm),
+        [-12., 8.]
+    );
+    assert!(preview.seam_center_displacement_mm > 0.3);
+    assert_eq!(preview.source_proofs.clone().map(|p| p.source_id), ids);
+    assert!(preview
+        .source_proofs
+        .iter()
+        .all(|p| p.changed_poles > 0 && p.conic_zero_homogeneous_coefficients == 20));
+    assert_eq!(preview.candidate_panels[2], panels[2]);
+    assert!(preview.max_hardpoint_gap_mm < 1e-8);
+    assert!(preview
+        .source_view_audits
+        .iter()
+        .all(|a| a.optical_accepted));
+    assert_eq!(preview.source_view_audits.len(), 4);
+    let old = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let new = preview
+        .candidate_panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let d = |x: [f64; 3], y: [f64; 3]| (x[0] - y[0]).hypot(x[1] - y[1]).hypot(x[2] - y[2]);
+    let mut seam = [0.0_f64; 3];
+    let mut transverse = 0.0_f64;
+    let mut moved = 0.0_f64;
+    for j in 0..=64 {
+        let v = j as f64 / 64.;
+        let a = old[0].jet_ordered(1., v, 1).unwrap();
+        let b = old[1].jet_ordered(0., v, 1).unwrap();
+        let c = new[0].jet_ordered(1., v, 1).unwrap();
+        let e = new[1].jet_ordered(0., v, 1).unwrap();
+        for (k, (r, s)) in [(0, 0), (1, 0), (0, 1)].into_iter().enumerate() {
+            seam[k] = seam[k].max(d(a[r][s], b[r][s])).max(d(c[r][s], e[r][s]));
+        }
+        transverse = transverse.max(d(a[1][0], c[1][0])).max(d(b[1][0], e[1][0]));
+        moved = moved.max(d(a[0][0], c[0][0]));
+        assert!((c[0][0][2] - a[0][0][2] + 2. * analytic_moving_seam_mode(1., v)[0]).abs() < 1e-10);
+    }
+    assert!(seam.iter().all(|x| *x < 1e-10));
+    assert!(transverse < 1e-10);
+    assert!(moved > 0.3);
+    let mut trim = [[0.0_f64; 2]; 2];
+    let mut physical = [0.; 2];
+    for i in 0..2 {
+        assert_eq!(
+            panels[i].region.loops(),
+            preview.candidate_panels[i].region.loops()
+        );
+        for u in [0.09, 0.125, 0.19, 0.4, 0.81, 0.875, 0.94] {
+            for v in [0.35, 0.5, 0.7] {
+                let s = if i == 0 { u } else { 1. - u };
+                let m = analytic_moving_seam_mode(s, v);
+                let a = old[i].jet_ordered(u, v, 0).unwrap()[0][0];
+                let b = new[i].jet_ordered(u, v, 0).unwrap()[0][0];
+                assert!((b[2] - a[2] + 2. * m[0] - [-12., 8.][i] * m[1]).abs() < 1e-10);
+            }
+        }
+        for (ring_index, ring) in panels[i].region.loops().iter().enumerate() {
+            for arc in ring {
+                let shared = ring_index == 0
+                    && arc
+                        .poles()
+                        .iter()
+                        .all(|p| p[0] == if i == 0 { 1. } else { 0. });
+                if shared {
+                    continue;
+                }
+                let [a, b] = arc.axis().domain();
+                for k in 0..=32 {
+                    let uv = arc.jet(a + (b - a) * k as f64 / 32.).unwrap()[0];
+                    let x = old[i].jet_ordered(uv[0], uv[1], 1).unwrap();
+                    let y = new[i].jet_ordered(uv[0], uv[1], 1).unwrap();
+                    trim[i][0] = trim[i][0].max(d(x[0][0], y[0][0]));
+                    trim[i][1] = trim[i][1].max(d(x[0][1], y[0][1])).max(d(x[1][0], y[1][0]));
+                }
+            }
+        }
+        let u = if i == 0 { 0.875 } else { 0.125 };
+        physical[i] = new[i].jet_ordered(u, 0.5, 0).unwrap()[0][0][2]
+            - old[i].jet_ordered(u, 0.5, 0).unwrap()[0][0][2];
+        assert!(physical[i].abs() > 0.02);
+    }
+    assert!(trim.iter().flatten().all(|x| *x < 1e-10));
+    for ((view, report), y) in views.iter().zip(&preview.views).zip([1., 0.3]) {
+        let a = report
+            .original_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let b = report
+            .candidate_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        assert!(report.audit.optical_accepted);
+        assert!(
+            (oracle_multi_rms(
+                &old,
+                &a,
+                &view.stroke,
+                [0., y, 1600.],
+                [-10000., y, 1600.],
+                20000.
+            ) - report.audit.screen_rms_before)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (oracle_multi_rms(
+                &new,
+                &b,
+                &view.stroke,
+                [0., y, 1600.],
+                [-10000., y, 1600.],
+                20000.
+            ) - report.audit.screen_rms_after)
+                .abs()
+                < 1e-12
+        );
+        eprintln!(
+            "PHOTON-014 {} RMS {:.12e}->{:.12e}, drift {:.12e}px, lift {:.12e}mm",
+            report.audit.view_id,
+            report.audit.screen_rms_before,
+            report.audit.screen_rms_after,
+            report.audit.max_material_drift_px,
+            b.iter().map(|h| h.ray_gap_mm).fold(0., f64::max)
+        );
+    }
+    assert_eq!(
+        preview.views[0]
+            .original_hits
+            .iter()
+            .filter(|h| !h.skipped_foreground.is_empty())
+            .count(),
+        6
+    );
+    eprintln!("PHOTON-014 actual shared seam center {:.12e}mm max {:.12e}mm, 65 original/candidate seam station gaps {:?}, preserved transverse first jet {:.12e}mm, visible source shifts {:?}, 462 other trim/perimeter stations {:?}, exact amplitudes shared {} interiors {:?}, changed poles {:?}, rank3, {} steps",preview.seam_center_displacement_mm,moved,seam,transverse,physical,trim,preview.shared_amplitude_mm,preview.source_proofs.clone().map(|p|p.amplitude_mm),preview.source_proofs.clone().map(|p|p.changed_poles),preview.accepted_steps);
+    let expected = preview.candidate_panels.clone();
+    let stale = doc.preview(&views, &options, 8.).unwrap();
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(
+        doc.commit(stale),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+}
+#[test]
+fn moving_shared_seam_refuses_occlusion_incompatible_view_and_locked_seam_point() {
+    let options = moving_seam_options();
+    let ids = options.clone().map(|o| o.source_id);
+    let occluded = moving_seam_panels(true);
+    let mut views = cross_protected_views();
+    let doc = PhotonProtectedMovingSeamModeDocument::new(
+        occluded.clone(),
+        cross_protected_seams(),
+        ids.clone(),
+    )
+    .unwrap();
+    assert!(matches!(
+        doc.preview(&views, &options, 8.),
+        Err(ProtectedTrimModeError::NoVisibleSource { .. })
+    ));
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), occluded);
+    let panels = moving_seam_panels(false);
+    let doc = PhotonProtectedMovingSeamModeDocument::new(
+        panels.clone(),
+        cross_protected_seams(),
+        ids.clone(),
+    )
+    .unwrap();
+    let mut bad = options.clone();
+    bad[0].hardpoints.push([1., 0.5]);
+    assert!(matches!(
+        doc.preview(&views, &bad, 8.),
+        Err(ProtectedTrimModeError::UnprotectedHardpoint { .. })
+    ));
+    for v in &mut views {
+        v.stroke.min_screen_rms_reduction = 0.9999;
+    }
+    let mut conflict = views[0].clone();
+    conflict.view_id = "incompatible moving seam".into();
+    for sample in &mut conflict.stroke.samples {
+        sample.desired_bar_fraction += 0.015;
+    }
+    views.push(conflict);
+    let Err(ProtectedTrimModeError::ConflictingViews { audits }) =
+        doc.preview(&views, &options, 8.)
+    else {
+        panic!("Expected incompatible moving seam view refusal");
+    };
+    assert_eq!(audits.len(), 3);
+    assert!(audits.iter().any(|a| !a.optical_accepted));
+    let ceiling = (audits[0].screen_rms_before + audits[2].screen_rms_before) * 0.0001;
+    assert!(ceiling < 0.015);
+    eprintln!("PHOTON-014 incompatible moving-seam stroke ceilings {:.12e} vs .015; full occlusion and locked moving seam hardpoint refused",ceiling);
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}

@@ -2045,3 +2045,699 @@ pub fn preview_protected_cross_panel_modes(
         fixed_uv_rms_after: cost.sqrt(),
     })
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProtectedMovingSeamModePreview {
+    pub candidate_panels: Vec<NativeTrimmedPhotonPanel>,
+    pub views: Vec<ProtectedTrimMultiModeView>,
+    pub source_proofs: [ProtectedTrimModeProof; 2],
+    pub source_view_audits: Vec<ProtectedCrossSourceViewAudit>,
+    pub shared_seam_indices: Vec<usize>,
+    pub normal_matrix_rank: usize,
+    pub max_hardpoint_gap_mm: f64,
+    pub seams_after: Vec<[f64; 4]>,
+    pub accepted_steps: usize,
+    pub fixed_uv_rms_before: f64,
+    pub fixed_uv_rms_after: f64,
+    pub shared_amplitude_mm: f64,
+    pub seam_center_displacement_mm: f64,
+}
+/// Native degree10×10 exact seam and interior Bernstein bases in canonical
+/// s from fixed exterior (0) to moving seam (1), V-major. Both conic
+/// and prescribed exterior/iso first jets vanish. For q0=q(1,v),
+/// f=s²(8s−1)², f(1)=49,f'(1)=210, q_s(1)=16.
+/// K=49q0+(1-s)(210q0+1568), so (f q² K)_s(1)=0.
+/// V squared perimeter factor ensures both end first jets remain fixed.
+pub fn moving_seam_mode_coefficients() -> [Vec<f64>; 2] {
+    let q = Polynomial::from([
+        ((2, 0), 16),
+        ((1, 0), -16),
+        ((0, 2), 16),
+        ((0, 1), -16),
+        ((0, 0), 7),
+    ]);
+    let q0 = Polynomial::from([((0, 2), 16), ((0, 1), -16), ((0, 0), 7)]);
+    let iso = Polynomial::from([((2, 0), 64), ((1, 0), -16), ((0, 0), 1)]);
+    let v = Polynomial::from([((0, 2), 1), ((0, 3), -2), ((0, 4), 1)]);
+    let mut k = Polynomial::new();
+    for (&(_, j), &c) in &q0 {
+        *k.entry((0, j)).or_default() += 259 * c;
+        *k.entry((1, j)).or_default() -= 210 * c;
+    }
+    *k.entry((0, 0)).or_default() += 1568;
+    *k.entry((1, 0)).or_default() -= 1568;
+    let mut common = Polynomial::from([((2, 0), 1)]);
+    for x in [&iso, &q, &q, &v, &k] {
+        common = polynomial_product(&common, x);
+    }
+    let mut interior = Polynomial::from([((2, 0), 1), ((3, 0), -2), ((4, 0), 1)]);
+    for x in [&iso, &q, &q, &v] {
+        interior = polynomial_product(&interior, x);
+    }
+    std::array::from_fn(|which| {
+        let p = if which == 0 { &common } else { &interior };
+        let scale = if which == 0 { 137438953472. } else { 33554432. };
+        let mut out = Vec::with_capacity(121);
+        for j in 0..=10 {
+            for i in 0..=10 {
+                let b = p
+                    .iter()
+                    .filter(|((a, b), _)| *a <= i && *b <= j)
+                    .map(|(&(a, b), &c)| {
+                        i128::from(c)
+                            * i128::from(LU / choose(10, a))
+                            * i128::from(LU / choose(10, b))
+                            * i128::from(choose(i, a))
+                            * i128::from(choose(j, b))
+                    })
+                    .sum::<i128>();
+                assert!(b.abs() < (1_i128 << 37));
+                out.push(b as f64 / scale);
+            }
+        }
+        out
+    })
+}
+fn prove_moving_seam_basis(m: &[Vec<f64>; 2]) -> R<()> {
+    if m.iter()
+        .any(|v| v.len() != 121 || v.iter().any(|x| !x.is_finite() || x.abs() > 1.))
+    {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    for j in 0..=10 {
+        if m[0][j * 11 + 10] != m[0][j * 11 + 9]
+            || m[1][j * 11 + 10] != 0.
+            || m[1][j * 11 + 9] != 0.
+        {
+            return Err(ProtectedTrimModeError::UnprovedStoredMode);
+        }
+        for i in 0..=10 {
+            if (i <= 1 || j <= 1 || j >= 9) && m.iter().any(|v| v[j * 11 + i] != 0.) {
+                return Err(ProtectedTrimModeError::UnprovedStoredMode);
+            }
+        }
+    }
+    Ok(())
+}
+fn moving_mode_surface(s: &Surface) -> bool {
+    let (u, v) = s.axes();
+    [u, v].iter().all(|a| {
+        a.degree() == 10
+            && a.pole_count() == 11
+            && a.domain() == [0., 1.]
+            && a.knots()[..=10].iter().all(|x| *x == 0.)
+            && a.knots()[11..].iter().all(|x| *x == 1.)
+    }) && s.weights().iter().all(|w| *w == 1.)
+}
+fn moving_mode_zero(uv: [f64; 2], mirror: bool) -> bool {
+    let [u, v] = uv;
+    if !(0. ..=1.).contains(&u) || !(0. ..=1.).contains(&v) {
+        return false;
+    }
+    let s = if mirror {
+        let Some(x) = sub(1., u) else {
+            return false;
+        };
+        x
+    } else {
+        u
+    };
+    (s != 1. || v == 0. || v == 1.) && mode_zero([s, v])
+}
+pub(super) fn validate_moving_sources(
+    panels: &[NativeTrimmedPhotonPanel],
+    ids: &[String; 2],
+) -> R<([usize; 2], [usize; 2])> {
+    validate_trimmed_panels(panels)?;
+    if ids[0] == ids[1] {
+        return Err(ProtectedTrimModeError::InvalidRequest);
+    }
+    let indices = [
+        source_index(panels, &ids[0])?,
+        source_index(panels, &ids[1])?,
+    ];
+    let mut counts = [0; 2];
+    for (&i, c) in indices.iter().zip(&mut counts) {
+        if !moving_mode_surface(panels[i].region.surface()) {
+            return Err(ProtectedTrimModeError::UnsupportedSurface {
+                source_id: panels[i].source_id.clone(),
+            });
+        }
+        *c = conic_zero_coefficients(&panels[i].region).ok_or_else(|| {
+            ProtectedTrimModeError::UnsupportedConic {
+                source_id: panels[i].source_id.clone(),
+            }
+        })?;
+    }
+    Ok((indices, counts))
+}
+fn moving_index(i: usize, mirror: bool) -> usize {
+    if mirror {
+        i / 11 * 11 + 10 - i % 11
+    } else {
+        i
+    }
+}
+fn exact_moving_surface(
+    old: &Surface,
+    m: &[Vec<f64>; 2],
+    ticks: [i64; 2],
+    mirror: bool,
+) -> R<Surface> {
+    let a = ticks.map(|x| x as f64 * QUANTUM);
+    let mut poles = old.poles().to_vec();
+    for (i, p) in poles.iter_mut().enumerate() {
+        let k = moving_index(i, mirror);
+        let error = || ProtectedTrimModeError::InexactControlEdit { pole: i };
+        let d = multi_delta([m[0][k], m[1][k]], a).ok_or_else(error)?;
+        let z = add(p[2], d).ok_or_else(error)?;
+        if sub(z, p[2]) != Some(d) {
+            return Err(error());
+        }
+        p[2] = z;
+    }
+    Ok(Surface::new(
+        old.axes().0.clone(),
+        old.axes().1.clone(),
+        poles,
+        old.weights().to_vec(),
+    )?)
+}
+fn stored_moving_ticks(
+    old: &Surface,
+    new: &Surface,
+    m: &[Vec<f64>; 2],
+    mirror: bool,
+) -> R<[i64; 2]> {
+    let error = ProtectedTrimModeError::UnprovedStoredMode;
+    if !moving_mode_surface(old) || old.axes() != new.axes() || old.weights() != new.weights() {
+        return Err(error);
+    }
+    let delta = |k: usize| {
+        let i = moving_index(k, mirror);
+        sub(new.poles()[i][2], old.poles()[i][2])
+    };
+    let k = (0..=10)
+        .map(|j| j * 11 + 10)
+        .find(|&k| m[0][k] != 0.)
+        .ok_or(error.clone())?;
+    let a = div(delta(k).ok_or(error.clone())?, m[0][k]).ok_or(error.clone())?;
+    let k = (0..121).find(|&k| m[1][k] != 0.).ok_or(error.clone())?;
+    let b = div(
+        sub(
+            delta(k).ok_or(error.clone())?,
+            mul(a, m[0][k]).ok_or(error.clone())?,
+        )
+        .ok_or(error.clone())?,
+        m[1][k],
+    )
+    .ok_or(error.clone())?;
+    let mut ticks = [0; 2];
+    for (i, x) in [a, b].into_iter().enumerate() {
+        let t = div(x, QUANTUM).ok_or(error.clone())?;
+        if !t.is_finite() || t.fract() != 0. || t.abs() > 1024000. {
+            return Err(error);
+        }
+        ticks[i] = t as i64;
+    }
+    for (i, (x, y)) in old.poles().iter().zip(new.poles()).enumerate() {
+        let k = moving_index(i, mirror);
+        let d = sub(y[2], x[2]).ok_or(error.clone())?;
+        if x[..2] != y[..2] || multi_delta([m[0][k], m[1][k]], [a, b]) != Some(d) {
+            return Err(error);
+        }
+    }
+    Ok(ticks)
+}
+pub(super) fn rebuild_moving_panels(
+    original: &[NativeTrimmedPhotonPanel],
+    surfaces: &[Surface],
+    ids: &[String; 2],
+) -> R<Vec<NativeTrimmedPhotonPanel>> {
+    let (indices, _) = validate_moving_sources(original, ids)?;
+    if original.len() != surfaces.len() {
+        return Err(ProtectedTrimModeError::InvalidRequest);
+    }
+    let m = moving_seam_mode_coefficients();
+    prove_moving_seam_basis(&m)?;
+    let a = stored_moving_ticks(
+        original[indices[0]].region.surface(),
+        &surfaces[indices[0]],
+        &m,
+        false,
+    )?;
+    let b = stored_moving_ticks(
+        original[indices[1]].region.surface(),
+        &surfaces[indices[1]],
+        &m,
+        true,
+    )?;
+    if a[0] != b[0] {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    original
+        .iter()
+        .zip(surfaces)
+        .enumerate()
+        .map(|(i, (p, s))| {
+            if !indices.contains(&i) && p.region.surface() != s {
+                return Err(ProtectedTrimModeError::UnprovedStoredMode);
+            }
+            let loops = p.region.loops();
+            let region = FreeTrimRegion::new(s.clone(), loops[0].clone(), loops[1..].to_vec())?;
+            if region.loops() != loops {
+                return Err(ProtectedTrimModeError::UnprovedStoredMode);
+            }
+            Ok(NativeTrimmedPhotonPanel {
+                source_id: p.source_id.clone(),
+                region,
+            })
+        })
+        .collect()
+}
+type MovingNormal = (f64, [f64; 3], [[f64; 3]; 3]);
+fn moving_objective(
+    s: &[Surface],
+    targets: &[Sample],
+    indices: [usize; 2],
+    m: &[Vec<f64>; 2],
+    derivative: bool,
+) -> R<MovingNormal> {
+    let vars: [Vec<PoleVariable>; 2] = std::array::from_fn(|j| {
+        (0..121)
+            .filter(|&i| {
+                let k = moving_index(i, j == 1);
+                derivative && (m[0][k] != 0. || m[1][k] != 0.)
+            })
+            .map(|pole_index| PoleVariable {
+                pole_index,
+                axis: 2,
+                max_displacement_mm: 1.,
+            })
+            .collect()
+    });
+    let mut value = 0.;
+    let mut g = [0.; 3];
+    let mut h = [[0.; 3]; 3];
+    for t in targets {
+        let r = residual(&s[t.panel], &t.target)?;
+        value += t.weight * dot4(r, r);
+        if !derivative {
+            continue;
+        }
+        let Some(j) = indices.iter().position(|i| *i == t.panel) else {
+            continue;
+        };
+        let mut cols = [[0.; 4]; 3];
+        for (v, c) in vars[j]
+            .iter()
+            .zip(columns(&s[t.panel], &t.target, &vars[j])?)
+        {
+            let k = moving_index(v.pole_index, j == 1);
+            for (l, x) in c.iter().enumerate() {
+                cols[0][l] += m[0][k] * x;
+                cols[j + 1][l] += m[1][k] * x;
+            }
+        }
+        for (a, col) in cols.iter().enumerate() {
+            g[a] += t.weight * dot4(r, *col);
+            for (b, c) in cols.iter().enumerate() {
+                h[a][b] += t.weight * dot4(*col, *c);
+            }
+        }
+    }
+    if !value.is_finite() || g.iter().chain(h.iter().flatten()).any(|x| !x.is_finite()) {
+        return Err(ProtectedTrimModeError::NoFeasibleImprovement);
+    }
+    Ok((value, g, h))
+}
+/// Genuine coupled shared seam displacement plus independent interior
+/// modes, with exact original conic/other prescribed first jets.
+pub fn preview_protected_moving_seam_modes(
+    panels: &[NativeTrimmedPhotonPanel],
+    seams: &[Seam],
+    views: &[super::CameraStrokeView],
+    options: &[ProtectedTrimModeOptions; 2],
+    max_seam_amplitude_mm: f64,
+) -> R<ProtectedMovingSeamModePreview> {
+    let source_ids = (*options).clone().map(|o| o.source_id);
+    let (indices, counts) = validate_moving_sources(panels, &source_ids)?;
+    if !(2..=4).contains(&views.len())
+        || views.iter().map(|v| v.stroke.samples.len()).sum::<usize>() > 256
+    {
+        return Err(ProtectedTrimModeError::InvalidRequest);
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for v in views {
+        if v.view_id.is_empty() || v.view_id.len() > 128 || !ids.insert(&v.view_id) {
+            return Err(ProtectedTrimModeError::InvalidRequest);
+        }
+    }
+    if !(QUANTUM..=1000.).contains(&max_seam_amplitude_mm) {
+        return Err(ProtectedTrimModeError::InvalidRequest);
+    }
+    for (j, opt) in options.iter().enumerate() {
+        if !(QUANTUM..=1000.).contains(&opt.max_amplitude_mm) || opt.hardpoints.len() > 256 {
+            return Err(ProtectedTrimModeError::InvalidRequest);
+        }
+        for &uv in &opt.hardpoints {
+            if !moving_mode_zero(uv, j == 1) {
+                return Err(ProtectedTrimModeError::UnprotectedHardpoint { uv });
+            }
+        }
+    }
+    let mut shared_seam_indices = vec![];
+    use crate::network::Edge;
+    for (i, seam) in seams.iter().enumerate() {
+        if (indices.contains(&seam.a.patch) || indices.contains(&seam.b.patch)) && seam.order > 1 {
+            return Err(ProtectedTrimModeError::UnsupportedSeamOrder { order: seam.order });
+        }
+        let forward = seam.a.patch == indices[0]
+            && seam.a.edge == Edge::UMax
+            && seam.b.patch == indices[1]
+            && seam.b.edge == Edge::UMin;
+        let backward = seam.b.patch == indices[0]
+            && seam.b.edge == Edge::UMax
+            && seam.a.patch == indices[1]
+            && seam.a.edge == Edge::UMin;
+        if seam.order == 1 && !seam.reverse && (forward || backward) {
+            shared_seam_indices.push(i);
+        } else if (seam.a.patch == indices[0] && seam.a.edge == Edge::UMax)
+            || (seam.b.patch == indices[0] && seam.b.edge == Edge::UMax)
+            || (seam.a.patch == indices[1] && seam.a.edge == Edge::UMin)
+            || (seam.b.patch == indices[1] && seam.b.edge == Edge::UMin)
+        {
+            return Err(ProtectedTrimModeError::RequiredSharedSeam);
+        }
+    }
+    if shared_seam_indices.len() != 1 {
+        return Err(ProtectedTrimModeError::RequiredSharedSeam);
+    }
+    let original = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    validate_graph(&original, seams)?;
+    let vw = multi_normalize(&views.iter().map(|v| v.view_weight).collect::<Vec<_>>())?;
+    let mut ray_inputs = vec![];
+    for v in views {
+        let req = &v.stroke;
+        validate_stroke_inputs(
+            &original,
+            req,
+            &vec![
+                CameraStrokeControls {
+                    variables: vec![],
+                    hardpoints: vec![]
+                };
+                panels.len()
+            ],
+        )?;
+        let pixels = req.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
+        let hits = map_trimmed_camera_stroke(&req.camera, panels, &pixels)?;
+        ray_inputs.push((pixels, hits));
+    }
+    // Check source visibility before evaluating any optical target on
+    // an occluder: an invisible requested source is explicitly refused.
+    for (&index, id) in indices.iter().zip(&source_ids) {
+        if !ray_inputs
+            .iter()
+            .any(|(_, hits)| hits.iter().any(|h| h.selected.hit.panel == index))
+        {
+            return Err(ProtectedTrimModeError::NoVisibleSource {
+                source_id: id.clone(),
+            });
+        }
+    }
+    if !ray_inputs.iter().any(|(_, hits)| {
+        indices
+            .iter()
+            .all(|i| hits.iter().any(|h| h.selected.hit.panel == *i))
+    }) {
+        return Err(ProtectedTrimModeError::InvalidRequest);
+    }
+    let mut targets = vec![];
+    let mut prepared = vec![];
+    for ((v, &w), (pixels, hits)) in views.iter().zip(&vw).zip(ray_inputs) {
+        let req = &v.stroke;
+        let raw = hits.iter().map(|h| h.selected.hit).collect::<Vec<_>>();
+        let before = screen_rms(&original, req, &raw)?;
+        let sw = multi_normalize(&req.samples.iter().map(|s| s.weight).collect::<Vec<_>>())?;
+        for (i, (h, weight)) in raw.iter().zip(sw).enumerate() {
+            let weight = weight * w;
+            if !weight.is_finite() || weight <= 0. {
+                return Err(ProtectedTrimModeError::InvalidRequest);
+            }
+            targets.push(Sample {
+                panel: h.panel,
+                target: weighted_target(req, i, h, weight)?,
+                weight,
+            });
+        }
+        prepared.push((pixels, hits, before));
+    }
+    let m = moving_seam_mode_coefficients();
+    prove_moving_seam_basis(&m)?;
+    let (before, _, _) = moving_objective(&original, &targets, indices, &m, false)?;
+    let mut current = original.clone();
+    let mut cost = before;
+    let max = [
+        max_seam_amplitude_mm,
+        options[0].max_amplitude_mm,
+        options[1].max_amplitude_mm,
+    ]
+    .map(|x| (x / QUANTUM).floor());
+    let mut ticks = [0_i64; 3];
+    let mut steps = 0;
+    let mut tried_exact = false;
+    let mut exact_refusal = None;
+    for _ in 0..32 {
+        let (_, g, h) = moving_objective(&current, &targets, indices, &m, true)?;
+        // Shared column couples both source supports; local interior
+        // columns have disjoint observed rows. Exact 3×3 arrowhead
+        // Schur complement, refusing poorly conditioned rank.
+        let d1 = h[1][1];
+        let d2 = h[2][2];
+        if h[0][0] <= 1e-24 || d1 <= 1e-24 || d2 <= 1e-24 {
+            return Err(ProtectedTrimModeError::RankDeficient);
+        }
+        let schur = h[0][0] - h[0][1] * h[0][1] / d1 - h[0][2] * h[0][2] / d2;
+        if !schur.is_finite() || schur <= 1e-10 * h[0][0] {
+            return Err(ProtectedTrimModeError::RankDeficient);
+        }
+        let x0 = (-g[0] + h[0][1] * g[1] / d1 + h[0][2] * g[2] / d2) / schur;
+        let mut step = [x0, (-g[1] - h[0][1] * x0) / d1, (-g[2] - h[0][2] * x0) / d2];
+        for (a, v) in step.iter_mut().zip(max) {
+            *a = (*a / QUANTUM).clamp(-2. * v, 2. * v);
+        }
+        if step.iter().any(|x| !x.is_finite()) {
+            return Err(ProtectedTrimModeError::NoFeasibleImprovement);
+        }
+        let mut accepted = false;
+        for _ in 0..16 {
+            let next = std::array::from_fn(|i| {
+                (ticks[i] as f64 + step[i]).round().clamp(-max[i], max[i]) as i64
+            });
+            if next == ticks {
+                break;
+            }
+            match (
+                exact_moving_surface(&original[indices[0]], &m, [next[0], next[1]], false),
+                exact_moving_surface(&original[indices[1]], &m, [next[0], next[2]], true),
+            ) {
+                (Ok(a), Ok(b)) => {
+                    tried_exact = true;
+                    let mut c = current.clone();
+                    c[indices[0]] = a;
+                    c[indices[1]] = b;
+                    if let Ok((trial, _, _)) = moving_objective(&c, &targets, indices, &m, false) {
+                        if trial < cost {
+                            current = c;
+                            ticks = next;
+                            cost = trial;
+                            steps += 1;
+                            accepted = true;
+                            break;
+                        }
+                    }
+                }
+                (Err(e @ ProtectedTrimModeError::InexactControlEdit { .. }), _)
+                | (_, Err(e @ ProtectedTrimModeError::InexactControlEdit { .. })) => {
+                    exact_refusal = Some(e)
+                }
+                (Err(e), _) | (_, Err(e)) => return Err(e),
+            }
+            step = step.map(|x| x * 0.5);
+        }
+        if !accepted || cost.sqrt() <= 1e-12 {
+            break;
+        }
+    }
+    if ticks.contains(&0) || steps == 0 || cost >= before {
+        return Err(if tried_exact {
+            ProtectedTrimModeError::NoFeasibleImprovement
+        } else {
+            exact_refusal.unwrap_or(ProtectedTrimModeError::NoFeasibleImprovement)
+        });
+    }
+    for (j, &index) in indices.iter().enumerate() {
+        if stored_moving_ticks(&original[index], &current[index], &m, j == 1)?
+            != [ticks[0], ticks[j + 1]]
+        {
+            return Err(ProtectedTrimModeError::UnprovedStoredMode);
+        }
+    }
+    validate_graph(&current, seams)?;
+    for s in &current {
+        check_sampled_regularity(s)?;
+    }
+    let seams_after = coupled_seam_report(&current, seams)?;
+    let mut max_hardpoint_gap_mm = 0.0_f64;
+    for (j, &index) in indices.iter().enumerate() {
+        for &uv in &options[j].hardpoints {
+            let a = original[index].jet_ordered(uv[0], uv[1], 0)?[0][0];
+            let b = current[index].jet_ordered(uv[0], uv[1], 0)?[0][0];
+            max_hardpoint_gap_mm =
+                max_hardpoint_gap_mm.max((a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]));
+        }
+    }
+    if max_hardpoint_gap_mm > 1e-8 {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    let candidate_panels = rebuild_moving_panels(panels, &current, &source_ids)?;
+    let mut source_view_audits = vec![];
+    let mut reports = vec![];
+    for ((view, &w), (pixels, original_hits, before)) in views.iter().zip(&vw).zip(prepared) {
+        let req = &view.stroke;
+        let candidate_hits = map_trimmed_camera_stroke(&req.camera, &candidate_panels, &pixels)?;
+        let mut drift = 0.0_f64;
+        for (i, (a, b)) in original_hits.iter().zip(&candidate_hits).enumerate() {
+            if a.selected.source_id != b.selected.source_id
+                || a.skipped_foreground
+                    .iter()
+                    .map(|h| &h.source_id)
+                    .ne(b.skipped_foreground.iter().map(|h| &h.source_id))
+            {
+                return Err(ProtectedTrimModeError::VisibilityChanged { sample: i });
+            }
+            let h = a.selected.hit;
+            let p = current[h.panel].jet_ordered(h.native_uv[0], h.native_uv[1], 0)?[0][0];
+            let px = req.camera.project(p)?.pixel;
+            let d = (px[0] - pixels[i][0]).hypot(px[1] - pixels[i][1]);
+            if !d.is_finite() || d > req.max_material_drift_px {
+                return Err(CameraStrokeError::Drift {
+                    sample: i,
+                    gap_px: d,
+                    limit_px: req.max_material_drift_px,
+                }
+                .into());
+            }
+            drift = drift.max(d);
+        }
+        let raw = candidate_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let after = screen_rms(&current, req, &raw)?;
+        // Each visible edited source must meet the view's optical
+        // contract individually; a dominant panel cannot hide another.
+        for (&index, id) in indices.iter().zip(&source_ids) {
+            let mut subreq = req.clone();
+            subreq.samples.clear();
+            let mut a = vec![];
+            let mut b = vec![];
+            for (i, (old, new)) in original_hits.iter().zip(&candidate_hits).enumerate() {
+                if old.selected.hit.panel == index {
+                    subreq.samples.push(req.samples[i]);
+                    a.push(old.selected.hit);
+                    b.push(new.selected.hit);
+                }
+            }
+            if !a.is_empty() {
+                let before = screen_rms(&original, &subreq, &a)?;
+                let after = screen_rms(&current, &subreq, &b)?;
+                source_view_audits.push(ProtectedCrossSourceViewAudit {
+                    source_id: id.clone(),
+                    view_id: view.view_id.clone(),
+                    screen_rms_before: before,
+                    screen_rms_after: after,
+                    optical_accepted: required_improvement(
+                        before,
+                        after,
+                        req.min_screen_rms_reduction,
+                    ),
+                });
+            }
+        }
+
+        reports.push(ProtectedTrimMultiModeView {
+            audit: super::MultiViewOpticalAudit {
+                view_id: view.view_id.clone(),
+                normalized_view_weight: w,
+                screen_rms_before: before,
+                screen_rms_after: after,
+                required_rms_reduction: req.min_screen_rms_reduction,
+                max_material_drift_px: drift,
+                material_drift_limit_px: req.max_material_drift_px,
+                optical_accepted: required_improvement(before, after, req.min_screen_rms_reduction),
+            },
+            original_hits,
+            candidate_hits,
+        });
+    }
+    if reports.iter().any(|r| !r.audit.optical_accepted) {
+        return Err(ProtectedTrimModeError::ConflictingViews {
+            audits: reports.into_iter().map(|r| r.audit).collect(),
+        });
+    }
+    if source_view_audits.iter().any(|a| !a.optical_accepted) {
+        return Err(ProtectedTrimModeError::ConflictingSourceViews {
+            audits: source_view_audits,
+        });
+    }
+    let source_proofs = std::array::from_fn(|j| {
+        let i = indices[j];
+        let gaps = original[i]
+            .poles()
+            .iter()
+            .zip(current[i].poles())
+            .map(|(a, b)| (a[2] - b[2]).abs())
+            .collect::<Vec<_>>();
+        ProtectedTrimModeProof {
+            source_id: source_ids[j].clone(),
+            degree: [10, 10],
+            conic_zero_homogeneous_coefficients: counts[j],
+            protected_derivative_order: 1,
+            protected_iso_u: if j == 0 { 0.125 } else { 0.875 },
+            amplitude_mm: ticks[j + 1] as f64 * QUANTUM,
+            quantum_mm: QUANTUM,
+            changed_poles: gaps.iter().filter(|x| **x > 0.).count(),
+            max_pole_displacement_mm: gaps.into_iter().fold(0., f64::max),
+            protected_hardpoint_count: options[j].hardpoints.len(),
+        }
+    });
+    // Actual native seam center displacement (not control-net movement).
+    let old = original[indices[0]].jet_ordered(1., 0.5, 0)?[0][0];
+    let new = current[indices[0]].jet_ordered(1., 0.5, 0)?[0][0];
+    let seam_center_displacement_mm = (new[0] - old[0])
+        .hypot(new[1] - old[1])
+        .hypot(new[2] - old[2]);
+    if seam_center_displacement_mm <= 1e-8 {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    Ok(ProtectedMovingSeamModePreview {
+        candidate_panels,
+        views: reports,
+        source_proofs,
+        source_view_audits,
+        shared_seam_indices,
+        normal_matrix_rank: 3,
+        max_hardpoint_gap_mm,
+        seams_after,
+        accepted_steps: steps,
+        fixed_uv_rms_before: before.sqrt(),
+        fixed_uv_rms_after: cost.sqrt(),
+        shared_amplitude_mm: ticks[0] as f64 * QUANTUM,
+        seam_center_displacement_mm,
+    })
+}

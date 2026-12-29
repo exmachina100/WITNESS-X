@@ -1156,3 +1156,11 @@ pub use protected_trim_mode::{
     preview_protected_cross_panel_modes, ProtectedCrossPanelModePreview,
     ProtectedCrossSourceViewAudit,
 };
+
+pub use network_document::{
+    PhotonProtectedMovingSeamModeDocument, PhotonProtectedMovingSeamModeProposal,
+};
+pub use protected_trim_mode::{
+    moving_seam_mode_coefficients, preview_protected_moving_seam_modes,
+    ProtectedMovingSeamModePreview,
+};
