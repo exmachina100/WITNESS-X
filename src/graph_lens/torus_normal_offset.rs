@@ -79,7 +79,7 @@ pub struct NativeTorusNormalOffset {
     pub evidence: TorusNormalOffsetEvidence,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct NativeTorusLayerSpec {
+pub struct TorusLayerSpec {
     pub inner_distance_mm: f64,
     pub outer_distance_mm: f64,
     pub position_tolerance_mm: f64,
@@ -319,7 +319,7 @@ pub fn offset_native_torus_normal(
 pub fn thicken_native_torus_layer(
     original: &NativeRationalRevolve,
     source_spec: NativeRationalRevolveSpec,
-    spec: NativeTorusLayerSpec,
+    spec: TorusLayerSpec,
 ) -> R<EmbeddedNativeTorusLayer> {
     use TorusNormalOffsetError::*;
     if !spec.inner_distance_mm.is_finite()
