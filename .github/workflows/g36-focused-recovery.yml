@@ -1,0 +1,15 @@
+name: G36 isolated native focused recovery
+on:
+  push:
+    branches:
+      - recovery/g36-native-sphere-next
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - run: cargo +1.101.0 test --test native_regular_sphere --test native_spherical_corner -- --nocapture
+      - run: cargo +1.101.0 clippy --lib --test native_regular_sphere --test native_spherical_corner -- -D warnings
+      - run: rustfmt +1.101.0 --edition 2021 --check src/graph_lens/native_sphere.rs src/graph_lens/native_corner_blend.rs tests/native_regular_sphere.rs
