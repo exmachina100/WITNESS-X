@@ -125,7 +125,72 @@ fn direction(d: Uv) -> Result<Uv, Error> {
     }
     Ok(d.map(|x| x / m))
 }
+// A narrow analytic simple-loop profile that the generic strict
+// adjacent convex-control separator cannot admit: two exact rational
+// quarter-circle arcs and the vertical diameter. No arbitrary
+// adjacent-contact relaxation. The explicit cardinal points, tangent
+// control corners and exact rational weights prove a simple semicircle
+// plus its diameter, entirely within the native chart.
+fn exact_vertical_semicircle(ring: &[UvCurve], b: Bounds) -> bool {
+    if ring.len() != 3 {
+        return false;
+    }
+    let Some(line) = ring.iter().position(|c| c.axis.degree() == 1) else {
+        return false;
+    };
+    let a = &ring[(line + 1) % 3];
+    let c = &ring[(line + 2) % 3];
+    let l = &ring[line];
+    if l.poles.len() != 2
+        || l.weights != [1., 1.]
+        || [a, c].iter().any(|q| {
+            q.axis.degree() != 2
+                || q.poles.len() != 3
+                || (q.weights != [1., 0.5, 0.5] && q.weights != [0.5, 0.5, 1.])
+        })
+    {
+        return false;
+    }
+    let [p, m, n] = [a.poles[0], a.poles[2], c.poles[2]];
+    if c.poles[0] != m || l.poles != [n, p] || p[0] != n[0] {
+        return false;
+    }
+    let exact_add = |x: f64, y: f64| {
+        let z = x + y;
+        let t = z - x;
+        (z.is_finite()
+            && (x - (z - t)) + (y - t) == 0.
+            && [x, y, z].iter().all(|v| *v == 0. || v.abs() >= 1e-180))
+        .then_some(z)
+    };
+    let Some(d) = exact_add(p[1], -m[1]) else {
+        return false;
+    };
+    let Some(e) = exact_add(m[0], -p[0]) else {
+        return false;
+    };
+    let radius = d.abs();
+    if radius <= 0.
+        || e.abs() != radius
+        || exact_add(m[1], -d) != Some(n[1])
+        || a.poles[1] != [m[0], p[1]]
+        || c.poles[1] != [m[0], n[1]]
+    {
+        return false;
+    }
+    if (0..2).any(|k| radius / (b[k][1] - b[k][0]) <= EPS * 8.) {
+        return false;
+    }
+    ring.iter().all(|q| {
+        q.poles
+            .iter()
+            .all(|p| (0..2).all(|k| b[k][0] <= p[k] && p[k] <= b[k][1]))
+    })
+}
 fn validate(ring: &[UvCurve], b: Bounds, budget: &mut usize) -> Result<(), Error> {
+    if exact_vertical_semicircle(ring, b) {
+        return Ok(());
+    }
     if ring.len() < 3 {
         return Err(Error::InvalidInput);
     }

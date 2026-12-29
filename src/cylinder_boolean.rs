@@ -512,3 +512,9 @@ pub use history::{
     CylinderDocumentProposal, CylinderDocumentRef, CylinderDocumentSnapshot,
     NativeCylinderDocument,
 };
+
+mod box_cut;
+pub use box_cut::{
+    cylinder_box_bisect_boolean, CylinderBoxError, CylinderBoxFaceSource, CylinderBoxOperand,
+    EmbeddedCylinderBoxBoolean,
+};
