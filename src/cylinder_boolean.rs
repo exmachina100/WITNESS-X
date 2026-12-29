@@ -526,3 +526,11 @@ pub use box_cut::{
     CylinderBoxError, CylinderBoxFaceSource, CylinderBoxOperand, EmbeddedCylinderBoxBoolean,
     EmbeddedCylinderBoxUnion,
 };
+
+mod nonparallel;
+pub use nonparallel::{
+    intersect_orthogonal_equal_radius_native_cylinder_sides, place_native_cylinder_world_x,
+    OrthogonalCylinderArc, OrthogonalCylinderArcEndpoint, OrthogonalCylinderBranch,
+    OrthogonalCylinderEvidenceKind, OrthogonalCylinderIntersection,
+    OrthogonalCylinderIntersectionError, OrthogonalCylinderTangentNode, WorldXNativeCylinder,
+};
