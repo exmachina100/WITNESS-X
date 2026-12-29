@@ -513,3 +513,64 @@ pub fn preview_interior_pole(
         accepted_steps,
     })
 }
+
+/// Conservative protected inverse edit on one pole of a clamped surface.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProtectedPoleEdit {
+    pub pole_index: usize,
+    pub axis: usize,
+    pub max_displacement_mm: f64,
+    /// Preserve boundary parametric jets through this total order (0–3).
+    pub boundary_order: usize,
+    /// Native UV points whose world positions must be unchanged.
+    pub hardpoints: Vec<[f64; 2]>,
+}
+
+/// Admit only edits provably outside all locked boundary pole layers and
+/// protected hardpoint support. No soft penalties or tolerance relaxation.
+pub fn preview_protected_pole(
+    surface: &Surface,
+    targets: &[OpticalTarget],
+    edit: &ProtectedPoleEdit,
+) -> Result<InversePreview, Error> {
+    let (u, v) = surface.axes();
+    let nu = u.pole_count();
+    let nv = v.pole_count();
+    if edit.boundary_order > 3
+        || edit.pole_index >= surface.poles().len()
+        || edit.hardpoints.len() > 256
+        || edit.axis >= 3
+        || !edit.max_displacement_mm.is_finite()
+        || edit.max_displacement_mm <= 0.0
+        || edit.max_displacement_mm > 1000.0
+    {
+        return Err(Error::InvalidInput);
+    }
+    let i = edit.pole_index % nu;
+    let j = edit.pole_index / nu;
+    let margin = edit.boundary_order + 1;
+    if i < margin || i + margin >= nu || j < margin || j + margin >= nv {
+        return Err(Error::ConstraintViolation);
+    }
+    let ud = u.domain();
+    let vd = v.domain();
+    let us = [u.knots()[i], u.knots()[i + u.degree() + 1]];
+    let vs = [v.knots()[j], v.knots()[j + v.degree() + 1]];
+    for &[a, b] in &edit.hardpoints {
+        if !(ud[0]..=ud[1]).contains(&a) || !(vd[0]..=vd[1]).contains(&b) {
+            return Err(Error::InvalidInput);
+        }
+        let boundary = a == ud[0] || a == ud[1] || b == vd[0] || b == vd[1];
+        let outside_support = a < us[0] || a > us[1] || b < vs[0] || b > vs[1];
+        if !boundary && !outside_support {
+            return Err(Error::ConstraintViolation);
+        }
+    }
+    preview_interior_pole(
+        surface,
+        targets,
+        edit.pole_index,
+        edit.axis,
+        edit.max_displacement_mm,
+    )
+}
