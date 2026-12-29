@@ -35,3 +35,7 @@ console.log(runDisposable3dxCases(Disposable3dxSession,boxFixture));
 
 import {runUniformSpanCases} from './uniform-span-cases.mjs';
 console.log(runUniformSpanCases(fillSurfaceJson));
+
+import {previewMixedNetworkGuidesJson} from '../pkg/witness_x_surfacing_adapter.js';
+import {runMixedNetworkGuideCases} from './mixed-network-guide-cases.mjs';
+console.log(runMixedNetworkGuideCases(previewMixedNetworkGuidesJson));

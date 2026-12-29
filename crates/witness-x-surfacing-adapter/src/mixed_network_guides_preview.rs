@@ -275,7 +275,12 @@ pub fn preview_mixed_network_guides(
     };
     let e_data = |r: EdgeRef| NetworkGuideEdgeInput {
         patch_id: req.supports[r.patch].source_id.clone(),
-        side: r.edge.into(),
+        side: match r.edge {
+            Edge::UMin => GridSide::UMin,
+            Edge::UMax => GridSide::UMax,
+            Edge::VMin => GridSide::VMin,
+            Edge::VMax => GridSide::VMax,
+        },
     };
     let seeds = req
         .supports
