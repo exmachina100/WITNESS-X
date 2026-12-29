@@ -186,6 +186,17 @@ fn wrong_annular_bound_and_subtolerance_rational_edge_damage_refuse() {
         .unwrap()
         .exchange;
     let f = StepFile::parse(&x.text).unwrap();
+    assert!(f
+        .graph_ellipse_slab_boolean_solid(x.solid_id, axes, GraphLensBooleanOp::Intersection, spec)
+        .is_err());
+    assert!(export_graph_ellipse_slab_boolean(
+        &native,
+        GraphEllipseSpec {
+            height_scale_mm: -spec.height_scale_mm,
+            ..spec
+        }
+    )
+    .is_err());
     let line = |id: u64| {
         x.text
             .lines()

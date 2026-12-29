@@ -47,3 +47,27 @@ This is the bounded B19 plus annular-native Boolean profile, using
 canonical 1e-6 mm enclosure proof and 1e-8 mm STEP paired support validation.
 Other curve encodings, non-ellipse inner holes, multi-hole/multi-component
 or arbitrary rational support shells remain unsupported.
+
+## Native measured verification
+
+Four actual native Boolean solids (Union/Intersection, normal and
+reversed-native UV and world-axis permutation) round-tripped to exactly
+equal independently rebuilt native objects, including original supports,
+annular and disk trim curves, all source face identities and outward
+analytic volume intervals. Each genuine native output has 7 faces,
+16 edges, 12 vertices and 32 original explicit pcurve uses. Their
+source-pcurve/serialized-XYZ off-grid positional comparisons (416 each,
+1,664 total) measured maximum 1.69519322498062e-15 mm.
+Native volume intervals were preserved bit-for-bit:
+
+| Operation | Axes | Volume bounds (mm³) |
+|---|---|---|
+| Union | 0,1,2 | [133.43150810375766, 133.4315081037585] |
+| Intersection | 0,1,2 | [121.90182522957501, 121.90182522957572] |
+| Union | 1,0,2 | [144.76484143709098, 144.76484143709183] |
+| Intersection | 1,0,2 | [133.23515856290828, 133.2351585629091] |
+
+Wrong conic and wrong Boolean operation, incorrectly signed source
+provenance, flipped genuine inner FACE_BOUND and 2e-10 mm interior
+rational XYZ control point perturbation are refused; the latter still
+passes the generic STEP topological shell reader.
