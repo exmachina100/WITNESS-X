@@ -31,6 +31,9 @@ jobs:
           python3 tools/wx_k100_additive_coverage.py --output /tmp/wx-k100-b40a
           cmp /tmp/wx-k100-b40a/additive-coverage.json docs/evidence/wx-k100-additive-coverage-v1.json
           cmp /tmp/wx-k100-b40a/additive-coverage.csv docs/evidence/wx-k100-additive-coverage-v1.csv
+          python3 tools/wx_k100_additive_coverage.py --include-stability --output /tmp/wx-k100-b40a-stability
+          cmp /tmp/wx-k100-b40a-stability/additive-coverage.json docs/evidence/wx-k100-additive-coverage-with-stability-v1.json
+          cmp /tmp/wx-k100-b40a-stability/additive-coverage.csv docs/evidence/wx-k100-additive-coverage-with-stability-v1.csv
   surfacing-adapter:
     runs-on: ubuntu-latest
     steps:

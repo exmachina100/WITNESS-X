@@ -6,6 +6,8 @@ on:
       - 'tools/wxpanel_stability.py'
       - 'tools/wxpanel_stability_body.rs'
       - 'tests/test_wxpanel_stability.py'
+      - 'tools/wx_k100_additive_coverage.py'
+      - 'docs/evidence/wxpanel-stability-v1-release.json'
       - '.github/workflows/wxpanel-stability.yml'
 jobs:
   native-stability:

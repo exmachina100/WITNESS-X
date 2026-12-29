@@ -1,0 +1,5 @@
+category,normative_weight_metadata,normative_complete,selected_evidence_id,provider,status,aggregate_observations,reported_case_count,reported_accepted_or_passed,granularity,matched_modeling_operation,matched_timing
+Mathematical accuracy,10,False,B35-STEP-FUSED-BLEND-OCCT001-aggregate,occt-independent-step-readback,pass,1,10,10,one recorded aggregate; no case IDs or per-case results reconstructed,False,False
+Topology,15,False,B35-STEP-FUSED-BLEND-OCCT001-aggregate,occt-independent-step-readback,pass,1,10,10,one recorded aggregate; no case IDs or per-case results reconstructed,False,False
+Numerical stability,10,False,B39-WXPANEL-STABILITY-V1-release,witness-x-native,pass,1,20,20,"one selected aggregate, 20 explicitly preserved variant rows and five frozen repeats; not B38 matched timings",False,False
+Interoperability,5,False,B35-STEP-FUSED-BLEND-OCCT001-aggregate,occt-independent-step-readback,pass,1,10,10,one recorded aggregate; no case IDs or per-case results reconstructed,False,False
