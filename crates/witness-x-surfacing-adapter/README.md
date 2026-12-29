@@ -102,3 +102,20 @@ remain unsupported. Two vertical retained planar neighbors may use exact
 Hermite construction with bridge_regularity containing a separate positive
 spatial normal bound even when the reference projection degenerates on
 VMin or VMax. This is not an arbitrary global injectivity certificate.
+
+Automatic corner map inference is explicit: mapping.infer_corner_map true
+for G1/G2 when actual exterior traces are locked (four-side corner or each
+N-sided half). It preserves selected native spans and returns inferred map
+and endpoint evidence; it does not claim an arbitrary nonlinear map. A
+trim can use an actual collar or bounded auxiliary jet extension, reported
+via used_auxiliary_jet_strip. Auxiliary strips preserve only the requested
+original boundary jets, not off-trim source-equivalent geometry.
+
+Projected guide evidence includes native UV degree, knots, normalized
+weights and each exact native span's weighted UV map and residuals.
+Multi-span open/closed guides in the admitted affine chart are solved
+jointly, not sequentially. For concave_spatial_loop, optional
+concave_diagonal_continuity G1 jointly clears compatible internal triangle
+seams while preserving the native exterior, projected coordinates and
+original G2 trimmed cap joins. It is a bounded unit-weight coordinate-
+aligned profile; G2 diagonals and arbitrary rational regions refuse.

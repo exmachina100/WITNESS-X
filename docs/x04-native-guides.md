@@ -59,10 +59,23 @@ coordinates. It admits a single polynomial Bézier tensor support with a
 nondegenerate positively oriented affine projected chart in the supplied
 normal direction (all projected control-net coordinates independently
 checked; seed weights must be exactly unit). Polynomial and positive-weight
-rational single-span Bézier guides are mapped through the chart's
-two-dimensional Gram inverse. Every UV path control must stay within the
-native domain. Diagonal, curved floating, conic and closed paths are
-supported if the constrained height field can represent them exactly.
+rational Bézier or multispan B-spline guides are mapped through the chart's
+two-dimensional Gram inverse. Every exact native Bézier span's UV control
+hull must stay within the native domain. Diagonal, curved floating, conic
+and closed paths are supported if the constrained height field can represent
+them exactly.
+
+Multispan guides use exact rational knot insertion and Bézier extraction on
+the native constant strip, retaining each original nonempty knot interval.
+All composed coefficient rows from all original curves and all extracted
+spans participate in **one joint hard-constraint solve**; sequential editing
+could satisfy a later span while breaking an earlier one and is not used.
+The original input guide index identifies one aggregate report. It retains
+the complete native UV degree, knot vector, poles and normalized weights,
+with one weighted UV Bézier map and bound per original span. No polynomial
+reduction is performed on multispan paths, preserving the original affine
+rational chart transformation. The existing verified single-span polynomial
+reduction remains available.
 
 For rational UV path (u=U/W, v=V/W), the kernel constructs the complete
 tensor-basis composition in Bernstein form by binomial products:
@@ -78,24 +91,31 @@ polynomial UV degree reduction is checked by re-elevation; rational path
 controls and normalized weights are retained unmodified. Neither creates
 a sampled fitting fallback.
 
-The complete native 3D composed numerator is independently checked against
-the original guide numerator in the shared elevated Bernstein basis. If
+For every extracted native span, the complete 3D composed numerator is
+independently checked against that exact source span's numerator in the
+shared elevated Bernstein basis. If
 `E_k` is the XYZ difference-numerator coefficient and `D_k>0`, then
 the whole-curve residual lies in the convex hull of `E_k/D_k`, using
 positive weights `D_k*B_k(t)/D(t)`. The maximum Euclidean norm of these
-normalized coefficients is the reported whole-locus bound (floating point,
-not interval arithmetic). Independent native station evaluations use
-rational UV quotient derivatives and the original source curve tangent.
-The projected-normal certificate remains mandatory. Native UV control
-coordinates **and their normalized weights**, original guide domain,
-minimum positive composed denominator coefficient and closed-path status
-are returned; consumers must not reinterpret a nonunit-weight UV path as
-polynomial.
+normalized coefficients bounds the whole extracted span; taking the maximum
+over the native interval cover bounds the whole original guide under the
+exact extraction identities (floating point, not interval arithmetic).
+Independent local span station evaluations use rational UV quotient
+derivatives and one-sided native source derivatives. In addition, the
+original unsplit source and full native UV curve are independently evaluated
+at station grids across every original interval, with shared knots counted
+once under the source's native right-sided convention. The aggregate
+report retains original station count, worst observed gap/angle, worst
+whole-span bound, minimum positive composed denominator, source domain and
+closed-path status. The projected-normal certificate remains mandatory.
+Consumers must not reinterpret a multispan or nonunit-weight UV map as a
+single polynomial Bézier.
 
 Admission rejects rational or multispan seed supports, non-affine projected
-seed charts, multispan guides, projected path controls outside the domain,
-singular directions, infeasible/ill-conditioned constraints, composition
-degree above 72, nonpositive denominators or denominator coefficient ratio
-below 1e-12. This is a bounded single-span positive-weight rational guide
-profile, not nearest-point inference on arbitrary complex or folded
-supports. Closed paths do not imply a periodic G1/G2 curve certificate.
+seed charts, extracted span control hulls outside the domain, singular
+directions, infeasible/ill-conditioned constraints, more than 16 total
+source spans or 1024 hard rows, composition degree above 72 per span,
+nonpositive denominators or denominator coefficient ratio below 1e-12.
+This is a bounded positive-weight rational guide profile on an admitted
+affine polynomial support, not nearest-point inference on arbitrary
+complex or folded supports. Closed paths do not imply a periodic G1/G2 curve certificate.

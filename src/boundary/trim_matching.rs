@@ -17,6 +17,8 @@ use crate::{
     Error, Point,
 };
 
+#[path = "trim_jet_extension.rs"]
+mod trim_jet_extension;
 #[path = "trim_multicell.rs"]
 mod trim_multicell;
 
@@ -130,6 +132,9 @@ pub struct TrimMatchReport {
     pub max_normal_angle_deg: Option<f64>,
     pub max_shape_operator_gap: Option<f64>,
     pub stations: usize,
+    /// True for an auxiliary boundary-jet extension, not an original
+    /// support-equivalent off-trim collar.
+    pub used_auxiliary_jet_strip: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrimMatchedBoundary {
@@ -155,6 +160,24 @@ pub fn trim_edge_strip(
     uv_offset: [f64; 2],
 ) -> Result<Surface, TrimMatchError> {
     Ok(prepare_strip(neighbor, ring, arc, span, uv_offset)?.0)
+}
+
+/// Auxiliary exact boundary-jet strip, not a source-equivalent off-trim
+/// collar. The declared order (1 or 2) is the maximum source jet order
+/// retained at V=0. Monotone crossings of both native knot directions
+/// and slanted knot preimages can be admitted when exact homogeneous
+/// knot reconstruction proves the assembled strip's requested order.
+/// Inward side selection is enforced by the matching operation, not
+/// by this standalone auxiliary geometry constructor.
+pub fn trim_edge_jet_strip(
+    neighbor: &FreeTrimRegion,
+    ring: usize,
+    arc: usize,
+    span: [f64; 2],
+    uv_offset: [f64; 2],
+    order: usize,
+) -> Result<Surface, TrimMatchError> {
+    Ok(trim_jet_extension::prepare(neighbor, ring, arc, span, uv_offset, order)?.0)
 }
 
 // Keep the exact source knot cell for independent one-sided native jets,
@@ -434,8 +457,26 @@ fn match_mixed_neighbors_impl(
     const STATIONS: usize = 33;
     let mut strips = vec![];
     let mut cells = vec![];
+    let mut auxiliary = vec![];
     for m in trimmed {
-        let (strip, cell) = prepare_strip(m.neighbor, m.ring, m.arc, m.span, m.uv_offset)?;
+        let (strip, cell, used_auxiliary) =
+            match prepare_strip(m.neighbor, m.ring, m.arc, m.span, m.uv_offset) {
+                Ok((strip, cell)) => (strip, cell, false),
+                Err(TrimMatchError::Unsupported(TrimStripIssue::OutsideSingleKnotCell))
+                    if m.order > 0 =>
+                {
+                    let (strip, cell) = trim_jet_extension::prepare(
+                        m.neighbor,
+                        m.ring,
+                        m.arc,
+                        m.span,
+                        m.uv_offset,
+                        m.order,
+                    )?;
+                    (strip, cell, true)
+                }
+                Err(e) => return Err(e),
+            };
         trim_multicell::require_continuity(&strip, m.order)?;
         // A single transverse segment through the arc midpoint must
         // enter the retained trim region exactly once. The strictly signed
@@ -513,6 +554,7 @@ fn match_mixed_neighbors_impl(
         }
         strips.push(strip);
         cells.push(cell);
+        auxiliary.push(used_auxiliary);
     }
     let mut matches = native.to_vec();
     for (m, strip) in trimmed.iter().zip(&strips) {
@@ -538,7 +580,20 @@ fn match_mixed_neighbors_impl(
         free_generated_sides,
     )?;
     let mut reports = vec![];
-    for ((m, cell), strip) in trimmed.iter().zip(&cells).zip(&strips) {
+    for (((m, cell), strip), used_auxiliary) in
+        trimmed.iter().zip(&cells).zip(&strips).zip(auxiliary)
+    {
+        if used_auxiliary {
+            // Other aligned seams may introduce additional knots. Do
+            // not claim the requested boundary order if the resulting
+            // candidate's along basis has weaker continuity.
+            let (u, v) = solved.patch.surface.axes();
+            let along = match m.candidate_edge {
+                Edge::UMin | Edge::UMax => v,
+                Edge::VMin | Edge::VMax => u,
+            };
+            trim_multicell::require_axis_continuity(along, m.order)?;
+        }
         let fractions = trim_multicell::validation_fractions(strip, m.reverse);
         let mut gap = 0.0_f64;
         let mut angle = 0.0_f64;
@@ -590,6 +645,7 @@ fn match_mixed_neighbors_impl(
             max_normal_angle_deg: (m.order > 0).then_some(angle),
             max_shape_operator_gap: (m.order > 1).then_some(curvature),
             stations: fractions.len(),
+            used_auxiliary_jet_strip: used_auxiliary,
         });
     }
     Ok(TrimMatchedBoundary {

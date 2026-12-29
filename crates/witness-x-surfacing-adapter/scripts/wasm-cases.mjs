@@ -1,3 +1,4 @@
+import {auxiliaryTrimRequest} from './auxiliary-trim-case.mjs';
 import { runOppositeNeighborCases } from './opposite-neighbor-cases.mjs';
 // Shared test cases for node and real browser web glue. Independent expected geometry.
 const assert={
@@ -137,6 +138,40 @@ for(const [lo,hi] of [['G1','G1'],['G2','G2'],['G1','G2'],['G2','G1']]){
   assert.ok(vertical.result.bridge_regularity.spatial_normal_lower_bound>0);
   assert.ok(vertical.result.boundaries.every(b=>b.max_gap_mm<=1e-8&&b.max_neighbor_normal_angle_deg<=0.1));
 }
+// Infer local corner maps from fixed adjacent traces, even when the source
+// neighbor widths are different from the generated fan half width.
+const automaticFan=fan.map((b,i)=>{const p=b.curve.poles_mm[0],q=b.curve.poles_mm[1],dx=q[0]-p[0],dy=q[1]-p[1];
+ const off=[dy*.5,-dx*.5,0],move=x=>x.map((z,d)=>z+off[d]);
+ return {...b,neighbor:{...b.neighbor,surface:{...b.neighbor.surface,poles_mm:[p,q,move(p),move(q)]},mapping:{infer_corner_map:true}}};
+});
+const autoFan=fill('closed_loop',automaticFan,{spoke_continuity:['G1','G0','G1','G0']});
+assert.equal(autoFan.status,'success',JSON.stringify(autoFan));
+assert.ok(autoFan.result.boundaries[1].inferred_neighbor_maps.length===2);
+assert.ok(autoFan.result.boundaries.flatMap(b=>b.inferred_neighbor_maps).some(m=>Math.abs(m.scale-1)>.1));
+// Full native multispan rational UV path: one input ID, four exact span reports.
+const circleWeights=[1,Math.SQRT1_2,1,Math.SQRT1_2,1,Math.SQRT1_2,1,Math.SQRT1_2,1];
+const circleKnots=[0,0,0,1,1,2,2,3,3,4,4,4];
+const circle=fill('coons_four',lines,{projected_guides:[{source_id:'native-circle',curve:{axis:{degree:2,knots:circleKnots},poles_mm:[[2,1,0],[2,1.5,0],[1.5,1.5,0],[1,1.5,0],[1,1,0],[1,0.5,0],[1.5,0.5,0],[2,0.5,0],[2,1,0]],weights:circleWeights}}]});
+assert.equal(circle.status,'success',JSON.stringify(circle));
+const cguide=circle.result.projected_guides[0];
+assert.equal(cguide.source_id,'native-circle');assert.equal(cguide.guide_index,0);assert.equal(cguide.uv_degree,2);
+assert.deepEqual(cguide.uv_knots,circleKnots);assert.equal(cguide.spans.length,4);
+assert.ok(cguide.max_distance_bound_mm<1e-8);
+// Actual polynomial nonstar U-loop with jointly smoothed G1 diagonals.
+const smoothVertices=uv.map((p,i)=>[p[0]+2,p[1]-3,4.2+.07*Math.cos(i)]);
+const smoothLoop=uv.map((p,i)=>{const j=(i+1)%8,q=uv[j],dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy),bow=i%2===0?.03:-.02,lo=-2+i,hi=lo+1.5+.1*i;
+ return {source_id:'smooth-'+i,curve:{axis:{degree:2,knots:[lo,lo,lo,hi,hi,hi]},poles_mm:[smoothVertices[i],[2+(p[0]+q[0])*.5-dy/l*bow,-3+(p[1]+q[1])*.5+dx/l*bow,4.35+.03*i],smoothVertices[j]],weights:[1,1,1]}};
+});
+const smoothResult=fill('concave_spatial_loop',smoothLoop,{plane:{origin_mm:[2,-3,4],u_direction:[1,0,0],v_direction:[0,1,0]},concave_diagonal_continuity:'G1'});
+assert.equal(smoothResult.status,'success',JSON.stringify(smoothResult));
+assert.equal(smoothResult.result.concave_spatial_join.diagonal_g1.length,5);
+assert.ok(smoothResult.result.concave_spatial_join.diagonal_g1.every(d=>d.max_output_angle_deg<=.1));
+assert.ok(smoothResult.result.concave_spatial_join.max_projected_gap_mm<1e-8);
+const auxiliary=JSON.parse(fillSurfaceJson(JSON.stringify(auxiliaryTrimRequest)));
+assert.equal(auxiliary.status,'success',JSON.stringify(auxiliary));
+assert.ok(auxiliary.result.boundaries[0].used_auxiliary_jet_strip);
+assert.ok(auxiliary.result.boundaries[0].max_neighbor_gap_mm<=1e-8);
+assert.ok(auxiliary.result.boundaries[0].max_neighbor_normal_angle_deg<=.1);
 runOppositeNeighborCases(fillSurfaceJson);
-return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2.';
+return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2; inferred corner maps; native multispan guides; G1 concave seams; two-axis auxiliary trim jets.';
 }

@@ -5,6 +5,13 @@ use crate::constraints::PivotedFactorization;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectedGuideReport {
+    /// Input guide identity within this call; exactly one report per input.
+    pub guide_index: usize,
+    /// Full native UV knot vector and degree. For a single polynomial
+    /// span these describe the verified reduced path; multispan retains
+    /// the original source axis.
+    pub uv_degree: usize,
+    pub uv_knots: Vec<f64>,
     /// Polynomial or rational path controls in the surface's native UV domains.
     pub uv_poles: Vec<[f64; 2]>,
     /// Positive normalized native UV weights (one per path control).
@@ -16,8 +23,24 @@ pub struct ProjectedGuideReport {
     pub max_distance_bound_mm: f64,
     pub max_sample_distance_mm: f64,
     pub max_sample_tangent_angle_deg: f64,
+    /// Number of original native guide evaluations (shared knots counted once).
     pub stations: usize,
     pub closed: bool,
+    /// Exact native Bézier span mapping and independent one-sided evidence.
+    pub spans: Vec<ProjectedGuideSpanReport>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectedGuideSpanReport {
+    pub source_domain: [f64; 2],
+    pub uv_degree: usize,
+    pub uv_poles: Vec<[f64; 2]>,
+    pub uv_weights: Vec<f64>,
+    pub min_composed_denominator: f64,
+    pub max_distance_bound_mm: f64,
+    pub max_sample_distance_mm: f64,
+    pub max_sample_tangent_angle_deg: f64,
+    pub stations: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -194,7 +217,12 @@ struct Path<'a> {
     source_multiplier: Option<Vec<f64>>,
 }
 impl<'a> Path<'a> {
-    fn new(source: &'a IsoCurve, s: &Surface, chart: Chart) -> Result<Self, GuideFitError> {
+    fn new(
+        source: &'a IsoCurve,
+        s: &Surface,
+        chart: Chart,
+        allow_reduce: bool,
+    ) -> Result<Self, GuideFitError> {
         if source.axis().pole_count() != source.axis().degree() + 1 {
             return Err(unsupported(
                 "projected guide requires single span",
@@ -203,7 +231,7 @@ impl<'a> Path<'a> {
         }
         let polynomial = source.weights().iter().all(|w| *w == 1.);
         let source_uv: Vec<_> = source.poles().iter().map(|&p| chart.map(p)).collect();
-        let uv = if polynomial {
+        let uv = if polynomial && allow_reduce {
             reduce(source_uv)
         } else {
             source_uv
@@ -321,6 +349,180 @@ impl<'a> Path<'a> {
     }
 }
 
+const MAX_PROJECTED_SPANS: usize = 16;
+const MAX_PROJECTED_ROWS: usize = 1024;
+
+fn native_span_domains(c: &IsoCurve) -> Vec<[f64; 2]> {
+    c.axis()
+        .knots()
+        .windows(2)
+        .filter(|w| w[0] < w[1])
+        .map(|w| [w[0], w[1]])
+        .collect()
+}
+
+/// Exact native rational knot insertion/subdivision on the constant strip.
+/// No resampling and no fitting. Verify original interval coverage.
+fn extract_guide_spans(c: &IsoCurve) -> Result<Vec<IsoCurve>, GuideFitError> {
+    let domains = native_span_domains(c);
+    if domains.len() == 1 {
+        return Ok(vec![c.clone()]);
+    }
+    let cells = crate::refine::bezier_cells(&strip(c)?)
+        .map_err(geo("projected guide native span extraction"))?;
+    let spans: Vec<_> = cells.iter().map(row).collect::<Result<_, _>>()?;
+    if spans.len() != domains.len()
+        || spans
+            .iter()
+            .zip(&domains)
+            .any(|(s, d)| s.axis().domain() != *d || s.axis().pole_count() != s.axis().degree() + 1)
+    {
+        return Err(unsupported(
+            "projected guide extraction coverage",
+            spans.len() as f64,
+        ));
+    }
+    Ok(spans)
+}
+
+fn verify_span(
+    path: &Path<'_>,
+    surface: &Surface,
+    stations: usize,
+) -> Result<ProjectedGuideSpanReport, GuideFitError> {
+    let mut bound = 0.0_f64;
+    let source_coefficients: Vec<_> = (0..3)
+        .map(|d| {
+            path.source_coefficients(&path.source.poles().iter().map(|p| p[d]).collect::<Vec<_>>())
+        })
+        .collect();
+    // All 3D residual numerator coefficients share the positive denominator:
+    // the normalized differences enclose the whole span by convexity.
+    for k in 0..=path.degree {
+        let actual: Point = std::array::from_fn(|d| {
+            surface
+                .poles()
+                .iter()
+                .zip(&path.basis)
+                .map(|(p, b)| p[d] * b[k])
+                .sum()
+        });
+        let target = std::array::from_fn(|d| source_coefficients[d][k]);
+        bound = bound.max(gap(actual, target));
+    }
+    let u: Vec<_> = path
+        .uv
+        .iter()
+        .zip(&path.uv_weights)
+        .map(|(p, w)| p[0] * w)
+        .collect();
+    let v: Vec<_> = path
+        .uv
+        .iter()
+        .zip(&path.uv_weights)
+        .map(|(p, w)| p[1] * w)
+        .collect();
+    let [ulo, uhi] = surface.axes().0.domain();
+    let [vlo, vhi] = surface.axes().1.domain();
+    let [lo, hi] = path.source.axis().domain();
+    let mut sample_gap = 0.0_f64;
+    let mut angle = 0.0_f64;
+    for k in 0..stations {
+        let t = k as f64 / (stations - 1) as f64;
+        let w = eval(&path.uv_weights, t);
+        let dw = derivative(&path.uv_weights, t);
+        if !w.is_finite() || w <= 0. {
+            return Err(unsupported(
+                "projected guide nonpositive evaluated denominator",
+                w,
+            ));
+        }
+        let a = (eval(&u, t) / w).clamp(0., 1.);
+        let b = (eval(&v, t) / w).clamp(0., 1.);
+        let jet = surface
+            .jet_ordered(mapped([ulo, uhi], a), mapped([vlo, vhi], b), 1)
+            .map_err(geo("projected guide span verification"))?;
+        let target = path
+            .source
+            .jet_ordered(mapped([lo, hi], t), 1)
+            .map_err(geo("projected source span verification"))?;
+        sample_gap = sample_gap.max(gap(jet[0][0], target[0]));
+        let du = (derivative(&u, t) - a * dw) / w * (uhi - ulo);
+        let dv = (derivative(&v, t) - b * dw) / w * (vhi - vlo);
+        let tangent = std::array::from_fn(|d| jet[1][0][d] * du + jet[0][1][d] * dv);
+        angle = angle.max(tangent_angle(tangent, target[1].map(|x| x * (hi - lo))));
+    }
+    let uv_poles = path
+        .uv
+        .iter()
+        .map(|p| [mapped([ulo, uhi], p[0]), mapped([vlo, vhi], p[1])])
+        .collect();
+    Ok(ProjectedGuideSpanReport {
+        source_domain: [lo, hi],
+        uv_degree: path.uv.len() - 1,
+        uv_poles,
+        uv_weights: path.uv_weights.clone(),
+        min_composed_denominator: path
+            .denominator
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min),
+        max_distance_bound_mm: bound.max(sample_gap),
+        max_sample_distance_mm: sample_gap,
+        max_sample_tangent_angle_deg: angle,
+        stations,
+    })
+}
+
+fn original_proof(
+    surface: &Surface,
+    source: &IsoCurve,
+    uv: &IsoCurve,
+    domains: &[[f64; 2]],
+    stations: usize,
+) -> Result<(f64, f64, usize), GuideFitError> {
+    let [ulo, uhi] = surface.axes().0.domain();
+    let [vlo, vhi] = surface.axes().1.domain();
+    let mut max_gap = 0.0_f64;
+    let mut angle = 0.0_f64;
+    let mut count = 0;
+    for (index, &domain) in domains.iter().enumerate() {
+        for k in 0..stations {
+            // At shared knots, the original curve has the native
+            // right-sided convention. Evaluate it once, at the next span's
+            // start; the isolated span verification tests both sides.
+            if k + 1 == stations && index + 1 < domains.len() {
+                continue;
+            }
+            let t = mapped(domain, k as f64 / (stations - 1) as f64);
+            let path = uv
+                .jet_ordered(t, 1)
+                .map_err(geo("original native UV path verification"))?;
+            let target = source
+                .jet_ordered(t, 1)
+                .map_err(geo("original guide verification"))?;
+            let a = (path[0][0] - ulo) / (uhi - ulo);
+            let b = (path[0][1] - vlo) / (vhi - vlo);
+            let outside = (-a).max(a - 1.).max(-b).max(b - 1.).max(0.);
+            if !outside.is_finite() || outside > 1e-10 {
+                return Err(unsupported(
+                    "original projected UV observation outside domain",
+                    outside,
+                ));
+            }
+            let jet = surface
+                .jet_ordered(path[0][0].clamp(ulo, uhi), path[0][1].clamp(vlo, vhi), 1)
+                .map_err(geo("original projected surface verification"))?;
+            max_gap = max_gap.max(gap(jet[0][0], target[0]));
+            let tangent =
+                std::array::from_fn(|d| jet[1][0][d] * path[1][0] + jet[0][1][d] * path[1][1]);
+            angle = angle.max(tangent_angle(tangent, target[1]));
+            count += 1;
+        }
+    }
+    Ok((max_gap, angle, count))
+}
+
 pub fn fit_projected_surface_guides(
     seed: &Surface,
     guides: &[&IsoCurve],
@@ -395,23 +597,50 @@ pub fn fit_projected_surface_guides(
             }
         }
     }
+    let total_spans = guides
+        .iter()
+        .map(|source| native_span_domains(source).len())
+        .sum::<usize>();
+    if total_spans > MAX_PROJECTED_SPANS {
+        return Err(unsupported(
+            "projected guide span budget",
+            total_spans as f64,
+        ));
+    }
+    let extracted: Vec<_> = guides
+        .iter()
+        .map(|source| extract_guide_spans(source))
+        .collect::<Result<_, _>>()?;
     let mut paths = Vec::new();
     let mut initial_gap = 0.0_f64;
-    for source in guides {
-        let path = Path::new(source, &candidate, chart)?;
-        for k in 0..=path.degree {
-            let row: Vec<_> = path
-                .basis
-                .iter()
-                .enumerate()
-                .filter_map(|(i, b)| (b[k] != 0.).then_some((i, b[k])))
-                .collect();
-            let old: f64 = row.iter().map(|(i, c)| original_height[*i] * c).sum();
-            initial_gap = initial_gap.max((old - path.target[k]).abs());
-            terms.push(row);
-            targets.push([path.target[k], 0., 0.]);
+    for source_spans in &extracted {
+        let mut group = Vec::new();
+        // Multispan retains each source UV Bézier basis exactly, so the
+        // original native full UV mapping and its span restrictions agree.
+        let allow_reduce = source_spans.len() == 1;
+        for span in source_spans {
+            let path = Path::new(span, &candidate, chart, allow_reduce)?;
+            if terms.len() + path.degree + 1 > MAX_PROJECTED_ROWS {
+                return Err(unsupported(
+                    "projected guide coefficient row budget",
+                    (terms.len() + path.degree + 1) as f64,
+                ));
+            }
+            for k in 0..=path.degree {
+                let row: Vec<_> = path
+                    .basis
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, b)| (b[k] != 0.).then_some((i, b[k])))
+                    .collect();
+                let old: f64 = row.iter().map(|(i, c)| original_height[*i] * c).sum();
+                initial_gap = initial_gap.max((old - path.target[k]).abs());
+                terms.push(row);
+                targets.push([path.target[k], 0., 0.]);
+            }
+            group.push(path);
         }
-        paths.push(path);
+        paths.push(group);
     }
     // Factor every original coefficient row with deterministic rank
     // revelation (no discarded hard equations). Only scalar height varies.
@@ -465,74 +694,63 @@ pub fn fit_projected_surface_guides(
     let mut reports = Vec::new();
     let [ulo, uhi] = surface.axes().0.domain();
     let [vlo, vhi] = surface.axes().1.domain();
-    for (i, path) in paths.iter().enumerate() {
-        let mut bound = 0.0_f64;
-        let source_coefficients: Vec<_> = (0..3)
-            .map(|d| {
-                path.source_coefficients(
-                    &path.source.poles().iter().map(|p| p[d]).collect::<Vec<_>>(),
-                )
-            })
-            .collect();
-        // Independently evaluate every native composition coefficient in
-        // XYZ, not only the scalar rows used by the solve. A common
-        // Bernstein basis with positive common denominator gives a
-        // rational convex-hull bound: each normalized XYZ difference
-        // coefficient is weighted by D_k B_k / sum(D_k B_k).
-        for k in 0..=path.degree {
-            let actual: Point = std::array::from_fn(|d| {
-                surface
-                    .poles()
-                    .iter()
-                    .zip(&path.basis)
-                    .map(|(p, b)| p[d] * b[k])
-                    .sum()
-            });
-            let target = std::array::from_fn(|d| source_coefficients[d][k]);
-            bound = bound.max(gap(actual, target));
-        }
-        let u: Vec<_> = path
-            .uv
+    for (i, (source, group)) in guides.iter().zip(&paths).enumerate() {
+        let spans = group
             .iter()
-            .zip(&path.uv_weights)
-            .map(|(p, w)| p[0] * w)
-            .collect();
-        let v: Vec<_> = path
-            .uv
+            .map(|path| verify_span(path, &surface, stations))
+            .collect::<Result<Vec<_>, _>>()?;
+        let domains: Vec<_> = spans.iter().map(|s| s.source_domain).collect();
+        let [lo, hi] = source.axis().domain();
+        let (uv_degree, uv_knots, uv_poles, uv_weights) = if spans.len() == 1 {
+            let span = &spans[0];
+            let d = span.uv_degree;
+            (
+                d,
+                vec![lo; d + 1].into_iter().chain(vec![hi; d + 1]).collect(),
+                span.uv_poles.clone(),
+                span.uv_weights.clone(),
+            )
+        } else {
+            // The full original B-spline chart map is affine in rational
+            // control points and retains original knots, multiplicities,
+            // weights and native parameterization. Some full controls can
+            // lie outside even when every exact span hull is admitted;
+            // do not clamp or otherwise change those controls.
+            let uv_poles = source
+                .poles()
+                .iter()
+                .map(|&p| {
+                    let a = chart.map(p);
+                    [ulo + (uhi - ulo) * a[0], vlo + (vhi - vlo) * a[1]]
+                })
+                .collect();
+            (
+                source.axis().degree(),
+                source.axis().knots().to_vec(),
+                uv_poles,
+                source.weights().to_vec(),
+            )
+        };
+        let uv_curve = IsoCurve::new(
+            Axis::new(uv_degree, uv_knots.clone()).map_err(geo("full native projected UV axis"))?,
+            uv_poles.iter().map(|p| [p[0], p[1], 0.]).collect(),
+            uv_weights.clone(),
+        )
+        .map_err(geo("full native projected UV curve"))?;
+        let (original_gap, original_angle, original_stations) =
+            original_proof(&surface, source, &uv_curve, &domains, stations)?;
+        let bound = spans
             .iter()
-            .zip(&path.uv_weights)
-            .map(|(p, w)| p[1] * w)
-            .collect();
-        let [lo, hi] = path.source.axis().domain();
-        let mut sample_gap = 0.0_f64;
-        let mut angle = 0.0_f64;
-        for k in 0..stations {
-            let t = k as f64 / (stations - 1) as f64;
-            let w = eval(&path.uv_weights, t);
-            let dw = derivative(&path.uv_weights, t);
-            if !w.is_finite() || w <= 0. {
-                return Err(unsupported(
-                    "projected guide nonpositive evaluated denominator",
-                    w,
-                ));
-            }
-            let a = (eval(&u, t) / w).clamp(0., 1.);
-            let b = (eval(&v, t) / w).clamp(0., 1.);
-            let jet = surface
-                .jet_ordered(mapped([ulo, uhi], a), mapped([vlo, vhi], b), 1)
-                .map_err(geo("projected guide verification"))?;
-            let target = path
-                .source
-                .jet_ordered(mapped([lo, hi], t), 1)
-                .map_err(geo("projected source verification"))?;
-            sample_gap = sample_gap.max(gap(jet[0][0], target[0]));
-            // Native quotient derivatives, then chain into the original
-            // source-parameter tangent independently of coefficient solve.
-            let du = (derivative(&u, t) - a * dw) / w * (uhi - ulo);
-            let dv = (derivative(&v, t) - b * dw) / w * (vhi - vlo);
-            let tangent = std::array::from_fn(|d| jet[1][0][d] * du + jet[0][1][d] * dv);
-            angle = angle.max(tangent_angle(tangent, target[1].map(|x| x * (hi - lo))));
-        }
+            .map(|s| s.max_distance_bound_mm)
+            .fold(original_gap, f64::max);
+        let sample_gap = spans
+            .iter()
+            .map(|s| s.max_sample_distance_mm)
+            .fold(original_gap, f64::max);
+        let angle = spans
+            .iter()
+            .map(|s| s.max_sample_tangent_angle_deg)
+            .fold(original_angle, f64::max);
         if !bound.is_finite()
             || !angle.is_finite()
             || bound.max(sample_gap) > tolerance.distance_mm
@@ -546,33 +764,28 @@ pub fn fit_projected_surface_guides(
                 angle_target_deg: tolerance.angle_deg,
             });
         }
-        let uv_poles = path
-            .uv
-            .iter()
-            .map(|p| [mapped([ulo, uhi], p[0]), mapped([vlo, vhi], p[1])])
-            .collect();
         let closed = gap(
-            path.source.poles()[0],
-            *path
-                .source
-                .poles()
-                .last()
-                .ok_or(invalid("empty guide", 0.))?,
+            source.poles()[0],
+            *source.poles().last().ok_or(invalid("empty guide", 0.))?,
         ) <= 1e-8;
+        let min_composed_denominator = spans
+            .iter()
+            .map(|s| s.min_composed_denominator)
+            .fold(f64::INFINITY, f64::min);
         reports.push(ProjectedGuideReport {
+            guide_index: i,
+            uv_degree,
+            uv_knots,
             uv_poles,
-            uv_weights: path.uv_weights.clone(),
-            min_composed_denominator: path
-                .denominator
-                .iter()
-                .copied()
-                .fold(f64::INFINITY, f64::min),
+            uv_weights,
+            min_composed_denominator,
             source_domain: [lo, hi],
             max_distance_bound_mm: bound,
             max_sample_distance_mm: sample_gap,
             max_sample_tangent_angle_deg: angle,
-            stations,
+            stations: original_stations,
             closed,
+            spans,
         });
     }
     Ok(ProjectedGuideFit {

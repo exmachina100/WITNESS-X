@@ -82,7 +82,11 @@ fn crossing(
     }
     Ok(t)
 }
-fn split_axis(source: &Surface, curve: &UvCurve, k: usize) -> Result<Vec<f64>, TrimMatchError> {
+pub(super) fn split_axis(
+    source: &Surface,
+    curve: &UvCurve,
+    k: usize,
+) -> Result<Vec<f64>, TrimMatchError> {
     let axis = [source.axes().0, source.axes().1][k];
     let domain = axis.domain();
     let extent = domain[1] - domain[0];
@@ -128,7 +132,7 @@ fn split_axis(source: &Surface, curve: &UvCurve, k: usize) -> Result<Vec<f64>, T
     Ok(cuts)
 }
 
-fn stitch(parts: &[Surface], cuts: &[f64]) -> Result<Surface, TrimMatchError> {
+pub(super) fn stitch(parts: &[Surface], cuts: &[f64]) -> Result<Surface, TrimMatchError> {
     let first = parts.first().ok_or_else(unsupported)?;
     let p = first.axes().0.degree();
     let q = first.axes().1.degree();
@@ -342,7 +346,10 @@ pub(super) fn validation_fractions(strip: &Surface, reverse: bool) -> Vec<f64> {
 /// jets span-wise, so enforce this along-edge regularity independently
 /// before claiming requested G1/G2 globally across the source break.
 pub(super) fn require_continuity(strip: &Surface, order: usize) -> Result<(), TrimMatchError> {
-    let axis = strip.axes().0;
+    require_axis_continuity(strip.axes().0, order)
+}
+
+pub(super) fn require_axis_continuity(axis: &Axis, order: usize) -> Result<(), TrimMatchError> {
     let [lo, hi] = axis.domain();
     let knots = axis.knots();
     let mut i = 0;

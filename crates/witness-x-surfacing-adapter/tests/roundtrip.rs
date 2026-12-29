@@ -641,3 +641,279 @@ fn rational_projected_guide_preserves_exact_weighted_uv_mapping() {
         .iter()
         .any(|p| p[2].abs() > 1e-3));
 }
+
+#[test]
+fn automatic_corner_map_recovers_fixed_fan_geometry() {
+    let mut req = request(FillMethod::ClosedLoop, square());
+    req.options.spoke_continuity = vec![
+        Continuity::G1,
+        Continuity::G0,
+        Continuity::G1,
+        Continuity::G0,
+    ];
+    let axis = || AxisData {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+    };
+    let points: [[f64; 3]; 4] = [[0., 0., 0.], [3., 0., 0.], [3., 2., 0.], [0., 2., 0.]];
+    for (i, b) in req.boundaries.iter_mut().enumerate() {
+        b.continuity = [
+            Continuity::G0,
+            Continuity::G1,
+            Continuity::G2,
+            Continuity::G1,
+        ][i];
+        let a = points[i];
+        let z = points[(i + 1) % 4];
+        let d = [z[0] - a[0], z[1] - a[1], 0.];
+        // Width is deliberately not the opposite picked side's half width.
+        let off = [d[1] * 0.5, -d[0] * 0.5, 0.];
+        b.neighbor = Some(NeighborData::Grid {
+            face_id: format!("outer-auto-{i}"),
+            surface: SurfaceData {
+                u: axis(),
+                v: axis(),
+                poles_mm: vec![
+                    a,
+                    z,
+                    std::array::from_fn(|k| a[k] + off[k]),
+                    std::array::from_fn(|k| z[k] + off[k]),
+                ],
+                weights: vec![1.; 4],
+            },
+            edge: GridSide::VMin,
+            native_span: [0., 1.],
+            reverse: false,
+            mapping: NeighborMap {
+                infer_corner_map: true,
+                ..NeighborMap::default()
+            },
+        });
+    }
+    let out = fill_surface(&req).unwrap();
+    assert_eq!(out.fan_joins.len(), 4);
+    assert!(out
+        .boundaries
+        .iter()
+        .all(|b| b.max_neighbor_gap_mm.unwrap() <= 1e-8));
+    assert_eq!(out.boundaries[1].inferred_neighbor_maps.len(), 2);
+    assert!(out
+        .boundaries
+        .iter()
+        .flat_map(|b| &b.inferred_neighbor_maps)
+        .any(|m| (m.scale - 1.).abs() > 0.1));
+    assert!(out
+        .boundaries
+        .iter()
+        .flat_map(|b| &b.inferred_neighbor_maps)
+        .all(|m| m.locked_endpoints == [true, false]));
+}
+#[test]
+fn multispan_rational_projected_circle_preserves_one_original_identity() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    let knots = vec![0., 0., 0., 1., 1., 2., 2., 3., 3., 4., 4., 4.];
+    let w = 0.5_f64.sqrt();
+    let weights = vec![1., w, 1., w, 1., w, 1., w, 1.];
+    req.options.projected_guides = vec![ProjectedGuideInput {
+        source_id: "closed-native-circle".into(),
+        curve: CurveData {
+            axis: AxisData {
+                degree: 2,
+                knots: knots.clone(),
+            },
+            poles_mm: vec![
+                [2., 1., 0.],
+                [2., 1.5, 0.],
+                [1.5, 1.5, 0.],
+                [1., 1.5, 0.],
+                [1., 1., 0.],
+                [1., 0.5, 0.],
+                [1.5, 0.5, 0.],
+                [2., 0.5, 0.],
+                [2., 1., 0.],
+            ],
+            weights: weights.clone(),
+        },
+    }];
+    let result = fill_surface(&req).unwrap();
+    assert_eq!(result.projected_guides.len(), 1);
+    let g = &result.projected_guides[0];
+    assert_eq!(g.source_id, "closed-native-circle");
+    assert_eq!(g.guide_index, 0);
+    assert_eq!(g.uv_degree, 2);
+    assert_eq!(g.uv_knots, knots);
+    assert_eq!(g.uv_weights, weights);
+    assert!(g.closed && g.max_distance_bound_mm < 1e-8);
+    assert_eq!(g.spans.len(), 4);
+    for (i, s) in g.spans.iter().enumerate() {
+        assert_eq!(s.source_domain, [i as f64, (i + 1) as f64]);
+        assert!(s.min_composed_denominator > 0.);
+    }
+}
+#[test]
+fn concave_polynomial_diagonal_g1_is_joint_and_source_preserving() {
+    let v: [[f64; 2]; 8] = [
+        [0., 0.],
+        [8., 0.],
+        [8., 7.],
+        [5., 7.],
+        [5., 3.],
+        [3., 3.],
+        [3., 7.],
+        [0., 7.],
+    ];
+    let pts: Vec<[f64; 3]> = v
+        .iter()
+        .enumerate()
+        .map(|(i, p)| [p[0] + 2., p[1] - 3., 4.2 + 0.07 * (i as f64).cos()])
+        .collect();
+    let boundaries = (0..8)
+        .map(|i| {
+            let j = (i + 1) % 8;
+            let a = v[i];
+            let b = v[j];
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = d[0].hypot(d[1]);
+            let bow = if i % 2 == 0 { 0.03 } else { -0.02 };
+            let mid = [
+                2. + (a[0] + b[0]) * 0.5 - d[1] / len * bow,
+                -3. + (a[1] + b[1]) * 0.5 + d[0] / len * bow,
+                4.35 + 0.03 * i as f64,
+            ];
+            let lo = -2. + i as f64;
+            let hi = lo + 1.5 + 0.1 * i as f64;
+            BoundaryInput {
+                source_id: format!("smooth-{i}"),
+                curve: CurveData {
+                    axis: AxisData {
+                        degree: 2,
+                        knots: vec![lo, lo, lo, hi, hi, hi],
+                    },
+                    poles_mm: vec![pts[i], mid, pts[j]],
+                    weights: vec![1.; 3],
+                },
+                continuity: Continuity::G0,
+                neighbor: None,
+            }
+        })
+        .collect();
+    let mut req = request(FillMethod::ConcaveSpatialLoop, boundaries);
+    req.options.plane = Some(PlaneData {
+        origin_mm: [2., -3., 4.],
+        u_direction: [1., 0., 0.],
+        v_direction: [0., 1., 0.],
+    });
+    req.options.concave_diagonal_continuity = Continuity::G1;
+    let out = fill_surface(&req).unwrap();
+    let join = out.concave_spatial_join.unwrap();
+    assert_eq!(join.diagonal_g1.len(), 5);
+    assert!(join
+        .diagonal_g1
+        .iter()
+        .all(|r| r.max_output_angle_deg <= 0.1));
+    assert!(join
+        .diagonal_g1
+        .iter()
+        .any(|r| r.max_input_angle_deg > 0.01));
+    assert!(join.max_projected_gap_mm.unwrap() < 1e-8);
+    assert!(out.boundaries.iter().all(|b| b.max_gap_mm < 1e-8));
+}
+
+#[test]
+fn auxiliary_two_axis_trim_has_explicit_jet_only_evidence() {
+    use witness_x::{
+        boundary::trim_edge_jet_strip,
+        nurbs::{Axis, Surface},
+        trim::{FreeTrimRegion, UvCurve},
+    };
+    let mkaxis = |d: usize, k: f64| {
+        Axis::new(d, [vec![0.; d + 1], vec![k], vec![10.; d + 1]].concat()).unwrap()
+    };
+    let u = mkaxis(3, 4.);
+    let v = mkaxis(3, 6.);
+    let (nu, nv) = (u.pole_count(), v.pole_count());
+    let greville = |a: &Axis, i: usize| {
+        a.knots()[i + 1..=i + a.degree()].iter().sum::<f64>() / a.degree() as f64
+    };
+    let mut poles = vec![];
+    for j in 0..nv {
+        for i in 0..nu {
+            let x = greville(&u, i);
+            let y = greville(&v, j);
+            poles.push([
+                x,
+                y,
+                0.08 * ((i * 7) % 5) as f64 + 0.07 * ((j * 3) % 7) as f64 + 0.01 * x * y,
+            ]);
+        }
+    }
+    let s = Surface::new(u, v, poles, vec![1.; nu * nv]).unwrap();
+    let vtx = [[2., 2.], [8., 8.], [8., 9.], [2., 9.]];
+    let line_axis = Axis::new(1, vec![-2., -2., 4., 4.]).unwrap();
+    let rings = (0..4)
+        .map(|i| {
+            UvCurve::new(
+                line_axis.clone(),
+                vec![vtx[i], vtx[(i + 1) % 4]],
+                vec![1.; 2],
+            )
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let face = FreeTrimRegion::new(s.clone(), rings.clone(), vec![]).unwrap();
+    let span = [-1.8, 3.8];
+    let outside = trim_edge_jet_strip(&face, 0, 0, span, [0.25, -0.25], 1).unwrap();
+    let axisdata = |a: &Axis| AxisData {
+        degree: a.degree(),
+        knots: a.knots().to_vec(),
+    };
+    let n = outside.axes().0.pole_count();
+    let a = BoundaryInput {
+        source_id: "two-axis-trim".into(),
+        curve: CurveData {
+            axis: axisdata(outside.axes().0),
+            poles_mm: outside.poles()[..n].to_vec(),
+            weights: outside.weights()[..n].to_vec(),
+        },
+        continuity: Continuity::G1,
+        neighbor: Some(NeighborData::Trimmed {
+            face_id: "retained".into(),
+            surface: SurfaceData {
+                u: axisdata(s.axes().0),
+                v: axisdata(s.axes().1),
+                poles_mm: s.poles().to_vec(),
+                weights: s.weights().to_vec(),
+            },
+            rings: vec![rings
+                .iter()
+                .map(|r| TrimArcData {
+                    axis: axisdata(r.axis()),
+                    poles_uv: r.poles().to_vec(),
+                    weights: r.weights().to_vec(),
+                })
+                .collect()],
+            ring: 0,
+            arc: 0,
+            native_span: span,
+            reverse: false,
+            uv_offset: [-0.25, 0.25],
+            mapping: NeighborMap::default(),
+        }),
+    };
+    let b = BoundaryInput {
+        source_id: "opposite-free".into(),
+        curve: CurveData {
+            axis: axisdata(outside.axes().0),
+            poles_mm: outside.poles()[n..2 * n].to_vec(),
+            weights: outside.weights()[n..2 * n].to_vec(),
+        },
+        continuity: Continuity::G0,
+        neighbor: None,
+    };
+    let mut req = request(FillMethod::RuledTwo, vec![a, b]);
+    req.options.normal_direction = [0., 0., -1.];
+    let out = fill_surface(&req).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(out.boundaries[0].used_auxiliary_jet_strip);
+    assert!(out.boundaries[0].max_neighbor_gap_mm.unwrap() <= 1e-8);
+    assert!(out.boundaries[0].max_neighbor_normal_angle_deg.unwrap() <= 0.1);
+}

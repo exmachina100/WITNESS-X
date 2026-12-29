@@ -51,7 +51,7 @@ let maxGuide=0;
 for(const boundary_flow of ['natural','normal','next','adjacent']){
  const r=request('coons_four',lines,{quality:'max',boundary_flow,projected_guides:[guide]});
  const g=r.projected_guides[0]; assert.equal(g.source_id,guide.source_id);assert.deepEqual(g.source_domain,[0,1]);
- const uvPath={axis:axis(g.uv_poles.length-1,...g.source_domain),poles_uv:g.uv_poles,weights:g.uv_weights};
+ const uvPath={axis:{degree:g.uv_degree,knots:g.uv_knots},poles_uv:g.uv_poles,weights:g.uv_weights};
  for(let i=0;i<=64;i++){const t=i/64,uv=curve(uvPath,t,true);maxGuide=Math.max(maxGuide,dist(surf(r.patches[0].surface,...uv),curve(guide.curve,t)));}
 }
 const verts=[[0,0],[8,0],[8,7],[5,7],[5,3],[3,3],[3,7],[0,7]];

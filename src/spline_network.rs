@@ -922,6 +922,32 @@ impl SplineNetwork {
         &self,
         locks: &[Edit],
     ) -> Result<SplineCandidate, NetworkError> {
+        self.propose_fixed_poles_impl(locks, None)
+    }
+
+    /// Keep two coordinate components of every reference pole exactly.
+    /// The canonical seam system and squared-displacement objective are
+    /// component-wise independent. Solve the ordinary free-point system
+    /// once, retain only the remaining coordinate component, and require
+    /// unchanged projected coordinates to satisfy every original row
+    /// before the ordinary candidate validator. This never accepts a
+    /// change that would need to move the locked projection.
+    pub(crate) fn propose_fixed_poles_preserving_axes(
+        &self,
+        locks: &[Edit],
+        axes: [usize; 2],
+    ) -> Result<SplineCandidate, NetworkError> {
+        if axes[0] >= 3 || axes[1] >= 3 || axes[0] == axes[1] {
+            return Err(NetworkError::InvalidInput);
+        }
+        self.propose_fixed_poles_impl(locks, Some(axes))
+    }
+
+    fn propose_fixed_poles_impl(
+        &self,
+        locks: &[Edit],
+        axes: Option<[usize; 2]>,
+    ) -> Result<SplineCandidate, NetworkError> {
         use std::collections::BTreeMap;
         if locks.len() > self.max_rows() - self.seam_rows.len() {
             return Err(NetworkError::InvalidInput);
@@ -1015,10 +1041,19 @@ impl SplineNetwork {
         };
         let mut points = reference;
         for i in 0..points.len() {
-            points[i] = match fixed[i] {
+            let mut next = match fixed[i] {
                 Some(p) => p,
                 None => solution.points[free_indices[i].ok_or(NetworkError::InvalidInput)?],
             };
+            if let Some(axes) = axes {
+                for k in axes {
+                    if fixed[i].is_some() && next[k] != points[i][k] {
+                        return Err(NetworkError::Solve(SolveError::Infeasible));
+                    }
+                    next[k] = points[i][k];
+                }
+            }
+            points[i] = next;
         }
         // Check the complete coefficient-space system, not only native
         // seam stations. No tolerance is relaxed after elimination.
@@ -1693,6 +1728,63 @@ mod fixed_pole_elimination_tests {
         assert_eq!(reduced.surfaces[1], n.surfaces()[1]);
         assert_eq!(reduced.surfaces[0].poles()[1], [1.2, 0., 0.]);
     }
+    #[test]
+    fn coordinate_lock_allows_only_height_and_refuses_required_lateral_motion() {
+        let a = sheet(0., 1.);
+        let b = sheet(1., 2.);
+        let b = Surface::new(
+            b.axes().0.clone(),
+            b.axes().1.clone(),
+            b.poles().iter().map(|p| [p[0], p[1], 0.2]).collect(),
+            b.weights().to_vec(),
+        )
+        .unwrap();
+        let n = SplineNetwork::new_sparse(
+            vec![a, b],
+            vec![Seam {
+                a: EdgeRef {
+                    patch: 0,
+                    edge: Edge::UMax,
+                },
+                b: EdgeRef {
+                    patch: 1,
+                    edge: Edge::UMin,
+                },
+                reverse: false,
+                order: 0,
+                widths: [1., 1.],
+            }],
+        )
+        .unwrap();
+        let locks = [
+            lock(&n, 0, 0, 0),
+            lock(&n, 0, 0, 1),
+            lock(&n, 1, 0, 0),
+            lock(&n, 1, 1, 0),
+            lock(&n, 1, 0, 1),
+            lock(&n, 1, 1, 1),
+        ];
+        let candidate = n
+            .propose_fixed_poles_preserving_axes(&locks, [0, 1])
+            .unwrap();
+        for (a, b) in n.surfaces().iter().zip(&candidate.surfaces) {
+            for (p, q) in a.poles().iter().zip(b.poles()) {
+                assert_eq!([p[0], p[1]], [q[0], q[1]]);
+            }
+        }
+        assert_eq!(candidate.surfaces[0].poles()[1], [1., 0., 0.2]);
+        let n = network(0.2);
+        let locks = [
+            lock(&n, 1, 0, 0),
+            lock(&n, 1, 1, 0),
+            lock(&n, 1, 0, 1),
+            lock(&n, 1, 1, 1),
+        ];
+        assert!(n
+            .propose_fixed_poles_preserving_axes(&locks, [0, 1])
+            .is_err());
+    }
+
     #[test]
     fn fully_fixed_rows_and_conflicting_duplicate_locks() {
         for gap in [0., 0.2] {

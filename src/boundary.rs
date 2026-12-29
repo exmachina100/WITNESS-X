@@ -384,8 +384,9 @@ pub use guides::{
 
 mod trim_matching;
 pub use trim_matching::{
-    match_mixed_neighbors, match_ruled_bridge_neighbors, match_trimmed_neighbors, trim_edge_strip,
-    TrimEdgeMatch, TrimMatchError, TrimMatchReport, TrimMatchedBoundary, TrimStripIssue,
+    match_mixed_neighbors, match_ruled_bridge_neighbors, match_trimmed_neighbors,
+    trim_edge_jet_strip, trim_edge_strip, TrimEdgeMatch, TrimMatchError, TrimMatchReport,
+    TrimMatchedBoundary, TrimStripIssue,
 };
 
 mod concave_spatial;
@@ -393,7 +394,9 @@ pub use concave_spatial::{
     fill_concave_spatial_boundary_curves, fill_concave_spatial_closed_curve, ConcaveSpatialClosure,
     ConcaveSpatialFillError, ConcaveSpatialRegion, SpatialDiagonalReport, SpatialRegionEdge,
 };
-pub use guides::{fit_projected_surface_guides, ProjectedGuideFit, ProjectedGuideReport};
+pub use guides::{
+    fit_projected_surface_guides, ProjectedGuideFit, ProjectedGuideReport, ProjectedGuideSpanReport,
+};
 
 mod fan_matching;
 pub use fan_matching::{
@@ -406,3 +409,14 @@ pub use bridge_regularity::{certify_boundary_degenerate_bridge, BridgeRegularity
 
 mod vertical_hermite;
 pub use vertical_hermite::{bridge_opposite_vertical_neighbors, DirectHermiteBridge};
+
+mod infer_map;
+pub use infer_map::{
+    infer_edge_match_map, EdgeMapEndpointEvidence, EdgeMapInferenceError, InferredEdgeMap,
+};
+
+mod concave_smooth;
+pub use concave_smooth::{
+    fill_smooth_concave_spatial_boundary_curves, fill_smooth_concave_spatial_closed_curve,
+    ConcaveDiagonalG1Report, ConcaveSmoothError, SmoothedConcaveSpatialClosure,
+};

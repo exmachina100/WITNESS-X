@@ -17,23 +17,23 @@ before the existing WX-K100/WX-D100 Parasolid capability gate.
 | 06 | Four boundary-flow reference shaping controls without inert options | Integrated 908fe9f |
 | 07 | World-space projected open/curved/closed guide constraints on admitted chart | Integrated 908fe9f |
 | 08 | Typed Rust/WASM access for projected guides, flow and concave region/diagonal results | Integrated 908fe9f incl real Chromium |
-| 09 | N-sided mixed external per-edge continuity with joint internal fan solve | Local verified |
-| 10 | Exact regular vertical-tangent opposite-edge bridge admission without weakening normal guard | Local verified |
-| 11 | Expose region-aware N-sided mixed continuity and compiled bridge evidence through adapter | Native local verified; WASM pending |
+| 09 | N-sided mixed external per-edge continuity with joint internal fan solve | Integrated 47d0d5c |
+| 10 | Exact regular vertical-tangent opposite-edge bridge admission without weakening normal guard | Integrated 47d0d5c |
+| 11 | Expose region-aware N-sided mixed continuity and compiled bridge evidence through adapter | Integrated 47d0d5c |
 | 12 | Explicit per-corner diagnostic for true incompatible tangent/curvature constraints without silent downgrade | Pending generalized |
-| 13 | Trim pcurve crossing both native knot directions with exact certified per-cell partition | Pending |
-| 14 | Exact bounded slanted knot preimages with local transverse map and original seam proof | Pending |
-| 15 | Variable transverse mapping/shear inference from actual original neighbor geometry | Pending |
+| 13 | Trim pcurve crossing both native knot directions with exact certified per-cell partition | Local verified bounded jet extension |
+| 14 | Exact bounded slanted knot preimages with local transverse map and original seam proof | Local verified bounded auxiliary jets |
+| 15 | Variable transverse mapping/shear inference from actual original neighbor geometry | Local verified locked corners |
 | 16 | Trimmed-edge continuity across multiple boundary segments/neighbor regions in one solve | Pending |
-| 17 | Curved concave loop with outward-bowed arcs using proven control-hull separation | Local verified |
-| 18 | Non-star closure internal diagonal G1 with fixed original boundary | Pending |
+| 17 | Curved concave loop with outward-bowed arcs using proven control-hull separation | Integrated 47d0d5c |
+| 18 | Non-star closure internal diagonal G1 with fixed original boundary | Local verified bounded polynomial |
 | 19 | Non-star closure internal diagonal G2 where feasible | Pending |
 | 20 | Multi-loop spatial closure including interior holes and checked trim topology | Pending |
 | 21 | Single closed curve with smooth neighbor correspondence across original arc splits | Pending |
 | 22 | Arbitrary projected guide path on non-affine support, with conservative inverse map | Pending |
-| 23 | Rational world-space guide correspondence and composed constraint bound | Local verified |
-| 24 | Joint explicitly mapped and projected floating guides in one solve | Pending |
-| 25 | Guide constraints over a multi-patch N-sided surface network | Pending |
+| 23 | Rational world-space guide correspondence and composed constraint bound | Integrated 47d0d5c |
+| 24 | Native multi-span projected polynomial/rational guide fitting in one joint solve | Local verified |
+| 25 | Joint explicitly mapped/projected guide constraints over a multi-patch N-sided surface network | Pending |
 | 26 | Native guide-based tension/flatness and boundary-flow alternatives on multi-patch closure | Pending |
 | 27 | Constraint-aware automatic quad-patch decomposition and quality alternative ranking | Pending |
 | 28 | Geometry-aware quality refinement, tolerance evidence and bounded complexity budgets | Pending |
