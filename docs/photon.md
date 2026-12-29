@@ -214,3 +214,39 @@ dominant view passes but the other fails, preserving both original
 surfaces/revision. Verify missing/ambiguous and drift view identification,
 foreign/stale replay and exact undo/redo. No production changes or
 benchmark-score credit; record actual release measurements and exact CI.
+
+#### Measured multi-view acceptance
+
+Exact code candidate d6c17e80b2daab8c67e66a1259785d1765a2df3f,
+release optics workflow 52524101726: five camera-stroke tests passed,
+including both prior single-view and genuine simultaneous two-view
+operations. Independent reciprocal-ray optical evaluation agrees with
+native per-view RMS to 1e-12. Four network constraints and three accepted
+coupled optimizer steps; native exterior/XY/knots/weights unchanged,
+41 endpoint-inclusive C1 seam stations and actual interior protected
+hardpoint positions within 1e-8 mm.
+
+| Actual re-raycast view | Pixels | Normalized weight | RMS before | RMS after | RMS decrease | Max material projection drift (px) | Max ray lift gap (mm) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Front studio | 8 | 1/3 | 4.254052357467e-2 | 8.073828066880e-5 | 99.810209% | 6.606907107653e-3 | 9.594588345214e-12 |
+| Tilted studio | 6 | 2/3 | 4.056375035622e-1 | 7.655821474338e-4 | 99.811264% | 4.088798364332e-2 | 7.789456703236e-12 |
+| Joint | 14 | 1 | 3.321110581008e-1 | 6.268308434509e-4 | 99.811259% | — | — |
+
+A deliberate same-ray/same-bar conflict with different fraction targets
+separated by 0.08 and relative optimizer weights 100:1 produced a
+dominant-view RMS of 4.254052357467e-2 to 1.608410307613e-4 (99.621911%
+decrease) while the other view's RMS was 9.060737357416e-2 to
+7.996788171337e-2 (only 11.742413%). Its mandatory 95% reduction failed:
+all numeric view audits returned as conflict, no native candidate
+published, original shapes and revision retained. Same-ray fraction
+targets also imply a lower bound of 0.08 on the sum of the two RMS
+residuals (triangle inequality under their same normalized pixel
+weights), while their requested combined after-RMS ceiling is below
+0.00666; no candidate can satisfy both strict targets on these rays.
+Separate candidate material drift and original missing-view refusals
+identify the view and phase. Multi-view document replay, stale/foreign
+proposal refusal and exact undo/redo passed.
+
+This is one admitted synthetic graph/finite-bar family with measured
+real per-view camera-ray evidence, not arbitrary automotive visibility,
+global dynamic correspondence, Class-A causality or a WX-D100 score.
