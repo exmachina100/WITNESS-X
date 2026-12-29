@@ -40,4 +40,40 @@ remains a separate failed numerical observation, not a pass. This is bounded rat
 interoperability evidence, not general STEP solid/assembly parity or a
 matched modeling operation. Original benchmark criteria unmodified.
 
-Actual measured values pending the exact release gate.
+## Measured native and independent artifact results
+
+Native source `7eb36a3a7eeed844100e3533f6e8fac499e5a0a5`:
+[release CI 52541125423](https://github.com/exmachina100/WITNESS-X/actions/runs/52541125423)
+passed formatting, strict all-target Clippy and the native focused test
+(two parameter/orientation profiles, exact original meridian and shared
+edge/vertex identities; refusal of open shell and actual subtolerance
+source control corruption). Both native release STEP products were emitted
+before that run flagged the built-in OCCT volume miss. The exact native
+source was restored byte-for-byte and the independent comparator fixed
+without relaxing any criterion.
+
+Actual local independent OCP 7.8.1.1 readback on the exact native release
+artifact (no test proxy, same original input bytes), with corrected
+independent evaluator `8879152e993a76833b0d250e040c3473fcce0f68`, succeeded.
+The only local environment adjustment was feeding the native STEP bytes
+to the actual STEP reader's stream interface. Both independently
+transferred real closed 16F/32E/16V/1 solids, 32 actual oppositely oriented
+two-use shared edges, 4576 total original source surface stations and
+1536 original shared-edge evaluations.
+
+| Source profile | Native original station gap mm | First jet gap | Actual shared edge gap mm |
+|---|---:|---:|---:|
+| Forward ring torus | 5.475099487534308e-15 | 1.012503573429049e-14 | 2.0263946393602667e-15 |
+| Axis-permuted reverse torus | 6.023919126296978e-15 | 1.1245213192900024e-14 | 3.66205343881779e-15 |
+
+| Source profile | Analytic volume mm³ | Actual independent 48-order surface integral mm³ | 24/48 relative convergence | OCCT built-in volume error mm³ |
+|---|---:|---:|---:|---:|
+| Forward | 222.06609902451058 | 222.06609902451058 | 2.55975221389078e-16 | 6.087439373914094e-6 |
+| Reversed | 552.697846461004 | 552.6978464610041 | 2.0569437433050915e-16 | 1.5150960393839341e-5 |
+
+The actual transferred native rational geometry integral satisfies
+the unchanged relative 1e-8 volume gate; max absolute discrepancy
+1.1368683772161603e-13 mm³. Both OCCT BRepGProp builtin values remain
+separately recorded misses at that target, not counted as passing
+volume operators. Exact final consolidated readback and cross-platform
+gates still required before integration.
