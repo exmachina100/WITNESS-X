@@ -411,3 +411,9 @@ pub use seeds::{
     discover_surface_pair_seeds, IntersectionSeed, SeedSearchOptions, SeedSearchReport,
     SeedSearchStatus,
 };
+
+mod continuation;
+pub use continuation::{
+    trace_regular_closed_intersection, LoopTraceOptions, LoopTraceReport, LoopTraceSample,
+    LoopTraceStatus,
+};

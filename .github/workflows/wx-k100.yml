@@ -12,6 +12,7 @@ on:
       - experiment/x04-boundary-surfacing
       - experiment/x04-paired-uv-candidate
       - experiment/x04-seed-search-candidate
+      - experiment/x04-closed-trace-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -50,6 +51,7 @@ on:
       - 'examples/wx_k100_trim_match.rs'
       - 'examples/wx_k100_paired_trace.rs'
       - 'examples/wx_k100_seed_search.rs'
+      - 'examples/wx_k100_closed_intersection.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -222,3 +224,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_seed_search
       - name: Verify and measure automatic intersection seeds
         run: /usr/bin/time -v target/release/examples/wx_k100_seed_search
+      - name: Compile native closed intersection trace fixture
+        run: cargo +stable build --release --example wx_k100_closed_intersection
+      - name: Verify and measure native closed intersection trace
+        run: /usr/bin/time -v target/release/examples/wx_k100_closed_intersection

@@ -546,3 +546,16 @@ distance <=1e-8 mm and analytic circle equation <=1e-8. Report actual
 seed count, candidate/unresolved leaves, corrective attempts, maximum
 gap and minimum acute crossing angle; three warmups/ten timed trials.
 No all-branch or closed-loop continuation claim.
+
+## INT-LOOP001 regular closed paired UV intersection continuation
+Forty analytic paraboloid/plane intersection circles of varying radii,
+different native domains and three world-axis orientations, no user
+supplied UV seed. Invoke actual automatic seed discovery and subsequent
+four-dimensional pseudo-arclength continuation across native parameter
+turns, with independent native residual and oriented winding check.
+Require numerical full loop: maximum normalized paired UV closure gap
+<=1e-7, world closure <=1e-8 mm on both supports, matching tangent
+orientation and source point gap <=1e-8 mm. Report stations, residual,
+closure and median/p95 including discovery and native trace, 3 warmups
+10 trials. This is a regular numerical loop fixture, not continuous
+trim curve certification, all-root discovery or Boolean reconstruction.
