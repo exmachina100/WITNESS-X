@@ -66,6 +66,9 @@ pub struct SupportKnotEvent {
     /// designate an exact representable contact. Coincidence/unresolved
     /// intervals are not reported as isolated roots.
     pub native_bracket: [f64; 2],
+    /// Exact representable event sample, when available. A verified strict
+    /// interior sign bracket is retained even in this case.
+    pub exact_native_parameter: Option<f64>,
     pub kind: SupportKnotEventKind,
     /// Actual retained support-coordinate sides in correspondence traversal.
     pub before: Option<SupportKnotSide>,
@@ -164,6 +167,12 @@ fn add(a: &mut SupportAudit, map: SpanMap<'_>, event: SupportKnotEvent) {
             a.cuts.push(f);
         }
     }
+    if let Some(t) = event.exact_native_parameter {
+        let f = fraction(map, t);
+        if 0. < f && f < 1. {
+            a.cuts.push(f);
+        }
+    }
     a.events.push(event);
 }
 fn unresolved(
@@ -181,6 +190,7 @@ fn unresolved(
             axis,
             knot,
             native_bracket: span,
+            exact_native_parameter: None,
             kind: SupportKnotEventKind::Unresolved,
             before: None,
             after: None,
@@ -200,6 +210,7 @@ fn event(
         axis,
         knot,
         native_bracket: span,
+        exact_native_parameter: (span[0] == span[1]).then_some(span[0]),
         kind,
         before,
         after,
@@ -292,13 +303,19 @@ fn quadratic_tangent(
         None
     }
 }
+struct RootBracket {
+    span: [f64; 2],
+    exact: Option<f64>,
+    lower: SupportKnotSide,
+    upper: SupportKnotSide,
+}
 fn exact_or_bracket(
     c: &UvCurve,
     p: &UvCurve,
     d: usize,
     k: f64,
     bracket: [f64; 2],
-) -> Option<([f64; 2], SupportKnotSide, SupportKnotSide)> {
+) -> Option<RootBracket> {
     let b = bracket.map(|f| interp(p.axis().domain(), f));
     let left = signed(c, b[0], d, k)?;
     let right = signed(c, b[1], d, k)?;
@@ -312,19 +329,14 @@ fn exact_or_bracket(
         return None;
     }
     let mid = interp(b, 0.5);
-    let range = if signed(c, mid, d, k)? == 0. {
-        [mid, mid]
-    } else {
-        b
-    };
-    Some((range, ls, rs))
+    Some(RootBracket {
+        span: b,
+        exact: (signed(c, mid, d, k)? == 0.).then_some(mid),
+        lower: ls,
+        upper: rs,
+    })
 }
-fn linear_root(
-    c: &UvCurve,
-    p: &UvCurve,
-    d: usize,
-    k: f64,
-) -> Option<([f64; 2], SupportKnotSide, SupportKnotSide)> {
+fn linear_root(c: &UvCurve, p: &UvCurve, d: usize, k: f64) -> Option<RootBracket> {
     let a = p.weights()[0] * (p.poles()[0][d] - k);
     let b = p.weights()[1] * (p.poles()[1][d] - k);
     let f = a / (a - b);
@@ -332,14 +344,12 @@ fn linear_root(
         return None;
     }
     let delta = (f.min(1. - f) * 0.25).min(1e-8);
-    let (br, ls, rs) = exact_or_bracket(c, p, d, k, [f - delta, f + delta])?;
+    let mut br = exact_or_bracket(c, p, d, k, [f - delta, f + delta])?;
     let t = interp(p.axis().domain(), f);
-    let range = if signed(c, t, d, k)? == 0. {
-        [t, t]
-    } else {
-        br
-    };
-    Some((range, ls, rs))
+    if signed(c, t, d, k)? == 0. {
+        br.exact = Some(t);
+    }
+    Some(br)
 }
 /// Extract selected native spans exactly; only confirmed original-curve
 /// simple-root brackets are treated as crossings. Contacts at native knot
@@ -488,13 +498,18 @@ pub(super) fn analyze(c: &UvCurve, s: &Surface, map: SpanMap<'_>) -> SupportAudi
                     continue;
                 }
                 if p.axis().degree() == 1 {
-                    if let Some((br, ls, rs)) = linear_root(c, p, d, k) {
-                        let (before, after) = sides(map, Some(ls), Some(rs));
-                        add(
-                            &mut out,
-                            map,
-                            event(axis, k, br, SupportKnotEventKind::Crossing, before, after),
+                    if let Some(br) = linear_root(c, p, d, k) {
+                        let (before, after) = sides(map, Some(br.lower), Some(br.upper));
+                        let mut e = event(
+                            axis,
+                            k,
+                            br.span,
+                            SupportKnotEventKind::Crossing,
+                            before,
+                            after,
                         );
+                        e.exact_native_parameter = br.exact;
+                        add(&mut out, map, e);
                     } else {
                         unresolved(
                             &mut out,
@@ -515,20 +530,18 @@ pub(super) fn analyze(c: &UvCurve, s: &Surface, map: SpanMap<'_>) -> SupportAudi
                 match p.isolate_bezier_line_crossings(a, b) {
                     Ok(brackets) => {
                         for bracket in brackets {
-                            if let Some((br, ls, rs)) = exact_or_bracket(c, p, d, k, bracket) {
-                                let (before, after) = sides(map, Some(ls), Some(rs));
-                                add(
-                                    &mut out,
-                                    map,
-                                    event(
-                                        axis,
-                                        k,
-                                        br,
-                                        SupportKnotEventKind::Crossing,
-                                        before,
-                                        after,
-                                    ),
+                            if let Some(br) = exact_or_bracket(c, p, d, k, bracket) {
+                                let (before, after) = sides(map, Some(br.lower), Some(br.upper));
+                                let mut e = event(
+                                    axis,
+                                    k,
+                                    br.span,
+                                    SupportKnotEventKind::Crossing,
+                                    before,
+                                    after,
                                 );
+                                e.exact_native_parameter = br.exact;
+                                add(&mut out, map, e);
                             } else {
                                 unresolved(
                                     &mut out,
@@ -647,7 +660,9 @@ pub(super) fn source_uv(
         if e.kind == SupportKnotEventKind::Unresolved {
             continue;
         }
-        if lo == hi && (fraction(map, lo) - station.fraction).abs() <= FRACTION_EPS {
+        if e.exact_native_parameter
+            .is_some_and(|root| (fraction(map, root) - station.fraction).abs() <= FRACTION_EPS)
+        {
             let chosen = match station.side {
                 Side::Before => e.before.or(e.after),
                 Side::After => e.after.or(e.before),
