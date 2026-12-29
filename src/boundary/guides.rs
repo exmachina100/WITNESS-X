@@ -832,6 +832,6 @@ pub use projected::{
 };
 
 pub use projected::{
-    fit_routed_network_guide, RoutedNetworkGuideCrossing, RoutedNetworkGuideFit,
+    fit_routed_closed_network_guide, ClosedRoutedNetworkGuideFit, ClosedRoutedNetworkGuideSegment, ClosedRoutedNetworkGuideCrossing, fit_routed_network_guide, RoutedNetworkGuideCrossing, RoutedNetworkGuideFit,
     RoutedNetworkGuideSegment,
 };
