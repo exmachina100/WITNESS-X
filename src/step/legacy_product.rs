@@ -64,7 +64,11 @@ impl StepFile {
     /// Mapped or transformed representations, multiple solids, assemblies,
     /// mixed units, and void-bearing solids are outside this profile.
     pub fn legacy_product_brep(&self, link_id: u64) -> Result<LegacyProductBrep, StepError> {
-        if !matches!(self.schema(), Schema::Ap203 | Schema::Ap214) {
+        if !matches!(self.schema(), Schema::Ap203 | Schema::Ap214)
+            || (self.schema() == Schema::Ap203
+                && self.schema_name.split_ascii_whitespace().next()
+                    != Some("CONFIG_CONTROL_DESIGN"))
+        {
             return Err(StepError::UnsupportedSchema);
         }
         self.validate_dependencies(link_id)?;

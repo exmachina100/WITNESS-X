@@ -125,6 +125,10 @@ fn legacy_product_refuses_misdirected_or_ambiguous_chain_and_bad_units() {
             "LENGTH_MEASURE_WITH_UNIT() MEASURE_WITH_UNIT",
             "PLANE_ANGLE_MEASURE_WITH_UNIT() MEASURE_WITH_UNIT",
         ),
+        (
+            "CONFIG_CONTROL_DESIGN",
+            "AP203_CONFIGURATION_CONTROLLED_3D_DESIGN_OF_MECHANICAL_PARTS_AND_ASSEMBLIES_MIM_LF",
+        ),
         ("LENGTH_MEASURE(25.4),#1", "LENGTH_MEASURE(25.4),#1012"),
         (
             "DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)",
