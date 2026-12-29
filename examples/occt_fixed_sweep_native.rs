@@ -57,7 +57,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             axis(2, -3., 7.),
             vec![[3., 0., 2.], [3., 3., 2.], [0., 3., 2.]],
             vec![0.5, 0.5, 1.],
-        )?;
+        )
+        .expect("frozen native section");
         let mut rail_poles = vec![[1., -2., -1.], [2., 0., 0.], [5., -3., 3.], [4., 2., 5.]];
         if folded {
             rail_poles[1][2] = 3.;
@@ -72,7 +73,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             rail_poles.reverse();
             rail_weights.reverse();
         }
-        let rail = IsoCurve::new(axis(3, 4., 9.), rail_poles, rail_weights)?;
+        let rail =
+            IsoCurve::new(axis(3, 4., 9.), rail_poles, rail_weights).expect("frozen native rail");
         let originals = [section.clone(), rail.clone()];
         let us = samples(-3., 7., 23);
         let vs = samples(4., 9., 21);
@@ -83,7 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 writeln!(poles, ",{w}")?;
             }
             for &t in ts {
-                let j = c.jet_ordered(t, 1)?;
+                let j = c.jet_ordered(t, 1).expect("original source station");
                 write!(source, "{id},{name},{t}")?;
                 point(&mut source, j[0])?;
                 point(&mut source, j[1])?;
@@ -130,7 +132,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?;
         for &u in &us {
             for &v in &vs {
-                let j = q.region.surface().jet_ordered(u, v, 1)?;
+                let j = q
+                    .region
+                    .surface()
+                    .jet_ordered(u, v, 1)
+                    .expect("native output station");
                 write!(stations, "{id},{u},{v}")?;
                 for p in [j[0][0], j[1][0], j[0][1]] {
                     point(&mut stations, p)?;
@@ -146,7 +152,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ] {
             for &t in ts {
                 write!(boundaries, "{id},{side},{t}")?;
-                point(&mut boundaries, c.jet_ordered(t, 0)?[0])?;
+                point(
+                    &mut boundaries,
+                    c.jet_ordered(t, 0).expect("native boundary station")[0],
+                )?;
                 writeln!(boundaries)?;
             }
         }
