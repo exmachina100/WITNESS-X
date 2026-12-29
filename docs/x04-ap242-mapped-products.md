@@ -57,3 +57,25 @@ contexts, ambiguous identifiers or transforms, non-mm/mixed units,
 nonidentity mapping origin, reflections/nonorthogonal rotations,
 nonunit scaling and inexact coordinate addition are refused. The
 legacy AP203/AP214 direct import remains unchanged.
+
+## Native measured verification
+
+Two actual independently native six-face curved graph products were
+round-tripped as a single AP242 exchange with distinct product/shape
+identities and names, revisions, independent length-unit contexts,
+original solid IDs and explicit mapped-item operators. The first uses
+identity rotation plus translation [10,-4,2] mm; the second a +90°
+Z rotation plus translation [-8,7,-1] mm. Their separately reconstructed
+actual placed shells each preserve 6 faces, 12 edges, 8 vertices and
+24 original pcurve uses. Independent analytic volumes 8.5 and 12.5 mm³
+are enclosed by both local and placed native volume intervals. An
+independent 108 off-grid original source/world-placement comparison
+measured maximum 3.6687789788066426e-15 mm. Original local geometry
+round-trips exactly, and every actual transformed face preserves native
+UVs, edge uses and orientation.
+
+Eight distinct invalid inputs are refused: crossed mapping context,
+mixed unit, duplicate product identifier, scaled target operator,
+reflected axis, nonidentity mapping origin, inexact binary translated
+pole and unsupported quarter-turn count. Genuine escaped apostrophe
+and hash characters in original product metadata round-trip unchanged.
