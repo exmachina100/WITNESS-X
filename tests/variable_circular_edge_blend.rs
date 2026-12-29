@@ -61,6 +61,20 @@ fn actual_varying_radius_native_blend_and_original_retained_g1_trims() {
         assert_eq!([a.clone(), b.clone()], immutable);
         assert_eq!(q.retained[0].surface(), &a);
         assert_eq!(q.retained[1].surface(), &b);
+        for i in 0..2 {
+            let source_arc = &q.retained[i].loops()[0][q.retained_ring_arc[i]];
+            let blend_arc = &q.blend.loops()[0][q.blend_ring_arc[i]];
+            let mut source_poles = source_arc.poles().to_vec();
+            let mut blend_poles = blend_arc.poles().to_vec();
+            if !q.retained_ring_forward[i] {
+                source_poles.reverse();
+            }
+            if !q.blend_ring_forward[i] {
+                blend_poles.reverse();
+            }
+            assert_eq!(source_poles, q.seams[i].a.poles());
+            assert_eq!(blend_poles, q.seams[i].b.poles());
+        }
         assert_eq!(q.blend.surface().weights(), &[0.5, 0.5, 1., 0.5, 0.5, 1.]);
         assert!(
             q.certificate.exact_g1_both_original_planes

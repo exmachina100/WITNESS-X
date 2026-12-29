@@ -90,6 +90,13 @@ pub struct VariableEdgeBlend {
     /// Source face index corresponds to the first (a) curve, blend to b.
     /// Same increasing physical seam parameter on both original curves.
     pub seams: [PairedPcurveSegment; 2],
+    /// Arc indices in the actual retained source outer rings and blend
+    /// outer ring. Paired curves run V increasing; flags denote whether
+    /// their direction agrees with the corresponding ring arc.
+    pub retained_ring_arc: [usize; 2],
+    pub blend_ring_arc: [usize; 2],
+    pub retained_ring_forward: [bool; 2],
+    pub blend_ring_forward: [bool; 2],
     pub certificate: VariableEdgeBlendCertificate,
     pub evidence: VariableEdgeBlendEvidence,
 }
@@ -128,9 +135,16 @@ fn reject_metric(metric: &'static str, value: f64, target: f64) -> R<()> {
     }
     Ok(())
 }
-fn normal_angle(a: Point, b: Point) -> f64 {
+fn normal_angle(a: Point, b: Point) -> R<f64> {
+    let an = norm(a);
+    let bn = norm(b);
+    if !an.is_finite() || !bn.is_finite() || an <= 0. || bn <= 0. {
+        return Err(VariableEdgeBlendError::InexactArithmetic);
+    }
+    let a = a.map(|v| v / an);
+    let b = b.map(|v| v / bn);
     let dot = a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
-    norm(cross(a, b)).atan2(dot.abs()).to_degrees()
+    Ok(norm(cross(a, b)).atan2(dot.abs()).to_degrees())
 }
 
 /// Supports the exact axis-aligned orthogonal affine single-cell source
@@ -274,21 +288,32 @@ pub fn blend_variable_circular_edge(
             let q = b[0][0];
             let x = (q[spec.axes[0]] - origin[spec.axes[0]]) * f64::from(spec.signs[0]);
             let y = (q[spec.axes[1]] - origin[spec.axes[1]]) * f64::from(spec.signs[1]);
-            e.max_circle_radius_error_mm = e
-                .max_circle_radius_error_mm
-                .max(((x - radius).hypot(y - radius) - radius).abs());
+            let radius_error = ((x - radius).hypot(y - radius) - radius).abs();
+            reject_metric("section_radius_mm", radius_error, spec.tolerance_mm)?;
+            e.max_circle_radius_error_mm = e.max_circle_radius_error_mm.max(radius_error);
             let n = cross(b[1][0], b[0][1]);
+            let area = norm(n);
+            if !area.is_finite() || area < lower_bound {
+                return Err(InexactArithmetic);
+            }
             e.min_sample_jacobian_area_mm2_per_native_uv =
-                e.min_sample_jacobian_area_mm2_per_native_uv.min(norm(n));
+                e.min_sample_jacobian_area_mm2_per_native_uv.min(area);
             e.section_stations += 1;
             if k == 0 || k == 12 {
                 let index = usize::from(k == 12);
                 let uv = seams[index].a.jet(v)?[0];
                 let a = originals[index].jet_ordered(uv[0], uv[1], 1)?;
-                e.max_original_seam_gap_mm = e.max_original_seam_gap_mm.max(distance(a[0][0], q));
+                let seam_gap = distance(a[0][0], q);
+                reject_metric("original_seam_gap_mm", seam_gap, spec.tolerance_mm)?;
+                e.max_original_seam_gap_mm = e.max_original_seam_gap_mm.max(seam_gap);
                 let an = cross(a[1][0], a[0][1]);
-                e.max_original_normal_angle_deg =
-                    e.max_original_normal_angle_deg.max(normal_angle(an, n));
+                let angle = normal_angle(an, n)?;
+                reject_metric(
+                    "original_normal_angle_deg",
+                    angle,
+                    spec.normal_tolerance_deg,
+                )?;
+                e.max_original_normal_angle_deg = e.max_original_normal_angle_deg.max(angle);
                 e.original_seam_stations += 1;
             }
         }
@@ -317,6 +342,10 @@ pub fn blend_variable_circular_edge(
         retained,
         blend,
         seams,
+        retained_ring_arc: [3, 3],
+        blend_ring_arc: [3, 1],
+        retained_ring_forward: [false, false],
+        blend_ring_forward: [false, true],
         evidence: e,
         certificate: VariableEdgeBlendCertificate {
             radius_range_mm: [r0.min(r1), r0.max(r1)],
