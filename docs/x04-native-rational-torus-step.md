@@ -28,8 +28,15 @@ Release independent OCCT readback of two original C28 products (default
 forward and coordinate-permuted reverse traversals), actual closed
 16F/32E/16V/1 solid, every shared edge has two opposite directed uses;
 evaluate 4576 original native geometry stations and 1536 actual shared
-edge-use stations. Independent adaptive volume calculation matches the
-analytic original torus volume. This is bounded rational solid
+edge-use stations. Original OCCT built-in adaptive volume is recorded transparently,
+including any target miss. Independent divergence-theorem integration of
+the actual transferred rational face geometry, using 24/48-point
+Gauss-Legendre tensor quadrature, checks convergence and the same
+relative 1e-8 analytic volume target; no tolerance is relaxed. The first
+actual builtin run at source 7eb36a3a missed that volume target:
+222.06610511194995 vs analytic 222.06609902451058 mm cubed, relative
+2.74e-8 despite reported relative estimate 4.72e-16. That builtin result
+remains a separate failed numerical observation, not a pass. This is bounded rational solid
 interoperability evidence, not general STEP solid/assembly parity or a
 matched modeling operation. Original benchmark criteria unmodified.
 
