@@ -206,6 +206,33 @@ pub fn export_iges(geometry: &[IgesGeometry]) -> R<String> {
     if !(1..=MAX_ENTITIES).contains(&geometry.len()) {
         return Err(IgesError::Limit);
     }
+    let records = geometry
+        .iter()
+        .map(|g| {
+            let (kind, tokens) = params(g)?;
+            Ok(RawRecord {
+                kind,
+                status: "00000000".into(),
+                tokens,
+            })
+        })
+        .collect::<R<Vec<_>>>()?;
+    let out = write_records(&records, MAX_ENTITIES)?;
+    if import_iges(&out)? != geometry {
+        return Err(IgesError::Malformed);
+    }
+    Ok(out)
+}
+#[derive(Clone, Debug, PartialEq)]
+struct RawRecord {
+    kind: usize,
+    status: String,
+    tokens: Vec<String>,
+}
+fn write_records(records: &[RawRecord], limit: usize) -> R<String> {
+    if !(1..=limit).contains(&records.len()) {
+        return Err(IgesError::Limit);
+    }
     let mut out = String::new();
     record(&mut out, "Witness X native B-spline geometry", 'S', 1);
     let globals = pack(&global(), 72)?;
@@ -213,9 +240,9 @@ pub fn export_iges(geometry: &[IgesGeometry]) -> R<String> {
         record(&mut out, g, 'G', i + 1);
     }
     let mut p_lines = Vec::new();
-    for (i, g) in geometry.iter().enumerate() {
-        let (kind, tokens) = params(g)?;
-        let chunks = pack(&tokens, 64)?;
+    for (i, g) in records.iter().enumerate() {
+        let kind = g.kind;
+        let chunks = pack(&g.tokens, 64)?;
         let de = 2 * i + 1;
         let first = p_lines.len() + 1;
         record(
@@ -229,7 +256,7 @@ pub fn export_iges(geometry: &[IgesGeometry]) -> R<String> {
                 zero(),
                 zero(),
                 zero(),
-                "00000000".into(),
+                g.status.clone(),
             ]),
             'D',
             de,
@@ -263,15 +290,12 @@ pub fn export_iges(geometry: &[IgesGeometry]) -> R<String> {
             "S{:>7}G{:>7}D{:>7}P{:>7}",
             1,
             globals.len(),
-            2 * geometry.len(),
+            2 * records.len(),
             p_lines.len()
         ),
         'T',
         1,
     );
-    if import_iges(&out)? != geometry {
-        return Err(IgesError::Malformed);
-    }
     Ok(out)
 }
 fn uint(s: &str) -> R<usize> {
@@ -440,6 +464,17 @@ fn geometry(kind: usize, f: &[String]) -> R<IgesGeometry> {
 /// Strict bounded import: ASCII fixed-width records, standard comma/semicolon,
 /// scale 1 and mm, no nonzero transform/structure or hidden unsupported data.
 pub fn import_iges(input: &str) -> R<Vec<IgesGeometry>> {
+    read_records(input, MAX_ENTITIES)?
+        .iter()
+        .map(|r| {
+            if !matches!(r.kind, 126 | 128) || r.status != "00000000" {
+                return Err(IgesError::Unsupported);
+            }
+            geometry(r.kind, &r.tokens)
+        })
+        .collect()
+}
+fn read_records(input: &str, limit: usize) -> R<Vec<RawRecord>> {
     if input.len() > MAX_BYTES || !input.is_ascii() {
         return Err(IgesError::Limit);
     }
@@ -466,7 +501,7 @@ pub fn import_iges(input: &str) -> R<Vec<IgesGeometry>> {
     if sections.iter().any(Vec::is_empty)
         || sections[4].len() != 1
         || !sections[2].len().is_multiple_of(2)
-        || sections[2].len() / 2 > MAX_ENTITIES
+        || sections[2].len() / 2 > limit
     {
         return Err(IgesError::Malformed);
     }
@@ -494,10 +529,11 @@ pub fn import_iges(input: &str) -> R<Vec<IgesGeometry>> {
         let a = d[0];
         let b = d[1];
         let kind = uint(&a[..8])?;
-        if !matches!(kind, 126 | 128)
-            || uint(&b[..8])? != kind
+        let status = a[64..72].trim();
+        if uint(&b[..8])? != kind
             || uint(&b[32..40])? != 0
-            || a[64..72].trim() != "00000000"
+            || status.len() != 8
+            || !status.bytes().all(|b| b.is_ascii_digit())
         {
             return Err(IgesError::Unsupported);
         }
@@ -524,10 +560,19 @@ pub fn import_iges(input: &str) -> R<Vec<IgesGeometry>> {
             used[start + j] = true;
             p.push_str(row[..64].trim_end());
         }
-        out.push(geometry(kind, &fields(&p)?)?);
+        out.push(RawRecord {
+            kind,
+            status: status.into(),
+            tokens: fields(&p)?,
+        });
     }
     if used.iter().any(|x| !*x) {
         return Err(IgesError::Malformed);
     }
     Ok(out)
 }
+
+mod trimmed;
+pub use trimmed::{
+    export_iges_two_circle_trim_pair, import_iges_two_circle_trim_pair, IgesTwoCircleTrimPair,
+};
