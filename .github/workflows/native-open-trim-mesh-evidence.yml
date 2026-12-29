@@ -1,0 +1,41 @@
+name: G41 multi-hole native open mesh evidence
+on:
+  push:
+    branches:
+      - recovery/native-open-trim-mesh-next
+      - experiment/x04-*-capability-candidate
+      - experiment/x04-integration
+    paths:
+      - src/open_trim_mesh.rs
+      - src/graph_lens/closed_imprint.rs
+      - examples/wx_native_open_trim_mesh.rs
+      - examples/wx_native_open_trim_preview.html
+      - .github/workflows/native-open-trim-mesh-evidence.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.101.0 test --example wx_native_open_trim_mesh -- --nocapture
+      - run: cargo +1.101.0 clippy --all-targets -- -D warnings
+      - run: cargo +1.101.0 fmt --check
+      - name: Generate actual C16 multi-hole trimmed native mesh
+        run: cargo +1.101.0 run --release --example wx_native_open_trim_mesh -- --out preview.html
+      - name: Render filled open sheet and verify both transparent holes
+        run: |
+          CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          "$CHROMIUM" --headless --disable-gpu --no-sandbox --dump-dom "file://$(pwd)/preview.html" > browser-dom.html
+          grep -q 'data-status="pass"' browser-dom.html
+          grep -o 'Actual native filled triangles [^<]*' browser-dom.html
+          "$CHROMIUM" --headless --disable-gpu --no-sandbox --window-size=1000,920 --screenshot=preview.png "file://$(pwd)/preview.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g41-native-multi-hole-preview
+          path: |
+            preview.html
+            preview.png
