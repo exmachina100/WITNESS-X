@@ -14,6 +14,7 @@ pub mod energy;
 pub mod exchange;
 pub mod graph_lens;
 pub mod intersection;
+pub mod mesh_export;
 pub mod network;
 pub mod nurbs;
 pub mod optimize;
