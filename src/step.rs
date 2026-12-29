@@ -20,6 +20,10 @@ pub use graph_lens::{
     export_graph_ellipse_lens, GraphEllipseLensStepExport, GraphEllipseLensStepImport,
 };
 pub use graph_lens::{
+    export_graph_ellipse_slab_boolean, AnnularGraphStepExport, AnnularGraphStepImport,
+    AnnularSourceStepFace,
+};
+pub use graph_lens::{
     export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
     VariableClippedStepProvenance,
 };

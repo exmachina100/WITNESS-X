@@ -4,7 +4,9 @@ use super::{compressed, invalid, name, real, reference, StepError, StepFile, Ste
 use crate::{
     graph_lens::{build_graph_slab, certify_graph_lens, EmbeddedGraphLens, EmbeddedGraphSlab},
     nurbs::Surface,
-    sewing::{sew_closed_native_trim_shell, NativeSewArc, NativeSewFace, NativeTrimShell},
+    sewing::{
+        sew_closed_native_trim_shell, NativeSewArc, NativeSewEdge, NativeSewFace, NativeTrimShell,
+    },
     trim::{FreeTrimRegion, UvCurve},
     Error, Point,
 };
@@ -13,6 +15,11 @@ use std::{
     fmt::Write,
 };
 
+mod annular;
+pub use annular::{
+    export_graph_ellipse_slab_boolean, AnnularGraphStepExport, AnnularGraphStepImport,
+    AnnularSourceStepFace,
+};
 mod ellipse;
 pub use ellipse::{
     export_graph_ellipse_lens, GraphEllipseLensStepExport, GraphEllipseLensStepImport,
@@ -315,7 +322,26 @@ fn write_graph_shell_profile(
     edge_fn: EdgePoles,
     sense_fn: RingSense,
 ) -> Result<GraphLensStepExport, StepError> {
+    write_graph_parts(native.faces(), native.edges(), kind, edge_fn, sense_fn)
+}
+fn flat_curve(f: &NativeSewFace, i: usize) -> Result<&UvCurve, StepError> {
+    f.region
+        .loops()
+        .iter()
+        .flatten()
+        .nth(i)
+        .ok_or(Error::InvalidInput.into())
+}
+fn write_graph_parts(
+    native_faces: &[NativeSewFace],
+    native_edges: &[NativeSewEdge],
+    kind: &str,
+    edge_fn: EdgePoles,
+    sense_fn: RingSense,
+) -> Result<GraphLensStepExport, StepError> {
     let ellipse = kind == "ellipse-lens";
+    let annular = kind == "annular-ellipse";
+    let is_rational = |edge: u64| ellipse || (annular && (30..=33).contains(&edge));
     let kind_upper = kind.to_ascii_uppercase();
     let mut w=Writer{text:format!("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X graph {kind}'),'2;1');\nFILE_NAME('graph-{kind}.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#6)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n#5=PARAMETRIC_REPRESENTATION_CONTEXT('','');\n#6=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.00000001),#1,'distance_accuracy_value','');\n"),next:6};
 
@@ -323,25 +349,30 @@ fn write_graph_shell_profile(
     let mut pcurves = BTreeMap::new();
     let mut vertices = BTreeMap::new();
     let mut vertex_points = BTreeMap::new();
-    for f in native.faces() {
+    for f in native_faces {
         let s = f.region.surface();
         if s.axes().0.degree() > 6 || s.axes().1.degree() > 6 {
             return Err(Error::InvalidInput.into());
         }
         let support = w.surface(s);
         supports.insert(f.id, support);
-        for (arc, c) in f.arcs.iter().zip(&f.region.loops()[0]) {
+        if (!annular && f.region.loops().len() != 1)
+            || f.region.loops().iter().map(Vec::len).sum::<usize>() != f.arcs.len()
+        {
+            return Err(Error::InvalidInput.into());
+        }
+        for (arc, c) in f.arcs.iter().zip(f.region.loops().iter().flatten()) {
             if c.axis().degree() > 3
                 || c.poles().len() != c.axis().degree() + 1
-                || (!ellipse && c.weights().iter().any(|w| *w != 1.))
+                || (!is_rational(arc.edge_id) && c.weights().iter().any(|w| *w != 1.))
             {
                 return Err(Error::InvalidInput.into());
             }
             pcurves.insert((f.id, arc.edge_id), w.pcurve(support, c));
-            if ellipse && f.id != 1 {
+            if (ellipse && f.id != 1) || (annular && is_rational(arc.edge_id) && f.id != 7) {
                 continue;
             }
-            let points = if ellipse {
+            let points = if is_rational(arc.edge_id) {
                 ellipse::edge_curve(s, c)?.poles().to_vec()
             } else {
                 edge_fn(s, c)?
@@ -364,23 +395,23 @@ fn write_graph_shell_profile(
     }
     let mut edges = BTreeMap::new();
     let mut directions = BTreeMap::new();
-    for e in native.edges() {
-        let u = if ellipse {
+    for e in native_edges {
+        let u = if is_rational(e.id) {
+            let canonical = if ellipse { 1 } else { 7 };
             *e.uses
                 .iter()
-                .find(|u| u.face_id == 1)
+                .find(|u| u.face_id == canonical)
                 .ok_or(Error::InvalidInput)?
         } else {
             e.uses[0]
         };
-        let f = native
-            .faces()
+        let f = native_faces
             .iter()
             .find(|f| f.id == u.face_id)
             .ok_or(Error::InvalidInput)?;
         let arc = f.arcs[u.arc_index];
-        let c = &f.region.loops()[0][u.arc_index];
-        let curve = if ellipse {
+        let c = flat_curve(f, u.arc_index)?;
+        let curve = if is_rational(e.id) {
             let curve = ellipse::edge_curve(f.region.surface(), c)?;
             let points = curve.poles().iter().map(|&p| w.point(p)).collect();
             w.rational_curve(
@@ -403,33 +434,44 @@ fn write_graph_shell_profile(
         directions.insert(e.id, arc.vertices);
     }
     let mut faces = BTreeMap::new();
-    for f in native.faces() {
-        let same = (if ellipse {
+    for f in native_faces {
+        let same = (if ellipse || (annular && f.id == 7) {
             ellipse::ring_ccw(f)?
         } else {
             sense_fn(f)?
         }) != f.reversed;
-        let mut oriented = Vec::new();
-        for arc in &f.arcs {
-            let v = if f.reversed {
-                [arc.vertices[1], arc.vertices[0]]
+        let mut bounds = Vec::new();
+        let mut offset = 0;
+        for (ring, curves) in f.region.loops().iter().enumerate() {
+            let mut oriented = Vec::new();
+            for arc in &f.arcs[offset..offset + curves.len()] {
+                let v = if f.reversed {
+                    [arc.vertices[1], arc.vertices[0]]
+                } else {
+                    arc.vertices
+                };
+                let forward = v == directions[&arc.edge_id];
+                let edge = edges[&arc.edge_id];
+                oriented.push(w.add(format!("ORIENTED_EDGE('',*,*,#{edge},{})", sense(forward))));
+            }
+            if f.reversed {
+                oriented.reverse()
+            }
+            let loop_id = w.add(format!("EDGE_LOOP('',({}))", refs(oriented)));
+            let kind = if ring == 0 {
+                "FACE_OUTER_BOUND"
             } else {
-                arc.vertices
+                "FACE_BOUND"
             };
-            let forward = v == directions[&arc.edge_id];
-            let edge = edges[&arc.edge_id];
-            oriented.push(w.add(format!("ORIENTED_EDGE('',*,*,#{edge},{})", sense(forward))));
+            bounds.push(w.add(format!("{kind}('',#{loop_id},.T.)")));
+            offset += curves.len();
         }
-        if f.reversed {
-            oriented.reverse()
-        }
-        let loop_id = w.add(format!("EDGE_LOOP('',({}))", refs(oriented)));
-        let bound = w.add(format!("FACE_OUTER_BOUND('',#{loop_id},.T.)"));
         let support = supports[&f.id];
         faces.insert(
             f.id,
             w.add(format!(
-                "ADVANCED_FACE('',(#{bound}),#{support},{})",
+                "ADVANCED_FACE('',({}),#{support},{})",
+                refs(bounds),
                 sense(same)
             )),
         );
@@ -462,12 +504,12 @@ fn write_graph_shell_profile(
 
     let parsed = StepFile::parse(&w.text)?;
     parsed.validate_dependencies(link)?;
-    for f in native.faces() {
+    for f in native_faces {
         let target = parsed.nurbs_face(faces[&f.id])?;
         if target.surface() != f.region.surface() {
             return Err(Error::ConstraintViolation.into());
         }
-        for (a, c) in f.arcs.iter().zip(&f.region.loops()[0]) {
+        for (a, c) in f.arcs.iter().zip(f.region.loops().iter().flatten()) {
             let round_uv = parsed.nurbs_pcurve(pcurves[&(f.id, a.edge_id)], edges[&a.edge_id])?;
             let expected = if a.vertices == directions[&a.edge_id] {
                 c.clone()
