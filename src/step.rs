@@ -24,12 +24,12 @@ pub use graph_lens::{
     AnnularSourceStepFace,
 };
 pub use graph_lens::{
-    export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
-    VariableClippedStepProvenance,
-};
-pub use graph_lens::{
     export_mapped_graph_products, GraphProductPlacement, MappedGraphProduct,
     MappedGraphProductExport, MappedGraphProductIdentity, MappedGraphProductSpec,
+};
+pub use graph_lens::{
+    export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
+    VariableClippedStepProvenance,
 };
 mod legacy_product;
 pub use legacy_product::{LegacyFormationSource, LegacyProductBrep};
