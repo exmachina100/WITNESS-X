@@ -267,3 +267,9 @@ pub fn certify_graph_lens(
 
 mod classify;
 pub use classify::{GraphLensPointLocation, GraphLensPointReport};
+
+mod boolean;
+pub use boolean::{
+    graph_lens_boolean, GraphLensBooleanComponent, GraphLensBooleanError, GraphLensBooleanOp,
+    GraphLensBooleanResult, GraphLensSourceFace,
+};
