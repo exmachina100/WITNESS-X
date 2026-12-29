@@ -346,7 +346,13 @@ fn conflicting_routed_crossing_refuses_transaction_deterministically() {
         )
     };
     let err = run().unwrap_err();
-    assert_eq!(format!("{err:?}"), format!("{:?}", run().unwrap_err()));
+    assert!(
+        matches!(err, NetworkGuideFitError::Guide(GuideFitError::Solve {
+        cause: witness_x::network::NetworkError::Solve(witness_x::constraints::SolveError::Infeasible),
+        max_seed_guide_gap_mm,
+    }) if (max_seed_guide_gap_mm-0.1).abs()<1e-10)
+    );
+    assert_eq!(err, run().unwrap_err());
     assert_eq!(seeds, immutable);
     println!("MULTI-ROUTED-CONFLICT {err:?}");
 }
