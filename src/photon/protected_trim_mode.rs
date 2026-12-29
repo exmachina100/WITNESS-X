@@ -688,6 +688,9 @@ pub fn preview_protected_trim_mode(
     })
 }
 
+/// Exact even and odd protected conic Z basis coefficients in V-major order.
+/// Each vector is degree 10×9; both have whole-perimeter, conic and
+/// U=1/8 first-jet zero factors.
 pub fn protected_trim_multi_mode_coefficients() -> [Vec<f64>; 2] {
     let mut p = Polynomial::from([((0, 0), 1)]);
     let q = Polynomial::from([

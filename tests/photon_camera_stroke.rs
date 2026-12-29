@@ -4,10 +4,11 @@ use witness_x::{
     photon::{
         map_camera_stroke, map_trimmed_camera_stroke, preview_camera_stroke,
         preview_multi_view_stroke, preview_protected_trim_mode, preview_trimmed_camera_stroke,
-        protected_trim_mode_coefficients, stroke_samples_along_bar, CameraGraphChartKind,
-        CameraStrokeControls, CameraStrokeError, CameraStrokeRequest, CameraStrokeSample,
-        CameraStrokeView, CoupledOptions, LightBar, MultiViewAuditPhase, MultiViewStrokeError,
-        NativeTrimmedPhotonPanel, PhotonNetworkDocument, PhotonProtectedTrimNetworkDocument,
+        protected_trim_mode_coefficients, protected_trim_multi_mode_coefficients,
+        stroke_samples_along_bar, CameraGraphChartKind, CameraStrokeControls, CameraStrokeError,
+        CameraStrokeRequest, CameraStrokeSample, CameraStrokeView, CoupledOptions, LightBar,
+        MultiViewAuditPhase, MultiViewStrokeError, NativeTrimmedPhotonPanel, PhotonNetworkDocument,
+        PhotonProtectedTrimMultiModeDocument, PhotonProtectedTrimNetworkDocument,
         PhotonTrimmedNetworkDocument, PinholeCalibration, PinholeCamera, PoleVariable,
         ProtectedTrimModeError, ProtectedTrimModeOptions, TrimmedStrokeError,
     },
@@ -1862,6 +1863,20 @@ fn protected_two_independent_modes_jointly_meet_two_physical_views() {
     .unwrap();
     let proposal = doc.preview(&views, &opt).unwrap();
     let preview = proposal.preview();
+    // Independent analytic polynomial, including the odd V factor,
+    // versus the actual stored starting and edited native surfaces.
+    for u in [0.09, 0.125, 0.19, 0.4, 0.81, 0.875, 0.94] {
+        for v in [0.2, 0.333, 0.5, 0.667, 0.8] {
+            let a = panels[0].region.surface().jet_ordered(u, v, 0).unwrap()[0][0];
+            let b = preview.candidate_panels[0]
+                .region
+                .surface()
+                .jet_ordered(u, v, 0)
+                .unwrap()[0][0];
+            let expected = 0.9 * analytic_mode(u, v) * (12. + 8. * (2. * v - 1.));
+            assert!((a[2] - b[2] - expected).abs() < 1e-11);
+        }
+    }
     assert_eq!(preview.normal_matrix_rank, 2);
     assert_eq!(preview.amplitudes_mm, [-12., -8.]);
     assert_eq!(preview.conic_zero_homogeneous_coefficients, 20);
@@ -1952,6 +1967,17 @@ fn protected_two_independent_modes_jointly_meet_two_physical_views() {
     eprintln!("PHOTON-011 exact amplitudes {:?}, rank {}, changed poles {}, visible material {:.12e}/{:.12e}mm, 264 trim stations gap {:.12e}mm first jet {:.12e}mm, {} steps",preview.amplitudes_mm,preview.normal_matrix_rank,preview.changed_poles,material(0.333),material(0.667),gap,jet_gap,preview.accepted_steps);
     let final_panels = preview.candidate_panels.clone();
     let stale = doc.preview(&views, &opt).unwrap();
+    let foreign = PhotonProtectedTrimMultiModeDocument::new(
+        panels.clone(),
+        conic_mode_seams(),
+        opt.source_id.clone(),
+    )
+    .unwrap();
+    assert_eq!(
+        doc.commit(foreign.preview(&views, &opt).unwrap()),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    assert_eq!(doc.panels().unwrap(), panels);
     doc.commit(proposal).unwrap();
     assert_eq!(doc.panels().unwrap(), final_panels);
     assert_eq!(
@@ -1967,6 +1993,9 @@ fn protected_two_independent_modes_jointly_meet_two_physical_views() {
 fn protected_multi_mode_refuses_conflicting_view_atomically() {
     let panels = conic_multi_mode_panels();
     let mut views = conic_multi_mode_views();
+    for v in &mut views {
+        v.stroke.min_screen_rms_reduction = 0.9999;
+    }
     let opt = mode_options();
     let mut conflict = views[0].clone();
     conflict.view_id = "incompatible lower".into();
@@ -1981,10 +2010,17 @@ fn protected_multi_mode_refuses_conflicting_view_atomically() {
     )
     .unwrap();
     let refusal = doc.preview(&views, &opt);
-    assert!(
-        matches!(&refusal,Err(ProtectedTrimModeError::ConflictingViews{audits}) if audits.len()==3 && audits.iter().any(|a|!a.optical_accepted)),
-        "{refusal:?}"
-    );
+    let Err(ProtectedTrimModeError::ConflictingViews { audits }) = refusal else {
+        panic!("Expected strict incompatible view refusal");
+    };
+    assert_eq!(audits.len(), 3);
+    assert!(audits.iter().any(|a| !a.optical_accepted));
+    // Same calibrated pixels and bar, incompatible fractions differ by
+    // 0.015; triangle inequality makes joint RMS <= sum of individual
+    // required ceilings impossible.
+    let ceilings = (audits[0].screen_rms_before + audits[2].screen_rms_before) * 0.0001;
+    assert!(ceilings < 0.015);
+    eprintln!("PHOTON-011 conflicting views: required ceilings sum {:.12e} vs mandatory residual separation 0.015, actual refused audits {:?}",ceilings,audits);
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
