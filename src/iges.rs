@@ -359,7 +359,9 @@ fn reals(f: &[String]) -> R<Vec<f64>> {
     f.iter().map(|s| real(s)).collect()
 }
 fn points(f: &[String]) -> R<Vec<Point>> {
-    f.chunks_exact(3)
+    f.as_chunks::<3>()
+        .0
+        .iter()
         .map(|p| Ok([real(&p[0])?, real(&p[1])?, real(&p[2])?]))
         .collect()
 }
@@ -488,7 +490,7 @@ pub fn import_iges(input: &str) -> R<Vec<IgesGeometry>> {
     }
     let mut out = Vec::new();
     let mut used = vec![false; sections[3].len()];
-    for (i, d) in sections[2].chunks_exact(2).enumerate() {
+    for (i, d) in sections[2].as_chunks::<2>().0.iter().enumerate() {
         let a = d[0];
         let b = d[1];
         let kind = uint(&a[..8])?;
