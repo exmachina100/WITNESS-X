@@ -4877,7 +4877,7 @@ fn g3_moving_shared_seam_cannot_sacrifice_one_original_source_for_view_total() {
     let mut conflict = views[0].clone();
     conflict.view_id = "underweighted conflicting moving left".into();
     for (i, sample) in conflict.stroke.samples.iter_mut().enumerate().take(10) {
-        sample.weight = 1e-8;
+        sample.weight = 1e-14;
         if [0, 1, 2, 6, 7, 8, 9].contains(&i) {
             sample.desired_bar_fraction += 0.015;
         }
