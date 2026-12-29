@@ -1,8 +1,9 @@
 use witness_x::{
     intersection::{
         construct_paired_closed_pcurves, discover_surface_pair_seeds,
-        trace_regular_closed_intersection, validate_paired_pcurves, LoopTraceOptions,
-        LoopTraceStatus, PcurveError, PcurveOptions, SeedSearchOptions,
+        partition_surface_pair_by_pcurves, trace_regular_closed_intersection,
+        validate_paired_pcurves, LoopTraceOptions, LoopTraceStatus, PcurveError, PcurveOptions,
+        SeedSearchOptions,
     },
     nurbs::{Axis, Surface},
     refine::{insert_knot, Direction},
@@ -130,6 +131,17 @@ fn forty_automatically_traced_loops_become_continuous_paired_pcurves() {
         assert!(paired.segments.len() > 15);
         assert!(paired.max_lift_gap_bound_mm <= 0.01);
         assert!(paired.max_join_derivative_gap <= 1e-7);
+        let partition = partition_surface_pair_by_pcurves(&a, &b, &paired, 0.01).unwrap();
+        for (faces, center, corner) in [
+            (&partition.a, [0.5, 3.], [-1.9, 1.1]),
+            (&partition.b, [1., 1.], [0.1, -0.9]),
+        ] {
+            use witness_x::trim::TrimLocation::*;
+            assert_eq!(faces.inside.classify(center).unwrap(), Inside);
+            assert_eq!(faces.outside.classify(center).unwrap(), Outside);
+            assert_eq!(faces.inside.classify(corner).unwrap(), Outside);
+            assert_eq!(faces.outside.classify(corner).unwrap(), Inside);
+        }
         let n = paired.segments.len();
         for j in 0..n {
             let s = &paired.segments[j];
@@ -259,6 +271,17 @@ fn ten_nonplanar_closed_pairs_become_certified_lift_agreement_curves() {
         assert_eq!(r.status, LoopTraceStatus::Closed, "case {i} {:?}", r.status);
         let paired = construct_paired_closed_pcurves(&a, &b, &r, PcurveOptions::default()).unwrap();
         assert!(paired.max_lift_gap_bound_mm <= 0.01);
+        let partition = partition_surface_pair_by_pcurves(&a, &b, &paired, 0.01).unwrap();
+        use witness_x::trim::TrimLocation::*;
+        for (faces, center, corner) in [
+            (&partition.a, [0.5, 3.], [-1.9, 1.1]),
+            (&partition.b, [1., 1.], [0.1, -0.9]),
+        ] {
+            assert_eq!(faces.inside.classify(center).unwrap(), Inside);
+            assert_eq!(faces.outside.classify(center).unwrap(), Outside);
+            assert_eq!(faces.inside.classify(corner).unwrap(), Outside);
+            assert_eq!(faces.outside.classify(corner).unwrap(), Inside);
+        }
         for pair in &paired.segments {
             for k in 0..=20 {
                 assert!(

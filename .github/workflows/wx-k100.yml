@@ -14,6 +14,7 @@ on:
       - experiment/x04-seed-search-candidate
       - experiment/x04-closed-trace-candidate
       - experiment/x04-paired-pcurve-candidate
+      - experiment/x04-paired-partition-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -54,6 +55,7 @@ on:
       - 'examples/wx_k100_seed_search.rs'
       - 'examples/wx_k100_closed_intersection.rs'
       - 'examples/wx_k100_paired_pcurves.rs'
+      - 'examples/wx_k100_paired_partition.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -234,3 +236,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_paired_pcurves
       - name: Verify and measure paired native pcurve lift bound
         run: /usr/bin/time -v target/release/examples/wx_k100_paired_pcurves
+      - name: Compile complementary paired native trim partition fixture
+        run: cargo +stable build --release --example wx_k100_paired_partition
+      - name: Verify and measure complementary native regions
+        run: /usr/bin/time -v target/release/examples/wx_k100_paired_partition

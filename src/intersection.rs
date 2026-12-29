@@ -423,3 +423,9 @@ pub use pcurves::{
     construct_paired_closed_pcurves, validate_paired_pcurves, PairedPcurveLoop,
     PairedPcurveSegment, PcurveError, PcurveEvidence, PcurveOptions,
 };
+
+mod partition;
+pub use partition::{
+    partition_surface_pair_by_pcurves, PairedPartitionError, PairedSurfacePartition,
+    SurfaceLoopPartition,
+};
