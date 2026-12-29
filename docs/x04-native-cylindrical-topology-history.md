@@ -53,3 +53,34 @@ advance revision, and invalidate redo on a new branch. History
 is bounded to 32 snapshots. Arbitrary multi-body persistence,
 serialization and production app dispatch remain outside this
 bounded native document capability.
+
+## Actual measured native acceptance
+
+All four focused native tests pass.
+
+* Cylinder split: one original radius-2, height-4 source at exact
+  native fraction 0.25 produces two actual closed 6F/12E/8V original
+  support bodies. Certified lower volume
+  [12.566370614359164,12.566370614359185] mm³, upper volume
+  [37.69911184307749,37.69911184307755] mm³; their sum encloses the
+  original analytic volume. Both section ids and exact native
+  rational cap regions match, with opposite face orientation.
+* Paired cylindrical side imprint: actual original branch
+  (4,3,z), z in [0,4], four complementary original native side
+  regions and exact paired source arc uses. 38 independent original
+  source line stations, maximum lift deviation
+  1.4087150935148698e-15 mm. Tangent or partial-height imprint refused.
+* Topological repair: a deliberately broken original source face ID
+  and its four original arc/vertex identities are refused by the
+  raw native sewer, then explicitly repaired with 1 changed face
+  and 4 changed arc reports. The actual native repaired cylinder is
+  exactly equal to the original certified source, no geometry
+  displacement. Changed or duplicate original source geometry
+  is refused.
+* Revision-safe history: actual native cap move, through-cut,
+  hole removal and full-wall draft publish via replay; altered stable
+  face identity and stale proposal refuse without changing the
+  document. Eight monotone revisions restore exact old geometry and
+  stable maps; repeated hole creation allocates strictly new stable
+  inner identities, redo is invalidated on a new draft branch, and
+  original source remains unchanged.
