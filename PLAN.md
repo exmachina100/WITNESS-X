@@ -84,3 +84,12 @@ Begin isolated research prototypes in parallel with X0.4; this supplements the g
 
 ## Owner target refinement (2026-12-28)
 WX-K100 target is now at least 99/100; WX-D100 remains 100/100. Pursue independent parallel workstreams with separate evidence and scores. Neither score is a prerequisite for beginning research on the other. Preserve all original release gates, matched benchmark rules, and acceptance tolerances. No score credit for branch creation, plans, or untested features.
+
+## Owner-approved boundary-first surfacing priority (2026-12-29)
+Within X0.4, prioritize an integrated industrial-design surface-construction
+workflow: four compatible rational boundary curves, general edge basis
+alignment, per-edge G0/G1/G2 with immutable neighbouring faces, interior
+guides, N-sided fills and free-form trim/retrim. See
+[the surface-first acceptance plan](docs/x04-boundary-surfacing.md).
+This priority supplements existing intersection, B-rep, STEP and research
+work; it does not waive any acceptance or release gate.

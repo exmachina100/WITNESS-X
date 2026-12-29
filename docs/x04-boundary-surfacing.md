@@ -1,0 +1,49 @@
+# X0.4 surface-first construction workstream (owner approved 2026-12-29)
+
+Objective: create a genuine automotive-quality native NURBS panel from
+selected boundary edges and guide curves, then constrain and trim it without
+moving its neighbours. This is the immediate surface-first priority within
+X0.4, not an exit or a replacement of the remaining B-rep and STEP gates.
+Keep the existing pure Rust kernel, tests, tolerance rules, research branches,
+and production Witness 3D unchanged. Use a distinct temporary feature
+candidate, then integrate with the current core lane on exact-SHA evidence.
+
+## Dependency-ordered increments
+
+| Slice | Native result | Exit evidence |
+| --- | --- | --- |
+| S01 | Four ordered compatible rational edges -> Coons patch in homogeneous coordinates | All four boundaries exact in the admitted representation; 40 rational input fixtures; corner/weight/domain rejection; projected normal guard |
+| S02 | Arbitrary admissible knot vectors, degree and orientation, mixed edge directions and rational scaling | Exact refinement/reversal, independent parametric residuals, no implicit resampling |
+| S03 | Per-edge G0/G1 against immutable neighboring surfaces | Native seam correspondence (including reversed edges and partial domains), angle <=0.1 deg; exact protected neighbour, infeasible corners rejected |
+| S04 | Per-edge G2 then G3 where physically feasible | Curvature and derivative residuals, independent geometric tests, fair result; distinguish C and G continuity; no silent downgrade |
+| S05 | Interior guide/section curves and Gordon network | Hard guide adherence <=0.01 mm, compatible intersections, fair free interior, reject incompatible guides |
+| S06 | Three-sided and N-sided fills with explicit patch topology | Boundary gap <=0.01 mm, regular multi-patch construction and independently verified seam/corner behavior |
+| S07 | Curve projection and surface-surface intersection, paired UV curves, valid arbitrary trimmed loops/holes | Trace both native surfaces <=0.01 mm, explicit tangencies/unresolved branches, trim/untrim/retrim preserving original support |
+| S08 | Atomic native creation/edit transaction, independent automotive fixture and app adapter | Stable IDs, source immutability and stale rejection; measured quality, undo/redo, independent edited STEP round trip <=0.001 mm; disposable app proof before production |
+
+For every slice: test-first red, minimal native implementation, strict
+Clippy/fmt, Windows/Linux native and independent references, 25 existing
+release fixtures plus relevant new fixture. Existing acceptance tolerances
+are not relaxed. Forty cases are verified cases, not forty unique features.
+Report unsupported cases, no invented Class-A certification or WX-K100
+score. Keep general curved intersection and B-rep work coordinated rather
+than starting a competing geometry engine.
+
+## S01 mathematical contract
+
+Use four clamped native IsoCurve inputs bottom(vmin), top(vmax),
+left(umin), right(umax), with both u curves traveling in +u and both v
+curves in +v. Opposite axes must be identical. Corners must coincide
+exactly and their homogeneous weights must be compatible under a positive
+constant scaling per curve. Build the tensor-product homogeneous Coons
+blend H = (1-v)B+vT+(1-u)L+uR - bilinear(corners).
+Represent linear blending in the native spline bases by normalized
+Greville abscissae. Copy the four boundary control rows/columns exactly
+in compatible homogeneous coordinates. Reject nonpositive/nonfinite
+result weights and incompatible corners or parameterizations; never
+silently substitute a mesh or fitted curve. Use the kernel's conservative
+projected-normal guard with an explicit direction; its bounded admission
+may reject otherwise regular shapes, and it does not certify all possible
+self-intersections. First proof is not general G1/G2 matching, guide fitting,
+N-sided fill, or trimmed topology. Use rational arithmetic evaluation with
+independent reference fixtures, not sampled reconstruction.
