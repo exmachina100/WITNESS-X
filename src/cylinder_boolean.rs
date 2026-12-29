@@ -486,9 +486,9 @@ pub use stepped::{
 
 mod intersection;
 pub use intersection::{
-    intersect_parallel_native_cylinder_sides, CylinderIntersectionError, CylinderIntersectionKind,
-    CylinderNativeLineUse, CylinderPairLineEvidence, NativeCylinderIntersection,
-    NativeCylinderIntersectionBranch,
+    intersect_parallel_native_cylinder_sides, intersect_xy_offset_native_cylinder_sides,
+    CylinderIntersectionError, CylinderIntersectionKind, CylinderNativeLineUse,
+    CylinderPairLineEvidence, NativeCylinderIntersection, NativeCylinderIntersectionBranch,
 };
 
 mod edit;
