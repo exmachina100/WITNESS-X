@@ -10,7 +10,7 @@ use witness_x::{
 };
 #[path = "support/graph_lens_step.rs"]
 mod fixture;
-use fixture::{curved_lens, lens};
+use fixture::{curved_lens, layers, lens};
 
 fn gap(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.into_iter()
@@ -18,7 +18,8 @@ fn gap(a: [f64; 3], b: [f64; 3]) -> f64 {
         .fold(0.0_f64, |m, (x, y)| m.hypot(x - y))
 }
 fn native_pair(case: usize) -> [EmbeddedGraphLens; 2] {
-    [curved_lens(case, [0., 3.]), curved_lens(case, [2., 5.])]
+    let (a, b) = layers(0);
+    [curved_lens(case, a), curved_lens(case, b)]
 }
 
 #[test]

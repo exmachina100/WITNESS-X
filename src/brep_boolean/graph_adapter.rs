@@ -70,7 +70,7 @@ fn coefficient_order(
     }
     Ok((order, gap))
 }
-/// Independent coefficient signs on the same normalized Bezout-free
+/// Independent coefficient signs on the same normalized
 /// positive Bernstein basis. Shared perimeter is lower-dimensional
 /// topology only; a whole coincident support refuses rather than
 /// arbitrarily assigning face ownership.
