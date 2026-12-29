@@ -112,3 +112,33 @@ fn curved_normal_or_nonintersecting_side_is_refused() {
         Err(OffsetSideTrimError::Trace(_))
     ));
 }
+
+#[test]
+fn curved_original_side_is_not_replaced_by_a_plane() {
+    let (a, _) = sources();
+    let u = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+    let v = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+    let x = [0.375, 0.375, 0.625];
+    let ys = [0., 0.5, 1.];
+    let b = Surface::new(
+        u,
+        v,
+        (0..2)
+            .flat_map(|j| (0..3).map(move |i| [x[i], ys[i], -1. + 2. * j as f64]))
+            .collect(),
+        vec![1.; 6],
+    )
+    .unwrap();
+    let mut request = spec(0.125, false);
+    request.seed = [0.375, 0., 0., (1. + 0.25 * 0.375_f64.powi(2) + 0.125) / 2.];
+    let r = trim_offset_graph_against_side(&a, &b, request).unwrap();
+    assert_eq!(r.selected_original_side_region().surface(), &b);
+    assert!(r.intersection.refinement_samples > 0);
+    for s in &r.intersection.segments {
+        let [lo, hi] = s.a.axis().domain();
+        let t = lo + 0.317 * (hi - lo);
+        let u = s.a.jet(t).unwrap()[0];
+        assert!((u[0] - (0.375 + 0.25 * u[1] * u[1])).abs() < 1e-6);
+    }
+    assert!(r.max_original_side_lift_gap_mm < 1e-6);
+}
