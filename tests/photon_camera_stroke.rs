@@ -4899,7 +4899,9 @@ fn g3_moving_shared_seam_cannot_sacrifice_one_original_source_for_view_total() {
         .unwrap();
     let good = audits
         .iter()
-        .find(|a| a.source_id == "native-left" && a.view_id == "through both connected panels")
+        .find(|a| {
+            a.source_id == "native-left" && a.view_id == "curved G3 through both connected panels"
+        })
         .unwrap();
     assert!(!bad.optical_accepted && bad.screen_rms_after > 0.014);
     let ceilings = (good.screen_rms_before + bad.screen_rms_before) * 0.00001;
