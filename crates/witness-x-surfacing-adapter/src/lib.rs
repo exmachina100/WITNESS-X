@@ -2555,8 +2555,10 @@ pub use spatial_holes_preview::{
 pub use preview_session::{
     Native3dxCommand, Native3dxGraphWedgeCommand, Native3dxGraphWedgeCommit,
     Native3dxGraphWedgeRequest, Native3dxGraphWedgeResult, Native3dxLoopPick,
-    Native3dxMultiLoopCommit, Native3dxOperation, Native3dxPreview, Native3dxQuadCommit,
-    Native3dxRankedQuadCommand, Native3dxReceipt, Native3dxRequest, Native3dxResult,
-    Native3dxSession, Native3dxSolidArc, Native3dxSolidFace, Native3dxSourceFaceLink,
-    Native3dxSpatialHolesCommand,
+    Native3dxMultiLoopCommit, Native3dxOffsetCutSeam, Native3dxOffsetDerivedFaceLink,
+    Native3dxOperation, Native3dxPreview, Native3dxQuadCommit, Native3dxRankedQuadCommand,
+    Native3dxReceipt, Native3dxRequest, Native3dxResult, Native3dxSession, Native3dxSolidArc,
+    Native3dxSolidFace, Native3dxSourceFaceLink, Native3dxSpatialHolesCommand,
+    Native3dxVariableOffsetCommand, Native3dxVariableOffsetCommit, Native3dxVariableOffsetRequest,
+    Native3dxVariableOffsetResult,
 };

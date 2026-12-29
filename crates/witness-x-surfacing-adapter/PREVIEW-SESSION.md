@@ -138,3 +138,22 @@ geometry and source links before atomic mixed-operation mutation. Undo
 and redo preserve the real `EmbeddedGraphWedge`, original IDs and revision
 semantics. This is a disposable native application consumer, not a
 production UI or a general solid operation.
+
+### Variable directional clipped solid
+
+Register the complete original quadratic graph and diagonal cut-side
+supports as immutable `NativeFaceSource` records, then choose their IDs
+using `Native3dxCommand::VariableOffset`. The cut and two degree-two
+Bernstein coefficient arrays define an explicitly signed separable world
++Z displacement, **not** a surface-normal offset. The strict native
+solver admits only its proven clipped directional family: incompatible
+side geometry, sign crossings, constant displacement and unsupported
+profiles refuse rather than downgrade. The result returns the actual
+seven-face shell with oriented ring/pcurve/edge/vertex identities, both
+unchanged original support mappings, a separate generated-face
+provenance link, exact paired diagonal-side cap seam mappings,
+thickness/volume and native tracing/sewing evidence. Positive and
+negative fields retain the original source graph in the correct lower
+or upper role. Commit replays and validates the exact request/output
+before any mixed native transaction mutates; undo/redo retain the real
+`VariableClippedOffsetShell`. No production app integration is implied.
