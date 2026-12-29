@@ -124,6 +124,19 @@ tolerance, whole-face coincidence, unresolved mixed-sign support order,
 different projection/perimeter, empty intersection and multi-component
 union/difference.
 
+### Local verification gates
+
+Exact final focused reconstruction tests passed **3/3**, covering the six
+actual curved Boolean outputs and refusal suites above. Existing embedded
+graph lens, graph ellipse slab Boolean, graph-lens ownership/regularization,
+STEP invalid-input and direct native sewing tests passed **13 observed
+regressions**. The separate unchanged forty-pair full STEP export/reimport
+stress test was still running at publication and is not counted as a
+verified local pass. Strict pinned `cargo +1.101.0 fmt --check` and
+`cargo +1.101.0 clippy --all-targets -- -D warnings` passed on the exact
+final source (all-target lint completed in 1m28s). Full consolidated exact
+CI remains mandatory.
+
 ## Remaining general pipeline
 
 The current proof producer deliberately admits only full-rectangle,
