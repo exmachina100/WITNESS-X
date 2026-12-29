@@ -452,6 +452,54 @@ pub struct CameraStrokeSample {
     pub desired_bar_fraction: f64,
     pub weight: f64,
 }
+/// Assign finite-bar fractions to a drawn polyline by cumulative pixel
+/// arclength between two explicitly selected interior bar endpoints.
+/// Preserves sample order and supports reverse traversal; no UV input.
+pub fn stroke_samples_along_bar(
+    pixels: &[[f64; 2]],
+    fraction_span: [f64; 2],
+) -> R<Vec<CameraStrokeSample>> {
+    if !(2..=MAX_STROKE).contains(&pixels.len())
+        || fraction_span
+            .iter()
+            .any(|f| !(1e-8..=1. - 1e-8).contains(f))
+        || fraction_span[0] == fraction_span[1]
+        || pixels
+            .iter()
+            .flatten()
+            .any(|x| !x.is_finite() || x.abs() > 32768.)
+    {
+        return Err(CameraStrokeError::InvalidStroke);
+    }
+    let mut lengths = vec![0.];
+    for segment in pixels.windows(2) {
+        let delta = pixel_gap(segment[0], segment[1]);
+        if delta < 1e-8 || !delta.is_finite() {
+            return Err(CameraStrokeError::InvalidStroke);
+        }
+        lengths.push(lengths.last().copied().unwrap_or_default() + delta);
+    }
+    let total = *lengths.last().ok_or(CameraStrokeError::InvalidStroke)?;
+    Ok(pixels
+        .iter()
+        .zip(lengths)
+        .map(|(&pixel, length)| {
+            let f = length / total;
+            CameraStrokeSample {
+                pixel,
+                desired_bar_fraction: if f == 0. {
+                    fraction_span[0]
+                } else if f == 1. {
+                    fraction_span[1]
+                } else {
+                    (1. - f) * fraction_span[0] + f * fraction_span[1]
+                },
+                weight: 1.,
+            }
+        })
+        .collect())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct CameraStrokeRequest {
     pub camera: PinholeCamera,

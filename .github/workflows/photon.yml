@@ -16,3 +16,4 @@ jobs:
       - run: cargo +stable run --release --example photon_001
       - run: cargo +stable run --release --example photon_002
       - run: cargo +stable run --release --example photon_connected
+      - run: cargo +stable test --release --test photon_camera_stroke -- --nocapture

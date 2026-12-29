@@ -1106,7 +1106,7 @@ pub use network_document::{
 
 mod camera_stroke;
 pub use camera_stroke::{
-    map_camera_stroke, preview_camera_stroke, CameraPanelHit, CameraProjection, CameraRay,
-    CameraStrokeControls, CameraStrokeError, CameraStrokePreview, CameraStrokeRequest,
-    CameraStrokeSample, PinholeCalibration, PinholeCamera,
+    map_camera_stroke, preview_camera_stroke, stroke_samples_along_bar, CameraPanelHit,
+    CameraProjection, CameraRay, CameraStrokeControls, CameraStrokeError, CameraStrokePreview,
+    CameraStrokeRequest, CameraStrokeSample, PinholeCalibration, PinholeCamera,
 };

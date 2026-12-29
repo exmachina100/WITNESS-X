@@ -2,8 +2,8 @@ use witness_x::{
     network::{Edge, EdgeRef, Seam},
     nurbs::{Axis, Surface},
     photon::{
-        map_camera_stroke, preview_camera_stroke, CameraStrokeControls, CameraStrokeError,
-        CameraStrokeRequest, CameraStrokeSample, CoupledOptions, LightBar, PhotonNetworkDocument,
+        map_camera_stroke, preview_camera_stroke, stroke_samples_along_bar, CameraStrokeControls,
+        CameraStrokeError, CameraStrokeRequest, CoupledOptions, LightBar, PhotonNetworkDocument,
         PinholeCalibration, PinholeCamera, PoleVariable,
     },
     Error,
@@ -110,14 +110,14 @@ fn request() -> CameraStrokeRequest {
         camera: camera(),
         bar: LightBar::new([-20., 1., 80.], [20., 1., 80.]).unwrap(),
         gap_scale_mm: 4.,
-        samples: [-6., -4., -2., -1., 1., 2., 4., 6.]
-            .into_iter()
-            .map(|x| CameraStrokeSample {
-                pixel: [500. + 10. * x, 400.],
-                desired_bar_fraction: (2. * x + 20.) / 40.,
-                weight: 1.,
-            })
-            .collect(),
+        samples: {
+            let pixels = [-6., -4., -2., -1., 1., 2., 4., 6.].map(|x| [500. + 10. * x, 400.]);
+            let stroke = stroke_samples_along_bar(&pixels, [0.2, 0.8]).unwrap();
+            for (sample, x) in stroke.iter().zip([-6., -4., -2., -1., 1., 2., 4., 6.]) {
+                assert!((sample.desired_bar_fraction - (2. * x + 20.) / 40.).abs() < 1e-14);
+            }
+            stroke
+        },
         max_material_drift_px: 0.1,
         min_screen_rms_reduction: 0.95,
     }
@@ -157,6 +157,10 @@ fn independent_rms(
 }
 #[test]
 fn calibrated_projection_maps_real_native_uv_and_selects_frontmost_or_refuses() {
+    let path = [[10., 10.], [13., 14.], [13., 19.]];
+    let reverse = stroke_samples_along_bar(&path, [0.8, 0.2]).unwrap();
+    assert!((reverse[1].desired_bar_fraction - 0.5).abs() < 1e-14);
+    assert!(stroke_samples_along_bar(&[[10., 10.], [10., 10.]], [0.2, 0.8]).is_err());
     let s = original();
     let samples = [
         (0, [-1.4, 3.7]),

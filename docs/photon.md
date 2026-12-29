@@ -109,7 +109,9 @@ draw a calibrated camera-space highlight stroke across connected surfaces,
 and specify positions along that bar. The first bounded pure Rust slice
 takes actual x-right/y-down pixels, calibrated focal lengths/principal point,
 right/up/forward camera axes, finite visible depth interval, desired bar
-fractions and weights — **no client UV guesses**. It proves each admitted
+fractions and weights — **no client UV guesses**. A drawn pixel polyline can
+assign bar fractions automatically by cumulative arclength between two
+explicitly selected interior bar endpoints, including reverse traversal. It proves each admitted
 surface has an exact affine world XY polynomial Bezier chart (nonunit native
 domains and reversed directions permitted), bounds actual height derivatives
 using Bernstein control differences, and only intersects a camera ray when
