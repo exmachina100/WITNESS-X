@@ -76,6 +76,23 @@ fn closed_ellipse_union_and_intersection_actual_annular_native_manifold() {
         let low = Surface::new(a.axes().0.clone(), a.axes().1.clone(), poles, vec![1.; 9]).unwrap();
         let sa = build_graph_slab(&low, &a, axes, 1e-8).unwrap();
         let sb = build_graph_slab(&low, &b, axes, 1e-8).unwrap();
+        let mut shifted = low.poles().to_vec();
+        for p in &mut shifted {
+            p[axes[2]] -= 1.;
+        }
+        let shifted_lower = Surface::new(
+            low.axes().0.clone(),
+            low.axes().1.clone(),
+            shifted,
+            vec![1.; 9],
+        )
+        .unwrap();
+        let unequal = build_graph_slab(&shifted_lower, &b, axes, 1e-8).unwrap();
+        assert!(
+            graph_slab_ellipse_boolean(&sa, &unequal, GraphLensBooleanOp::Union, spec, 1e-6)
+                .is_err()
+        );
+
         for op in [GraphLensBooleanOp::Union, GraphLensBooleanOp::Intersection] {
             let r = graph_slab_ellipse_boolean(&sa, &sb, op, spec, 1e-6).unwrap();
             assert!(r.enclosure_verified());
@@ -104,6 +121,41 @@ fn closed_ellipse_union_and_intersection_actual_annular_native_manifold() {
             assert_eq!(ann.region.loops().len(), 2);
             assert_eq!(inner.region.loops().len(), 1);
             assert_eq!((ann.arcs.len(), inner.arcs.len()), (8, 4));
+            assert_eq!(sh.ring_arc(ann.id, 4), Some((1, 0)));
+            assert_eq!(sh.ring_arc(ann.id, 7), Some((1, 3)));
+            assert_eq!(sh.ring_arc(ann.id, 8), None);
+            assert!(witness_x::sewing::sew_closed_native_trim_shell(sh.faces(), 1e-6).is_err());
+            let s = ann.region.surface();
+            let center = [s.axes().0.domain(), s.axes().1.domain()].map(|[lo, hi]| (lo + hi) * 0.5);
+            assert_eq!(
+                ann.region.classify(center).unwrap(),
+                witness_x::trim::TrimLocation::Outside
+            );
+            assert_eq!(
+                inner.region.classify(center).unwrap(),
+                witness_x::trim::TrimLocation::Inside
+            );
+            // A flipped hole with internally coherent reversed arc IDs
+            // must be refused by the bounded holed sewer's winding gate.
+            let mut invalid = sh.faces().to_vec();
+            let face = invalid.iter_mut().find(|f| f.id == ann.id).unwrap();
+            let hole = face.region.loops()[1]
+                .iter()
+                .rev()
+                .map(|c| c.reversed_bezier().unwrap())
+                .collect();
+            face.region = witness_x::trim::FreeTrimRegion::new(
+                face.region.surface().clone(),
+                face.region.loops()[0].clone(),
+                vec![hole],
+            )
+            .unwrap();
+            face.arcs[4..].reverse();
+            for arc in &mut face.arcs[4..] {
+                arc.vertices.reverse();
+            }
+            assert!(witness_x::sewing::sew_closed_native_holed_trim_shell(&invalid, 1e-6).is_err());
+
             let outside = usize::from((op == GraphLensBooleanOp::Union) != (sign > 0.));
             let src = [&sa, &sb];
             let orig = [&a, &b];
