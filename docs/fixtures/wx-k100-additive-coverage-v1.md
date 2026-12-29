@@ -32,3 +32,21 @@ This is independent readback of native exported geometry, not an OCCT
 modeling-operation match, not comparable timing, not arbitrary STEP
 assembly or PMI coverage, and not a complete normative suite. Neither
 official numeric score nor rank is computed.
+
+## Optional native-only B39 stability subset
+
+The default additive B35-only report stays unchanged. Pass
+--include-stability to ingest the exact recorded B39 release evidence
+(WXPANEL-STABILITY-V1) from final exact checkpoint
+0f67c4f9306c5a0d1094fd4ef6ed159c79dbedc0. The readback validates
+the report SHA256 and three source/report Git blob identities,
+transformation-body/generator source hashes, recreates exact generated
+harness bytes from frozen B37 geometry, verifies the same original
+fixture hash and exact transformation parameters, and checks all 20
+unique fixture/variant dispositions, metrics and per-variant coefficient
+fingerprints. Five original repeats remain bitwise equal. Sixteen
+accepted variants and four typed InvalidInput negative cases remain
+separate native stability evidence; perturbed inputs do not enter B38
+matched timing/interchange. Drift and jet criteria retain their actual
+variant-specific limits and absolute values. No independent competing
+provider result, no generalized stability proof, no comparative score.

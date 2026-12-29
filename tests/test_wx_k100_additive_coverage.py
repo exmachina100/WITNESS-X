@@ -30,6 +30,28 @@ class AdditiveAudit(unittest.TestCase):
         categories=additive.additional_categories([r])
         self.assertEqual({c["category"] for c in categories},{"Interoperability","Topology","Mathematical accuracy"})
 
+    def test_B39_is_optional_native_only_verified_variant_subset(self):
+        default=additive.build_report()
+        self.assertEqual(len(default["additional_records"]),1)
+        report=additive.build_report(include_stability=True)
+        self.assertEqual(len(report["additional_records"]),2)
+        self.assertEqual(report["original_B40_unchanged"],default["original_B40_unchanged"])
+        r=report["additional_records"][1]
+        self.assertEqual((r["variant_cases"],r["variant_passed"],r["expected_accepts"],r["expected_typed_refusals"],r["frozen_identity_repeats"]),(20,20,16,4,5))
+        self.assertEqual(r["categories"],["Numerical stability"])
+        self.assertFalse(r["matched_modeling_operation"])
+        self.assertFalse(r["matched_timing"])
+        self.assertIsNone(report["official_score"])
+
+    def test_tampered_B39_report_cannot_claim_pass(self):
+        data=json.loads(additive.B39_REPORT.read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"bad-stability.json"
+            data["cases"][0]["pass"]=False
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError,"report hash mismatch"):
+                additive.b39_stability(path)
+
     def test_tampered_summary_cannot_claim_acceptance(self):
         data=json.loads(additive.B35_SUMMARY.read_text())
         with tempfile.TemporaryDirectory() as directory:

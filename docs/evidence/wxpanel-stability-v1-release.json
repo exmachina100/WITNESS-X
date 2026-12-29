@@ -1,0 +1,1566 @@
+{
+  "cases": [
+    {
+      "actual_input_sha256": "1eb8646db3899e53d6ccadbbfcf4c9aac4c7b4104a51c5313b03dcd8176b0f1e",
+      "actual_input_words": 87,
+      "fixture_id": "WXPANEL-V1-P001",
+      "metrics": {
+        "analytic_surface_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "center_crown_error": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "perimeter_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 405,
+        "geometry_positions": 81,
+        "observed": "accept",
+        "stations": 289,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        },
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 0.0
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 0.0
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "identity"
+    },
+    {
+      "actual_input_sha256": "1eb8646db3899e53d6ccadbbfcf4c9aac4c7b4104a51c5313b03dcd8176b0f1e",
+      "actual_input_words": 87,
+      "fixture_id": "WXPANEL-V1-P001",
+      "metrics": {
+        "analytic_surface_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "center_crown_error": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "perimeter_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 405,
+        "geometry_positions": 81,
+        "observed": "accept",
+        "stations": 289,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        },
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 0.0
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 0.0
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "repeat"
+    },
+    {
+      "actual_input_sha256": "94c5534f44695c58f27eca7389ffc893225cb69ad0b939166b4cbd8ea39cbe1d",
+      "actual_input_words": 87,
+      "fixture_id": "WXPANEL-V1-P001",
+      "metrics": {
+        "analytic_surface_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "center_crown_error": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "perimeter_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 405,
+        "geometry_positions": 81,
+        "observed": "accept",
+        "stations": 289,
+        "valid": true
+      },
+      "stability_metrics": {
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 5.709267256288867e-14
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 4.0268509961114356e-14
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "rigid"
+    },
+    {
+      "actual_input_sha256": "3cdf2943575273dcbf5d909157b8134411ba6176460012b919b69bad1221f45a",
+      "actual_input_words": 87,
+      "fixture_id": "WXPANEL-V1-P001",
+      "metrics": {
+        "analytic_surface_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "center_crown_error": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "perimeter_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 405,
+        "geometry_positions": 81,
+        "observed": "accept",
+        "stations": 289,
+        "valid": true
+      },
+      "stability_metrics": {
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 6.365209823104904e-14
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 4.263314238284327e-14
+        },
+        "physical_position_drift": {
+          "limit": 0.2,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.013916015625
+        }
+      },
+      "variant": "perturb"
+    },
+    {
+      "actual_input_sha256": "652ec7c65bf7499e78ddfa8a65d95919de7b6a1ca33cdd6e661c5dbc4db393e9",
+      "actual_input_words": 246,
+      "fixture_id": "WXPANEL-V1-P002",
+      "metrics": {
+        "chart_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.2352188285630928e-11
+        },
+        "exterior_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 9.258052796412257e-16
+        },
+        "guide_tangent": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "deg",
+          "value": 6.363502482056678e-14
+        },
+        "original_guide_sample_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 1.3830612141089409e-12
+        },
+        "seam_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.5431077927142497e-13
+        },
+        "seam_normal": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "deg",
+          "value": 3.1393534543687407e-15
+        },
+        "seam_shape": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "1/mm",
+          "value": 4.289541372582948e-19
+        },
+        "whole_guide_bound": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 9.165880801192848e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 810,
+        "geometry_positions": 162,
+        "observed": "accept",
+        "stations": 66,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        },
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 0.0
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 0.0
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "identity"
+    },
+    {
+      "actual_input_sha256": "652ec7c65bf7499e78ddfa8a65d95919de7b6a1ca33cdd6e661c5dbc4db393e9",
+      "actual_input_words": 246,
+      "fixture_id": "WXPANEL-V1-P002",
+      "metrics": {
+        "chart_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.2352188285630928e-11
+        },
+        "exterior_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 9.258052796412257e-16
+        },
+        "guide_tangent": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "deg",
+          "value": 6.363502482056678e-14
+        },
+        "original_guide_sample_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 1.3830612141089409e-12
+        },
+        "seam_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.5431077927142497e-13
+        },
+        "seam_normal": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "deg",
+          "value": 3.1393534543687407e-15
+        },
+        "seam_shape": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "1/mm",
+          "value": 4.289541372582948e-19
+        },
+        "whole_guide_bound": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 9.165880801192848e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 810,
+        "geometry_positions": 162,
+        "observed": "accept",
+        "stations": 66,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        },
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 0.0
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 0.0
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "repeat"
+    },
+    {
+      "actual_input_sha256": "222b0af3e9a1349fb4c7a86db567d2342452e28a09ae26313c0950d4a50ac5f6",
+      "actual_input_words": 246,
+      "fixture_id": "WXPANEL-V1-P002",
+      "metrics": {
+        "chart_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 7.332580706405269e-12
+        },
+        "exterior_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "guide_tangent": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "deg",
+          "value": 6.860296194914465e-14
+        },
+        "original_guide_sample_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 1.187690833626329e-12
+        },
+        "seam_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 1.6140428288623166e-13
+        },
+        "seam_normal": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "deg",
+          "value": 5.439681534339567e-15
+        },
+        "seam_shape": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "1/mm",
+          "value": 9.20583540526999e-19
+        },
+        "whole_guide_bound": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 1.1872656713311143e-12
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 810,
+        "geometry_positions": 162,
+        "observed": "accept",
+        "stations": 66,
+        "valid": true
+      },
+      "stability_metrics": {
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 5.517752085488515e-12
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 3.4572121087560464e-12
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 8.017790999988742e-12
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 3.4569656673698904e-12
+        }
+      },
+      "variant": "rigid"
+    },
+    {
+      "actual_input_sha256": "7f9c307269c745b4033cc38e24a2e0babcc4c04415321947aec084373faeaee8",
+      "actual_input_words": 246,
+      "fixture_id": "WXPANEL-V1-P002",
+      "metrics": {
+        "chart_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.3644744187314553e-12
+        },
+        "exterior_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "guide_tangent": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "deg",
+          "value": 4.454176811798083e-14
+        },
+        "original_guide_sample_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 1.1426269524989262e-12
+        },
+        "seam_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 1.6077746776921858e-13
+        },
+        "seam_normal": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "deg",
+          "value": 2.7847559515216557e-15
+        },
+        "seam_shape": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "1/mm",
+          "value": 7.411582391102625e-19
+        },
+        "whole_guide_bound": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 1.2713752111236e-12
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 810,
+        "geometry_positions": 162,
+        "observed": "accept",
+        "stations": 66,
+        "valid": true
+      },
+      "stability_metrics": {
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 5.664475255507189e-12
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 3.638672630320273e-12
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 7.932155732963777e-12
+        },
+        "physical_position_drift": {
+          "limit": 0.2,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.007324218749992895
+        }
+      },
+      "variant": "perturb"
+    },
+    {
+      "actual_input_sha256": "3d275c21fb4d292e4c38f3b8b1470f9f9ebba9d2f053de03b028e92c21d4e6bd",
+      "actual_input_words": 203,
+      "fixture_id": "WXPANEL-V1-P003",
+      "metrics": {
+        "ellipse_equation_residual": {
+          "limit": 1e-10,
+          "pass": true,
+          "unit": "dimensionless",
+          "value": 1.7763568394002505e-15
+        },
+        "lifted_trim_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.3437142008433856e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 200,
+        "geometry_positions": 100,
+        "observed": "accept",
+        "stations": 100,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        },
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 0.0
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 0.0
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "identity"
+    },
+    {
+      "actual_input_sha256": "3d275c21fb4d292e4c38f3b8b1470f9f9ebba9d2f053de03b028e92c21d4e6bd",
+      "actual_input_words": 203,
+      "fixture_id": "WXPANEL-V1-P003",
+      "metrics": {
+        "ellipse_equation_residual": {
+          "limit": 1e-10,
+          "pass": true,
+          "unit": "dimensionless",
+          "value": 1.7763568394002505e-15
+        },
+        "lifted_trim_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.3437142008433856e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 200,
+        "geometry_positions": 100,
+        "observed": "accept",
+        "stations": 100,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        },
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 0.0
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 0.0
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "repeat"
+    },
+    {
+      "actual_input_sha256": "82730e778ed88acb61cdb5b88be55abf1252446f41c1ee06447841de9a1307ac",
+      "actual_input_words": 203,
+      "fixture_id": "WXPANEL-V1-P003",
+      "metrics": {
+        "ellipse_equation_residual": {
+          "limit": 1e-10,
+          "pass": true,
+          "unit": "dimensionless",
+          "value": 1.7763568394002505e-15
+        },
+        "lifted_trim_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.2914314707516465e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 200,
+        "geometry_positions": 100,
+        "observed": "accept",
+        "stations": 100,
+        "valid": true
+      },
+      "stability_metrics": {
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 4.3366397107056194e-14
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.3480185464362513e-13
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 2.929726896294324e-14
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.3013249603851656e-13
+        }
+      },
+      "variant": "rigid"
+    },
+    {
+      "actual_input_sha256": "eedc3d5d2e2fd302fd71a1374ce6d0f3e6ae9742402ca924fdb8c08cca925669",
+      "actual_input_words": 203,
+      "fixture_id": "WXPANEL-V1-P003",
+      "metrics": {
+        "ellipse_equation_residual": {
+          "limit": 1e-10,
+          "pass": true,
+          "unit": "dimensionless",
+          "value": 1.3322676295501878e-15
+        },
+        "lifted_trim_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 2.5421149729252077e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 200,
+        "geometry_positions": 100,
+        "observed": "accept",
+        "stations": 100,
+        "valid": true
+      },
+      "stability_metrics": {
+        "physical_position_drift": {
+          "limit": 0.2,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.044357278231813485
+        }
+      },
+      "variant": "perturb"
+    },
+    {
+      "actual_input_sha256": "ca41f833eca0f7d6b9a94732b59d28b873d17ac018c5608b93afc3a3c68280df",
+      "actual_input_words": 114,
+      "fixture_id": "WXPANEL-V1-P004",
+      "metrics": {
+        "first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 1.2227689469536174e-12
+        },
+        "second_transverse_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 9.995275096970111e-13
+        },
+        "source_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 6.970927611273432e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 459,
+        "geometry_positions": 153,
+        "observed": "accept",
+        "stations": 153,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        },
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 0.0
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 0.0
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "identity"
+    },
+    {
+      "actual_input_sha256": "ca41f833eca0f7d6b9a94732b59d28b873d17ac018c5608b93afc3a3c68280df",
+      "actual_input_words": 114,
+      "fixture_id": "WXPANEL-V1-P004",
+      "metrics": {
+        "first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 1.2227689469536174e-12
+        },
+        "second_transverse_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 9.995275096970111e-13
+        },
+        "source_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 6.970927611273432e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 459,
+        "geometry_positions": 153,
+        "observed": "accept",
+        "stations": 153,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        },
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 0.0
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 0.0
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.0
+        }
+      },
+      "variant": "repeat"
+    },
+    {
+      "actual_input_sha256": "25a821211b3f4a2452c98440369e7d1b1ed34c605ec2c87117c93a96610276a6",
+      "actual_input_words": 114,
+      "fixture_id": "WXPANEL-V1-P004",
+      "metrics": {
+        "first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 7.549491080019834e-13
+        },
+        "second_transverse_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 8.991957917875088e-13
+        },
+        "source_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 7.979619534447953e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 459,
+        "geometry_positions": 153,
+        "observed": "accept",
+        "stations": 153,
+        "valid": true
+      },
+      "stability_metrics": {
+        "invariant_first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 1.0213777801037871e-12
+        },
+        "invariant_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 5.719758689081717e-13
+        },
+        "invariant_second_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 9.931344044193877e-13
+        },
+        "physical_position_drift": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 4.82973098868076e-13
+        }
+      },
+      "variant": "rigid"
+    },
+    {
+      "actual_input_sha256": "9d70f33a5bb30df46df73ee2c42850178b5225d759c15ace0e32af804d5f24a7",
+      "actual_input_words": 114,
+      "fixture_id": "WXPANEL-V1-P004",
+      "metrics": {
+        "first_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter",
+          "value": 9.269622334196287e-13
+        },
+        "second_transverse_jet_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm/native_parameter_squared",
+          "value": 7.534031309505312e-13
+        },
+        "source_position_gap": {
+          "limit": 1e-07,
+          "pass": true,
+          "unit": "mm",
+          "value": 9.401745107324526e-13
+        }
+      },
+      "pass": true,
+      "result": {
+        "expected": "accept",
+        "geometry_jets": 459,
+        "geometry_positions": 153,
+        "observed": "accept",
+        "stations": 153,
+        "valid": true
+      },
+      "stability_metrics": {
+        "physical_position_drift": {
+          "limit": 0.2,
+          "pass": true,
+          "unit": "mm",
+          "value": 0.02157164058098349
+        }
+      },
+      "variant": "perturb"
+    },
+    {
+      "actual_input_sha256": "a4fe8684242bdbace3d494754dadb040b58a15b47fcea33231916287c833a6bf",
+      "actual_input_words": 150,
+      "fixture_id": "WXPANEL-V1-N001",
+      "metrics": {
+        "invalid_geometry_accepted": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        }
+      },
+      "pass": true,
+      "refusal_kind": "InvalidInput",
+      "result": {
+        "expected": "refuse",
+        "geometry_jets": 0,
+        "geometry_positions": 0,
+        "observed": "refuse",
+        "stations": 1,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        }
+      },
+      "variant": "identity"
+    },
+    {
+      "actual_input_sha256": "a4fe8684242bdbace3d494754dadb040b58a15b47fcea33231916287c833a6bf",
+      "actual_input_words": 150,
+      "fixture_id": "WXPANEL-V1-N001",
+      "metrics": {
+        "invalid_geometry_accepted": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        }
+      },
+      "pass": true,
+      "refusal_kind": "InvalidInput",
+      "result": {
+        "expected": "refuse",
+        "geometry_jets": 0,
+        "geometry_positions": 0,
+        "observed": "refuse",
+        "stations": 1,
+        "valid": true
+      },
+      "stability_metrics": {
+        "bitwise_repeat_mismatch": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        }
+      },
+      "variant": "repeat"
+    },
+    {
+      "actual_input_sha256": "a4fe8684242bdbace3d494754dadb040b58a15b47fcea33231916287c833a6bf",
+      "actual_input_words": 150,
+      "fixture_id": "WXPANEL-V1-N001",
+      "metrics": {
+        "invalid_geometry_accepted": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        }
+      },
+      "pass": true,
+      "refusal_kind": "InvalidInput",
+      "result": {
+        "expected": "refuse",
+        "geometry_jets": 0,
+        "geometry_positions": 0,
+        "observed": "refuse",
+        "stations": 1,
+        "valid": true
+      },
+      "stability_metrics": {},
+      "variant": "rigid"
+    },
+    {
+      "actual_input_sha256": "f44a00cd0aa65bba28353cc88e9201b889472ffeed55e2434d272f0a41c6d8b1",
+      "actual_input_words": 150,
+      "fixture_id": "WXPANEL-V1-N001",
+      "metrics": {
+        "invalid_geometry_accepted": {
+          "limit": 0.0,
+          "pass": true,
+          "unit": "boolean",
+          "value": 0.0
+        }
+      },
+      "pass": true,
+      "refusal_kind": "InvalidInput",
+      "result": {
+        "expected": "refuse",
+        "geometry_jets": 0,
+        "geometry_positions": 0,
+        "observed": "refuse",
+        "stations": 1,
+        "valid": true
+      },
+      "stability_metrics": {},
+      "variant": "perturb"
+    }
+  ],
+  "errors": [],
+  "frozen_repeat": {
+    "WXPANEL-V1-N001": {
+      "actual_input_repeat_pass": true,
+      "actual_input_transform_pass": true,
+      "frozen_identity_metric_match": true,
+      "metrics": {
+        "first": {
+          "invalid_geometry_accepted": {
+            "limit": 0.0,
+            "pass": true,
+            "unit": "boolean",
+            "value": 0.0
+          }
+        },
+        "second": {
+          "invalid_geometry_accepted": {
+            "limit": 0.0,
+            "pass": true,
+            "unit": "boolean",
+            "value": 0.0
+          }
+        }
+      },
+      "pass": true,
+      "result": {
+        "bitwise_repeat_pass": true,
+        "expected": "refuse",
+        "stations": 1
+      }
+    },
+    "WXPANEL-V1-P001": {
+      "actual_input_repeat_pass": true,
+      "actual_input_transform_pass": true,
+      "frozen_identity_metric_match": true,
+      "metrics": {
+        "first": {
+          "analytic_surface_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 0.0
+          },
+          "center_crown_error": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 0.0
+          },
+          "perimeter_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 0.0
+          }
+        },
+        "second": {
+          "analytic_surface_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 0.0
+          },
+          "center_crown_error": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 0.0
+          },
+          "perimeter_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 0.0
+          }
+        }
+      },
+      "pass": true,
+      "result": {
+        "bitwise_repeat_pass": true,
+        "expected": "accept",
+        "stations": 289
+      }
+    },
+    "WXPANEL-V1-P002": {
+      "actual_input_repeat_pass": true,
+      "actual_input_transform_pass": true,
+      "frozen_identity_metric_match": true,
+      "metrics": {
+        "first": {
+          "chart_drift": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 2.2352188285630928e-11
+          },
+          "exterior_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 9.258052796412257e-16
+          },
+          "guide_tangent": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "deg",
+            "value": 6.363502482056678e-14
+          },
+          "original_guide_sample_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 1.3830612141089409e-12
+          },
+          "seam_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 2.5431077927142497e-13
+          },
+          "seam_normal": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "deg",
+            "value": 3.1393534543687407e-15
+          },
+          "seam_shape": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "1/mm",
+            "value": 4.289541372582948e-19
+          },
+          "whole_guide_bound": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 9.165880801192848e-13
+          }
+        },
+        "second": {
+          "chart_drift": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 2.2352188285630928e-11
+          },
+          "exterior_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 9.258052796412257e-16
+          },
+          "guide_tangent": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "deg",
+            "value": 6.363502482056678e-14
+          },
+          "original_guide_sample_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 1.3830612141089409e-12
+          },
+          "seam_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 2.5431077927142497e-13
+          },
+          "seam_normal": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "deg",
+            "value": 3.1393534543687407e-15
+          },
+          "seam_shape": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "1/mm",
+            "value": 4.289541372582948e-19
+          },
+          "whole_guide_bound": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 9.165880801192848e-13
+          }
+        }
+      },
+      "pass": true,
+      "result": {
+        "bitwise_repeat_pass": true,
+        "expected": "accept",
+        "stations": 66
+      }
+    },
+    "WXPANEL-V1-P003": {
+      "actual_input_repeat_pass": true,
+      "actual_input_transform_pass": true,
+      "frozen_identity_metric_match": true,
+      "metrics": {
+        "first": {
+          "ellipse_equation_residual": {
+            "limit": 1e-10,
+            "pass": true,
+            "unit": "dimensionless",
+            "value": 1.7763568394002505e-15
+          },
+          "lifted_trim_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 2.3437142008433856e-13
+          }
+        },
+        "second": {
+          "ellipse_equation_residual": {
+            "limit": 1e-10,
+            "pass": true,
+            "unit": "dimensionless",
+            "value": 1.7763568394002505e-15
+          },
+          "lifted_trim_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 2.3437142008433856e-13
+          }
+        }
+      },
+      "pass": true,
+      "result": {
+        "bitwise_repeat_pass": true,
+        "expected": "accept",
+        "stations": 100
+      }
+    },
+    "WXPANEL-V1-P004": {
+      "actual_input_repeat_pass": true,
+      "actual_input_transform_pass": true,
+      "frozen_identity_metric_match": true,
+      "metrics": {
+        "first": {
+          "first_jet_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm/native_parameter",
+            "value": 1.2227689469536174e-12
+          },
+          "second_transverse_jet_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm/native_parameter_squared",
+            "value": 9.995275096970111e-13
+          },
+          "source_position_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 6.970927611273432e-13
+          }
+        },
+        "second": {
+          "first_jet_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm/native_parameter",
+            "value": 1.2227689469536174e-12
+          },
+          "second_transverse_jet_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm/native_parameter_squared",
+            "value": 9.995275096970111e-13
+          },
+          "source_position_gap": {
+            "limit": 1e-07,
+            "pass": true,
+            "unit": "mm",
+            "value": 6.970927611273432e-13
+          }
+        }
+      },
+      "pass": true,
+      "result": {
+        "bitwise_repeat_pass": true,
+        "expected": "accept",
+        "stations": 153
+      }
+    }
+  },
+  "generated_harness_sha256": "8fae483735bcf75a355635b6eea4d0cd1decc880e78d4dbf451a9abfa17aef44",
+  "measurement": "actual native re-execution, independent analytic metrics and sampled geometry invariance",
+  "native_exit_code": 0,
+  "original_fixture_input_sha256": "0ad63d02834b4df83b8ad3a8d46cae67546ba375b3685ce8e4a288b2b193950f",
+  "passed": true,
+  "profile": "release",
+  "schema": "WXPANEL-STABILITY-V1",
+  "score_claim": null,
+  "strict_lint_requested": true,
+  "transformation_body_sha256": "d1986bbc9274790ff8f826e55f7d35a1597a220edddb544d1508f4e36b91daae",
+  "transformations": {
+    "identity": {
+      "height_scale": 1,
+      "perm": [
+        0,
+        1,
+        2
+      ],
+      "ribbon_weight_scale": 1,
+      "translation_mm": [
+        0,
+        0,
+        0
+      ],
+      "uv_delta": 0
+    },
+    "perturb": {
+      "height_scale": 1.000244140625,
+      "perm": [
+        2,
+        0,
+        1
+      ],
+      "ribbon_weight_scale": 1.000244140625,
+      "translation_mm": [
+        64.00390625,
+        -128.0078125,
+        256.001953125
+      ],
+      "uv_delta": 3.0517578125e-05
+    },
+    "repeat": {
+      "height_scale": 1,
+      "perm": [
+        0,
+        1,
+        2
+      ],
+      "ribbon_weight_scale": 1,
+      "translation_mm": [
+        0,
+        0,
+        0
+      ],
+      "uv_delta": 0
+    },
+    "rigid": {
+      "height_scale": 1,
+      "perm": [
+        2,
+        0,
+        1
+      ],
+      "ribbon_weight_scale": 1,
+      "translation_mm": [
+        64,
+        -128,
+        256
+      ],
+      "uv_delta": 0
+    }
+  }
+}

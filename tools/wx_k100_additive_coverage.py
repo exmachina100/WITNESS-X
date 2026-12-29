@@ -135,6 +135,149 @@ def b35_readback(summary_path=B35_SUMMARY, doc_path=B35_DOC):
     }
 
 
+
+B39_SOURCE_COMMIT = "0f67c4f9306c5a0d1094fd4ef6ed159c79dbedc0"
+B39_SOURCE_BLOBS = {
+    "tools/wxpanel_stability.py": "21f46c0b015975d96801828390dc7825c73460ba",
+    "tools/wxpanel_stability_body.rs": "9a909b53c441171677bc5715dddbeb76e96539a6",
+    "docs/evidence/wxpanel-stability-v1-release.json": "19545279020393a8db319b9baa97e130772429ad",
+}
+B39_REPORT_SHA256 = "d0b12bf3b8487bb50947f621df9448a6dd876418106768ef07934fc0ca4f195b"
+B39_BODY_SHA256 = "d1986bbc9274790ff8f826e55f7d35a1597a220edddb544d1508f4e36b91daae"
+B39_RUNNER_SHA256 = "6e340e96938dac0d01f39ebad5226af466fdcf855be5ea21f1eb0b3776f7b075"
+B39_GENERATED_SHA256 = "8fae483735bcf75a355635b6eea4d0cd1decc880e78d4dbf451a9abfa17aef44"
+B39_REPORT = ROOT / "docs/evidence/wxpanel-stability-v1-release.json"
+B39_FROZEN_SHA256 = "0ad63d02834b4df83b8ad3a8d46cae67546ba375b3685ce8e4a288b2b193950f"
+
+
+def sha_hex(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def verified_metrics(metrics, expected):
+    base.require(isinstance(metrics, dict) and set(metrics) == set(expected), "B39 metric names mismatch")
+    for name, (unit, limit) in expected.items():
+        m = metrics[name]
+        base.require(set(m) == {"unit", "value", "limit", "pass"}, f"B39 metric fields {name}")
+        base.require(m["unit"] == unit and base.number(m["limit"], "B39 limit") == limit,
+                     f"B39 metric unit/limit mismatch {name}")
+        value = base.number(m["value"], f"B39 {name}")
+        base.require(m["pass"] is True and value <= limit, f"B39 metric fails target {name}")
+
+
+def wanted_stability(fid, variant):
+    wanted = {}
+    if variant in ("identity", "repeat"):
+        wanted["bitwise_repeat_mismatch"] = ("boolean", 0.)
+    if fid != "WXPANEL-V1-N001":
+        wanted["physical_position_drift"] = ("mm", .2 if variant == "perturb" else 1e-7)
+        if variant != "perturb" or fid not in ("WXPANEL-V1-P003", "WXPANEL-V1-P004"):
+            wanted.update(invariant_position_gap=("mm", 1e-7),
+                          invariant_first_jet_gap=("mm/native_parameter", 1e-7),
+                          invariant_second_jet_gap=("mm/native_parameter_squared", 1e-7))
+    return wanted
+
+
+def b39_stability(report_path=B39_REPORT):
+    """Pinned actual native-only release variants; never B38 matched measurements."""
+    base.require(base.digest(report_path) == B39_REPORT_SHA256, "B39 actual report hash mismatch")
+    body_path = ROOT / "tools/wxpanel_stability_body.rs"
+    runner_path = ROOT / "tools/wxpanel_stability.py"
+    base.require(base.digest(body_path) == B39_BODY_SHA256, "B39 transformation-body source hash mismatch")
+    base.require(base.digest(runner_path) == B39_RUNNER_SHA256, "B39 generator source hash mismatch")
+    for path, expected_blob in B39_SOURCE_BLOBS.items():
+        actual = report_path if path.startswith("docs/") else ROOT / path
+        base.require(git_blob(actual) == expected_blob, f"B39 final source blob mismatch: {path}")
+    # Import only the exact prevalidated generator; recreate the harness bytes
+    # without running native operations or mixing changed inputs into B38.
+    import wxpanel_stability
+    generated, frozen, body_hash = wxpanel_stability.harness(ROOT)
+    base.require(frozen == B39_FROZEN_SHA256 and body_hash == B39_BODY_SHA256
+                 and hashlib.sha256(generated).hexdigest() == B39_GENERATED_SHA256,
+                 "B39 generated native harness fingerprint mismatch")
+    x = base.load_json(report_path)
+    base.require(x["schema"] == "WXPANEL-STABILITY-V1" and x["profile"] == "release"
+                 and x["strict_lint_requested"] is True and x["native_exit_code"] == 0
+                 and x["passed"] is True and x["errors"] == [] and x["score_claim"] is None,
+                 "B39 actual release evidence incomplete")
+    base.require(x["original_fixture_input_sha256"] == frozen
+                 and x["transformation_body_sha256"] == body_hash
+                 and x["generated_harness_sha256"] == B39_GENERATED_SHA256
+                 and x["transformations"] == wxpanel_stability.VARIANTS,
+                 "B39 variant or provenance mismatch")
+    expected_pairs = {(fid, variant) for fid in base.panel.SPECS for variant in wxpanel_stability.VARIANTS}
+    cases = x["cases"]
+    actual_pairs = {(c["fixture_id"], c["variant"]) for c in cases}
+    base.require(len(cases) == len(expected_pairs) == 20 and actual_pairs == expected_pairs,
+                 "B39 duplicate/missing variants")
+    by_pair = {(c["fixture_id"], c["variant"]): c for c in cases}
+    accepted = refused = 0
+    maxima = {}
+    variant_records = []
+    for fid, variant in sorted(expected_pairs):
+        c = by_pair[fid, variant]
+        expected, metrics = base.panel.SPECS[fid]
+        result = c["result"]
+        base.require(c["pass"] is True and result["expected"] == result["observed"] == expected
+                     and result["valid"] is True and type(result["stations"]) is int and result["stations"] > 0
+                     and type(c["actual_input_words"]) is int and c["actual_input_words"] > 0
+                     and sha_hex(c["actual_input_sha256"]), "B39 case validity/disposition/hash invalid")
+        verified_metrics(c["metrics"], metrics)
+        verified_metrics(c["stability_metrics"], wanted_stability(fid, variant))
+        if expected == "refuse":
+            base.require(c["refusal_kind"] == "InvalidInput" and result["geometry_positions"] == 0
+                         and result["geometry_jets"] == 0, "B39 negative case missing typed refusal")
+            refused += 1
+        else:
+            base.require("refusal_kind" not in c and type(result["geometry_positions"]) is int
+                         and type(result["geometry_jets"]) is int and result["geometry_positions"] > 0
+                         and result["geometry_jets"] > 0, "B39 accepted geometry proof missing")
+            accepted += 1
+        for name, m in c["stability_metrics"].items():
+            key = f"{variant}:{name}"
+            previous = maxima.get(key)
+            if previous is None or m["value"] > previous["value"]:
+                maxima[key] = {**m, "fixture_id": fid}
+        variant_records.append(c)
+    repeats = x["frozen_repeat"]
+    base.require(set(repeats) == set(base.panel.SPECS), "B39 frozen repeat set changed")
+    for fid, (expected, metrics) in base.panel.SPECS.items():
+        a, b, r, p = (by_pair[fid, v] for v in ("identity", "repeat", "rigid", "perturb"))
+        f = repeats[fid]
+        base.require(f["pass"] is True and f["actual_input_repeat_pass"] is True
+                     and f["actual_input_transform_pass"] is True and f["frozen_identity_metric_match"] is True
+                     and f["result"]["bitwise_repeat_pass"] is True and f["result"]["expected"] == expected,
+                     "B39 frozen repeat evidence incomplete")
+        verified_metrics(f["metrics"]["first"], metrics)
+        verified_metrics(f["metrics"]["second"], metrics)
+        base.require(f["metrics"]["first"] == f["metrics"]["second"] == a["metrics"]
+                     and a["actual_input_sha256"] == b["actual_input_sha256"]
+                     and a["actual_input_words"] == b["actual_input_words"] == r["actual_input_words"] == p["actual_input_words"],
+                     "B39 baseline metrics/input repeat mismatch")
+        base.require((r["actual_input_sha256"] != a["actual_input_sha256"]) == (expected == "accept")
+                     and p["actual_input_sha256"] != a["actual_input_sha256"],
+                     "B39 transformed input identity mismatch")
+    base.require((accepted, refused) == (16, 4), "B39 expected dispositions changed")
+    return {
+        "selected_evidence_id": "B39-WXPANEL-STABILITY-V1-release",
+        "provider": "witness-x-native", "provider_version": "Rust 1.101.0 release",
+        "evidence_kind": "actual native re-execution with independent analytic/invariance metrics",
+        "scope": "Selected deterministic identity/repeat/rigid/perturb variants; not arbitrary numerical stability or external parity.",
+        "granularity": "one selected aggregate, 20 explicitly preserved variant rows and five frozen repeats; not B38 matched timings",
+        "categories": ["Numerical stability"], "aggregate_observations": 1,
+        "variant_cases": 20, "variant_passed": 20, "expected_accepts": accepted,
+        "expected_typed_refusals": refused, "frozen_identity_repeats": len(repeats), "status": "pass",
+        "absolute_stability_metrics_by_variant": maxima, "variant_records": variant_records,
+        "transformations": x["transformations"], "frozen_repeat": repeats,
+        "provenance": {"source_commit": B39_SOURCE_COMMIT, "source_git_blobs": B39_SOURCE_BLOBS,
+                       "report_sha256": B39_REPORT_SHA256, "transformation_body_sha256": body_hash,
+                       "generator_sha256": B39_RUNNER_SHA256, "generated_harness_sha256": B39_GENERATED_SHA256,
+                       "original_fixture_input_sha256": frozen, "strict_lint_requested": True,
+                       "profile": "release"},
+        "matched_modeling_operation": False, "matched_timing": False,
+        "comparison_ready": False, "rank": None, "normative_complete": False,
+    }
+
 def additional_categories(records):
     """Separate aggregate observations, not merged/deduplicated into B40 requirements."""
     return [
@@ -161,9 +304,11 @@ def additional_categories(records):
     ]
 
 
-def build_report():
+def build_report(include_stability=False):
     original = verified_base()
     records = [b35_readback()]
+    if include_stability:
+        records.append(b39_stability())
     return {
         "schema": "WX-K100-additive-selected-coverage-v1",
         "official_score": None,
@@ -180,8 +325,9 @@ def build_report():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--include-stability", action="store_true", help="Add the separately audited actual B39 native release subset")
     args = parser.parse_args()
-    report = build_report()
+    report = build_report(args.include_stability)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output/"additive-coverage.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
     fields = ["category", "normative_weight_metadata", "normative_complete", "selected_evidence_id", "provider",
@@ -195,8 +341,12 @@ def main():
                 writer.writerow({**{k:category[k] for k in ("category","normative_weight_metadata","normative_complete")},**r})
     print("B40 original published output byte-identical; official_score=null rank=null")
     for r in report["additional_records"]:
-        print(r["selected_evidence_id"],r["status"],"aggregate",r["aggregate_observations"],
-              "reported files",r["reported_files"],"accepted",r["reported_accepted"],"stations",r["reported_original_face_stations"])
+        if "reported_files" in r:
+            print(r["selected_evidence_id"],r["status"],"aggregate",r["aggregate_observations"],
+                  "reported files",r["reported_files"],"accepted",r["reported_accepted"],"stations",r["reported_original_face_stations"])
+        else:
+            print(r["selected_evidence_id"],r["status"],"variant cases",r["variant_cases"],
+                  "passed",r["variant_passed"],"typed refusals",r["expected_typed_refusals"])
     return 0
 
 
