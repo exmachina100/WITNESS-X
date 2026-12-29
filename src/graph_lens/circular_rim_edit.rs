@@ -285,13 +285,17 @@ fn true_volume(r: f64, r2: f64, l: f64, h: f64, op: CircularRimOperation) -> R<[
                 .add(r2.mul(pi).mul(f2).div_exact(2.))
                 .add(f2.mul(f).mul(Positive::exact(2.)).div_exact(3.))
         }
-        CircularRimOperation::CurvatureMatchedBlend { .. } => {
-            // Positive disk-stack bound; the noncircular profile is monotone between radii.
-            let rr = Positive {
-                lo: r2.lo,
-                hi: r.hi,
-            };
-            rr.mul(rr).mul(Positive::exact(h))
+        CircularRimOperation::CurvatureMatchedBlend {
+            radial_setback_mm, ..
+        } => {
+            // Exact integration: radius=r2+a*A(t), normalized axial derivative B(t).
+            // Integral B=1, integral A*B=323/336, integral A²*B=16771/18018.
+            // All terms positive; outward arithmetic preserves the analytic enclosure.
+            let a = Positive::exact(radial_setback_mm);
+            r2.mul(r2)
+                .add(r2.mul(a).mul(Positive::exact(646.)).div_exact(336.))
+                .add(a.mul(a).mul(Positive::exact(16771.)).div_exact(18018.))
+                .mul(Positive::exact(h))
         }
         CircularRimOperation::Chamfer { .. } => r
             .mul(r)

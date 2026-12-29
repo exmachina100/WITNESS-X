@@ -291,6 +291,9 @@ fn actual_curvature_matched_noncircular_quintic_terminal_rim() {
         vol += rho * rho * dz / 10000.;
     }
     vol *= std::f64::consts::PI;
-    assert!(bound[0] <= vol && vol <= bound[1]);
+    let analytic =
+        std::f64::consts::PI * (16. * 4.5 + 1.5 * (9. + 6. * 323. / 336. + 16771. / 18018.));
+    assert!(bound[0] <= analytic && analytic <= bound[1]);
+    assert!((vol - analytic).abs() < 1e-5);
     println!("actual G26 quintic original cylinder/plane G2 blend 1292 independent position residual {maxgap:.6e} mm; true source normal {:.6e} deg shape {:.6e}/mm, full lift {:.6e}, volume {vol:.12} enclosed {bound:?}",ev.max_edited_rim_normal_angle_deg,ev.max_g2_blend_shape_gap_per_mm.unwrap(),ev.max_paired_lift_bound_mm);
 }
