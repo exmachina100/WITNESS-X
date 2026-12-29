@@ -148,3 +148,18 @@ See [next core acceptance priorities](docs/x04-next-core-acceptance.md).
 Resume general intersection tracing, embedded curved B-rep and STEP before
 claiming X0.4 completion; the original parallel research allocation and
 X0.5/X0.6 gates remain intact.
+
+## Owner-approved later industrial acceptance phase (2026-12-29)
+First close the existing WX-K100 / WX-D100 and Parasolid capability gap,
+including current eight surfacing requirements and all original release
+gates. The following is the subsequent acceptance phase, not a diversion
+or a replacement for the 99-score objective. See
+[industrial acceptance benchmark plan](docs/industrial-acceptance-benchmark-plan.md).
+
+## Owner clarification: engineering task batches (2026-12-29)
+"Next 40" means forty distinct engineering implementation tasks for missing
+capabilities, not forty samples of the same feature. Each task has a
+meaningful code change and the minimum sufficient positive, adversarial
+and regression verification. Tests remain mandatory; their count is not
+the task score. See [40-task capability closure queue](docs/x04-forty-functional-tasks.md).
+Current Parasolid/WX-K100 gate remains first; industrial acceptance follows.

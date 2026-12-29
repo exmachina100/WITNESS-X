@@ -132,7 +132,7 @@ pub fn match_boundary_neighbors(
     matches: &[EdgeMatch<'_>],
     normal_direction: Point,
 ) -> Result<MatchedBoundary, NetworkError> {
-    match_boundary_neighbors_impl(candidate, matches, normal_direction, false)
+    match_boundary_neighbors_impl(candidate, matches, normal_direction, false, &[])
 }
 
 pub(super) fn match_boundary_neighbors_impl(
@@ -140,6 +140,7 @@ pub(super) fn match_boundary_neighbors_impl(
     matches: &[EdgeMatch<'_>],
     normal_direction: Point,
     lock_all_boundaries: bool,
+    free_generated_sides: &[Edge],
 ) -> Result<MatchedBoundary, NetworkError> {
     if matches.is_empty() || matches.len() > 4 {
         return Err(NetworkError::InvalidInput);
@@ -185,18 +186,22 @@ pub(super) fn match_boundary_neighbors_impl(
         shears.push(m.shear);
     }
     let aligned = align_mixed_network(&surfaces, &seams)?;
-    let locked_edges = if lock_all_boundaries {
+    if free_generated_sides.iter().any(|e| selected.contains(e)) {
+        return Err(NetworkError::InvalidInput);
+    }
+    let mut unlocked_edges = if lock_all_boundaries {
         BTreeSet::new()
     } else {
         selected.clone()
     };
+    unlocked_edges.extend(free_generated_sides.iter().copied());
     let mut locks = Vec::new();
     for (patch, s) in aligned.iter().enumerate() {
         let nu = s.axes().0.pole_count();
         let nv = s.axes().1.pole_count();
         for v in 0..nv {
             for u in 0..nu {
-                if patch != 0 || border(u, v, nu, nv, &locked_edges) {
+                if patch != 0 || border(u, v, nu, nv, &unlocked_edges) {
                     locks.push(Edit::Pole {
                         patch,
                         u,
@@ -269,7 +274,7 @@ pub(super) fn match_boundary_neighbors_impl(
     }
     let mut protected_gap = 0.0_f64;
     for e in [Edge::UMin, Edge::UMax, Edge::VMin, Edge::VMax] {
-        if locked_edges.contains(&e) {
+        if unlocked_edges.contains(&e) {
             continue;
         }
         let ar = along(candidate, e);

@@ -58,17 +58,26 @@ with explicit orthonormal plane frame; spatial loop with the same plane
 frame, `spatial_center_uv` and `spatial_inner_scale` for bounded star-shaped
 projection, returning a native ring and trimmed cap with explicit join
 indices. Ruled/four-patch mixed edge matching selects per-edge G0/G1/G2
-and a fixed neighbor. Neighbor `kind: "grid"` includes native edge and
+and a fixed neighbor. Two-edge matching may adjust only its generated
+side rails, preserving both picked source curves. Numeric corner refusal
+reports source tangent-plane conflict and theoretical unavoidable residual
+(no silent downgrade). Neighbor `kind: "grid"` includes native edge and
 span; `kind: "trimmed"` includes ordered trim `rings` (outer then holes),
-selected ring/arc/span and transverse `uv_offset`. Both accept optional
+selected ring/arc/span and transverse `uv_offset`. The trimmed path admits exact multi-knot-cell strips with monotone
+parallel knot-line crossing and explicit continuity checks. Both accept optional
 mapping (widths, scale, acceleration, shear); reversal is relative to
 the supplied source boundary curve. Guides specify source_id, curve,
 direction (u or v), fixed coordinate, native span and reversal;
 explicit floating partial iso paths are supported. Guided fitting uses
 flatness, tension and quality, preserving required boundary jets.
-Without guides, explicit flatness/tension are refused; non-Natural
-boundary flow and unmapped/closed guides are unsupported. No unrestricted
-trim, arbitrary 3D loop or guide claim. Native unselected edges and neighbor
+Explicit flatness/tension and Natural, Normal, Next and Adjacent flow
+choices work on admitted single rectangular supports even without guides.
+Flow choices are deterministic reference-shaping controls, not commercial
+flow parity. Projected guides accept source_id and a polynomial curve on
+an admitted affine chart, including open, curved and closed floating
+paths, and return single-span unit-weight polynomial UV controls. Mixed
+isoparametric + projected constraints explicitly refuse until a joint solver
+is available. No unrestricted trim, arbitrary 3D loop or guide claim. Native unselected edges and neighbor
 surfaces stay protected; final neighbor derivatives independently evaluated.
 
 Success returns actual NURBS control nets/axes/weights, trim arcs where
@@ -79,3 +88,8 @@ silent healing. Quality varies independent validation stations and the minimum g
 are preserved even if satisfy_tolerances is false; tighter user tolerances
 are applied when true. This is a restricted construction and preview ABI,
 not a completed xNURBS parity claim or S08 exit.
+
+For non-star concave spatial loops, method concave_spatial_loop takes a plane
+frame and optional inner scale; returns deterministic region caps, original
+source edge maps, and explicit G0 shared diagonal reports. Higher internal
+continuity is not implied.

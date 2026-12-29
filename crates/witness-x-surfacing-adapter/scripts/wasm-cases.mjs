@@ -1,3 +1,4 @@
+import { runOppositeNeighborCases } from './opposite-neighbor-cases.mjs';
 // Shared test cases for node and real browser web glue. Independent expected geometry.
 const assert={
   equal(a,b,message){if(a!==b)throw Error(message||JSON.stringify({actual:a,expected:b}));},
@@ -39,7 +40,7 @@ assert.ok(plane.result.boundaries.every(e=>e.max_gap_mm<1e-10));
 const bridge=fill('ruled_two',[line('lower',a,b),line('upper',d,c)]);
 assert.equal(bridge.status,'success',JSON.stringify(bridge));
 assert.equal(bridge.result.patches.length,1);
-assert.equal(fill('coons_four',lines,{flatness:0.95}).error.code,'unsupported');
+assert.equal(fill('coons_four',lines,{flatness:0.95}).status,'success');
 assert.equal(JSON.parse(fillSurfaceJson('not-json')).error.code,'invalid_input');
 
 
@@ -76,5 +77,34 @@ assert.ok(matched.result.boundaries.every(e=>e.max_neighbor_gap_mm<1e-8));
 assert.ok(matched.result.boundaries.filter(e=>e.requested_continuity==='G2').every(e=>e.max_neighbor_shape_operator_gap<1e-7));
 
 
-return 'PASS: 40 bilinear fills; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; refusals.';
+// Actual projected world-space diagonal, no explicit UV isopath.
+const pg={source_id:'projected-diagonal',curve:{axis:{degree:4,knots:[0,0,0,0,0,1,1,1,1,1]},poles_mm:Array.from({length:5},(_,i)=>{const f=.25+.5*i/4;return [3*f,2*f,[9/256,15/256,59/768,15/256,9/256][i]]}),weights:[1,1,1,1,1]}};
+for(const flow of ['natural','normal','next','adjacent']){
+  const q=fill('coons_four',lines,{quality:'max',boundary_flow:flow,projected_guides:[pg]});
+  assert.equal(q.status,'success',JSON.stringify(q));
+  assert.ok(q.result.projected_guides[0].max_distance_bound_mm<=1e-8);
+  assert.ok(q.result.boundaries.every(b=>b.max_gap_mm<=1e-8));
+}
+// U-shaped non-star projection with inward curved source arcs.
+const uv=[[0,0],[8,0],[8,7],[5,7],[5,3],[3,3],[3,7],[0,7]];
+const vertices=uv.map((p,i)=>[p[0],p[1],.07*Math.sin(i)]);
+const loop=uv.map((p,i)=>{const j=(i+1)%8,q=uv[j],dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy);
+  return {source_id:'loop-'+i,curve:{axis:{degree:2,knots:[0,0,0,1,1,1]},poles_mm:[vertices[i],[(p[0]+q[0])*.5-dy/l*.04,(p[1]+q[1])*.5+dx/l*.04,.3+.02*i],vertices[j]],weights:[1,.65,1]}};
+});
+const concave=fill('concave_spatial_loop',loop,{plane:{origin_mm:[0,0,0],u_direction:[1,0,0],v_direction:[0,1,0]}});
+assert.equal(concave.status,'success',JSON.stringify(concave));
+assert.equal(concave.result.concave_spatial_join.regions.length,6);
+assert.equal(concave.result.concave_spatial_join.diagonals.length,5);
+assert.ok(concave.result.boundaries.every(b=>b.max_gap_mm<=1e-8));
+// Endpoint-inclusive geometric impossibility is reported numerically.
+const corner=lines.map(b=>({...b}));
+corner[0].continuity='G1';corner[0].neighbor={kind:'grid',face_id:'bottom-neighbor',surface:{u:axis(0,1),v:axis(0,1),poles_mm:[[0,0,-2],[3,0,-2],[0,0,0],[3,0,0]],weights:[1,1,1,1]},edge:'v_max',native_span:[0,1],reverse:false};
+corner[1].continuity='G2';corner[1].neighbor={kind:'grid',face_id:'right-neighbor',surface:{u:axis(0,1),v:axis(0,1),poles_mm:[[3,0,0],[3,2,0],[3,0,-2],[3,2,-2]],weights:[1,1,1,1]},edge:'v_min',native_span:[0,1],reverse:false};
+const refuse=fill('coons_four',corner);
+assert.equal(refuse.status,'refused');
+assert.equal(refuse.error.code,'tolerance_exceeded');
+assert.ok(Math.abs(refuse.error.observed-45)<1e-10);
+assert.equal(refuse.error.target,.1);
+runOppositeNeighborCases(fillSurfaceJson);
+return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected guides and four flow modes; concave spatial loop; numerical corner refusal.';
 }

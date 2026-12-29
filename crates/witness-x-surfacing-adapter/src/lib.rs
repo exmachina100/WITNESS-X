@@ -5,11 +5,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use witness_x::{
     boundary::{
-        bridge_two_curves, close_boundary_loop, coons_patch, fill_planar_boundary_curves,
-        fill_spatial_boundary_curves, fit_surface_guides, match_mixed_neighbors,
-        BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, EdgeMatch, GuideFitError, GuideOptions,
-        GuideQuality, GuideTolerances, PlaneFrame, QuadLayoutKind, SpatialFillError, SurfaceGuide,
-        TrimEdgeMatch, TrimMatchError,
+        bridge_two_curves, close_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
+        fill_planar_boundary_curves, fill_spatial_boundary_curves, fit_projected_surface_guides,
+        fit_surface_guides, match_mixed_neighbors, match_ruled_bridge_neighbors,
+        BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ConcaveSpatialFillError, EdgeMatch,
+        GuideFitError, GuideOptions, GuideQuality, GuideTolerances, PlaneFrame, QuadLayoutKind,
+        SpatialFillError, SpatialRegionEdge, SurfaceGuide, TrimEdgeMatch, TrimMatchError,
     },
     differential::{certify_rational_surface_normal, compare_ordered, NormalAlignment},
     network::Edge,
@@ -221,6 +222,7 @@ pub enum FillMethod {
     ClosedLoop,
     PlanarLoop,
     SpatialLoop,
+    ConcaveSpatialLoop,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -289,6 +291,12 @@ pub struct GuideInput {
     pub reverse: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectedGuideInput {
+    pub source_id: String,
+    pub curve: CurveData,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FillOptions {
     pub normal_direction: Point,
@@ -306,6 +314,7 @@ pub struct FillOptions {
     pub tension: Option<f64>,
     pub boundary_flow: BoundaryFlow,
     pub guides: Vec<GuideInput>,
+    pub projected_guides: Vec<ProjectedGuideInput>,
 }
 impl Default for FillOptions {
     fn default() -> Self {
@@ -324,6 +333,7 @@ impl Default for FillOptions {
             tension: None,
             boundary_flow: BoundaryFlow::Natural,
             guides: vec![],
+            projected_guides: vec![],
         }
     }
 }
@@ -385,7 +395,11 @@ pub struct FillResult {
     pub boundaries: Vec<BoundaryReport>,
     pub warnings: Vec<String>,
     pub guides: Vec<GuideEvidence>,
+    #[serde(default)]
+    pub projected_guides: Vec<ProjectedGuideEvidence>,
     pub spatial_join: Option<SpatialJoinEvidence>,
+    #[serde(default)]
+    pub concave_spatial_join: Option<ConcaveSpatialEvidence>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GuideEvidence {
@@ -400,12 +414,46 @@ pub struct GuideEvidence {
     pub stations: usize,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProjectedGuideEvidence {
+    pub source_id: String,
+    /// Single-span polynomial UV path controls, unit weights, degree = len - 1 in source_domain.
+    pub uv_poles: Vec<[f64; 2]>,
+    pub source_domain: [f64; 2],
+    pub max_distance_bound_mm: f64,
+    pub max_sample_distance_mm: f64,
+    pub max_sample_tangent_angle_deg: f64,
+    pub stations: usize,
+    pub closed: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpatialJoinEvidence {
     pub ring_to_center_trim: Vec<(usize, usize, bool)>,
     pub center_patch: usize,
     pub max_internal_gap_mm: f64,
     pub max_center_normal_angle_deg: f64,
     pub max_center_shape_operator_gap: f64,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConcaveSpatialEvidence {
+    pub arc_vertices_mm: Vec<Point>,
+    pub regions: Vec<ConcaveSpatialRegionEvidence>,
+    pub diagonals: Vec<ConcaveSpatialDiagonalEvidence>,
+    pub max_boundary_gap_mm: f64,
+    pub max_diagonal_gap_mm: f64,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConcaveSpatialRegionEvidence {
+    pub vertices: [usize; 3],
+    pub join: SpatialJoinEvidence,
+    /// Every local ring source edge maps to its actual global output segments.
+    pub local_edges: [Vec<BoundarySegment>; 3],
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConcaveSpatialDiagonalEvidence {
+    pub vertices: [usize; 2],
+    pub sides: [[usize; 2]; 2],
+    pub max_gap_mm: f64,
+    pub stations: usize,
 }
 impl FillResult {
     /// The application must also validate persistent source identities and permission before commit.
@@ -566,22 +614,35 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             "schema, revision, edge count, normal or tolerance outside admitted bounds",
         ));
     }
-    let guided = !o.guides.is_empty();
+    let guided = !o.guides.is_empty()
+        || !o.projected_guides.is_empty()
+        || o.flatness.is_some()
+        || o.tension.is_some()
+        || o.boundary_flow != BoundaryFlow::Natural;
     let single = matches!(req.method, FillMethod::RuledTwo | FillMethod::CoonsFour);
-    if (!guided && (o.flatness.is_some() || o.tension.is_some())) || guided && !single {
-        return Err(Failure::unsupported("flatness/tension require explicitly mapped native guide fitting on a single rectangular support"));
-    }
-    if o.boundary_flow != BoundaryFlow::Natural {
+    if guided && !single {
         return Err(Failure::unsupported(
-            "alternate boundary flow not implemented",
+            "guide/shape controls require a single admitted rectangular support",
+        ));
+    }
+    if !o.guides.is_empty() && !o.projected_guides.is_empty() {
+        return Err(Failure::unsupported(
+            "joint mapped-isoparametric and projected guide solve not yet admitted",
         ));
     }
     if o.reverse_second && req.method != FillMethod::RuledTwo
         || o.quad_sided && !(req.method == FillMethod::ClosedLoop || single)
         || o.plane.is_some()
-            && !matches!(req.method, FillMethod::PlanarLoop | FillMethod::SpatialLoop)
-        || (o.spatial_center_uv.is_some() || o.spatial_inner_scale.is_some())
-            && req.method != FillMethod::SpatialLoop
+            && !matches!(
+                req.method,
+                FillMethod::PlanarLoop | FillMethod::SpatialLoop | FillMethod::ConcaveSpatialLoop
+            )
+        || o.spatial_center_uv.is_some() && req.method != FillMethod::SpatialLoop
+        || o.spatial_inner_scale.is_some()
+            && !matches!(
+                req.method,
+                FillMethod::SpatialLoop | FillMethod::ConcaveSpatialLoop
+            )
     {
         return Err(Failure::invalid(
             "option is not applicable to selected fill method",
@@ -605,6 +666,11 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
     for g in &o.guides {
         if g.source_id.is_empty() || g.source_id.len() > 256 || !ids.insert(&g.source_id) {
             return Err(Failure::invalid("missing or duplicate guide ID"));
+        }
+    }
+    for g in &o.projected_guides {
+        if g.source_id.is_empty() || g.source_id.len() > 256 || !ids.insert(&g.source_id) {
+            return Err(Failure::invalid("missing or duplicate projected guide ID"));
         }
     }
     let curves = req
@@ -633,7 +699,9 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
     }
     let mut warnings=vec!["Disposable preview only. App transaction, source identity revalidation and undo are external.".into(),"Quality adjusts independent validation density; guided fitting also adjusts minimum solver degree. Not industrial certification.".into()];
     let mut guide_evidence = Vec::new();
+    let mut projected_guide_evidence = Vec::new();
     let mut spatial_join = None;
+    let mut concave_spatial_join = None;
     let patches = match req.method {
         FillMethod::RuledTwo | FillMethod::CoonsFour => {
             let (mut p, sides, rev) = if req.method == FillMethod::RuledTwo {
@@ -763,13 +831,25 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         None => {}
                     }
                 }
-                let matched=match_mixed_neighbors(&p.surface,&native_matches,&trim_matches,o.normal_direction).map_err(|e|{
+                let match_neighbors = if req.method == FillMethod::RuledTwo {
+                    match_ruled_bridge_neighbors
+                } else {
+                    match_mixed_neighbors
+                };
+                let matched=match_neighbors(&p.surface,&native_matches,&trim_matches,o.normal_direction).map_err(|e|{
                     let source=|ring,arc| {
                         let mut ids=trim_indices.iter().copied().filter(|&i|matches!(&req.boundaries[i].neighbor,Some(NeighborData::Trimmed{ring:r,arc:a,..}) if *r==ring&&*a==arc));
                         let first=ids.next();
                         if ids.next().is_some() { "trim-edge" } else {first.map(|i|reports[i].source_id.as_str()).unwrap_or("trim-edge")}
                     };
                     match &e {
+                        TrimMatchError::CornerConflict{first,second,source_normal_angle_deg,unavoidable_angle_deg}=>{
+                            let source_for=|edge|sides.iter().position(|s|Edge::from(*s)==edge).map(|i|reports[i].source_id.as_str()).unwrap_or("corner");
+                            let left=source_for(*first);let right=source_for(*second);
+                            let mut f=Failure::tolerance(left,*unavoidable_angle_deg,0.1,"degree");
+                            f.message=format!("Incompatible corner {left}/{right}: immutable source tangent planes differ by {source_normal_angle_deg:.6} degrees; every regular single patch has at least {unavoidable_angle_deg:.6} degrees worst-case endpoint residual. Choose G0 or split the corner; no G1/G2 downgrade was performed.");
+                            return f;
+                        }
                         TrimMatchError::BoundaryGap{ring,arc,gap_mm}=>return Failure::tolerance(source(*ring,*arc),*gap_mm,1e-8,"mm"),
                         TrimMatchError::Residual{ring,arc,gap_mm,normal_angle_deg,shape_operator_gap}=>{
                             let id=source(*ring,*arc);
@@ -824,29 +904,29 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         protected[j] = b.continuity.order();
                     }
                 }
-                let fit = fit_surface_guides(
-                    &p.surface,
-                    &guides,
-                    o.normal_direction,
-                    GuideOptions {
-                        flatness: o.flatness.unwrap_or(0.95),
-                        tension: o.tension.unwrap_or(0.5),
-                        quad_sided: o.quad_sided,
-                        boundary_flow: NativeBoundaryFlow::Natural,
-                        quality: match o.quality {
-                            Quality::Auto => GuideQuality::Auto,
-                            Quality::High => GuideQuality::High,
-                            Quality::Max => GuideQuality::Max,
-                        },
-                        satisfy_tolerances: o.satisfy_tolerances,
-                        tolerances: GuideTolerances {
-                            distance_mm: o.distance_tolerance_mm,
-                            angle_deg: o.angle_tolerance_deg,
-                        },
-                        protected_continuity: protected,
+                let options = GuideOptions {
+                    flatness: o.flatness.unwrap_or(0.95),
+                    tension: o.tension.unwrap_or(0.5),
+                    quad_sided: o.quad_sided,
+                    boundary_flow: match o.boundary_flow {
+                        BoundaryFlow::Natural => NativeBoundaryFlow::Natural,
+                        BoundaryFlow::Normal => NativeBoundaryFlow::Normal,
+                        BoundaryFlow::Next => NativeBoundaryFlow::Next,
+                        BoundaryFlow::Adjacent => NativeBoundaryFlow::Adjacent,
                     },
-                )
-                .map_err(|e| match &e {
+                    quality: match o.quality {
+                        Quality::Auto => GuideQuality::Auto,
+                        Quality::High => GuideQuality::High,
+                        Quality::Max => GuideQuality::Max,
+                    },
+                    satisfy_tolerances: o.satisfy_tolerances,
+                    tolerances: GuideTolerances {
+                        distance_mm: o.distance_tolerance_mm,
+                        angle_deg: o.angle_tolerance_deg,
+                    },
+                    protected_continuity: protected,
+                };
+                let guide_failure = |e| match &e {
                     GuideFitError::Tolerance {
                         guide,
                         distance_bound_mm,
@@ -858,6 +938,9 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                             .guides
                             .get(*guide)
                             .map(|g| g.source_id.as_str())
+                            .or_else(|| {
+                                o.projected_guides.get(*guide).map(|g| g.source_id.as_str())
+                            })
                             .unwrap_or("guide");
                         if distance_bound_mm > distance_target_mm {
                             Failure::tolerance(id, *distance_bound_mm, *distance_target_mm, "mm")
@@ -875,26 +958,62 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         o.guides
                             .get(*guide_a)
                             .map(|g| g.source_id.as_str())
+                            .or_else(|| {
+                                o.projected_guides
+                                    .get(*guide_a)
+                                    .map(|g| g.source_id.as_str())
+                            })
                             .unwrap_or("guide"),
                         *max_gap_mm,
                         *target_mm,
                         "mm",
                     ),
                     _ => Failure::kernel(e),
-                })?;
-                p = fit.patch;
-                for (g, r) in o.guides.iter().zip(fit.guides) {
-                    guide_evidence.push(GuideEvidence {
-                        source_id: g.source_id.clone(),
-                        direction: g.direction,
-                        fixed: r.fixed,
-                        span: r.span,
-                        reverse: r.reverse,
-                        max_distance_bound_mm: r.max_distance_bound_mm,
-                        max_sample_distance_mm: r.max_sample_distance_mm,
-                        max_sample_tangent_angle_deg: r.max_sample_tangent_angle_deg,
-                        stations: r.stations,
-                    });
+                };
+                if o.projected_guides.is_empty() {
+                    let fit = fit_surface_guides(&p.surface, &guides, o.normal_direction, options)
+                        .map_err(guide_failure)?;
+                    p = fit.patch;
+                    for (g, r) in o.guides.iter().zip(fit.guides) {
+                        guide_evidence.push(GuideEvidence {
+                            source_id: g.source_id.clone(),
+                            direction: g.direction,
+                            fixed: r.fixed,
+                            span: r.span,
+                            reverse: r.reverse,
+                            max_distance_bound_mm: r.max_distance_bound_mm,
+                            max_sample_distance_mm: r.max_sample_distance_mm,
+                            max_sample_tangent_angle_deg: r.max_sample_tangent_angle_deg,
+                            stations: r.stations,
+                        });
+                    }
+                } else {
+                    let native = o
+                        .projected_guides
+                        .iter()
+                        .map(|g| g.curve.native())
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let refs = native.iter().collect::<Vec<_>>();
+                    let fit = fit_projected_surface_guides(
+                        &p.surface,
+                        &refs,
+                        o.normal_direction,
+                        options,
+                    )
+                    .map_err(guide_failure)?;
+                    p = fit.patch;
+                    for (g, r) in o.projected_guides.iter().zip(fit.guides) {
+                        projected_guide_evidence.push(ProjectedGuideEvidence {
+                            source_id: g.source_id.clone(),
+                            uv_poles: r.uv_poles,
+                            source_domain: r.source_domain,
+                            max_distance_bound_mm: r.max_distance_bound_mm,
+                            max_sample_distance_mm: r.max_sample_distance_mm,
+                            max_sample_tangent_angle_deg: r.max_sample_tangent_angle_deg,
+                            stations: r.stations,
+                            closed: r.closed,
+                        });
+                    }
                 }
                 // Protected native perimeter derivatives are retained by the guide solver.
                 warnings.push("Guide fitting retains seed edge derivatives through each requested continuity order; final neighbors independently resampled.".into());
@@ -1062,6 +1181,139 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 max_center_shape_operator_gap: closure.max_center_shape_operator_gap,
             });
             warnings.push("Spatial closure certifies radial projection and ring-to-cap continuity; general ring seam fairness is not claimed.".into());
+            out
+        }
+        FillMethod::ConcaveSpatialLoop => {
+            let plane = o
+                .plane
+                .ok_or_else(|| Failure::invalid("concave_spatial_loop requires plane frame"))?;
+            let scale = o.spatial_inner_scale.unwrap_or(0.4);
+            let closure = fill_concave_spatial_boundary_curves(&curves, plane.into(), scale)
+                .map_err(|e| match &e {
+                    ConcaveSpatialFillError::OpenLoop {
+                        source_curve,
+                        gap_mm,
+                    }
+                    | ConcaveSpatialFillError::BoundaryResidual {
+                        source_curve,
+                        gap_mm,
+                        ..
+                    } => Failure::tolerance(
+                        reports
+                            .get(*source_curve)
+                            .map(|r| r.source_id.as_str())
+                            .unwrap_or("edge"),
+                        *gap_mm,
+                        1e-8,
+                        "mm",
+                    ),
+                    ConcaveSpatialFillError::DiagonalResidual { gap_mm, .. } => {
+                        Failure::tolerance("region-diagonal", *gap_mm, 1e-8, "mm")
+                    }
+                    ConcaveSpatialFillError::ArcOutsideTriangle { .. }
+                    | ConcaveSpatialFillError::EarUnresolved { .. }
+                    | ConcaveSpatialFillError::ProjectionNotSimple { .. } => {
+                        Failure::unsupported(format!("{e:?}"))
+                    }
+                    _ => Failure::kernel(e),
+                })?;
+            let mut out = Vec::new();
+            let mut regions = Vec::new();
+            for region in &closure.regions {
+                let base = out.len();
+                let mut local_edges: [Vec<BoundarySegment>; 3] = std::array::from_fn(|_| vec![]);
+                let mut joins = Vec::new();
+                for (i, r) in region.closure.ring.iter().enumerate() {
+                    let seg = grid(
+                        base + i,
+                        GridSide::VMin,
+                        &r.patch.surface,
+                        r.source_range,
+                        false,
+                    );
+                    local_edges[r.source_curve_index].push(seg.clone());
+                    if let SpatialRegionEdge::Boundary { source_curve, .. } =
+                        region.edges[r.source_curve_index]
+                    {
+                        reports[source_curve].segments.push(seg);
+                    }
+                    joins.push((base + i, r.center_trim_arc, r.center_trim_reversed));
+                    out.push(native_patch(&r.patch));
+                }
+                let center_patch = out.len();
+                let center = region.closure.center.surface();
+                let guard = certify_rational_surface_normal(center, o.normal_direction)
+                    .map_err(Failure::kernel)?;
+                out.push(PatchData {
+                    surface: SurfaceData::from_native(center),
+                    trim_arcs: region
+                        .closure
+                        .center
+                        .domain()
+                        .curves()
+                        .iter()
+                        .map(TrimArcData::from_native)
+                        .collect(),
+                    projected_normal_lower_bound: guard.lower_bound,
+                });
+                if o.satisfy_tolerances
+                    && region.closure.max_center_normal_angle_deg > o.angle_tolerance_deg
+                {
+                    return Err(Failure::tolerance(
+                        "spatial-region-cap",
+                        region.closure.max_center_normal_angle_deg,
+                        o.angle_tolerance_deg,
+                        "degree",
+                    ));
+                }
+                if o.satisfy_tolerances
+                    && region.closure.max_internal_gap_mm > o.distance_tolerance_mm
+                {
+                    return Err(Failure::tolerance(
+                        "spatial-region-cap",
+                        region.closure.max_internal_gap_mm,
+                        o.distance_tolerance_mm,
+                        "mm",
+                    ));
+                }
+                regions.push(ConcaveSpatialRegionEvidence {
+                    vertices: region.vertices,
+                    local_edges,
+                    join: SpatialJoinEvidence {
+                        ring_to_center_trim: joins,
+                        center_patch,
+                        max_internal_gap_mm: region.closure.max_internal_gap_mm,
+                        max_center_normal_angle_deg: region.closure.max_center_normal_angle_deg,
+                        max_center_shape_operator_gap: region.closure.max_center_shape_operator_gap,
+                    },
+                });
+            }
+            let diag = closure
+                .diagonals
+                .iter()
+                .map(|d| ConcaveSpatialDiagonalEvidence {
+                    vertices: d.vertices,
+                    sides: d.sides,
+                    max_gap_mm: d.max_gap_mm,
+                    stations: d.stations,
+                })
+                .collect();
+            if o.satisfy_tolerances && closure.max_diagonal_gap_mm > o.distance_tolerance_mm {
+                return Err(Failure::tolerance(
+                    "spatial-region-diagonal",
+                    closure.max_diagonal_gap_mm,
+                    o.distance_tolerance_mm,
+                    "mm",
+                ));
+            }
+            concave_spatial_join = Some(ConcaveSpatialEvidence {
+                arc_vertices_mm: closure.arc_vertices_mm,
+                regions,
+                diagonals: diag,
+                max_boundary_gap_mm: closure.max_boundary_gap_mm,
+                max_diagonal_gap_mm: closure.max_diagonal_gap_mm,
+            });
+            warnings.push("Concave spatial regions have checked G0 shared diagonals; higher internal continuity is not implied.".into());
             out
         }
         FillMethod::PlanarLoop => {
@@ -1278,7 +1530,9 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
         boundaries: reports,
         warnings,
         guides: guide_evidence,
+        projected_guides: projected_guide_evidence,
         spatial_join,
+        concave_spatial_join,
     })
 }
 

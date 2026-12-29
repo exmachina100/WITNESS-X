@@ -1,9 +1,10 @@
 //! Exact trimmed-edge continuity over a bounded rational Bezier pullback.
 //!
 //! A trim pcurve C(t) and caller-chosen transverse UV offset d define the
-//! strip F(t,s) = S(C(t) + s*d), on 0 <= s <= 1. All trim and offset
-//! control points must fit a single native source knot rectangle. The
-//! homogeneous bivariate Bernstein composition below is algebraic; no
+//! strip F(t,s) = S(C(t) + s*d), on 0 <= s <= 1. Each strip piece must
+//! fit a single native source knot rectangle. Multi-cell assembly admits
+//! monotone native knot-line crossings parallel to the strip coordinates.
+//! The homogeneous bivariate Bernstein composition below is algebraic; no
 //! sampled fit, polyline substitution or approximate boundary is used.
 use super::{matching::match_boundary_neighbors_impl, BoundaryPatch, EdgeMatch, EdgeMatchReport};
 use crate::{
@@ -12,9 +13,12 @@ use crate::{
     nurbs::{Axis, Surface},
     refine::restrict_surface,
     spline_network::TransverseMap,
-    trim::FreeTrimRegion,
+    trim::{FreeTrimRegion, UvCurve},
     Error, Point,
 };
+
+#[path = "trim_multicell.rs"]
+mod trim_multicell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrimStripIssue {
@@ -23,6 +27,7 @@ pub enum TrimStripIssue {
     OutsideSingleKnotCell,
     DegreeLimit,
     TransverseSide,
+    KnotContinuity { required: usize, available: usize },
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TrimMatchError {
@@ -34,6 +39,17 @@ pub enum TrimMatchError {
         ring: usize,
         arc: usize,
         gap_mm: f64,
+    },
+    /// Two immutable source tangent planes at one coincident corner
+    /// differ by more than twice the requested hard angular tolerance.
+    /// A regular single patch cannot meet both. The half-angle is a
+    /// lower bound on the worst possible endpoint residual, not a
+    /// measured residual of a constructed surface.
+    CornerConflict {
+        first: Edge,
+        second: Edge,
+        source_normal_angle_deg: f64,
+        unavoidable_angle_deg: f64,
     },
     Residual {
         ring: usize,
@@ -126,9 +142,10 @@ pub struct TrimMatchedBoundary {
 /// Exact rational trim-arc strip. Output U is the selected original arc's
 /// native parameter interval and V is [0,1], with V=0 on the trim. The
 /// trim may be non-isoparametric, polynomial or rational, and curved in
-/// UV. Non-transversal offsets, multi-cell crossings and compositions
-/// beyond native degree 12 are explicitly refused. A regular map is
-/// guaranteed by a strictly signed derivative cone on the rational arc.
+/// UV. Monotone crossings of native knot lines are admitted when the
+/// transverse offset does not cross those lines. Unresolved or transverse
+/// knot crossings and compositions beyond native degree 12 are refused.
+/// A regular map is guaranteed by a signed derivative cone on each arc.
 pub fn trim_edge_strip(
     neighbor: &FreeTrimRegion,
     ring: usize,
@@ -180,13 +197,29 @@ fn prepare_strip(
             min = min.min(p[k]).min(p[k] + uv_offset[k]);
             max = max.max(p[k]).max(p[k] + uv_offset[k]);
         }
-        bounds[k] = axes[k]
+        let Some(w) = axes[k]
             .knots()
             .windows(2)
             .find(|w| w[0] < w[1] && w[0] <= min && max <= w[1])
-            .map(|w| [w[0], w[1]])
-            .ok_or(TrimMatchError::Unsupported(OutsideSingleKnotCell))?;
+        else {
+            return trim_multicell::prepare_multicell(source, &curve, uv_offset);
+        };
+        bounds[k] = [w[0], w[1]];
     }
+    compose_cell(source, &curve, bounds, uv_offset)
+}
+
+// Shared exact single-cell composition. Multi-cell admission independently
+// certifies each restricted arc's control hull before calling this helper.
+fn compose_cell(
+    source: &Surface,
+    curve: &UvCurve,
+    bounds: [[f64; 2]; 2],
+    uv_offset: [f64; 2],
+) -> Result<(Surface, Surface), TrimMatchError> {
+    use TrimStripIssue::*;
+    let axes = [source.axes().0, source.axes().1];
+    let span = curve.axis().domain();
     let range = bounds.map(|b| b[1] - b[0]);
     let normalized: Vec<[f64; 2]> = curve
         .poles()
@@ -273,6 +306,76 @@ fn uv(surface: &Surface, edge: Edge, f: f64) -> [f64; 2] {
     }
 }
 
+// Evaluate the immutable original source at the selected corner. For
+// composed trim entries the auxiliary strip is an exact pullback; its
+// regular tangent plane is that of the original support at the trim.
+fn endpoint_normal(
+    candidate: &Surface,
+    m: &EdgeMatch<'_>,
+    f: f64,
+) -> Result<Option<Point>, TrimMatchError> {
+    let [a, b] = uv(candidate, m.candidate_edge, f);
+    let p = candidate.jet_ordered(a, b, 0)?[0][0];
+    let t = m.neighbor_span[usize::from((f == 1.) ^ m.reverse)];
+    let (u, v) = m.neighbor.axes();
+    let [a, b] = match m.neighbor_edge {
+        Edge::UMin => [u.domain()[0], t],
+        Edge::UMax => [u.domain()[1], t],
+        Edge::VMin => [t, v.domain()[0]],
+        Edge::VMax => [t, v.domain()[1]],
+    };
+    let j = m.neighbor.jet_ordered(a, b, 1)?;
+    if crate::norm(std::array::from_fn(|i| p[i] - j[0][0][i])) > 1e-8 {
+        return Ok(None);
+    }
+    let n = crate::cross(j[1][0], j[0][1]);
+    let l = crate::norm(n);
+    if !l.is_finite() || l <= 0. {
+        return Ok(None);
+    }
+    Ok(Some(n.map(|x| x / l)))
+}
+fn check_corners(candidate: &Surface, matches: &[EdgeMatch<'_>]) -> Result<(), TrimMatchError> {
+    for (first, f, second, g) in [
+        (Edge::VMin, 0., Edge::UMin, 0.),
+        (Edge::VMin, 1., Edge::UMax, 0.),
+        (Edge::VMax, 0., Edge::UMin, 1.),
+        (Edge::VMax, 1., Edge::UMax, 1.),
+    ] {
+        let a = matches
+            .iter()
+            .find(|m| m.candidate_edge == first && m.order > 0);
+        let b = matches
+            .iter()
+            .find(|m| m.candidate_edge == second && m.order > 0);
+        let (Some(a), Some(b)) = (a, b) else {
+            continue;
+        };
+        let (Some(na), Some(nb)) = (
+            endpoint_normal(candidate, a, f)?,
+            endpoint_normal(candidate, b, g)?,
+        ) else {
+            continue;
+        };
+        let dot = na
+            .into_iter()
+            .zip(nb)
+            .map(|(x, y)| x * y)
+            .sum::<f64>()
+            .abs();
+        let angle = crate::norm(crate::cross(na, nb)).atan2(dot).to_degrees();
+        if angle > 0.2 {
+            return Err(TrimMatchError::CornerConflict {
+                first,
+                second,
+                source_normal_angle_deg: angle,
+                unavoidable_angle_deg: angle * 0.5,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// One simultaneous exact mixed-order solve across native and trim edges.
 /// All original candidate boundary poles and every neighbor pole are hard
 /// locked. A trim match does not rewrite the source face or trim topology.
@@ -282,6 +385,44 @@ pub fn match_mixed_neighbors(
     native: &[EdgeMatch<'_>],
     trimmed: &[TrimEdgeMatch<'_>],
     normal_direction: Point,
+) -> Result<TrimMatchedBoundary, TrimMatchError> {
+    match_mixed_neighbors_impl(candidate, native, trimmed, normal_direction, &[])
+}
+
+/// Match continuity across the two original opposing V-boundaries of a
+/// ruled seed. Its U-boundary rails are synthetic and may move to satisfy
+/// the two selected original curves; never releases a supplied boundary.
+/// Other fill modes retain the all-four-boundary lock policy.
+pub fn match_ruled_bridge_neighbors(
+    candidate: &Surface,
+    native: &[EdgeMatch<'_>],
+    trimmed: &[TrimEdgeMatch<'_>],
+    normal_direction: Point,
+) -> Result<TrimMatchedBoundary, TrimMatchError> {
+    if native
+        .iter()
+        .any(|e| !matches!(e.candidate_edge, Edge::VMin | Edge::VMax))
+        || trimmed
+            .iter()
+            .any(|e| !matches!(e.candidate_edge, Edge::VMin | Edge::VMax))
+    {
+        return Err(NetworkError::InvalidInput.into());
+    }
+    match_mixed_neighbors_impl(
+        candidate,
+        native,
+        trimmed,
+        normal_direction,
+        &[Edge::UMin, Edge::UMax],
+    )
+}
+
+fn match_mixed_neighbors_impl(
+    candidate: &Surface,
+    native: &[EdgeMatch<'_>],
+    trimmed: &[TrimEdgeMatch<'_>],
+    normal_direction: Point,
+    free_generated_sides: &[Edge],
 ) -> Result<TrimMatchedBoundary, TrimMatchError> {
     if native.len() + trimmed.len() == 0
         || native.len() + trimmed.len() > 4
@@ -294,6 +435,7 @@ pub fn match_mixed_neighbors(
     let mut cells = vec![];
     for m in trimmed {
         let (strip, cell) = prepare_strip(m.neighbor, m.ring, m.arc, m.span, m.uv_offset)?;
+        trim_multicell::require_continuity(&strip, m.order)?;
         // A single transverse segment through the arc midpoint must
         // enter the retained trim region exactly once. The strictly signed
         // derivative cone and nonintersecting trim topology make that side
@@ -376,14 +518,21 @@ pub fn match_mixed_neighbors(
         edge.shear = m.shear;
         matches.push(edge);
     }
-    let solved = match_boundary_neighbors_impl(candidate, &matches, normal_direction, true)?;
+    check_corners(candidate, &matches)?;
+    let solved = match_boundary_neighbors_impl(
+        candidate,
+        &matches,
+        normal_direction,
+        true,
+        free_generated_sides,
+    )?;
     let mut reports = vec![];
-    for (m, cell) in trimmed.iter().zip(&cells) {
+    for ((m, cell), strip) in trimmed.iter().zip(&cells).zip(&strips) {
+        let fractions = trim_multicell::validation_fractions(strip, m.reverse);
         let mut gap = 0.0_f64;
         let mut angle = 0.0_f64;
         let mut curvature = 0.0_f64;
-        for i in 0..STATIONS {
-            let f = i as f64 / (STATIONS - 1) as f64;
+        for &f in &fractions {
             let [a, b] = uv(&solved.patch.surface, m.candidate_edge, f);
             let k = if m.reverse { 1. - f } else { f };
             let t = if k == 1. {
@@ -429,7 +578,7 @@ pub fn match_mixed_neighbors(
             max_gap_mm: gap,
             max_normal_angle_deg: (m.order > 0).then_some(angle),
             max_shape_operator_gap: (m.order > 1).then_some(curvature),
-            stations: STATIONS,
+            stations: fractions.len(),
         });
     }
     Ok(TrimMatchedBoundary {

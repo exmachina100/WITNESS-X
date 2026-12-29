@@ -1,0 +1,57 @@
+# WITNESS X — forty distinct functional tasks
+
+Owner clarification, 2026-12-29 14:57 IST. Count a delivered functional
+implementation once, regardless of number of acceptance tests. Each task
+must have actual code, the necessary proof/regression and exact integration
+gate. The list includes the ongoing eight-point surfacing recovery and the
+remaining general core gaps. Do not start later industrial certification
+before the existing WX-K100/WX-D100 Parasolid capability gate.
+
+| # | Distinct implementation deliverable | Status at queue creation |
+|---:|---|---|
+| 01 | Free only generated rails in two-edge G1/G2 fill while locking selected curves | Local verified |
+| 02 | Endpoint corner tangent-plane incompatibility and numeric lower-bound refusal | Local verified |
+| 03 | Exact multi-knot-cell trimmed pcurve pullback and native strip assembly | Local verified |
+| 04 | Enforce actual requested continuity at source knot breaks | Local verified |
+| 05 | Bounded non-star concave curved spatial closure with exact source maps | Local verified |
+| 06 | Four boundary-flow reference shaping controls without inert options | Local verified |
+| 07 | World-space projected open/curved/closed guide constraints on admitted chart | Local verified |
+| 08 | Typed Rust/WASM access for projected guides, flow and concave region/diagonal results | Native local verified; browser pending |
+| 09 | N-sided mixed external per-edge continuity with joint internal fan solve | Implementing |
+| 10 | Exact regular vertical-tangent opposite-edge bridge admission without weakening normal guard | Implementing |
+| 11 | Expose region-aware N-sided mixed continuity and compiled bridge evidence through adapter | Pending 09/10 |
+| 12 | Explicit per-corner diagnostic for true incompatible tangent/curvature constraints without silent downgrade | Pending generalized |
+| 13 | Trim pcurve crossing both native knot directions with exact certified per-cell partition | Pending |
+| 14 | Exact bounded slanted knot preimages with local transverse map and original seam proof | Pending |
+| 15 | Variable transverse mapping/shear inference from actual original neighbor geometry | Pending |
+| 16 | Trimmed-edge continuity across multiple boundary segments/neighbor regions in one solve | Pending |
+| 17 | Curved concave loop with outward-bowed arcs using proven control-hull separation | Pending |
+| 18 | Non-star closure internal diagonal G1 with fixed original boundary | Pending |
+| 19 | Non-star closure internal diagonal G2 where feasible | Pending |
+| 20 | Multi-loop spatial closure including interior holes and checked trim topology | Pending |
+| 21 | Single closed curve with smooth neighbor correspondence across original arc splits | Pending |
+| 22 | Arbitrary projected guide path on non-affine support, with conservative inverse map | Pending |
+| 23 | Rational world-space guide correspondence and composed constraint bound | Pending |
+| 24 | Joint explicitly mapped and projected floating guides in one solve | Pending |
+| 25 | Guide constraints over a multi-patch N-sided surface network | Pending |
+| 26 | Native guide-based tension/flatness and boundary-flow alternatives on multi-patch closure | Pending |
+| 27 | Constraint-aware automatic quad-patch decomposition and quality alternative ranking | Pending |
+| 28 | Geometry-aware quality refinement, tolerance evidence and bounded complexity budgets | Pending |
+| 29 | Explicit optional approximation proposal with achieved continuity and measured failures (strict mode unchanged) | Pending |
+| 30 | Revision-safe disposable app consumer with exact selected edge, source parameter map and returned patch links | Pending |
+| 31 | Actual app A/B fixture replay with identical OCCT input, independent endpoint-inclusive residuals | Pending |
+| 32 | Conformal shared-wall cell cancellation and native manifold fusion | Pending |
+| 33 | Partial shared-wall split with certified source restrictions and exact adjacency | Pending |
+| 34 | General nonparallel curved crossing intersection trace and pcurve consistency | Pending |
+| 35 | Curved Boolean face partition using traced intersections | Pending |
+| 36 | Curved Boolean manifold assembly and independent enclosure/volume | Pending |
+| 37 | Native curved-solid fillet/blend construction with specified continuity | Pending |
+| 38 | Native offset/shell with self-intersection and thickness rejection | Pending |
+| 39 | STEP exchange of general admitted trimmed/curved solid assembly and provenance | Pending |
+| 40 | Matched accepted feature matrix and reproducible cross-kernel result/performance runner | Pending |
+
+Statuses are not equivalent to commercial parity; exact candidate CI and
+actual app acceptance are distinct. Do not artificially split files or
+overcount fixture variations. Where a general capability requires further
+mathematical decompositions, update queue in dependency order rather than
+claiming success on a narrower subset.

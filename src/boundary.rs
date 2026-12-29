@@ -384,6 +384,13 @@ pub use guides::{
 
 mod trim_matching;
 pub use trim_matching::{
-    match_mixed_neighbors, match_trimmed_neighbors, trim_edge_strip, TrimEdgeMatch, TrimMatchError,
-    TrimMatchReport, TrimMatchedBoundary, TrimStripIssue,
+    match_mixed_neighbors, match_ruled_bridge_neighbors, match_trimmed_neighbors, trim_edge_strip,
+    TrimEdgeMatch, TrimMatchError, TrimMatchReport, TrimMatchedBoundary, TrimStripIssue,
 };
+
+mod concave_spatial;
+pub use concave_spatial::{
+    fill_concave_spatial_boundary_curves, fill_concave_spatial_closed_curve, ConcaveSpatialClosure,
+    ConcaveSpatialFillError, ConcaveSpatialRegion, SpatialDiagonalReport, SpatialRegionEdge,
+};
+pub use guides::{fit_projected_surface_guides, ProjectedGuideFit, ProjectedGuideReport};

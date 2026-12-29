@@ -90,10 +90,7 @@ fn planar_loop_returns_native_pcurves_not_just_support() {
 fn rejects_unimplemented_options_bad_inputs_and_open_boundaries() {
     let mut req = request(FillMethod::CoonsFour, square());
     req.options.flatness = Some(0.95);
-    assert_eq!(
-        fill_surface(&req).unwrap_err().code,
-        FailureCode::Unsupported
-    );
+    assert!(fill_surface(&req).is_ok());
     req.options.flatness = None;
     req.boundaries[0].continuity = Continuity::G1;
     assert_eq!(
@@ -260,4 +257,226 @@ fn mixed_trim_and_grid_neighbor_continuities_are_verified() {
             assert!(b.max_neighbor_shape_operator_gap.unwrap() < 1e-7);
         }
     }
+}
+
+#[test]
+fn forty_two_edge_bridges_allow_generated_side_rails_to_follow_tangent_constraints() {
+    for case in 0..40 {
+        let width = 3. + case as f64 * 0.125;
+        let height = 2. + case as f64 * 0.0625;
+        let slope = 0.1 + (case % 5) as f64 * 0.025;
+        let mut req = request(
+            FillMethod::RuledTwo,
+            vec![
+                line("lower", [0., 0., 0.], [width, 0., 0.]),
+                line("upper", [0., height, 0.], [width, height, 0.]),
+            ],
+        );
+        let axis = || AxisData {
+            degree: 1,
+            knots: vec![0., 0., 1., 1.],
+        };
+        for (i, boundary) in req.boundaries.iter_mut().enumerate() {
+            boundary.continuity = if case % 2 == 0 {
+                Continuity::G1
+            } else {
+                Continuity::G2
+            };
+            boundary.neighbor = Some(NeighborData::Grid {
+                face_id: format!("neighbor-{i}"),
+                surface: SurfaceData {
+                    u: axis(),
+                    v: axis(),
+                    poles_mm: if i == 0 {
+                        vec![
+                            [0., -height, -slope * height],
+                            [width, -height, -slope * height],
+                            [0., 0., 0.],
+                            [width, 0., 0.],
+                        ]
+                    } else {
+                        vec![
+                            [0., height, 0.],
+                            [width, height, 0.],
+                            [0., 2. * height, -slope * height],
+                            [width, 2. * height, -slope * height],
+                        ]
+                    },
+                    weights: vec![1.; 4],
+                },
+                edge: if i == 0 {
+                    GridSide::VMax
+                } else {
+                    GridSide::VMin
+                },
+                native_span: [0., 1.],
+                reverse: false,
+                mapping: NeighborMap::default(),
+            });
+        }
+        let out = fill_surface(&req).unwrap_or_else(|e| panic!("bridge {case}: {e:?}"));
+        assert_eq!(out.patches.len(), 1);
+        assert!(out
+            .boundaries
+            .iter()
+            .all(|b| b.max_gap_mm <= 1e-8 && b.max_neighbor_normal_angle_deg.unwrap() <= 0.1));
+        if case % 2 == 1 {
+            assert!(out
+                .boundaries
+                .iter()
+                .all(|b| b.max_neighbor_shape_operator_gap.unwrap() <= 1e-7));
+        }
+    }
+}
+
+#[test]
+fn incompatible_corner_reports_unavoidable_angular_residual() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    let axis = || AxisData {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+    };
+    // Two neighboring planar faces meeting at 90 degrees along the
+    // corner's two selected edges. No single regular tangent plane can
+    // be within 0.1 degree of both at their common endpoint.
+    req.boundaries[0].continuity = Continuity::G1;
+    req.boundaries[0].neighbor = Some(NeighborData::Grid {
+        face_id: "bottom-neighbor".into(),
+        surface: SurfaceData {
+            u: axis(),
+            v: axis(),
+            poles_mm: vec![[0., 0., -2.], [3., 0., -2.], [0., 0., 0.], [3., 0., 0.]],
+            weights: vec![1.; 4],
+        },
+        edge: GridSide::VMax,
+        native_span: [0., 1.],
+        reverse: false,
+        mapping: NeighborMap::default(),
+    });
+    req.boundaries[1].continuity = Continuity::G2;
+    req.boundaries[1].neighbor = Some(NeighborData::Grid {
+        face_id: "right-neighbor".into(),
+        surface: SurfaceData {
+            u: axis(),
+            v: axis(),
+            poles_mm: vec![[3., 0., 0.], [3., 2., 0.], [3., 0., -2.], [3., 2., -2.]],
+            weights: vec![1.; 4],
+        },
+        edge: GridSide::VMin,
+        native_span: [0., 1.],
+        reverse: false,
+        mapping: NeighborMap::default(),
+    });
+    let error = fill_surface(&req).unwrap_err();
+    assert_eq!(error.code, FailureCode::ToleranceExceeded);
+    assert_eq!(error.unit.as_deref(), Some("degree"));
+    assert_eq!(error.target, Some(0.1));
+    assert!((error.observed.unwrap() - 45.).abs() < 1e-10);
+    assert!(error.message.contains("corner") && error.message.contains("90"));
+    // Same exact boundaries are fillable when the user explicitly asks G0.
+    for b in &mut req.boundaries {
+        b.continuity = Continuity::G0;
+        b.neighbor = None;
+    }
+    let p = fill_surface(&req).unwrap();
+    assert!(p.boundaries.iter().all(|b| b.max_gap_mm <= 1e-8));
+}
+
+#[test]
+fn projected_diagonal_and_boundary_flow_are_real_native_choices() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    req.options.quality = Quality::Max;
+    req.options.projected_guides = vec![ProjectedGuideInput {
+        source_id: "floating-diagonal".into(),
+        curve: CurveData {
+            axis: AxisData {
+                degree: 4,
+                knots: vec![0., 0., 0., 0., 0., 1., 1., 1., 1., 1.],
+            },
+            poles_mm: (0..5)
+                .map(|i| {
+                    let f = 0.25 + 0.5 * i as f64 / 4.;
+                    [
+                        3. * f,
+                        2. * f,
+                        [9. / 256., 15. / 256., 59. / 768., 15. / 256., 9. / 256.][i],
+                    ]
+                })
+                .collect(),
+            weights: vec![1.; 5],
+        },
+    }];
+    for flow in [
+        BoundaryFlow::Natural,
+        BoundaryFlow::Normal,
+        BoundaryFlow::Next,
+        BoundaryFlow::Adjacent,
+    ] {
+        req.options.boundary_flow = flow;
+        let out = fill_surface(&req).unwrap();
+        assert_eq!(out.projected_guides.len(), 1);
+        assert_eq!(out.projected_guides[0].source_id, "floating-diagonal");
+        assert!(out.projected_guides[0].max_distance_bound_mm <= 1e-8);
+        assert!(out.boundaries.iter().all(|b| b.max_gap_mm <= 1e-8));
+    }
+}
+#[test]
+fn concave_spatial_loop_returns_all_original_boundary_maps_and_diagonals() {
+    let v: [[f64; 2]; 8] = [
+        [0., 0.],
+        [8., 0.],
+        [8., 7.],
+        [5., 7.],
+        [5., 3.],
+        [3., 3.],
+        [3., 7.],
+        [0., 7.],
+    ];
+    let pts: Vec<[f64; 3]> = v
+        .iter()
+        .enumerate()
+        .map(|(i, p)| [p[0], p[1], 0.07 * (i as f64).sin()])
+        .collect();
+    let boundaries = (0..8)
+        .map(|i| {
+            let j = (i + 1) % 8;
+            let a = v[i];
+            let b = v[j];
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = d[0].hypot(d[1]);
+            let mid = [
+                (a[0] + b[0]) * 0.5 - d[1] / len * 0.04,
+                (a[1] + b[1]) * 0.5 + d[0] / len * 0.04,
+                0.3 + 0.02 * i as f64,
+            ];
+            BoundaryInput {
+                source_id: format!("edge-{i}"),
+                curve: CurveData {
+                    axis: AxisData {
+                        degree: 2,
+                        knots: vec![0., 0., 0., 1., 1., 1.],
+                    },
+                    poles_mm: vec![pts[i], mid, pts[j]],
+                    weights: vec![1., 0.65, 1.],
+                },
+                continuity: Continuity::G0,
+                neighbor: None,
+            }
+        })
+        .collect();
+    let mut req = request(FillMethod::ConcaveSpatialLoop, boundaries);
+    req.options.plane = Some(PlaneData {
+        origin_mm: [0.; 3],
+        u_direction: [1., 0., 0.],
+        v_direction: [0., 1., 0.],
+    });
+    let out = fill_surface(&req).unwrap();
+    let join = out.concave_spatial_join.unwrap();
+    assert_eq!((join.regions.len(), join.diagonals.len()), (6, 5));
+    assert!(join.max_diagonal_gap_mm <= 1e-8 && join.max_boundary_gap_mm <= 1e-8);
+    assert!(out
+        .boundaries
+        .iter()
+        .all(|b| b.max_gap_mm <= 1e-8 && !b.segments.is_empty()));
+    assert_eq!(out.patches.len(), 24);
 }

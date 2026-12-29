@@ -466,7 +466,17 @@ pub fn fill_spatial_boundary_curves(
                 s.jet_ordered(b, f, 0)?[0][0],
                 next.patch.surface.jet_ordered(next_start, f, 0)?[0][0],
             );
-            let ct = if clockwise { a + (b - t) } else { t };
+            // Preserve original native endpoints on reversed, non-dyadic
+            // intervals; a + (b - a) need not round back to b.
+            let ct = if clockwise {
+                match k {
+                    0 => b,
+                    32 => a,
+                    _ => (a + (b - t)).clamp(a, b),
+                }
+            } else {
+                t
+            };
             let uv = center.domain().curves()[trim_arc].jet(ct)?[0];
             let sj = s.jet_ordered(t, 1., 2)?;
             let cj = center.surface().jet_ordered(uv[0], uv[1], 2)?;

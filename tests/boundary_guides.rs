@@ -257,18 +257,17 @@ fn compatible_rational_weights_and_explicit_refusals() {
         BoundaryFlow::Next,
         BoundaryFlow::Adjacent,
     ] {
-        assert!(matches!(
-            fit_surface_guides(
-                &input,
-                &[g],
-                [0., 0., 1.],
-                GuideOptions {
-                    boundary_flow: flow,
-                    ..GuideOptions::default()
-                }
-            ),
-            Err(GuideFitError::Unsupported { .. })
-        ));
+        let fitted = fit_surface_guides(
+            &input,
+            &[g],
+            [0., 0., 1.],
+            GuideOptions {
+                boundary_flow: flow,
+                ..GuideOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(fitted.guides[0].max_distance_bound_mm < 1e-8);
     }
     let bad_options = GuideOptions {
         flatness: 1.1,

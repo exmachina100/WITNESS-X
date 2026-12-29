@@ -1,6 +1,7 @@
 //! Bounded native guide fitting on one existing regular tensor-product support.
 //! An explicit full or partial isoparametric path binds every admitted guide;
-//! no surface/curve projection or arbitrary closed UV curve is inferred.
+//! This entry point accepts explicit iso paths; a separate certified affine
+//! chart entry point admits non-isoparametric floating and closed paths.
 use super::BoundaryPatch;
 use crate::{
     differential::certify_rational_surface_normal,
@@ -312,12 +313,6 @@ fn validate_options(options: GuideOptions) -> Result<(), GuideFitError> {
             return Err(invalid(name, value));
         }
     }
-    if options.boundary_flow != BoundaryFlow::Natural {
-        return Err(unsupported(
-            "boundary flow requires explicit neighbor mapping",
-            options.boundary_flow as u8 as f64,
-        ));
-    }
     if !options.tolerances.distance_mm.is_finite() || options.tolerances.distance_mm <= 0. {
         return Err(invalid(
             "distance tolerance",
@@ -332,6 +327,97 @@ fn validate_options(options: GuideOptions) -> Result<(), GuideFitError> {
     }
     Ok(())
 }
+fn greville_normalized(a: &Axis, i: usize) -> f64 {
+    let [lo, hi] = a.domain();
+    a.knots()[i + 1..=i + a.degree()]
+        .iter()
+        .map(|x| (x - lo) / (hi - lo))
+        .sum::<f64>()
+        / a.degree() as f64
+}
+
+/// Reference-flow choices control the preferred interior control-net flow,
+/// not hard seam continuity. Hard guides, boundary rows and regularity
+/// verification take precedence. Adjacent means the seed-adjacent row;
+/// this API has no separate neighbor-surface differential input.
+fn flow_reference(s: &Surface, i: usize, j: usize, flow: BoundaryFlow) -> Option<Point> {
+    if flow == BoundaryFlow::Natural {
+        return None;
+    }
+    let (u, v) = s.axes();
+    let (nu, nv) = (u.pole_count(), v.pole_count());
+    let at = |i: usize, j: usize| s.poles()[j * nu + i];
+    let old = at(i, j);
+    let mut sum = [0.; 3];
+    let mut weight = 0.;
+    for edge in 0..4 {
+        let (b, opposite, next, near, far, distance, first) = match edge {
+            0 => (
+                at(0, j),
+                at(nu - 1, j),
+                at(1, j),
+                at(0, j - 1),
+                at(0, j + 1),
+                greville_normalized(u, i),
+                greville_normalized(u, 1),
+            ),
+            1 => (
+                at(nu - 1, j),
+                at(0, j),
+                at(nu - 2, j),
+                at(nu - 1, j - 1),
+                at(nu - 1, j + 1),
+                1. - greville_normalized(u, i),
+                1. - greville_normalized(u, nu - 2),
+            ),
+            2 => (
+                at(i, 0),
+                at(i, nv - 1),
+                at(i, 1),
+                at(i - 1, 0),
+                at(i + 1, 0),
+                greville_normalized(v, j),
+                greville_normalized(v, 1),
+            ),
+            _ => (
+                at(i, nv - 1),
+                at(i, 0),
+                at(i, nv - 2),
+                at(i - 1, nv - 1),
+                at(i + 1, nv - 1),
+                1. - greville_normalized(v, j),
+                1. - greville_normalized(v, nv - 2),
+            ),
+        };
+        let delta: Point = std::array::from_fn(|d| old[d] - b[d]);
+        let tangent: Point = std::array::from_fn(|d| far[d] - near[d]);
+        let denom = dot(tangent, tangent);
+        if !denom.is_finite() || denom <= 1e-24 || first <= 1e-12 || distance <= 0. {
+            continue;
+        }
+        let target: Point = match flow {
+            BoundaryFlow::Natural => old,
+            BoundaryFlow::Normal => {
+                let shear = dot(delta, tangent) / denom;
+                std::array::from_fn(|d| old[d] - shear * tangent[d])
+            }
+            BoundaryFlow::Next => std::array::from_fn(|d| b[d] + distance * (opposite[d] - b[d])),
+            BoundaryFlow::Adjacent => {
+                std::array::from_fn(|d| b[d] + (distance / first) * (next[d] - b[d]))
+            }
+        };
+        // Strongest influence at nearby borders; average corner influence
+        // rather than changing hard boundary values or imposing arbitrary
+        // cross-edge derivative directions.
+        let w = 1. / distance.max(0.05).powi(2);
+        for d in 0..3 {
+            sum[d] += w * target[d];
+        }
+        weight += w;
+    }
+    (weight > 0.).then(|| sum.map(|x| x / weight))
+}
+
 fn reference_bias(s: &Surface, n: Point, opt: GuideOptions) -> Result<Surface, GuideFitError> {
     let (u, v) = s.axes();
     let (nu, nv) = (u.pole_count(), v.pole_count());
@@ -366,8 +452,11 @@ fn reference_bias(s: &Surface, n: Point, opt: GuideOptions) -> Result<Surface, G
             let height = dot(std::array::from_fn(|d| old[d] - centroid[d]), n);
             // A deterministic weighted reference (not a proprietary XNURBS objective).
             // The subsequent hard solve—not this bias—enforces the exact guides.
+            let flow = flow_reference(s, i, j, opt.boundary_flow);
             p[k] = std::array::from_fn(|d| {
-                old[d] - opt.flatness * height * n[d] + 0.5 * opt.tension * (avg[d] - old[d])
+                old[d] - opt.flatness * height * n[d]
+                    + 0.5 * opt.tension * (avg[d] - old[d])
+                    + flow.map_or(0., |target| 0.45 * (target[d] - old[d]))
             });
         }
     }
@@ -415,8 +504,9 @@ fn tangent_angle(a: Point, b: Point) -> f64 {
 /// rational weights; floating partial guides may start/end inside the patch.
 /// Solve at the common spline's Greville parameters, then independently
 /// check the full coefficient bound and sample tangent angles. Unsupported
-/// closed/arbitrary UV guides, non-Natural boundary flow and incompatible
-/// denominators are reported explicitly; no approximating fallback.
+/// closed/arbitrary UV guides and incompatible denominators are reported
+/// explicitly; no approximating fallback. Empty guides allow flow/shape
+/// reference optimization while retaining protected boundary rows.
 pub fn fit_surface_guides(
     seed: &Surface,
     guides: &[SurfaceGuide<'_>],
@@ -424,7 +514,7 @@ pub fn fit_surface_guides(
     options: GuideOptions,
 ) -> Result<GuideFit, GuideFitError> {
     validate_options(options)?;
-    if guides.is_empty() || guides.len() > MAX_GUIDES {
+    if guides.len() > MAX_GUIDES {
         return Err(invalid("guide count", guides.len() as f64));
     }
     if seed.poles().len() > MAX_POLES {
@@ -720,3 +810,6 @@ pub fn fit_surface_guides(
         options,
     })
 }
+
+mod projected;
+pub use projected::{fit_projected_surface_guides, ProjectedGuideFit, ProjectedGuideReport};
