@@ -863,3 +863,6 @@ pub fn projected_height_gradient_bounds(
     }
     Ok(range)
 }
+
+/// Outward interval native-cell conditioning and constant offset focal safety.
+pub mod offset_health;
