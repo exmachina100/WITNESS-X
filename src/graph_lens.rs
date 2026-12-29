@@ -378,3 +378,9 @@ pub use ellipse_multicell::{
     intersect_multicell_graph_ellipse, MultiCellEllipseError, MultiCellEllipseEvent,
     MultiCellEllipseIntersection,
 };
+
+mod two_circle_partition;
+pub use two_circle_partition::{
+    partition_two_circle_graphs, GraphCircleFootprint, GraphTwoCircleSpec, TwoCircleGraphError,
+    TwoCircleGraphPartition, TwoCircleOriginalPartition,
+};

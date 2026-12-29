@@ -224,8 +224,8 @@ fn lerp(a: [f64; 3], b: [f64; 3]) -> R<[f64; 3]> {
 /// The segment duration recurrence L_next=lambda_i*lambda_next*L_i
 /// gives [1,175/256,175/256,1] per two quarters; all joins have the
 /// same first derivative, including periodic closure.
-type HalfArcs = ([[[f64; 2]; 3]; 2], [[f64; 3]; 2]);
-fn half_arcs(points: [[f64; 2]; 3], w: [f64; 3]) -> R<HalfArcs> {
+pub(super) type HalfArcs = ([[[f64; 2]; 3]; 2], [[f64; 3]; 2]);
+pub(super) fn half_arcs(points: [[f64; 2]; 3], w: [f64; 3]) -> R<HalfArcs> {
     let h = |i: usize| -> R<[f64; 3]> {
         Ok([mul(points[i][0], w[i])?, mul(points[i][1], w[i])?, w[i]])
     };
