@@ -44,9 +44,6 @@ fn seam() -> Seam {
         widths: [10., 10.],
     }
 }
-fn curve(lo: f64, hi: f64, poles: Vec<[f64; 3]>) -> IsoCurve {
-    IsoCurve::new(bezier(2, lo, hi), poles, vec![1.; 3]).unwrap()
-}
 fn gap(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.iter()
         .zip(b)
