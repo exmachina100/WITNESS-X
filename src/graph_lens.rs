@@ -396,3 +396,9 @@ mod imprint_shell;
 pub use imprint_shell::{
     sew_closed_imprint_component, EmbeddedImprintShell, ImprintShellError, ImprintShellFaceSource,
 };
+
+mod imprint_classify;
+pub use imprint_classify::{
+    ImprintClassifyError, ImprintFootprint, ImprintHeightEvidence, ImprintPointReport,
+    ImprintProjectionLocation,
+};
