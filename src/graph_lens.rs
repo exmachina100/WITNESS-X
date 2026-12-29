@@ -459,3 +459,35 @@ pub use circular_rim_edit::{
     edit_native_circular_terminal_rim, CircularRimCertificate, CircularRimEditError,
     CircularRimEditSpec, CircularRimEvidence, CircularRimOperation, EmbeddedCircularRimEdit,
 };
+
+mod multispan_extrusion;
+pub use multispan_extrusion::{
+    extrude_native_multispan_sketch, MultiSpanExtrusionSideSource, NativeMultiSpanSketchExtrusion,
+};
+
+mod mixed_rational_loft;
+pub use mixed_rational_loft::{loft_native_mixed_rational_sections, NativeMixedLoftResult};
+
+mod transported_sweep;
+pub use transported_sweep::{
+    sweep_native_rotation_minimizing_quarter, NativeTransportedSweep, TransportedSweepError,
+    TransportedSweepSpec,
+};
+
+mod variable_curved_rim;
+pub use variable_curved_rim::{
+    blend_native_variable_curved_rim, NativeVariableCurvedRimBlend, VariableCurvedRimError,
+    VariableCurvedRimSpec,
+};
+
+mod four_valence_corner;
+pub use four_valence_corner::{
+    blend_native_four_valence_corner, native_four_valence_source_planes, FourValenceCornerError,
+    FourValenceCornerSpec, NativeFourValenceCorner,
+};
+
+mod variable_thickness;
+pub use variable_thickness::{
+    thicken_native_cylinder_variable_normal, NativeVariableThicknessError,
+    NativeVariableThicknessLayer, NativeVariableThicknessSpec,
+};
