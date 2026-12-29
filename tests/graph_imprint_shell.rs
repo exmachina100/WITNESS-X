@@ -167,7 +167,16 @@ fn verify(d: &ClosedImprintDocument, s: &EmbeddedImprintShell) -> (usize, f64) {
         );
         assert_eq!(f.region.surface(), &d.original_surfaces()[src.source_side]);
         assert_eq!(f.region, d.current().regions[&f.id].geometry);
-        assert_eq!(f.reversed, src.source_side == 0);
+        let lower = match d.current().recipe {
+            ClosedImprintRecipe::MulticellEllipse { spec, .. } => {
+                usize::from(spec.height_scale_mm < 0.)
+            }
+            ClosedImprintRecipe::TwoCircles { spec, .. } => {
+                usize::from(spec.height_factor_per_mm3 < 0.)
+            }
+            ClosedImprintRecipe::Clear => panic!("no closed shell from clear"),
+        };
+        assert_eq!(f.reversed, src.source_side == lower);
         for (j, arc) in f.arcs.iter().enumerate() {
             let e = &d.current().edges[&arc.edge_id];
             assert_eq!(
@@ -346,4 +355,36 @@ fn two_disconnected_curved_shells_sew_separately_without_false_manifold() {
     assert!(sew_closed_imprint_component(&d, d.selected(), d.current(), &all_regions).is_err());
     assert_eq!(d.original_surfaces(), &original);
     println!("IMPRINT SHELL two disjoint components original seams {count} gap {gap:e}");
+}
+
+#[test]
+fn swapped_original_pair_with_negative_height_has_correct_outward_shell_orientation() {
+    let (a, b) = multicell_pair(false, None, 0.);
+    let original = [b, a];
+    let mut d = ClosedImprintDocument::new(original.clone(), [702, 601]).unwrap();
+    let spec = GraphEllipseSpec {
+        height_scale_mm: -ellipse().height_scale_mm,
+        ..ellipse()
+    };
+    publish(
+        &mut d,
+        ClosedImprintRecipe::MulticellEllipse {
+            spec,
+            tolerance_mm: 1e-6,
+        },
+    );
+    let mut ids = selected(&d, 0);
+    ids.reverse();
+    let shell = sew_closed_imprint_component(&d, d.selected(), d.current(), &ids).unwrap();
+    let (count, gap) = verify(&d, &shell);
+    assert_eq!(count, 184);
+    let expected = spec.height_scale_mm.abs()
+        * std::f64::consts::PI
+        * spec.radii[0]
+        * spec.radii[1]
+        / 2.;
+    let bounds = shell.volume_bounds_mm3();
+    assert!(bounds[0] <= expected && expected <= bounds[1]);
+    assert_eq!(d.original_surfaces(), &original);
+    println!("IMPRINT SHELL swapped negative scale original seam {count} gap {gap:e} volume {bounds:?}");
 }
