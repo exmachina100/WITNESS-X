@@ -4,13 +4,14 @@
 <body>
 <output id="result">STARTING</output>
 <script type="module">
-import init, {fillSurfaceJson, proposeCornerApproximationJson, previewClosedTrimRingJson, previewRankedQuadsJson, previewSpatialHolesJson} from '../pkg/witness_x_surfacing_adapter.js';
+import init, {fillSurfaceJson, proposeCornerApproximationJson, previewClosedTrimRingJson, previewRankedQuadsJson, previewSpatialHolesJson, Disposable3dxSession} from '../pkg/witness_x_surfacing_adapter.js';
 import {runCases} from './wasm-cases.mjs';
 import {runApproximationCases,runCurvatureApproximationCases} from './approximation-cases.mjs';
 import {runClosedTrimRingCases} from './closed-trim-ring-cases.mjs';
 import {runRankedQuadCases} from './ranked-quad-cases.mjs';
 import {runSpatialHolesCases} from './spatial-holes-cases.mjs';
 import {runFanMultispanTrimCases} from './fan-multispan-trim-cases.mjs';
+import {runDisposable3dxCases} from './disposable-3dx-cases.mjs';
 const result=document.querySelector('#result');
 try {
     await init();
@@ -25,6 +26,7 @@ try {
     result.textContent+='; '+runSpatialHolesCases(previewSpatialHolesJson,holesFixture);
     const fanFixture=await fetch('../tests/fixtures/fan_multispan_trim_request.json').then(r=>r.text());
     result.textContent+='; '+runFanMultispanTrimCases(fillSurfaceJson,fanFixture);
+    result.textContent+='; '+runDisposable3dxCases(Disposable3dxSession,fixture);
     result.dataset.status='pass';
 } catch(e) {
     result.textContent='FAIL: '+String(e.stack||e);

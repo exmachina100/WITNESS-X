@@ -2504,9 +2504,7 @@ pub fn fill_surface_wasm(input: &str) -> String {
     fill_surface_json(input)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 mod preview_session;
-#[cfg(not(target_arch = "wasm32"))]
 pub use preview_session::{
     BatchCommitReceipt, BatchPreviewItem, BatchPreviewProposal, BoundaryPick, CommitReceipt,
     CommittedFill, MultiFaceBoundarySource, NativeCommittedPatch, NativeFaceSource,
@@ -2551,7 +2549,6 @@ pub use spatial_holes_preview::{
     SpatialHolesPreviewResponse, SpatialHolesPreviewResult,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
 pub use preview_session::{
     Native3dxCommand, Native3dxGraphWedgeCommand, Native3dxGraphWedgeCommit,
     Native3dxGraphWedgeRequest, Native3dxGraphWedgeResult, Native3dxLoopPick,
@@ -2562,3 +2559,5 @@ pub use preview_session::{
     Native3dxVariableOffsetCommand, Native3dxVariableOffsetCommit, Native3dxVariableOffsetRequest,
     Native3dxVariableOffsetResult,
 };
+
+pub mod native_3dx_dispatch;
