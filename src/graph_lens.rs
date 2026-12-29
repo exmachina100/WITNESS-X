@@ -391,3 +391,8 @@ pub use closed_imprint::{
     ClosedImprintProposal, ClosedImprintRecipe, ClosedImprintRef, ImprintArcUse, ImprintEdge,
     ImprintEdgeRole, ImprintRegion, ImprintRegionRole, ImprintVertex,
 };
+
+mod imprint_shell;
+pub use imprint_shell::{
+    sew_closed_imprint_component, EmbeddedImprintShell, ImprintShellError, ImprintShellFaceSource,
+};
