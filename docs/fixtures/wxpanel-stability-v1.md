@@ -42,7 +42,8 @@ harness passed strict Clippy (-D warnings), standalone rustfmt, and the
 report-provenance/failure tests. All five original frozen operations had
 bitwise repeat and exact identity metric matches. All 20 transformed rows
 passed, including 16 actual accepts and four typed `InvalidInput` refusals;
-2,436 independent analytic observations, 1,984 geometry positions and 7,496
+2,432 independent analytic observations plus four typed refusal checks
+(2,436 total reported stations), 1,984 geometry positions and 7,496
 first/second native jet samples were recorded across those rows.
 
 - Rigid worst same-parameter position residual 3.458e-12 mm, first jet
