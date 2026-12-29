@@ -346,3 +346,8 @@ pub use ellipse_lens::{
     build_ellipse_graph_lens, graph_slab_ellipse_difference, EmbeddedEllipseGraphLens,
     GraphEllipseLensError,
 };
+
+mod trimmed_offset_shell;
+pub use trimmed_offset_shell::{
+    build_clipped_offset_shell, ClippedOffsetError, ClippedOffsetShell, ClippedOffsetSpec,
+};
