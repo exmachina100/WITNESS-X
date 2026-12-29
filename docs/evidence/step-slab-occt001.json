@@ -1,0 +1,694 @@
+{
+  "summary": {
+    "version": "7.8.1.1",
+    "files": 40,
+    "accepted": 40,
+    "stations": 11760,
+    "max_gap_mm": 5.687116766346677e-15,
+    "max_interval_exceedance_mm3": 0.0,
+    "load_diagnostic_files": 0,
+    "transfer_diagnostic_files": 0
+  },
+  "cases": [
+    {
+      "file": "slab-00.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.188872858294072e-16,
+      "volume_mm3": 1.111111111111111,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.998401444325282e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-01.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.188872858294072e-16,
+      "volume_mm3": 1.111111111111111,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.6653345369377348e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-02.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 1.3340734093775516e-15,
+      "volume_mm3": 8.505208333333334,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.8099733319451957e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-03.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 1.790180836524724e-15,
+      "volume_mm3": 11.91162109375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.6455889838255836e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-04.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.4614986502214953e-15,
+      "volume_mm3": 15.76171875,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 5.50652695321652e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-05.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 1.3788683915077173e-15,
+      "volume_mm3": 7.62939453125,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.6330136883842555e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-06.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 1.431499025786612e-15,
+      "volume_mm3": 12.7672119140625,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.0117947863861387e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-07.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 1.8343894894033213e-15,
+      "volume_mm3": 12.48046875,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.474815515028376e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-08.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.673771110915334e-15,
+      "volume_mm3": 17.5091552734375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.491807850675919e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-09.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.6668472207145996e-15,
+      "volume_mm3": 23.75244140625,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.725528732300783e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-10.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 1.4228624520802642e-15,
+      "volume_mm3": 10.0078125,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.4099235765392648e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-11.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 1.616509124176106e-15,
+      "volume_mm3": 16.9453125,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.450937969163075e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-12.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.0777787570717024e-15,
+      "volume_mm3": 25.0,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.260175700230935e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-13.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.210061615366513e-15,
+      "volume_mm3": 34.6484375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.28683524206449e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-14.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.0350724194510405e-15,
+      "volume_mm3": 30.937500000000004,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.3592599267780235e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-15.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.220446049250313e-15,
+      "volume_mm3": 12.071126302083336,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.135312176856257e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-16.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.737549743767154e-15,
+      "volume_mm3": 20.7073974609375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.45633037572129e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-17.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.5219419200973697e-15,
+      "volume_mm3": 30.950520833333332,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.4772518166317183e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-18.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.978256139440565e-15,
+      "volume_mm3": 42.9962158203125,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 6.013360670602425e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-19.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 5.329070518200751e-15,
+      "volume_mm3": 57.01904296875001,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.5197822692811325e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-20.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.0201331455116262e-15,
+      "volume_mm3": 21.130859375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.324983260465072e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-21.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.817430187029739e-15,
+      "volume_mm3": 23.99853515625,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 4.22713586880664e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-22.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 4.446439748506845e-15,
+      "volume_mm3": 36.09375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.6530256302670448e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-23.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.9968028886505635e-15,
+      "volume_mm3": 50.51025390625,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.9433412989274044e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-24.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 5.687116766346677e-15,
+      "volume_mm3": 66.796875,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.885567168028327e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-25.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 1.9984014443252818e-15,
+      "volume_mm3": 4.313802083333333,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.5916334129183238e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-26.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.175583928816829e-15,
+      "volume_mm3": 7.23193359375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.888806848842024e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-27.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.7012892057857038e-15,
+      "volume_mm3": 10.692708333333332,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.3632423416088793e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-28.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 4.070144838902081e-15,
+      "volume_mm3": 9.706217447916666,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.0067321055902853e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-29.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.3232593448441795e-15,
+      "volume_mm3": 13.271484375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.657398690351872e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-30.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.5510982866352577e-15,
+      "volume_mm3": 6.37255859375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 0.0,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-31.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.945754565036118e-15,
+      "volume_mm3": 10.8094482421875,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.360752620555613e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-32.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.76822190084106e-15,
+      "volume_mm3": 16.025390625,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.9897061950840697e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-33.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 4.463041323674983e-15,
+      "volume_mm3": 22.316284179687504,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.7375961260627456e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-34.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 4.189529226675416e-15,
+      "volume_mm3": 29.55322265625,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 4.512221776237785e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-35.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 2.8435583831733384e-15,
+      "volume_mm3": 8.1796875,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.496263589593523e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-36.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 3.3232593448441795e-15,
+      "volume_mm3": 14.0625,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.2048356406616442e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-37.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 4.070144838902081e-15,
+      "volume_mm3": 21.15625,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.3833718599919504e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-38.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 5.329070518200751e-15,
+      "volume_mm3": 29.55078125,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.8999236809987993e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    },
+    {
+      "file": "slab-39.stp",
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "stations": 294,
+      "gap_mm": 4.070144838902081e-15,
+      "volume_mm3": 39.375,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 4.401668248144843e-16,
+      "load_diagnostics": "",
+      "transfer_diagnostics": ""
+    }
+  ]
+}

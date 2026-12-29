@@ -76,15 +76,21 @@ impl StepFile {
         };
         let cid = reference(&r[2], id)?;
         let context = self.entity(cid)?;
-        if context.components.len() != 2
-            || context.component("GEOMETRIC_REPRESENTATION_CONTEXT")
-                != Some(&[Value::Integer(2)][..])
+        // ISO 10303 definitional_representation uses a parametric
+        // representation context. Retain legacy explicit 2D contexts for
+        // already supported imports; neither context applies length units.
+        let a = if context.components.len() == 1 {
+            context.simple("PARAMETRIC_REPRESENTATION_CONTEXT", 2)?
+        } else if context.components.len() == 2
+            && context.component("GEOMETRIC_REPRESENTATION_CONTEXT")
+                == Some(&[Value::Integer(2)][..])
         {
+            context
+                .component("REPRESENTATION_CONTEXT")
+                .ok_or(invalid(cid))?
+        } else {
             return Err(StepError::UnsupportedEntity(cid));
-        }
-        let a = context
-            .component("REPRESENTATION_CONTEXT")
-            .ok_or(invalid(cid))?;
+        };
         let [a, b] = a else {
             return Err(invalid(cid));
         };
@@ -102,9 +108,9 @@ impl StepFile {
         name(&a[0], id)?;
         let surface_id = reference(&a[1], id)?;
         let support = self.surface(surface_id)?;
-        admit_support(&support)?;
+        let full_side = admit_support(&support)?;
         let original = self.uv_representation(reference(&a[2], id)?)?;
-        if high_degree(&support) && !full_domain_affine_side(&support, &original, edge) {
+        if full_side && !full_domain_affine_side(&support, &original, edge) {
             return Err(StepError::UnsupportedEntity(id));
         }
         let flipped = original.reversed()?;
@@ -206,7 +212,7 @@ fn full_domain_affine_side(s: &Surface, c: &UvCurve, edge: &StepEdge) -> bool {
     }
 }
 
-fn admit_support(s: &Surface) -> Result<(), StepError> {
+fn admit_support(s: &Surface) -> Result<bool, StepError> {
     let (u, v) = s.axes();
     if [u, v].iter().any(|a| a.degree() > 6) || span_count(u) * span_count(v) > 128 {
         return Err(Error::InvalidInput.into());
@@ -218,7 +224,7 @@ fn admit_support(s: &Surface) -> Result<(), StepError> {
         Error::InvalidInput
     } else {
         match ProjectedGraph::new(s) {
-            Ok(_) => return Ok(()),
+            Ok(_) => return Ok(false),
             Err(e) => e,
         }
     };
@@ -256,12 +262,63 @@ fn admit_support(s: &Surface) -> Result<(), StepError> {
                     s.weights().to_vec(),
                 )?;
                 if ProjectedGraph::new(&transformed).is_ok() {
-                    return Ok(());
+                    return Ok(high_degree(s));
                 }
             }
         }
     }
+    if ruled_wall(s) {
+        return Ok(true);
+    }
     Err(original_error.into())
+}
+
+// Called only after one-span, <=6, constant-weight validation. A fixed
+// world coordinate and strictly monotone common horizontal coordinate
+// prove that the linear-height rulings cannot fold or intersect.
+fn ruled_wall(s: &Surface) -> bool {
+    let (u, v) = s.axes();
+    for swap in [false, true] {
+        let (n, m) = if swap {
+            (v.pole_count(), u.pole_count())
+        } else {
+            (u.pole_count(), v.pole_count())
+        };
+        if !(3..=7).contains(&n) || m != 2 {
+            continue;
+        }
+        let pole = |i: usize, j: usize| {
+            if swap {
+                s.poles()[i * u.pole_count() + j]
+            } else {
+                s.poles()[j * u.pole_count() + i]
+            }
+        };
+        for fixed in 0..3 {
+            for along in 0..3 {
+                if fixed == along {
+                    continue;
+                }
+                let height = 3 - fixed - along;
+                let x: Vec<_> = (0..n).map(|i| pole(i, 0)[along]).collect();
+                if !(x.windows(2).all(|w| w[0] < w[1]) || x.windows(2).all(|w| w[0] > w[1])) {
+                    continue;
+                }
+                let c = pole(0, 0)[fixed];
+                if !(0..n).all(|i| {
+                    pole(i, 0)[fixed] == c && pole(i, 1)[fixed] == c && pole(i, 1)[along] == x[i]
+                }) {
+                    continue;
+                }
+                if (0..n).all(|i| pole(i, 0)[height] < pole(i, 1)[height])
+                    || (0..n).all(|i| pole(i, 0)[height] > pole(i, 1)[height])
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn choose(n: usize, k: usize) -> f64 {
@@ -585,6 +642,9 @@ impl NurbsStepFace {
         }
         Ok(self.support.jet_ordered(uv[0], uv[1], order)?)
     }
+    pub fn same_sense(&self) -> bool {
+        self.same_sense
+    }
     pub fn normal(&self, uv: Uv) -> Result<Point, StepError> {
         let j = self.jet(uv, 1)?;
         let n = crate::cross(j[1][0], j[0][1]);
@@ -665,11 +725,11 @@ impl StepFile {
         name(&a[0], id)?;
         let sid = reference(&a[2], id)?;
         let support = self.surface(sid)?;
-        admit_support(&support)?;
+        let full_side = admit_support(&support)?;
         let same_sense = boolean(&a[3], id)?;
         let bounds = [support.axes().0.domain(), support.axes().1.domain()];
         let refs = list(&a[1], id)?;
-        if !(1..=17).contains(&refs.len()) || (high_degree(&support) && refs.len() != 1) {
+        if !(1..=17).contains(&refs.len()) || (full_side && refs.len() != 1) {
             return Err(invalid(id));
         }
         let mut loops = Vec::new();
@@ -699,7 +759,7 @@ impl StepFile {
                     e.forward = !e.forward;
                 }
             }
-            if high_degree(&support) && (!outer || edges.len() != 4) {
+            if full_side && (!outer || edges.len() != 4) {
                 return Err(invalid(bid));
             }
             let mut curves = Vec::new();

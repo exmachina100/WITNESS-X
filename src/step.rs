@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 mod analytic_edges;
 mod graph_lens;
-pub use graph_lens::{export_graph_lens, GraphLensStepExport};
+pub use graph_lens::{export_graph_lens, export_graph_slab, GraphLensStepExport};
 mod selection;
 mod unified;
 pub use analytic_edges::{
@@ -584,6 +584,7 @@ impl StepFile {
             "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT",
             "UNCERTAINTY_MEASURE_WITH_UNIT",
             "GEOMETRIC_REPRESENTATION_CONTEXT",
+            "PARAMETRIC_REPRESENTATION_CONTEXT",
             "REPRESENTATION_CONTEXT",
             "PLANE_ANGLE_UNIT",
             "SOLID_ANGLE_UNIT",

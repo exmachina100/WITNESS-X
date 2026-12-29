@@ -121,3 +121,42 @@ pub fn quadrature(lower: &Surface, upper: &Surface, axes: [usize; 3]) -> f64 {
     }
     volume
 }
+
+#[allow(dead_code)]
+pub fn bulged(axes: [usize; 3]) -> (witness_x::nurbs::Surface, witness_x::nurbs::Surface) {
+    use witness_x::nurbs::{Axis, Surface};
+    let a = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+    let build = |upper| {
+        let mut poles = vec![];
+        for j in 0..3 {
+            for i in 0..3 {
+                let mut p = [0.; 3];
+                p[axes[0]] = i as f64 / 2.;
+                p[axes[1]] = j as f64 / 2.;
+                p[axes[2]] = if upper {
+                    if i == 1 && j == 1 {
+                        2.
+                    } else {
+                        1.
+                    }
+                } else {
+                    0.
+                };
+                poles.push(p);
+            }
+        }
+        Surface::new(a.clone(), a.clone(), poles, vec![1.; 9]).unwrap()
+    };
+    (build(false), build(true))
+}
+
+#[allow(dead_code)]
+pub fn step_fixture(case: usize) -> (Surface, Surface, [usize; 3]) {
+    if case < 2 {
+        let axes = if case == 0 { [0, 1, 2] } else { [2, 1, 0] };
+        let (a, b) = bulged(axes);
+        (a, b, axes)
+    } else {
+        fixture(case)
+    }
+}

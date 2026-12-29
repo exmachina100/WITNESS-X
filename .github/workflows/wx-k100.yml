@@ -27,6 +27,7 @@ on:
       - experiment/x04-graph-slab-candidate
       - experiment/x04-slab-boolean-candidate
       - experiment/x04-slab-partial-candidate
+      - experiment/x04-slab-step-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -80,6 +81,7 @@ on:
       - 'examples/wx_k100_graph_slab.rs'
       - 'examples/wx_k100_graph_slab_boolean.rs'
       - 'examples/wx_k100_graph_slab_partial.rs'
+      - 'examples/wx_k100_graph_slab_step.rs'
       - 'tests/support/slab_partial.rs'
       - 'tests/support/slab_boolean.rs'
       - 'tests/support/graph_slab.rs'
@@ -315,3 +317,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_graph_slab_partial
       - name: Verify actual restricted slabs, source fidelity and volume
         run: /usr/bin/time -v target/release/examples/wx_k100_graph_slab_partial
+      - name: Compile six-face native curved solid STEP fixture
+        run: cargo +stable build --release --example wx_k100_graph_slab_step
+      - name: Verify six-face native STEP topology, supports, pcurves and volume
+        run: /usr/bin/time -v target/release/examples/wx_k100_graph_slab_step

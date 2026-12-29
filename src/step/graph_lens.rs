@@ -2,13 +2,16 @@
 //! geometry and topology, then a fresh native enclosure proof admits the solid.
 use super::{compressed, invalid, name, real, reference, StepError, StepFile, StepShellFace};
 use crate::{
-    graph_lens::{certify_graph_lens, EmbeddedGraphLens},
+    graph_lens::{build_graph_slab, certify_graph_lens, EmbeddedGraphLens, EmbeddedGraphSlab},
     nurbs::Surface,
-    sewing::{sew_closed_native_trim_shell, NativeSewArc, NativeSewFace},
+    sewing::{sew_closed_native_trim_shell, NativeSewArc, NativeSewFace, NativeTrimShell},
     trim::{FreeTrimRegion, UvCurve},
     Error, Point,
 };
-use std::{collections::BTreeMap, fmt::Write};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraphLensStepExport {
@@ -164,8 +167,45 @@ impl StepFile {
 /// component. AP242 geometry, explicit paired pcurves and product records;
 /// current full-domain polynomial graph-lens profile admits degrees 2–6.
 pub fn export_graph_lens(lens: &EmbeddedGraphLens) -> Result<GraphLensStepExport, StepError> {
-    let mut w=Writer{text:String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X graph lens'),'2;1');\nFILE_NAME('graph-lens.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n#5=(GEOMETRIC_REPRESENTATION_CONTEXT(2) REPRESENTATION_CONTEXT('',''));\n"),next:5};
-    let native = lens.shell();
+    let out = write_graph_shell(lens.shell(), "lens")?;
+    let parsed = StepFile::parse(&out.text)?;
+    let round = parsed.graph_lens_solid(out.solid_id, lens.projection_axes())?;
+    if round.volume_bounds_mm3() != lens.volume_bounds_mm3() {
+        return Err(Error::ConstraintViolation.into());
+    }
+    for face in lens.shell().faces() {
+        let target = round
+            .shell()
+            .faces()
+            .iter()
+            .find(|q| q.id == out.faces[&face.id])
+            .ok_or(Error::ConstraintViolation)?;
+        if target.region.surface() != face.region.surface() {
+            return Err(Error::ConstraintViolation.into());
+        }
+    }
+    Ok(out)
+}
+
+/// Native six-face polynomial slab, including the actual four ruled walls.
+/// Uses the same AP242 writer and independently validates all imported faces.
+pub fn export_graph_slab(slab: &EmbeddedGraphSlab) -> Result<GraphLensStepExport, StepError> {
+    let out = write_graph_shell(slab.shell(), "slab")?;
+    let parsed = StepFile::parse(&out.text)?;
+    let round = parsed.graph_slab_solid(out.solid_id, slab.projection_axes())?;
+    if round != *slab {
+        return Err(Error::ConstraintViolation.into());
+    }
+    Ok(out)
+}
+
+fn write_graph_shell(
+    native: &NativeTrimShell,
+    kind: &str,
+) -> Result<GraphLensStepExport, StepError> {
+    let kind_upper = kind.to_ascii_uppercase();
+    let mut w=Writer{text:format!("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X graph {kind}'),'2;1');\nFILE_NAME('graph-{kind}.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#6)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n#5=PARAMETRIC_REPRESENTATION_CONTEXT('','');\n#6=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.00000001),#1,'distance_accuracy_value','');\n"),next:6};
+
     let mut supports = BTreeMap::new();
     let mut pcurves = BTreeMap::new();
     let mut vertices = BTreeMap::new();
@@ -263,7 +303,7 @@ pub fn export_graph_lens(lens: &EmbeddedGraphLens) -> Result<GraphLensStepExport
         refs(faces.values().copied())
     ));
     let solid_id = w.add(format!(
-        "MANIFOLD_SOLID_BREP('Witness X graph lens',#{shell_id})"
+        "MANIFOLD_SOLID_BREP('Witness X graph {kind}',#{shell_id})"
     ));
     let shape = w.add(format!(
         "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{solid_id}),#4)"
@@ -271,7 +311,7 @@ pub fn export_graph_lens(lens: &EmbeddedGraphLens) -> Result<GraphLensStepExport
     let app = w.add("APPLICATION_CONTEXT('managed model based 3d engineering')".into());
     let pc = w.add(format!("PRODUCT_CONTEXT('',#{app},'mechanical')"));
     let product = w.add(format!(
-        "PRODUCT('WX-GRAPH-LENS','Witness X graph lens','',(#{pc}))"
+        "PRODUCT('WX-GRAPH-{kind_upper}','Witness X graph {kind}','',(#{pc}))"
     ));
     let formation = w.add(format!("PRODUCT_DEFINITION_FORMATION('1','',#{product})"));
     let dc = w.add(format!(
@@ -286,18 +326,9 @@ pub fn export_graph_lens(lens: &EmbeddedGraphLens) -> Result<GraphLensStepExport
 
     let parsed = StepFile::parse(&w.text)?;
     parsed.validate_dependencies(link)?;
-    let round = parsed.graph_lens_solid(solid_id, lens.projection_axes())?;
-    if round.volume_bounds_mm3() != lens.volume_bounds_mm3() {
-        return Err(Error::ConstraintViolation.into());
-    }
     for f in native.faces() {
-        let target = round
-            .shell()
-            .faces()
-            .iter()
-            .find(|q| q.id == faces[&f.id])
-            .ok_or(Error::ConstraintViolation)?;
-        if target.region.surface() != f.region.surface() {
+        let target = parsed.nurbs_face(faces[&f.id])?;
+        if target.surface() != f.region.surface() {
             return Err(Error::ConstraintViolation.into());
         }
         for (a, c) in f.arcs.iter().zip(&f.region.loops()[0]) {
@@ -312,7 +343,7 @@ pub fn export_graph_lens(lens: &EmbeddedGraphLens) -> Result<GraphLensStepExport
             }
         }
     }
-    if parsed.length_scale_mm()? != 1. {
+    if parsed.length_scale_mm()? != 1. || parsed.uncertainty_mm()? != Some(1e-8) {
         return Err(Error::ConstraintViolation.into());
     }
     Ok(GraphLensStepExport {
@@ -324,4 +355,220 @@ pub fn export_graph_lens(lens: &EmbeddedGraphLens) -> Result<GraphLensStepExport
         vertices,
         pcurves,
     })
+}
+
+// Exact normalized single-span polynomial equivalence under a signed
+// permutation of the parameter axes. Returns parity of the UV map.
+fn equivalent(a: &Surface, b: &Surface) -> Option<bool> {
+    let shape = |s: &Surface| [s.axes().0.pole_count(), s.axes().1.pole_count()];
+    let [an, am] = shape(a);
+    let [bn, bm] = shape(b);
+    if [a, b].iter().any(|s| {
+        s.axes().0.degree() + 1 != s.axes().0.pole_count()
+            || s.axes().1.degree() + 1 != s.axes().1.pole_count()
+            || s.weights().iter().any(|w| *w != s.weights()[0])
+    }) {
+        return None;
+    }
+    for swap in [false, true] {
+        if if swap {
+            [an, am] != [bm, bn]
+        } else {
+            [an, am] != [bn, bm]
+        } {
+            continue;
+        }
+        for ru in [false, true] {
+            for rv in [false, true] {
+                if (0..am).all(|j| {
+                    (0..an).all(|i| {
+                        let i2 = if ru { an - 1 - i } else { i };
+                        let j2 = if rv { am - 1 - j } else { j };
+                        let (x, y) = if swap { (j2, i2) } else { (i2, j2) };
+                        a.poles()[j * an + i] == b.poles()[y * bn + x]
+                    })
+                }) {
+                    return Some(swap ^ ru ^ rv);
+                }
+            }
+        }
+    }
+    None
+}
+fn full_rectangle(f: &super::NurbsStepFace) -> bool {
+    let s = f.surface();
+    let [u0, u1] = s.axes().0.domain();
+    let [v0, v1] = s.axes().1.domain();
+    let corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+    let curves = f.domain().outer().curves();
+    f.domain().holes().is_empty()
+        && curves.len() == 4
+        && curves.iter().all(|c| {
+            let [a, b] = c.poles() else {
+                return false;
+            };
+            c.axis().degree() == 1
+                && c.weights()[0] == c.weights()[1]
+                && corners.contains(a)
+                && corners.contains(b)
+                && ((a[0] == b[0]) != (a[1] == b[1]))
+        })
+}
+
+impl StepFile {
+    /// Validate the original closed STEP shell, then independently prove
+    /// the slab and match every original face, orientation and adjacency.
+    /// Bounded polynomial full rectangles only, with exact shared graph
+    /// projection; not general STEP solids or trimmed wall approximations.
+    pub fn graph_slab_solid(
+        &self,
+        id: u64,
+        axes: [usize; 3],
+    ) -> Result<EmbeddedGraphSlab, StepError> {
+        self.validate_dependencies(id)?;
+        let a = self.entity(id)?.simple("MANIFOLD_SOLID_BREP", 2)?;
+        name(&a[0], id)?;
+        let shell = self.topological_shell(reference(&a[1], id)?)?;
+        if !shell.is_closed()
+            || shell.faces().len() != 6
+            || shell.edges().len() != 12
+            || shell.vertices().len() != 8
+            || shell.genus() != 0
+        {
+            return Err(invalid(id));
+        }
+        let fs = shell
+            .faces()
+            .iter()
+            .map(|f| match f {
+                StepShellFace::Nurbs(f) if full_rectangle(f) => Ok(f),
+                _ => Err(invalid(id)),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let graph = fs
+            .iter()
+            .filter(|f| f.surface().axes().0.degree() >= 2 && f.surface().axes().1.degree() >= 2)
+            .collect::<Vec<_>>();
+        let [a, b] = graph.as_slice() else {
+            return Err(invalid(id));
+        };
+        let slab = build_graph_slab(a.surface(), b.surface(), axes, 0.001)
+            .or_else(|_| build_graph_slab(b.surface(), a.surface(), axes, 0.001))
+            .map_err(|_| invalid(id))?;
+        let mut fmap = BTreeMap::new();
+        for source in slab.shell().faces() {
+            let matches = fs
+                .iter()
+                .filter_map(|f| {
+                    equivalent(source.region.surface(), f.surface()).map(|reversed| (f, reversed))
+                })
+                .collect::<Vec<_>>();
+            let [(f, rev)] = matches.as_slice() else {
+                return Err(invalid(id));
+            };
+            if f.same_sense() == (source.reversed ^ rev) || fmap.insert(f.id(), source.id).is_some()
+            {
+                return Err(invalid(id));
+            }
+        }
+        // Each native edge has a unique unordered face pair. Verify that
+        // the same STEP adjacency carries the same exact corner points.
+        let mut seen = BTreeSet::new();
+        for edge in shell.edges() {
+            let [a, b] = edge.uses() else {
+                return Err(invalid(id));
+            };
+            let pair = [fmap[&a.face_id()], fmap[&b.face_id()]];
+            let found = slab
+                .shell()
+                .edges()
+                .iter()
+                .find(|e| e.uses.iter().all(|u| pair.contains(&u.face_id)))
+                .ok_or(invalid(edge.id()))?;
+            if !seen.insert(found.id) {
+                return Err(invalid(edge.id()));
+            }
+            let u = found.uses[0];
+            let face = slab
+                .shell()
+                .faces()
+                .iter()
+                .find(|f| f.id == u.face_id)
+                .ok_or(invalid(edge.id()))?;
+            let p = edge_poles(face.region.surface(), &face.region.loops()[0][u.arc_index])?;
+            let v = a.vertices().map(|v| shell.vertex(v).map(|v| v.point()));
+            let endpoints = [Some(p[0]), p.last().copied()];
+            if v != endpoints && v != [endpoints[1], endpoints[0]] {
+                return Err(invalid(edge.id()));
+            }
+            if edge.position_bound_mm().is_none_or(|b| b > 0.001) {
+                return Err(invalid(edge.id()));
+            }
+        }
+        Ok(slab)
+    }
+}
+
+#[cfg(test)]
+mod slab_reparameterization {
+    use super::*;
+    use crate::nurbs::Axis;
+    #[test]
+    fn wall_reverse_preserves_world_geometry_and_outward_orientation() {
+        let a = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+        let make = |upper| {
+            let p = (0..3)
+                .flat_map(|j| {
+                    (0..3).map(move |i| {
+                        [
+                            i as f64 / 2.,
+                            j as f64 / 2.,
+                            if upper {
+                                1. + if i == 1 && j == 1 { 1. } else { 0. }
+                            } else {
+                                0.
+                            },
+                        ]
+                    })
+                })
+                .collect();
+            Surface::new(a.clone(), a.clone(), p, vec![1.; 9]).unwrap()
+        };
+        let slab = build_graph_slab(&make(false), &make(true), [0, 1, 2], 0.001).unwrap();
+        let mut faces = slab.shell().faces().to_vec();
+        let wall = &mut faces[2];
+        let s = wall.region.surface();
+        let n = s.axes().0.pole_count();
+        let p = s
+            .poles()
+            .chunks(n)
+            .flat_map(|r| r.iter().rev().copied())
+            .collect();
+        let reversed = Surface::new(
+            s.axes().0.clone(),
+            s.axes().1.clone(),
+            p,
+            s.weights().to_vec(),
+        )
+        .unwrap();
+        let curves = wall.region.loops()[0]
+            .iter()
+            .map(|c| {
+                UvCurve::new(
+                    c.axis().clone(),
+                    c.poles().iter().map(|p| [1. - p[0], p[1]]).collect(),
+                    c.weights().to_vec(),
+                )
+                .unwrap()
+            })
+            .collect();
+        wall.region = FreeTrimRegion::new(reversed, curves, vec![]).unwrap();
+        let shell = sew_closed_native_trim_shell(&faces, 0.001).unwrap();
+        let out = write_graph_shell(&shell, "slab").unwrap();
+        let parsed = StepFile::parse(&out.text).unwrap();
+        assert_eq!(
+            parsed.graph_slab_solid(out.solid_id, [0, 1, 2]).unwrap(),
+            slab
+        );
+    }
 }
