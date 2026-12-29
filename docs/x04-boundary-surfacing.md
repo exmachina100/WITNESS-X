@@ -60,3 +60,42 @@ Full suite and release fixture checks pending. BOUNDARY-001 will measure
 40 constructions and 3,360 boundary samples per trial using the existing
 WX-K100 release workflow. No general exactness claim outside admitted
 scope and no G1/G2, guides or trimmed fill yet.
+
+## Owner refinement: prioritize multi-edge fills
+User requires more than four selected edges. Bring the S06 multi-patch
+foundation forward in parallel with S02, before calling the surfacing
+workflow complete. First bounded N-sided proof: 3–32 ordered closed
+positive-weight rational curves with convex, straight projected sides
+(in 3D the edges may curve out of the projection plane), independently
+preserved native parameter halves and shared midpoint-to-center spokes.
+Construct one regular tensor-product quadrilateral Coons patch per
+corner, no collapsed apex and no mesh. The center is an average of
+the original vertices; interior spoke geometry is straight. Every
+patch must pass the existing projected-normal guard. Explicitly reject
+nonconvex projected loops, gaps, inconsistent orientations, invalid
+weights, or unsupported general projected curvature. Spokes are G0
+geometrically, not a G1/G2 or general N-sided fairness claim.
+A later slice must generalize loop decomposition, arbitrary curved
+projected boundaries, neighboring-face continuity and guide constraints.
+
+### S01 exact remote evidence
+Candidate c240c1da606c0d3b37c962041c06ad2b177051d5 passed
+[Geometry CI](https://github.com/exmachina100/WITNESS-X/actions/runs/52435046847)
+and [26 release fixtures](https://github.com/exmachina100/WITNESS-X/actions/runs/52435046823);
+promoted without force to the integration lane. BOUNDARY-001: 40 patches,
+3,360 boundary samples, max gap 3.580361673049e-15 mm, minimum projected
+normal bound 27.53422222219, median 1.373012 ms, p95 1.445067 ms on the
+documented synthetic runner.
+
+### S06a bounded multi-edge corner fan
+Expected E0432 on the missing fill_n_sided API observed locally. Five
+focused tests pass, including forty rational nonplanar boundary loops
+(3, 5, 6, 8, 12 edges), 32-edge case, mixed degree and native domains,
+source immutability, original half-edge evaluation, shared spokes,
+open/wrong-orientation/self-crossing/nonstraight-projection rejection.
+The new BOUNDARY-N001 release example measures 40 loops, 272 patches,
+17,136 native boundary/spoke checks per trial. Full CI pending.
+No general concave or curved projected boundary, G1/G2 junction, trim
+or fairness claim. Retain precise per-patch topology and no source
+mutation. Next generalize the side admission and smooth internal seams
+without replacing the exact native boundaries.

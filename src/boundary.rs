@@ -1,10 +1,10 @@
 //! Native four-boundary rational surface construction.
-//! The admitted Coons patch has compatible opposite bases and matching
-//! homogeneous corners. This is not an N-sided, guided or G1/G2 fill.
+//! Compatible rational Coons patches and a bounded N-sided corner fan.
+//! No guide, general curved projected loop, or G1/G2 fill is claimed.
 use crate::{
     differential::certify_rational_surface_normal,
     nurbs::{Axis, IsoCurve, Surface},
-    Error,
+    Error, Point,
 };
 
 type HPoint = [f64; 4];
@@ -90,13 +90,42 @@ pub fn coons_patch(
         return Err(Error::ConstraintViolation);
     }
 
+    coons_h(
+        bottom.axis(),
+        left.axis(),
+        [&b, &t, &l, &r],
+        normal_direction,
+    )
+}
+
+fn coons_h(
+    u_axis: &Axis,
+    v_axis: &Axis,
+    [b, t, l, r]: [&[HPoint]; 4],
+    normal_direction: Point,
+) -> Result<BoundaryPatch, Error> {
+    let nu = u_axis.pole_count();
+    let nv = v_axis.pole_count();
+    let u_last = nu - 1;
+    let v_last = nv - 1;
+    if b.len() != nu
+        || t.len() != nu
+        || l.len() != nv
+        || r.len() != nv
+        || b[0] != l[0]
+        || b[u_last] != r[0]
+        || t[0] != l[v_last]
+        || t[u_last] != r[v_last]
+    {
+        return Err(Error::ConstraintViolation);
+    }
     let corners = [b[0], b[u_last], t[0], t[u_last]];
     let mut poles = Vec::with_capacity(nu * nv);
     let mut weights = Vec::with_capacity(nu * nv);
     for j in 0..nv {
-        let v = greville(left.axis(), j);
+        let v = greville(v_axis, j);
         for i in 0..nu {
-            let u = greville(bottom.axis(), i);
+            let u = greville(u_axis, i);
             // Explicit boundary copying avoids spurious arithmetic
             // cancellation at edges, including the four shared corners.
             let h = if j == 0 {
@@ -127,10 +156,198 @@ pub fn coons_patch(
         }
     }
 
-    let surface = Surface::new(bottom.axis().clone(), left.axis().clone(), poles, weights)?;
+    let surface = Surface::new(u_axis.clone(), v_axis.clone(), poles, weights)?;
     let regularity = certify_rational_surface_normal(&surface, normal_direction)?;
     Ok(BoundaryPatch {
         surface,
         projected_normal_lower_bound: regularity.lower_bound,
+    })
+}
+
+/// One regular patch per input corner, ordered as the input loop.
+/// Patch i's bottom edge is the first half of boundary i; its left
+/// edge is the reversed second half of boundary i-1. The right edge
+/// and the next patch's top edge share a straight geometric spoke.
+/// This is a G0 multi-patch fill, not a G1/G2 or arbitrary N-sided solver.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NSidedFill {
+    pub patches: Vec<BoundaryPatch>,
+    pub center_mm: Point,
+    /// Split values in each original boundary's native parameters.
+    pub split_parameters: Vec<f64>,
+}
+
+const MAX_FILL_EDGES: usize = 32;
+const PROJECTED_EDGE_TOL_MM: f64 = 1e-8;
+
+fn dot(a: Point, b: Point) -> f64 {
+    a.into_iter().zip(b).map(|(x, y)| x * y).sum()
+}
+fn sub(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn projected(a: Point, n: Point) -> Point {
+    let d = dot(a, n);
+    std::array::from_fn(|i| a[i] - d * n[i])
+}
+
+/// Use the existing exact rational surface refinement on a two-row
+/// constant strip, then take the original first control row. No mesh
+/// or fitted intermediate curve. Reverse the second half natively.
+fn split_edge(edge: &IsoCurve, t: f64) -> Result<(IsoCurve, IsoCurve), Error> {
+    use crate::refine::{split_surface, Direction};
+    let a = Axis::new(1, vec![0., 0., 1., 1.])?;
+    let strip = Surface::new(
+        edge.axis().clone(),
+        a,
+        edge.poles().iter().chain(edge.poles()).copied().collect(),
+        edge.weights()
+            .iter()
+            .chain(edge.weights())
+            .copied()
+            .collect(),
+    )?;
+    let (first, second) = split_surface(&strip, Direction::U, t)?;
+    let row = |s: &Surface, reverse: bool| {
+        let axis = s.axes().0;
+        let n = axis.pole_count();
+        let mut poles = s.poles()[..n].to_vec();
+        let mut weights = s.weights()[..n].to_vec();
+        let axis = if reverse {
+            let [lo, hi] = axis.domain();
+            poles.reverse();
+            weights.reverse();
+            Axis::new(
+                axis.degree(),
+                axis.knots().iter().rev().map(|x| lo + (hi - x)).collect(),
+            )?
+        } else {
+            axis.clone()
+        };
+        IsoCurve::new(axis, poles, weights)
+    };
+    Ok((row(&first, false)?, row(&second, true)?))
+}
+
+/// Scale the first homogeneous weight to exactly one; original rational
+/// geometry is unchanged in real arithmetic.
+fn start_unit(edge: &IsoCurve) -> Result<Vec<HPoint>, Error> {
+    let first = edge.weights()[0];
+    edge.poles()
+        .iter()
+        .zip(edge.weights())
+        .map(|(p, w)| {
+            let w = w / first;
+            let h = [p[0] * w, p[1] * w, p[2] * w, w];
+            if w > 0. && h.iter().all(|x| x.is_finite()) {
+                Ok(h)
+            } else {
+                Err(Error::InvalidInput)
+            }
+        })
+        .collect()
+}
+
+/// Linear homogeneous spoke represented in the native spline basis;
+/// Euclidean geometry is a straight segment for positive weights.
+fn spoke(axis: &Axis, a: HPoint, b: HPoint) -> Vec<HPoint> {
+    (0..axis.pole_count())
+        .map(|i| {
+            if i == 0 {
+                a
+            } else if i + 1 == axis.pole_count() {
+                b
+            } else {
+                let t = greville(axis, i);
+                std::array::from_fn(|k| (1. - t) * a[k] + t * b[k])
+            }
+        })
+        .collect()
+}
+
+/// Construct a bounded 3–32-sided loop of regular native rational
+/// patches. Inputs are oriented cyclically and exactly closed. The
+/// projected corner polygon must be strictly convex in the supplied
+/// normal direction; each projected edge control net must stay on its
+/// straight chord, with monotonically ordered control positions. Edges
+/// may be rational and curved in 3D. Equal endpoint weights are required
+/// per edge, so adjoining spoke parameterizations agree in real arithmetic.
+/// Reject unsupported loops rather than quietly refit the boundaries.
+pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSidedFill, Error> {
+    let count = edges.len();
+    let len = crate::norm(normal_direction);
+    if !(3..=MAX_FILL_EDGES).contains(&count) || !len.is_finite() || len <= 0. {
+        return Err(Error::InvalidInput);
+    }
+    let n = normal_direction.map(|x| x / len);
+    let vertices: Vec<_> = edges.iter().map(|e| e.poles()[0]).collect();
+    for i in 0..count {
+        let e = &edges[i];
+        let a = vertices[i];
+        let b = vertices[(i + 1) % count];
+        if e.poles().last() != Some(&b) || e.weights().first() != e.weights().last() {
+            return Err(Error::ConstraintViolation);
+        }
+        let chord = projected(sub(b, a), n);
+        let chord_len = crate::norm(chord);
+        if !chord_len.is_finite() || chord_len <= PROJECTED_EDGE_TOL_MM {
+            return Err(Error::ConstraintViolation);
+        }
+        let d = chord.map(|x| x / chord_len);
+        // Every nonincident corner lies strictly inside the directed side.
+        for (j, v) in vertices.iter().enumerate() {
+            if j == i || j == (i + 1) % count {
+                continue;
+            }
+            let side = dot(crate::cross(d, sub(*v, a)), n);
+            if !side.is_finite() || side <= PROJECTED_EDGE_TOL_MM {
+                return Err(Error::ConstraintViolation);
+            }
+        }
+        let mut last = 0.;
+        for p in e.poles() {
+            let q = sub(*p, a);
+            let along = dot(q, d);
+            let side = dot(crate::cross(d, q), n);
+            if !along.is_finite()
+                || !side.is_finite()
+                || side.abs() > PROJECTED_EDGE_TOL_MM
+                || along + PROJECTED_EDGE_TOL_MM < last
+                || along < -PROJECTED_EDGE_TOL_MM
+                || along > chord_len + PROJECTED_EDGE_TOL_MM
+            {
+                return Err(Error::ConstraintViolation);
+            }
+            last = along;
+        }
+    }
+    let center_mm =
+        std::array::from_fn(|k| vertices.iter().map(|p| p[k] / count as f64).sum::<f64>());
+    if !center_mm.iter().all(|x| x.is_finite()) {
+        return Err(Error::InvalidInput);
+    }
+    let center = [center_mm[0], center_mm[1], center_mm[2], 1.];
+    let mut halves = Vec::with_capacity(count);
+    let mut split_parameters = Vec::with_capacity(count);
+    for e in edges {
+        let [lo, hi] = e.axis().domain();
+        let t = lo + (hi - lo) * 0.5;
+        halves.push(split_edge(e, t)?);
+        split_parameters.push(t);
+    }
+    let mut patches = Vec::with_capacity(count);
+    for i in 0..count {
+        let b = &halves[i].0;
+        let l = &halves[(i + count - 1) % count].1;
+        let bh = start_unit(b)?;
+        let lh = start_unit(l)?;
+        let t = spoke(b.axis(), *lh.last().ok_or(Error::InvalidInput)?, center);
+        let r = spoke(l.axis(), *bh.last().ok_or(Error::InvalidInput)?, center);
+        patches.push(coons_h(b.axis(), l.axis(), [&bh, &t, &lh, &r], n)?);
+    }
+    Ok(NSidedFill {
+        patches,
+        center_mm,
+        split_parameters,
     })
 }

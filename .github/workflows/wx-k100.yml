@@ -36,6 +36,7 @@ on:
       - 'examples/wx_k100_step_mixed_shell.rs'
       - 'examples/wx_k100_step_selection.rs'
       - 'examples/wx_k100_boundary.rs'
+      - 'examples/wx_k100_nsided.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -160,3 +161,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_boundary
       - name: Verify and measure rational boundary construction fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_boundary
+      - name: Compile multi-edge rational boundary fixture
+        run: cargo +stable build --release --example wx_k100_nsided
+      - name: Verify and measure multi-edge rational boundary fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_nsided
