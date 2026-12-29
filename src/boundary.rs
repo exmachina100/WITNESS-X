@@ -440,9 +440,10 @@ pub use closed_trim_ring::{
 
 pub use guides::{
     fit_network_chart_guides, fit_network_chart_guides_with_shape, fit_network_guides,
-    NetworkChartGuide, NetworkChartGuideFit, NetworkChartGuideReport, NetworkFlowReport,
-    NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport, NetworkGuideSeamReport,
-    NetworkShapeControls, NetworkShapeReport, NetworkSurfaceGuide,
+    fit_routed_network_guide, NetworkChartGuide, NetworkChartGuideFit, NetworkChartGuideReport,
+    NetworkFlowReport, NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport,
+    NetworkGuideSeamReport, NetworkShapeControls, NetworkShapeReport, NetworkSurfaceGuide,
+    RoutedNetworkGuideCrossing, RoutedNetworkGuideFit, RoutedNetworkGuideSegment,
 };
 
 pub use layout::{
