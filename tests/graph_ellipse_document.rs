@@ -121,10 +121,15 @@ fn actual_annular_height_and_boolean_revision_exchange() {
         ),
         (7, 16, 12, 32)
     );
-    let initial_volume =
-        (initial.solid().volume_bounds_mm3()[0] + initial.solid().volume_bounds_mm3()[1]) / 2.;
-    let expected = initial_volume
-        + std::f64::consts::PI * spec.radii[0] * spec.radii[1] * spec.height_scale_mm / 2.;
+    let base_volume = 16. * (8. + 1. / 3.);
+    let half_lens =
+        std::f64::consts::PI * spec.radii[0] * spec.radii[1] * spec.height_scale_mm / 2.;
+    let expected = base_volume + 2. * half_lens;
+    // Valid dyadic factor, but actual edited tool crosses the immutable lower support.
+    assert!(matches!(
+        doc.preview(make(16., GraphLensBooleanOp::Union)),
+        Err(EllipseSolidEditError::Slab(_))
+    ));
     let bounds = c.solid().volume_bounds_mm3();
     assert!(
         bounds[0] <= expected && expected <= bounds[1],
@@ -134,6 +139,63 @@ fn actual_annular_height_and_boolean_revision_exchange() {
     let tamper = bytes.replacen("MANIFOLD_SOLID_BREP", "OPEN_SHELL", 1);
     let p = doc.preview(make(2., GraphLensBooleanOp::Union)).unwrap();
     assert!(doc.commit(p, &tamper).is_err());
+    // Actual rational XYZ edge perturbation below generic shell tolerance
+    // still refuses during exact-native exchange recertification.
+    let f = StepFile::parse(&bytes).unwrap();
+    let line = |id: u64| {
+        bytes
+            .lines()
+            .find(|l| l.starts_with(&format!("#{id}=")))
+            .unwrap()
+    };
+    let edge = f.edge(c.exchange().exchange.edges[&30]).unwrap();
+    let geom = line(edge.curve_id())
+        .split_once('=')
+        .unwrap()
+        .1
+        .split_once('#')
+        .unwrap()
+        .1
+        .split(',')
+        .next()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert_eq!(f.curve(geom).unwrap().axis().degree(), 8);
+    let ctrl = line(geom)
+        .split_once("(#")
+        .unwrap()
+        .1
+        .split(')')
+        .next()
+        .unwrap();
+    let point = ctrl
+        .split(',')
+        .nth(2)
+        .unwrap()
+        .trim_start_matches('#')
+        .parse::<u64>()
+        .unwrap();
+    let line = line(point);
+    let xyz = line
+        .split_once("('',(")
+        .unwrap()
+        .1
+        .split(')')
+        .next()
+        .unwrap();
+    let mut vals = xyz.split(',').map(str::to_owned).collect::<Vec<_>>();
+    vals[2] = format!("{:.17E}", vals[2].parse::<f64>().unwrap() + 2e-10);
+    let damaged = bytes.replace(line, &line.replace(xyz, &vals.join(",")));
+    assert!(StepFile::parse(&damaged)
+        .unwrap()
+        .topological_shell(c.exchange().exchange.shell_id)
+        .is_ok());
+    let p = doc.preview(make(2., GraphLensBooleanOp::Union)).unwrap();
+    assert!(matches!(
+        doc.commit(p, &damaged),
+        Err(EllipseSolidEditError::Exchange(_))
+    ));
     assert_eq!(doc.selected(), selection);
     assert_eq!(*doc.current(), initial);
     assert!(doc.commit(preview, &bytes).unwrap());
@@ -160,6 +222,59 @@ fn actual_annular_height_and_boolean_revision_exchange() {
     assert!(doc.commit(p, &bytes).unwrap());
     assert_eq!(doc.selected().revision(), 2);
     assert_eq!(after.sources().iter().filter(|s| s.derived).count(), 5);
+    let analytic = base_volume + 0.5 * spec.height_scale_mm * 16. * (1. - 4. / 3. - 16. / 3.)
+        - 0.5 * half_lens;
+    let v = after.solid().volume_bounds_mm3();
+    assert!(v[0] <= analytic && analytic <= v[1]);
+    // Independently evaluate the analytic world graph at off-grid points
+    // of each actual output top support, and exact rational seam lifts.
+    let mut max_gap = 0.0_f64;
+    let mut count = 0;
+    for state in [&c, &after] {
+        let f = StepFile::parse(&state.exchange().exchange.text).unwrap();
+        for src in state.sources().iter().filter(|s| s.original_face == 2) {
+            let surface = f.nurbs_face(src.step_face).unwrap();
+            for i in 0..7 {
+                for j in 0..7 {
+                    let u = (i as f64 + 0.31) / 7.;
+                    let v = (j as f64 + 0.61) / 7.;
+                    let [x, y, z] = surface.surface().jet_ordered(u, v, 0).unwrap()[0][0];
+                    let base = x * x / 8. + y * y / 8. + x * y / 16.;
+                    let expected = if src.original_body == 1002 {
+                        base - state.height_factor()
+                            * spec.height_scale_mm
+                            * (x * x + 4. * y * y - 1.)
+                    } else {
+                        base
+                    };
+                    max_gap = max_gap.max((z - expected).abs());
+                    count += 1;
+                }
+            }
+        }
+        for (&(face, edge), &pcid) in &state.imported().pcurves {
+            if !(30..=33).contains(&edge) {
+                continue;
+            }
+            assert!([2, 7].contains(&face));
+            let eid = state.imported().edges[&edge];
+            let edge = f.edge(eid).unwrap();
+            let pc = f.nurbs_pcurve(pcid, eid).unwrap();
+            for i in 0..11 {
+                let t = (i as f64 + 0.43) / 11.;
+                let p = pc.jet(t, 0).unwrap()[0];
+                let q = edge.jet(t, 0).unwrap()[0];
+                max_gap = max_gap.max(
+                    p.into_iter()
+                        .zip(q)
+                        .fold(0.0_f64, |m, (a, b)| m.hypot(a - b)),
+                );
+                count += 1;
+            }
+        }
+    }
+    assert!(max_gap < 1e-12);
+    println!("ELLIPSE EDIT actual original/world and rational seam stations {count}; max gap {max_gap:e} mm");
     doc.undo().unwrap();
     assert_eq!(*doc.current(), c);
     doc.undo().unwrap();

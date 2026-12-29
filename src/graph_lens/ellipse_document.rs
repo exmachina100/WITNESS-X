@@ -312,6 +312,9 @@ impl EllipseSolidDocument {
         if c != *proposal.candidate {
             return Err(ReplayMismatch);
         }
+        if artifact.len() > c.export.exchange.text.len().saturating_mul(2) {
+            return Err(ReplayMismatch);
+        }
         let received = import(&c.export, c.solid.projection_axes(), artifact)?;
         if received != c.imported || artifact != c.export.exchange.text {
             return Err(ReplayMismatch);
