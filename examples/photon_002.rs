@@ -26,8 +26,7 @@ fn main() {
     let targets: Vec<_> = [[0.25, 0.5], [0.6, 0.3], [0.7, 0.7]]
         .into_iter()
         .map(|uv| {
-            let s = evaluate_reflection_sample(&desired, uv, light, [50.0, 100.0, 500.0])
-                .unwrap();
+            let s = evaluate_reflection_sample(&desired, uv, light, [50.0, 100.0, 500.0]).unwrap();
             let camera = std::array::from_fn(|k| s.point_mm[k] + 400.0 * s.reflected[k]);
             OpticalTarget::new(uv, light, camera, 1.0).unwrap()
         })
