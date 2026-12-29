@@ -340,10 +340,10 @@ pub fn match_corner_fan_neighbors(
     // meet across a spoke; only its selected continuity constrains both.
     use super::corner_diagnostics::{corner_mismatch, CornerMismatch};
     let by_index = |idx| matches.iter().find(|m| m.boundary_index == idx);
-    for i in 0..n {
+    for (i, &spoke_order) in spoke_orders.iter().enumerate() {
         for (a, ha, b, hb, end, limit) in [
             (i, 0, (i + n - 1) % n, 1, 0, 2),
-            (i, 0, i, 1, 1, spoke_orders[i]),
+            (i, 0, i, 1, 1, spoke_order),
         ] {
             let (Some(a_match), Some(b_match)) = (by_index(a), by_index(b)) else {
                 continue;
