@@ -2331,3 +2331,361 @@ fn double_aperture_conflicting_stroke_refuses_atomic_optical_transaction() {
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
+
+// PHOTON-013: actual two original conic-trimmed native panels connected
+// by a shared first derivative seam; no hidden change to fixed rear.
+use witness_x::photon::PhotonProtectedCrossPanelModeDocument;
+fn cross_protected_panels(occluder: bool) -> Vec<NativeTrimmedPhotonPanel> {
+    let u = Axis::new(10, [vec![0.; 11], vec![1.; 11]].concat()).unwrap();
+    let v = Axis::new(8, [vec![0.; 9], vec![1.; 9]].concat()).unwrap();
+    let mode = protected_trim_mode_coefficients();
+    let make = |panel: usize| {
+        let poles = (0..9)
+            .flat_map(|j| {
+                let mode = &mode;
+                (0..11).map(move |i| {
+                    let x = if panel == 2 {
+                        2. * i as f64
+                    } else {
+                        10. * panel as f64 + i as f64
+                    };
+                    let z = if panel == 2 {
+                        if occluder {
+                            x / 2.
+                        } else {
+                            0.
+                        }
+                    } else {
+                        x / 8. + [16., -12.][panel] * mode[j * 11 + i]
+                    };
+                    [x, j as f64 * 0.25, z]
+                })
+            })
+            .collect();
+        Surface::new(u.clone(), v.clone(), poles, vec![1.; 99]).unwrap()
+    };
+    ["native-left", "native-right", "fixed-support"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, id)| NativeTrimmedPhotonPanel {
+            source_id: id.into(),
+            region: FreeTrimRegion::new(
+                make(i),
+                trim_rectangle(),
+                if i < 2 {
+                    vec![exact_rational_circle(false)]
+                } else {
+                    vec![]
+                },
+            )
+            .unwrap(),
+        })
+        .collect()
+}
+fn cross_protected_seams() -> Vec<Seam> {
+    vec![
+        Seam {
+            a: EdgeRef {
+                patch: 0,
+                edge: Edge::UMax,
+            },
+            b: EdgeRef {
+                patch: 1,
+                edge: Edge::UMin,
+            },
+            reverse: false,
+            order: 1,
+            widths: [10., 10.],
+        },
+        Seam {
+            a: EdgeRef {
+                patch: 0,
+                edge: Edge::UMin,
+            },
+            b: EdgeRef {
+                patch: 2,
+                edge: Edge::UMin,
+            },
+            reverse: false,
+            order: 0,
+            widths: [10., 20.],
+        },
+    ]
+}
+fn cross_protected_options() -> [ProtectedTrimModeOptions; 2] {
+    ["native-left", "native-right"].map(|id| ProtectedTrimModeOptions {
+        source_id: id.into(),
+        max_amplitude_mm: 32.,
+        hardpoints: vec![[0.125, 0.5]],
+    })
+}
+fn cross_protected_views() -> Vec<CameraStrokeView> {
+    [
+        ("through both connected panels", 1.),
+        ("around both connected panels", 0.3),
+    ]
+    .into_iter()
+    .map(|(id, y)| {
+        let mut cal = calibration();
+        cal.origin_mm = [0., y, 1600.];
+        cal.focal_px = [8000., 8000.];
+        cal.depth_range_mm = [1., 3200.];
+        let samples = [
+            0.9, 1.5, 2.1, 3.7, 5., 6.4, 7.9, 8.4, 9., 9.4, 10.9, 11.5, 12.1, 13.7, 15., 16.4,
+            17.9, 18.4, 19., 19.4,
+        ]
+        .into_iter()
+        .map(|x| {
+            let local = if x >= 10. { x - 10. } else { x };
+            let front = y != 1. || !(2.5..7.5).contains(&local);
+            let p = [x, y, if front { x / 8. } else { 0. }];
+            let n = if front {
+                unit([-0.125, 0., 1.])
+            } else {
+                [0., 0., 1.]
+            };
+            let incident = unit([p[0], 0., p[2] - 1600.]);
+            let dot = incident.iter().zip(n).map(|(a, b)| a * b).sum::<f64>();
+            let d: [f64; 3] = std::array::from_fn(|k| incident[k] - 2. * dot * n[k]);
+            let t = (1600. - p[2]) / d[2];
+            CameraStrokeSample {
+                pixel: [500. + 8000. * p[0] / (1600. - p[2]), 400.],
+                desired_bar_fraction: (p[0] + t * d[0] + 1000.) / 1200.,
+                weight: 1.,
+            }
+        })
+        .collect();
+        CameraStrokeView {
+            view_id: id.into(),
+            view_weight: 1.,
+            stroke: CameraStrokeRequest {
+                camera: PinholeCamera::new(cal).unwrap(),
+                bar: LightBar::new([-1000., y, 1600.], [200., y, 1600.]).unwrap(),
+                gap_scale_mm: 8.,
+                samples,
+                max_material_drift_px: 0.2,
+                min_screen_rms_reduction: 0.95,
+            },
+        }
+    })
+    .collect()
+}
+#[test]
+fn cross_panel_protected_modes_edit_both_original_sources_and_preserve_shared_first_jet() {
+    let panels = cross_protected_panels(false);
+    let options = cross_protected_options();
+    let ids = options.clone().map(|o| o.source_id);
+    let views = cross_protected_views();
+    let mut doc = PhotonProtectedCrossPanelModeDocument::new(
+        panels.clone(),
+        cross_protected_seams(),
+        ids.clone(),
+    )
+    .unwrap();
+    let proposal = doc.preview(&views, &options).unwrap();
+    let preview = proposal.preview();
+    assert_eq!(preview.normal_matrix_rank, 2);
+    assert_eq!(preview.shared_seam_indices, [0]);
+    assert_eq!(
+        preview.source_proofs.clone().map(|p| p.amplitude_mm),
+        [-16., 12.]
+    );
+    assert_eq!(preview.source_proofs.clone().map(|p| p.source_id), ids);
+    assert!(preview.source_proofs.iter().all(|p| p.changed_poles > 0
+        && p.conic_zero_homogeneous_coefficients == 20
+        && p.protected_derivative_order == 1));
+    assert_eq!(preview.candidate_panels[2], panels[2]);
+    assert!(preview.max_hardpoint_gap_mm < 1e-8);
+    assert!(preview.seams_after.iter().flatten().all(|x| *x < 1e-8));
+    assert_eq!(preview.source_view_audits.len(), 4);
+    assert!(preview
+        .source_view_audits
+        .iter()
+        .all(|a| a.optical_accepted && a.screen_rms_after < 0.05 * a.screen_rms_before));
+    let old = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let new = preview
+        .candidate_panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let d = |x: [f64; 3], y: [f64; 3]| (x[0] - y[0]).hypot(x[1] - y[1]).hypot(x[2] - y[2]);
+    let mut seam = [0.0_f64; 3];
+    for k in 0..=64 {
+        let v = k as f64 / 64.;
+        let a = old[0].jet_ordered(1., v, 1).unwrap();
+        let b = old[1].jet_ordered(0., v, 1).unwrap();
+        let c = new[0].jet_ordered(1., v, 1).unwrap();
+        let e = new[1].jet_ordered(0., v, 1).unwrap();
+        for (j, (r, s)) in [(0, 0), (1, 0), (0, 1)].into_iter().enumerate() {
+            seam[j] = seam[j]
+                .max(d(a[r][s], b[r][s]))
+                .max(d(c[r][s], e[r][s]))
+                .max(d(a[r][s], c[r][s]))
+                .max(d(b[r][s], e[r][s]));
+        }
+    }
+    assert!(seam.iter().all(|x| *x < 1e-10));
+    let mut trim = [[0.0_f64; 2]; 2];
+    let mut physical = [0.; 2];
+    for i in 0..2 {
+        assert_eq!(
+            panels[i].region.loops(),
+            preview.candidate_panels[i].region.loops()
+        );
+        for u in [0.09, 0.125, 0.19, 0.4, 0.81, 0.875, 0.94] {
+            for v in [0.35, 0.5, 0.7] {
+                let a = old[i].jet_ordered(u, v, 0).unwrap()[0][0];
+                let b = new[i].jet_ordered(u, v, 0).unwrap()[0][0];
+                assert!((b[2] - a[2] - [-16., 12.][i] * analytic_mode(u, v)).abs() < 1e-10);
+            }
+        }
+        for ring in panels[i].region.loops() {
+            for arc in ring {
+                let [a, b] = arc.axis().domain();
+                for k in 0..=32 {
+                    let uv = arc.jet(a + (b - a) * k as f64 / 32.).unwrap()[0];
+                    let x = old[i].jet_ordered(uv[0], uv[1], 1).unwrap();
+                    let y = new[i].jet_ordered(uv[0], uv[1], 1).unwrap();
+                    trim[i][0] = trim[i][0].max(d(x[0][0], y[0][0]));
+                    trim[i][1] = trim[i][1].max(d(x[0][1], y[0][1])).max(d(x[1][0], y[1][0]));
+                }
+            }
+        }
+        physical[i] = new[i].jet_ordered(0.875, 0.5, 0).unwrap()[0][0][2]
+            - old[i].jet_ordered(0.875, 0.5, 0).unwrap()[0][0][2];
+        assert!(physical[i].abs() > 0.05);
+    }
+    assert!(physical[0] < 0. && physical[1] > 0.);
+    assert!(trim.iter().flatten().all(|x| *x < 1e-10));
+    for ((view, report), y) in views.iter().zip(&preview.views).zip([1., 0.3]) {
+        let a = report
+            .original_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let b = report
+            .candidate_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        assert!(report
+            .original_hits
+            .iter()
+            .any(|h| h.selected.source_id == "native-left"));
+        assert!(report
+            .original_hits
+            .iter()
+            .any(|h| h.selected.source_id == "native-right"));
+        assert!(report.audit.optical_accepted);
+        assert!(
+            (oracle_multi_rms(
+                &old,
+                &a,
+                &view.stroke,
+                [0., y, 1600.],
+                [-1000., y, 1600.],
+                1200.
+            ) - report.audit.screen_rms_before)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (oracle_multi_rms(
+                &new,
+                &b,
+                &view.stroke,
+                [0., y, 1600.],
+                [-1000., y, 1600.],
+                1200.
+            ) - report.audit.screen_rms_after)
+                .abs()
+                < 1e-12
+        );
+        eprintln!(
+            "PHOTON-013 {} physical RMS {:.12e}->{:.12e}, drift {:.12e}px, lift {:.12e}mm",
+            report.audit.view_id,
+            report.audit.screen_rms_before,
+            report.audit.screen_rms_after,
+            report.audit.max_material_drift_px,
+            b.iter().map(|h| h.ray_gap_mm).fold(0., f64::max)
+        );
+    }
+    assert_eq!(
+        preview.views[0]
+            .original_hits
+            .iter()
+            .filter(|h| !h.skipped_foreground.is_empty())
+            .count(),
+        6
+    );
+    eprintln!("PHOTON-013 physical source motions {:?}mm, exact source amplitudes {:?}, changed poles {:?}, rank {}, shared 65 seam stations position/partials {:?}mm, 528 trim/perimeter station position/first-jet gaps {:?}, {} steps; per-source view audits {:?}",physical,preview.source_proofs.clone().map(|p|p.amplitude_mm),preview.source_proofs.clone().map(|p|p.changed_poles),preview.normal_matrix_rank,seam,trim,preview.accepted_steps,preview.source_view_audits);
+    let expected = preview.candidate_panels.clone();
+    let stale = doc.preview(&views, &options).unwrap();
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(
+        doc.commit(stale),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+}
+#[test]
+fn cross_panel_protected_edit_refuses_actual_occlusion_and_conflicting_view() {
+    let options = cross_protected_options();
+    let ids = options.clone().map(|o| o.source_id);
+    let occluded = cross_protected_panels(true);
+    let mut views = cross_protected_views();
+    let hits = map_trimmed_camera_stroke(
+        &views[0].stroke.camera,
+        &occluded,
+        &views[0]
+            .stroke
+            .samples
+            .iter()
+            .map(|s| s.pixel)
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    assert!(hits.iter().all(|h| h.selected.source_id == "fixed-support"));
+    let doc = PhotonProtectedCrossPanelModeDocument::new(
+        occluded.clone(),
+        cross_protected_seams(),
+        ids.clone(),
+    )
+    .unwrap();
+    assert!(
+        matches!(doc.preview(&views,&options),Err(ProtectedTrimModeError::NoVisibleSource{source_id}) if source_id=="native-left")
+    );
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), occluded);
+    let panels = cross_protected_panels(false);
+    for v in &mut views {
+        v.stroke.min_screen_rms_reduction = 0.9999;
+    }
+    let mut conflict = views[0].clone();
+    conflict.view_id = "incompatible shared stroke".into();
+    for s in &mut conflict.stroke.samples {
+        s.desired_bar_fraction += 0.015;
+    }
+    views.push(conflict);
+    let doc =
+        PhotonProtectedCrossPanelModeDocument::new(panels.clone(), cross_protected_seams(), ids)
+            .unwrap();
+    let Err(ProtectedTrimModeError::ConflictingViews { audits }) = doc.preview(&views, &options)
+    else {
+        panic!("Expected incompatible global source view refusal");
+    };
+    assert_eq!(audits.len(), 3);
+    assert!(audits.iter().any(|a| !a.optical_accepted));
+    let ceiling = (audits[0].screen_rms_before + audits[2].screen_rms_before) * 0.0001;
+    assert!(ceiling < 0.015);
+    eprintln!("PHOTON-013 incompatible stroke ceiling sum {:.12e} vs separation .015; actual fixed foreground occluded both original sources",ceiling);
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}

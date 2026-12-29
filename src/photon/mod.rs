@@ -1148,3 +1148,11 @@ pub use protected_trim_mode::{
     preview_protected_double_trim_mode, protected_double_trim_mode_coefficients,
     ProtectedDoubleTrimModePreview,
 };
+
+pub use network_document::{
+    PhotonProtectedCrossPanelModeDocument, PhotonProtectedCrossPanelModeProposal,
+};
+pub use protected_trim_mode::{
+    preview_protected_cross_panel_modes, ProtectedCrossPanelModePreview,
+    ProtectedCrossSourceViewAudit,
+};
