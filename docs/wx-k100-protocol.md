@@ -534,3 +534,15 @@ maximum residual and minimum column-normalized gauge determinant, median
 and p95 of ten measured trials after three warmups. This is a local
 known-seed station trace, not guaranteed all branches, closed loops,
 continuous trim curve approximation or global intersection certification.
+
+## INT-SEED001 automatic native paired UV seed discovery
+
+40 analytic paraboloid/plane intersection circles of varying radii,
+different native domains and three world orientations. No source UV
+seed is supplied. Use exact subdivision for conservative candidates,
+then bounded local native corrector per candidate. Independently
+re-evaluate both supports; require valid regular seeds in each quadrant,
+distance <=1e-8 mm and analytic circle equation <=1e-8. Report actual
+seed count, candidate/unresolved leaves, corrective attempts, maximum
+gap and minimum acute crossing angle; three warmups/ten timed trials.
+No all-branch or closed-loop continuation claim.

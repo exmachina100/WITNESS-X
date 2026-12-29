@@ -11,7 +11,8 @@ pub enum TraceAxis {
     BV,
 }
 impl TraceAxis {
-    fn index(self) -> usize {
+    /// Index in a paired native parameter tuple [A.u, A.v, B.u, B.v].
+    pub fn index(self) -> usize {
         match self {
             Self::AU => 0,
             Self::AV => 1,
@@ -404,3 +405,9 @@ pub fn trace_surface_pair(
         step = (attempt * 1.5).min(options.max_step);
     }
 }
+
+mod seeds;
+pub use seeds::{
+    discover_surface_pair_seeds, IntersectionSeed, SeedSearchOptions, SeedSearchReport,
+    SeedSearchStatus,
+};
