@@ -385,3 +385,8 @@ pub fn fillet_native_angled_lines(
         projection_direction: direction,
     })
 }
+
+mod circle_line;
+pub use circle_line::{
+    fillet_native_circle_line, CircleLineFilletError, CircleLineFilletSpec, NativeCircleLineFillet,
+};
