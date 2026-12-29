@@ -24,7 +24,7 @@ from OCP.BRepGProp import BRepGProp
 from OCP.BRepTools import BRepTools
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
-from OCP.STEPControl import STEPControl_Reader
+from OCP.STEPControl import STEPControl_Reader, STEPControl_Writer, STEPControl_AsIs
 from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_SOLID, TopAbs_SHELL, TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Pnt, gp_Pnt2d
@@ -174,7 +174,23 @@ def run_case(root, row, native_samples, operands):
     if max(forward, reverse) > GAP_MM:
         raise ValueError(f"bidirectional actual trimmed-boundary gap {forward}, {reverse}")
     classification = independent_classification(row, native_top[0][0], ref_top[0][0], a_top[0][0], b_top[0][0])
+    # Preserve actual external operation result as an independent output
+    # artifact; comparisons above used the in-memory Boolean B-rep, not
+    # this subsequent STEP writer or another import.
+    reference_file = "occt-" + row["file"]
+    writer = STEPControl_Writer()
+    if (writer.Transfer(reference, STEPControl_AsIs) != IFSelect_RetDone
+            or writer.Write(str(root / reference_file)) != IFSelect_RetDone):
+        raise ValueError("could not preserve actual external Boolean result STEP")
+    reference_stations_file = "occt-" + row["file"].replace(".stp", "-stations.csv")
+    with (root / reference_stations_file).open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["face", "station", "x", "y", "z"])
+        for face, group in enumerate(rg):
+            for i, p in enumerate(group):
+                writer.writerow([face, i, *p])
     return dict(file=row["file"], axis=int(row["axis"]), operation=row["operation"],
+                reference_file=reference_file, reference_stations_file=reference_stations_file,
                 operand_a=row["operand_a"], operand_b=row["operand_b"], native=native_report,
                 reference=ref_report, analytic_volume_mm3=exact,
                 native_volume_error_mm3=native_error, reference_volume_error_mm3=ref_error,
@@ -215,9 +231,10 @@ def main():
         except Exception as exc:
             results.append(dict(file=row["file"], operation=row["operation"], error=str(exc)))
     ok = [r for r in results if "error" not in r]
+    reference_outputs = {r[k] for r in ok for k in ("reference_file", "reference_stations_file")}
     hashes = {name: hashlib.sha256((root/name).read_bytes()).hexdigest()
-              for name in sorted(names | set(groups) | {"manifest.csv","native-samples.csv"})}
-    summary = dict(version=OCP.__version__, cases=len(results), accepted=len(ok), actual_independent_operations=len(results),
+              for name in sorted(names | set(groups) | reference_outputs | {"manifest.csv","native-samples.csv"})}
+    summary = dict(version=OCP.__version__, cases=len(results), accepted=len(ok), actual_independent_operations_passed=len(ok),
                    source_stations=sum(r["native_stations"] for r in ok), reverse_stations=sum(r["reference_stations"] for r in ok),
                    analytic_classification_stations=sum(r["analytic_classification"]["stations"] for r in ok),
                    max_forward_gap_mm=max((r["native_to_reference_gap_mm"] for r in ok), default=None),
