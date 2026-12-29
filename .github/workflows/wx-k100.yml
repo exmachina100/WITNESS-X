@@ -21,6 +21,7 @@ on:
       - experiment/x04-graph-boolean-candidate
       - experiment/x04-graph-step-candidate
       - experiment/x04-occt-reference-candidate
+      - experiment/x04-high-degree-step-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -68,6 +69,8 @@ on:
       - 'examples/wx_k100_graph_lens_boolean.rs'
       - 'examples/wx_k100_graph_lens_step.rs'
       - 'examples/wx_k100_graph_lens_step_export.rs'
+      - 'examples/wx_k100_step_high_degree.rs'
+      - 'tests/support/high_degree_step.rs'
       - 'tools/occt_graph_lens_reference.py'
       - 'tests/support/graph_lens_step.rs'
       - 'tests/fixtures/mixed_shell.stp'
@@ -274,3 +277,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_graph_lens_step
       - name: Verify and measure native curved-solid STEP round trip
         run: /usr/bin/time -v target/release/examples/wx_k100_graph_lens_step
+      - name: Compile higher-degree native curved STEP fixture
+        run: cargo +stable build --release --example wx_k100_step_high_degree
+      - name: Verify and measure higher-degree native curved STEP round trip
+        run: /usr/bin/time -v target/release/examples/wx_k100_step_high_degree

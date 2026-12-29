@@ -162,7 +162,7 @@ impl StepFile {
 
 /// Export one certified native lens or one separately certified Boolean
 /// component. AP242 geometry, explicit paired pcurves and product records;
-/// current import profile admits degrees 2–3 only. No external CAD claim.
+/// current full-domain polynomial graph-lens profile admits degrees 2–6.
 pub fn export_graph_lens(lens: &EmbeddedGraphLens) -> Result<GraphLensStepExport, StepError> {
     let mut w=Writer{text:String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X graph lens'),'2;1');\nFILE_NAME('graph-lens.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n#5=(GEOMETRIC_REPRESENTATION_CONTEXT(2) REPRESENTATION_CONTEXT('',''));\n"),next:5};
     let native = lens.shell();
@@ -172,7 +172,7 @@ pub fn export_graph_lens(lens: &EmbeddedGraphLens) -> Result<GraphLensStepExport
     let mut vertex_points = BTreeMap::new();
     for f in native.faces() {
         let s = f.region.surface();
-        if s.axes().0.degree() > 3 || s.axes().1.degree() > 3 {
+        if s.axes().0.degree() > 6 || s.axes().1.degree() > 6 {
             return Err(Error::InvalidInput.into());
         }
         let support = w.surface(s);

@@ -104,6 +104,9 @@ impl StepFile {
         let support = self.surface(surface_id)?;
         admit_support(&support)?;
         let original = self.uv_representation(reference(&a[2], id)?)?;
+        if high_degree(&support) && !full_domain_affine_side(&support, &original, edge) {
+            return Err(StepError::UnsupportedEntity(id));
+        }
         let flipped = original.reversed()?;
         let origin = edge.vertices[0].point;
         let mut accepted = Vec::new();
@@ -178,14 +181,46 @@ impl StepFile {
     }
 }
 
+fn high_degree(s: &Surface) -> bool {
+    s.axes().0.degree() > 3 || s.axes().1.degree() > 3
+}
+
+/// Higher-degree pcurves are only affine, full native isoparametric sides.
+/// This excludes general higher-degree rational/composed trims and
+/// multi-cell supports from the newly admitted profile.
+fn full_domain_affine_side(s: &Surface, c: &UvCurve, edge: &StepEdge) -> bool {
+    let (u, v) = s.axes();
+    let [u0, u1] = u.domain();
+    let [v0, v1] = v.domain();
+    let [a, b] = match c.poles() {
+        [a, b] if c.axis().degree() == 1 && c.weights()[0] == c.weights()[1] => [*a, *b],
+        _ => return false,
+    };
+    let corners = [[u0, v0], [u0, v1], [u1, v0], [u1, v1]];
+    if !corners.contains(&a) || !corners.contains(&b) || (a[0] == b[0]) == (a[1] == b[1]) {
+        return false;
+    }
+    match &edge.curve {
+        EdgeGeometry::Line(_) => true,
+        EdgeGeometry::Spline(c) => c.axis().degree() <= 6 && span_count(c.axis()) == 1,
+    }
+}
+
 fn admit_support(s: &Surface) -> Result<(), StepError> {
     let (u, v) = s.axes();
-    if [u, v].iter().any(|a| a.degree() > 3) || span_count(u) * span_count(v) > 128 {
+    if [u, v].iter().any(|a| a.degree() > 6) || span_count(u) * span_count(v) > 128 {
         return Err(Error::InvalidInput.into());
     }
-    let original_error = match ProjectedGraph::new(s) {
-        Ok(_) => return Ok(()),
-        Err(e) => e,
+    // The existing general projected rational STEP profile remains at
+    // degree <=3. The higher-degree path below is strictly polynomial,
+    // one-span, separable and admits only full-domain affine sides.
+    let original_error = if high_degree(s) {
+        Error::InvalidInput
+    } else {
+        match ProjectedGraph::new(s) {
+            Ok(_) => return Ok(()),
+            Err(e) => e,
+        }
     };
     // A polynomial graph can use another world-axis pair. Only exact
     // separable monotone control coordinates qualify for this extension.
@@ -634,7 +669,7 @@ impl StepFile {
         let same_sense = boolean(&a[3], id)?;
         let bounds = [support.axes().0.domain(), support.axes().1.domain()];
         let refs = list(&a[1], id)?;
-        if !(1..=17).contains(&refs.len()) {
+        if !(1..=17).contains(&refs.len()) || (high_degree(&support) && refs.len() != 1) {
             return Err(invalid(id));
         }
         let mut loops = Vec::new();
@@ -663,6 +698,9 @@ impl StepFile {
                 for e in &mut edges {
                     e.forward = !e.forward;
                 }
+            }
+            if high_degree(&support) && (!outer || edges.len() != 4) {
+                return Err(invalid(bid));
             }
             let mut curves = Vec::new();
             let mut mapped = Vec::new();
@@ -779,5 +817,52 @@ impl NurbsStepFace {
             j,
             n.map(|x| if self.same_sense { x / len } else { -x / len }),
         ))
+    }
+}
+
+#[cfg(test)]
+mod high_degree_profile_tests {
+    use super::admit_support;
+    use crate::nurbs::{Axis, Surface};
+
+    fn support(degree: usize, multispan: bool, rational: bool, coupled: bool) -> Surface {
+        let mut knots = vec![0.; degree + 1];
+        if multispan {
+            knots.push(0.5);
+        }
+        knots.extend(vec![1.; degree + 1]);
+        let u = Axis::new(degree, knots.clone()).unwrap();
+        let v = Axis::new(degree, knots).unwrap();
+        let n = u.pole_count();
+        let mut poles = Vec::new();
+        for j in 0..n {
+            for i in 0..n {
+                let x = i as f64;
+                let y = j as f64;
+                poles.push([
+                    x + if coupled && i == 1 && j == 1 {
+                        0.125
+                    } else {
+                        0.
+                    },
+                    y,
+                    (i * j) as f64 * 0.0625,
+                ]);
+            }
+        }
+        let mut weights = vec![1.; n * n];
+        if rational {
+            weights[n + 1] = 0.5;
+        }
+        Surface::new(u, v, poles, weights).unwrap()
+    }
+
+    #[test]
+    fn higher_degree_profile_refuses_nonseparable_rational_multispan_and_degree_seven() {
+        assert!(admit_support(&support(6, false, false, false)).is_ok());
+        assert!(admit_support(&support(4, false, true, false)).is_err());
+        assert!(admit_support(&support(4, true, false, false)).is_err());
+        assert!(admit_support(&support(4, false, false, true)).is_err());
+        assert!(admit_support(&support(7, false, false, false)).is_err());
     }
 }

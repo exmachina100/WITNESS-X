@@ -18,9 +18,12 @@ from OCP.TopAbs import TopAbs_SOLID,TopAbs_SHELL,TopAbs_FACE,TopAbs_EDGE,TopAbs_
 from OCP.TopoDS import TopoDS
 from OCP.BRep import BRep_Tool
 import OCP
-if len(sys.argv) != 2:
-    raise SystemExit("usage: python tools/occt_graph_lens_reference.py OUTPUT_DIRECTORY")
+if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != '--higher-degree'):
+    raise SystemExit("usage: python tools/occt_graph_lens_reference.py OUTPUT_DIRECTORY [--higher-degree]")
 root=Path(sys.argv[1])
+higher_degree = len(sys.argv) == 3
+expected_files = 40 if higher_degree else 112
+fixture = 'STEP-DEG-OCCT001' if higher_degree else 'STEP-OCCT001'
 results=[]
 samples=defaultdict(lambda:defaultdict(list))
 for row in csv.DictReader((root/'samples.csv').open()):
@@ -52,7 +55,7 @@ def maps(shape,kind):
     TopExp.MapShapes_s(shape,kind,m)
     return m
 manifest = list(csv.DictReader((root/'manifest.csv').open()))
-if len(manifest) != 112 or len({r['file'] for r in manifest}) != 112 or len({int(r['case']) for r in manifest}) != 40 or set(samples) != {r['file'] for r in manifest}:
+if len(manifest) != expected_files or len({r['file'] for r in manifest}) != expected_files or len({int(r['case']) for r in manifest}) != 40 or set(samples) != {r['file'] for r in manifest} or (higher_degree and any(r['operation'] != 'high-degree' for r in manifest)):
     raise SystemExit('incomplete 40-pair fixture manifest')
 for row in manifest:
     t=time.monotonic()
@@ -84,10 +87,10 @@ print('failures',json.dumps([r for r in results if not r.get('valid') or not r.g
 (root/'occt-results.json').write_text(json.dumps({'summary':summary,'cases':results},indent=2))
 
 passed = (summary['files'] == summary['read_ok'] == summary['valid'] ==
-          summary['closed'] == summary['exact_inventory'] == 112 and
-          summary['surface_samples'] == 10976 and
+          summary['closed'] == summary['exact_inventory'] == expected_files and
+          summary['surface_samples'] == expected_files * 98 and
           summary['max_surface_gap_mm'] <= 0.001 and
           summary['max_relative_volume_error'] <= 1e-9)
 if not passed:
-    raise SystemExit('STEP-OCCT001 acceptance failed')
-print('STEP-OCCT001 PASS: all 40 native Boolean pairs, 112 external CAD solid reads')
+    raise SystemExit(f'{fixture} acceptance failed')
+print(f'{fixture} PASS: 40 fixture cases, {expected_files} external CAD solid reads')
