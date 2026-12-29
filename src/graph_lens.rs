@@ -358,3 +358,10 @@ pub use trimmed_offset_shell::{
     build_clipped_offset_shell, build_variable_clipped_offset_shell, ClippedOffsetError,
     ClippedOffsetShell, ClippedOffsetSpec, VariableClippedOffsetShell, VariableClippedOffsetSpec,
 };
+
+mod cylinder_normal;
+pub use cylinder_normal::{
+    offset_circular_extrusion_normal, CylinderNormalOffset, CylinderNormalOffsetCertificate,
+    CylinderNormalOffsetError, CylinderNormalOffsetEvidence, CylinderNormalOffsetSpec,
+    CylinderOffsetMetric,
+};
