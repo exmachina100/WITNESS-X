@@ -71,3 +71,15 @@ C16 native closed components have disjoint original vertex identities.
 Open selections, duplicate faces, mismatched closed-loop regions,
 multiple components, full four-use intersecting imprint, stale
 selection and altered correspondence are rejected.
+
+Final added acceptance reverses the two original multicell source
+surfaces and the signed scale, with reversed selection order. The
+actual native sewn shell independently reverses its lower source
+side, not both surface orientations. Its volume remains
+[3727.573314562105, 3727.5733145621107] mm³; 184 further original
+seam stations have maximum gap 8.735762196538182e-14 mm.
+The two original disjoint disks also have 50 independently evaluated
+positive interior height stations, with maximum analytic height
+residual 1.1102230246251565e-16 mm. Final actual focused tests:
+3/3; 736 original seam stations total; all-target strict Clippy
+and formatting passed.
