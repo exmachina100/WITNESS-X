@@ -2196,6 +2196,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 r.support_knot_events
                     .extend(events.events.into_iter().map(|event| SupportKnotEvidence {
                         source: SupportKnotLocation::OutputTrim { patch, arc },
+                        selected_coincident_side: None,
                         event,
                     }));
                 audit::stations_with_cuts(&[source_map, output_map], o.quality, &events.cuts)?
@@ -2348,6 +2349,13 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                                         face_id: face_id.clone(),
                                         ring,
                                         arc,
+                                    },
+                                    selected_coincident_side: if order > 0
+                                        && event.kind == SupportKnotEventKind::Coincident
+                                    {
+                                        SupportKnotSide::from_sign(offset[event.axis.index()])
+                                    } else {
+                                        None
                                     },
                                     event,
                                 }

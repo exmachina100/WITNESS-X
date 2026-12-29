@@ -13,7 +13,7 @@ pub enum SupportKnotAxis {
     V,
 }
 impl SupportKnotAxis {
-    fn index(self) -> usize {
+    pub(super) fn index(self) -> usize {
         if self == Self::U {
             0
         } else {
@@ -28,7 +28,7 @@ pub enum SupportKnotSide {
     Upper,
 }
 impl SupportKnotSide {
-    fn from_sign(x: f64) -> Option<Self> {
+    pub(super) fn from_sign(x: f64) -> Option<Self> {
         if x < 0. {
             Some(Self::Lower)
         } else if x > 0. {
@@ -89,6 +89,8 @@ pub enum SupportKnotLocation {
 #[serde(deny_unknown_fields)]
 pub struct SupportKnotEvidence {
     pub source: SupportKnotLocation,
+    /// Explicit retained-region side used on a coincident original trim.
+    pub selected_coincident_side: Option<SupportKnotSide>,
     pub event: SupportKnotEvent,
 }
 #[derive(Default)]
@@ -500,7 +502,7 @@ pub(super) fn analyze(c: &UvCurve, s: &Surface, map: SpanMap<'_>) -> SupportAudi
                             axis,
                             k,
                             span,
-                            SupportKnotUnresolvedReason::RootIsolation,
+                            SupportKnotUnresolvedReason::Isolation,
                         );
                     }
                     continue;

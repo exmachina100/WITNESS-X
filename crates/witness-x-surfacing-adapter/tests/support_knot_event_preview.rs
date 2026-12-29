@@ -1,5 +1,6 @@
 use witness_x_surfacing_adapter::{
     fill_surface, fill_surface_json, FillRequest, FillResponse, SupportKnotEventKind,
+    SupportKnotSide,
 };
 #[test]
 fn coincident_original_trim_uses_actual_retained_support_side() {
@@ -27,7 +28,8 @@ fn coincident_original_trim_uses_actual_retained_support_side() {
     assert!(r
         .support_knot_events
         .iter()
-        .any(|e| e.event.kind == SupportKnotEventKind::Coincident));
+        .any(|e| e.event.kind == SupportKnotEventKind::Coincident
+            && e.selected_coincident_side == Some(SupportKnotSide::Lower)));
     assert!(
         r.max_neighbor_normal_angle_deg.unwrap() < 0.1
             && r.max_neighbor_shape_operator_gap.unwrap() < 1e-7
