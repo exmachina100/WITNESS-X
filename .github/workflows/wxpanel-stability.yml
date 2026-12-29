@@ -9,6 +9,7 @@ on:
       - 'tools/wx_k100_additive_coverage.py'
       - 'docs/evidence/wxpanel-stability-v1-release.json'
       - '.github/workflows/wxpanel-stability.yml'
+      - '.github/workflows/wx-k100.yml'
 jobs:
   native-stability:
     runs-on: ubuntu-latest

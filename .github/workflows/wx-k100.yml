@@ -38,6 +38,7 @@ on:
       - experiment/x04-eighth-capability-candidate
       - experiment/x04-ninth-capability-candidate
       - experiment/x04-tenth-capability-candidate
+      - experiment/x04-eleventh-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
