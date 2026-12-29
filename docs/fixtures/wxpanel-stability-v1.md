@@ -34,3 +34,31 @@ SHA-256. Report includes generated harness/source digests, exact variant
 parameters, expected/observed statuses, original metric values and limits,
 actual stability values, stations, and input digests. These sampled
 invariance observations do not certify mathematical global equivalence.
+
+## Measured release evidence
+
+Pinned Rust 1.101.0, Linux x86_64 release profile. The exact native generated
+harness passed strict Clippy (-D warnings), standalone rustfmt, and the
+report-provenance/failure tests. All five original frozen operations had
+bitwise repeat and exact identity metric matches. All 20 transformed rows
+passed, including 16 actual accepts and four typed `InvalidInput` refusals;
+2,436 independent analytic observations, 1,984 geometry positions and 7,496
+first/second native jet samples were recorded across those rows.
+
+- Rigid worst same-parameter position residual 3.458e-12 mm, first jet
+  5.518e-12 mm/native parameter, second jet 8.018e-12 mm/native parameter².
+- All applicable rigid/affine invariance checks: worst position residual
+  3.639e-12 mm, first jet 5.665e-12, second jet 8.018e-12 in their distinct
+  native derivative units (each limit 1e-7).
+- Largest actual perturbation displacement 0.0443573 mm, under the
+  declared 0.2 mm drift limit. Aperture center and ribbon weight changes
+  use their independent analytic metrics, not a fictitious invariance.
+- Original fixture input SHA-256 `0ad63d02834b4df83b8ad3a8d46cae67546ba375b3685ce8e4a288b2b193950f`.
+- Exact measurement-body SHA-256 `d1986bbc9274790ff8f826e55f7d35a1597a220edddb544d1508f4e36b91daae`.
+- Generated native harness SHA-256 `8fae483735bcf75a355635b6eea4d0cd1decc880e78d4dbf451a9abfa17aef44`.
+- Actual report `docs/evidence/wxpanel-stability-v1-release.json`, SHA-256
+  `d0b12bf3b8487bb50947f621df9448a6dd876418106768ef07934fc0ca4f195b`.
+
+The observed transformed-input fingerprints and measured values are in
+that JSON; these results are not published commercial-kernel parity or a
+score. The separate CI workflow re-executes the procedure on source changes.
