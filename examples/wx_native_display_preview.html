@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8"><title>WITNESS X Native trimmed display mesh</title>
+<style>body{margin:0;background:#eeeee7;color:#233039;font:13px system-ui;display:grid;place-items:center;height:100vh}main{border:1px solid #aeb6ba;padding:20px}canvas{background:#f7f8f4;display:block}h1{font-size:18px;letter-spacing:.08em}p{font-size:12px}</style>
+<main><h1>WITNESS X / NATIVE TRIMMED MESH</h1>
+<canvas id="view" width="920" height="620"></canvas>
+<p id="evidence">Loading original native shell...</p></main>
+<script>
+const mesh=/*NATIVE_MESH_JSON*/null;
+const ctx=document.getElementById('view').getContext('2d',{willReadFrequently:true});
+const points=mesh.vertices.map(([x,y,z])=>[.88*x-.48*y,.28*x+.51*y-.81*z,.39*x+.71*y+.59*z]);
+const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+const scale=Math.min(840/(Math.max(...xs)-Math.min(...xs)),540/(Math.max(...ys)-Math.min(...ys)));
+const projected=points.map(([x,y,z])=>[460+(x-(Math.max(...xs)+Math.min(...xs))/2)*scale,310+(y-(Math.max(...ys)+Math.min(...ys))/2)*scale,z]);
+const colors=['#737f89','#9ba8b0','#abb4b8','#8aabae','#bec8cb','#d1a78b','#d3b6a2'];
+const triangles=mesh.triangles.map(([id,idx])=>({id,p:idx.map(i=>projected[i])})).sort((a,b)=>a.p.reduce((s,p)=>s+p[2],0)-b.p.reduce((s,p)=>s+p[2],0));
+for(const {id,p} of triangles){ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);ctx.lineTo(p[2][0],p[2][1]);ctx.closePath();ctx.fillStyle=colors[id%colors.length];ctx.fill();}
+for(const [id,ids] of mesh.edges){ctx.beginPath();for(let k=0;k<ids.length;k++){const p=projected[ids[k]];if(k===0)ctx.moveTo(p[0],p[1]);else ctx.lineTo(p[0],p[1]);}ctx.strokeStyle='#263b45';ctx.lineWidth=1.2;ctx.stroke();}
+const data=ctx.getImageData(0,0,920,620).data;let filled=0,edgePixels=0;
+for(let i=0;i<data.length;i+=4){if(data[i+3]&&data[i]>90&&data[i]<220&&data[i+1]>90&&data[i+1]<220)filled++;if(data[i+3]&&data[i]<75&&data[i+1]<95)edgePixels++;}
+const ok=mesh.triangles.length>1000&&mesh.edges.length===16&&filled>10000&&edgePixels>500;
+document.body.dataset.status=ok?'pass':'fail';
+document.getElementById('evidence').textContent='Native indexed vertices '+mesh.vertices.length+' · filled triangles '+mesh.triangles.length+' · original shared edge IDs '+mesh.edges.length+' · filled pixels '+filled+' · edge pixels '+edgePixels;
+</script>

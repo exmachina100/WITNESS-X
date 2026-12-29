@@ -8,6 +8,7 @@ pub mod boundary;
 pub mod constraints;
 pub mod correspondence;
 pub mod differential;
+pub mod display_mesh;
 pub mod enclosure;
 pub mod energy;
 pub mod exchange;
