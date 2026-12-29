@@ -114,9 +114,9 @@ fn two_disconnected_original_closed_loops_create_real_two_hole_native_partitions
                     TrimLocation::Outside
                 }
             );
-            for i in 0..2 {
+            for (i, disk) in partition.disks.iter().enumerate() {
                 assert_eq!(
-                    partition.disks[i].classify(uv).unwrap(),
+                    disk.classify(uv).unwrap(),
                     if expected == Some(i) {
                         TrimLocation::Inside
                     } else {
