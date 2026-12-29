@@ -33,3 +33,27 @@ Damaged original geometry is never silently repaired or replaced. The
 sidecar identifies which of the two actual caps the caller designates as
 original; it is not a cryptographic authorship claim. No general AP242
 conformance, arbitrary variable-offset NURBS, or true normal-offset claim.
+
+## Actual native round-trip evidence
+
+Pinned Rust 1.101.0 verified both signed nonconstant clipped shells with
+cut=0.5 / positive field and cut=0.75 / negative field. Each actual AP242
+solid has 7 original support faces, 15 exact polynomial XYZ edges, 10
+vertices, and 30 explicit paired native pcurves. Exact signed field,
+positive thickness bounds, independent volume bounds, original graph and
+original cut-side identity are preserved on import.
+
+- Positive: independent volume [0.18001302083333295, 0.1800130208333338]
+  mm³. Negative: [0.20810953776041616, 0.2081095377604172] mm³.
+- 270 original support off-grid boundary observations per shell, measured
+  original-to-import support gap exactly zero. 135 actual imported edge
+  seam observations per shell, worst gap 4.155e-16 mm.
+- The original positive upper cut seam has a turning height in native V.
+  Prior default V-ray classification rejected it. The bounded U-ray proof
+  admits the same unsplit quadratic pcurve, checks actual interior/exterior
+  on the native side and keeps the old public V-ray refusal. Winding parity
+  is adjusted for the swap, not inferred from a polygonal approximation.
+- A 1e-10 mm interior XYZ edge control modification and an interior source
+  pcurve control modification both preserve ordinary topological shell
+  admission, but the exact independent reconstruction refuses them.
+  Wrong original-side provenance and flipped face orientation also refuse.
