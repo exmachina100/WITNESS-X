@@ -50,3 +50,31 @@ inexact coordinate addition, invalid/nonfinite input, other
 Boolean operations, arbitrary cylinders or unrelated solids
 explicitly refuse. No arbitrary curved B-rep Boolean, STEP
 exchange, or production UI claim.
+
+## Actual measured native acceptance
+
+Both native tests pass with two distinct original rational operand
+pairs and actual genus-one through-hole results. The original operand
+shells have 6F/12E/8V; both resulting shells have 10F/24E/16V,
+Euler 0 and genus 1. All original source supports are unchanged;
+both original target cap outer pcurve rings and reversed original
+tool hole rings are retained exactly.
+
+| Original common center/radii/height | Certified native volume interval mm³ |
+|---|---:|
+| (0,0), 2/1, 0–3 | [28.27433388230811, 28.274333882308174] |
+| (3,-2), 3/1.25, -1–4 | [116.8279768053703, 116.82797680537055] |
+
+The independent analytic volumes lie inside the certified intervals.
+1040 independently evaluated original cylindrical side stations
+show maximum world radial residual 2.220446049250313e-15 mm and
+the actual linear Z source law, with proper outward target and
+inward tool face orientation. The independent original input seam
+and output seam evaluations total 816 + 816 stations, maximum
+gap 2.6645352591003757e-15 mm, each below its whole-span paired
+bound. The actual annular caps classify the center cavity Outside
+and native annular section points Inside. Original source face
+IDs and all 24 original edge/16 vertex identities survive.
+Wrong face orientation and unsupported old rectangular-hole
+profile refuse, as do partial height, offset axes, equal/inverted
+radius, unsupported operations and inexact coordinate input.

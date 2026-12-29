@@ -7,7 +7,7 @@ use witness_x::{
         sew_closed_native_circular_annulus_shell, sew_closed_native_holed_trim_shell,
         NativeSewEdge, NativeSewError, NativeSewFace,
     },
-    trim::TrimLocation,
+    trim::{FreeTrimRegion, TrimLocation},
 };
 fn spec(center: [f64; 2], radius: f64, z: [f64; 2]) -> NativeCylinderSpec {
     NativeCylinderSpec {
@@ -195,6 +195,24 @@ fn actual_rational_cylinder_through_cut_is_genus_one_and_preserves_original_surf
         assert!(ga.max(gb) < 1e-11);
         assert_eq!([a.clone(), b.clone()], imm);
         assert!(sew_closed_native_holed_trim_shell(sh.faces(), 1e-7).is_err());
+        let mut wrong_hole = sh.faces().to_vec();
+        let cap = wrong_hole.iter_mut().find(|f| f.id == 5).unwrap();
+        let rings = cap.region.loops();
+        let reversed = rings[1]
+            .iter()
+            .rev()
+            .map(|c| c.reversed_bezier().unwrap())
+            .collect();
+        cap.region = FreeTrimRegion::new(
+            cap.region.surface().clone(),
+            rings[0].clone(),
+            vec![reversed],
+        )
+        .unwrap();
+        assert!(matches!(
+            sew_closed_native_circular_annulus_shell(&wrong_hole, 1e-7),
+            Err(NativeSewError::InvalidInput)
+        ));
         let mut wrong = sh.faces().to_vec();
         wrong.iter_mut().find(|f| f.id == 1001).unwrap().reversed = false;
         assert!(matches!(
