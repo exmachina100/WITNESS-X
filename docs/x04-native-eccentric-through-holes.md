@@ -40,3 +40,26 @@ shell alone is not a general embedded solid certificate.
 No partial-height holes, overlapping tools, nonparallel axes,
 unproved containment/separation, more than two tools, arbitrary
 Boolean intersection or production app acceptance is asserted.
+
+## Actual measured noncoaxial native acceptance
+
+Two distinct actual original tool configurations passed the native
+focused tests:
+
+| Actual target/tool configuration | Native topology | Certified volume interval mm³ |
+|---|---|---|
+| Target R5, height 3, tool r1 at (1,1) | 10F/24E/16V, Euler 0, genus 1 | [226.1946710584649,226.1946710584653] |
+| Same target, tools r1 at (1.5,0) and r0.75 at (-2,1) | 14F/36E/24V, Euler -2, genus 2 | [220.89323345553208,220.89323345553257] |
+
+Independent analytic volumes lie within the certified interval.
+1300 actual original cylindrical source stations were evaluated;
+maximum radial deviation 1.7763568394002505e-15 mm. The 1020 actual
+original paired seam stations gave maximum gap
+2.401779625492033e-15 mm, each within its whole-span native bound.
+All original source side supports are equal to their outputs and
+all original cap ring pcurves retain exact identity/orientation.
+Both actual native cap regions classify each offset hole center
+outside and the true remaining target center inside. The prior
+concentric-only sewing API refuses both eccentric profiles.
+Overlapping/unproved pair separation, unproved containment,
+partial height and unsupported tool count are explicitly refused.
