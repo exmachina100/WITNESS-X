@@ -315,3 +315,42 @@ orientation/width and C0–C2 seam order, positive denominator compatibility,
 and admitted projected-normal bounds. Free-form trimmed seams, arbitrary
 nonlinear seam maps, automatic world-guide placement across multiple
 patches and closed iso guides explicitly remain outside this entry point.
+
+### Connected projected chart guides and joint shape objective
+
+`fit_network_chart_guides` admits connected 2–8-support graphs of polynomial
+single-span affine or certified quadratic-shear charts with single native
+Bezier source curve spans (rational weights allowed). Each guide identifies
+its owning support; world projection determines its native path, including
+non-isoparametric trajectories. Explicit native iso maps can participate in
+the same exact hard solve. Whole rational numerator/positive-denominator
+bounds, original tangent samples, native exterior jets, G1/G2 seams,
+projected-chart control drift and regularity certificates remain mandatory.
+Automatic cross-support routing, multi-span source guides, non-polynomial
+supports and arbitrary nonlinear trimmed seams remain outside admission.
+
+`fit_network_chart_guides_with_shape` adds independent [0,1] flatness, tension
+and fairness weights within the exact shared hard-row nullspace. The objective
+uses normal heights to the exterior-centroid plane and normalized second and
+third control differences, with a unit anchor stiffness. Parallel/antiparallel
+projection normals are required. Quadratic line minimization produces a
+strictly monotone objective history; report independently measured geometric
+bending and curvature variation before/after, without claiming that the
+quadratic proxy always decreases intrinsic curvature. Zero controls retain
+the baseline. The existing guide and seam coefficient equations, exterior
+locks and independent proofs are unchanged.
+
+### Shared exterior-to-exterior boundary flow
+
+Normal, Next and Adjacent in the joint shape API add actual graph
+exterior-to-exterior control strip preferences traversing shared seams with
+the explicit reverse orientation on the aligned basis. Internal seams are not
+treated as fake exteriors. Normal removes the existing displacement's
+exterior-tangent component; Next uses the complete exterior-to-exterior
+chord; Adjacent extrapolates the original exterior-adjacent row using native
+Greville fraction and physical chord length. Distance-weight exterior
+preferences and restrict to normal displacement. Natural adds no flow
+objective. The report counts cross-seam strips and objective rows, measures
+before/after mm², and the exact guide/exterior/seam proofs remain mandatory.
+Cyclic or incomplete strips and degenerate directions explicitly refuse.
+These are defined native preferences, not commercial algorithm equivalence.
