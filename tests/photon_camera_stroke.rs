@@ -2758,7 +2758,7 @@ fn moving_seam_panels(occluder: bool) -> Vec<NativeTrimmedPhotonPanel> {
                             0.
                         }
                     } else {
-                        x / 8. + 2. * modes[0][k] + [12., -8.][panel] * modes[1][k]
+                        x / 8. + 0.5 * modes[0][k] + [3., -2.][panel] * modes[1][k]
                     };
                     [x, j as f64 * 0.25, z]
                 })
@@ -2814,12 +2814,12 @@ fn moving_protected_shared_seam_and_both_interiors_jointly_edit_native_geometry(
     let preview = proposal.preview();
     assert_eq!(preview.normal_matrix_rank, 3);
     assert_eq!(preview.shared_seam_indices, [0]);
-    assert_eq!(preview.shared_amplitude_mm, -2.);
+    assert_eq!(preview.shared_amplitude_mm, -0.5);
     assert_eq!(
         preview.source_proofs.clone().map(|p| p.amplitude_mm),
-        [-12., 8.]
+        [-3., 2.]
     );
-    assert!(preview.seam_center_displacement_mm > 0.3);
+    assert!(preview.seam_center_displacement_mm > 0.08);
     assert_eq!(preview.source_proofs.clone().map(|p| p.source_id), ids);
     assert!(preview
         .source_proofs
@@ -2856,11 +2856,13 @@ fn moving_protected_shared_seam_and_both_interiors_jointly_edit_native_geometry(
         }
         transverse = transverse.max(d(a[1][0], c[1][0])).max(d(b[1][0], e[1][0]));
         moved = moved.max(d(a[0][0], c[0][0]));
-        assert!((c[0][0][2] - a[0][0][2] + 2. * analytic_moving_seam_mode(1., v)[0]).abs() < 1e-10);
+        assert!(
+            (c[0][0][2] - a[0][0][2] + 0.5 * analytic_moving_seam_mode(1., v)[0]).abs() < 1e-10
+        );
     }
     assert!(seam.iter().all(|x| *x < 1e-10));
     assert!(transverse < 1e-10);
-    assert!(moved > 0.3);
+    assert!(moved > 0.08);
     let mut trim = [[0.0_f64; 2]; 2];
     let mut physical = [0.; 2];
     for i in 0..2 {
@@ -2874,7 +2876,7 @@ fn moving_protected_shared_seam_and_both_interiors_jointly_edit_native_geometry(
                 let m = analytic_moving_seam_mode(s, v);
                 let a = old[i].jet_ordered(u, v, 0).unwrap()[0][0];
                 let b = new[i].jet_ordered(u, v, 0).unwrap()[0][0];
-                assert!((b[2] - a[2] + 2. * m[0] - [-12., 8.][i] * m[1]).abs() < 1e-10);
+                assert!((b[2] - a[2] + 0.5 * m[0] - [-3., 2.][i] * m[1]).abs() < 1e-10);
             }
         }
         for (ring_index, ring) in panels[i].region.loops().iter().enumerate() {
@@ -2900,7 +2902,7 @@ fn moving_protected_shared_seam_and_both_interiors_jointly_edit_native_geometry(
         let u = if i == 0 { 0.875 } else { 0.125 };
         physical[i] = new[i].jet_ordered(u, 0.5, 0).unwrap()[0][0][2]
             - old[i].jet_ordered(u, 0.5, 0).unwrap()[0][0][2];
-        assert!(physical[i].abs() > 0.02);
+        assert!(physical[i].abs() > 0.008);
     }
     assert!(trim.iter().flatten().all(|x| *x < 1e-10));
     for ((view, report), y) in views.iter().zip(&preview.views).zip([1., 0.3]) {
