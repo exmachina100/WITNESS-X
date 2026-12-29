@@ -39,7 +39,7 @@ fn spec(axes: [usize; 3], signs: [i8; 3], r: f64) -> NativeCornerBlendSpec {
         axes,
         signs,
         radius_mm: r,
-        position_tolerance_mm: 1e-6,
+        position_tolerance_mm: 1e-4,
         normal_tolerance_deg: 1e-7,
         shape_diagnostic_tolerance_per_mm: 1e-7,
     }
@@ -71,6 +71,13 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
         assert!(result.certificate.exact_g1_all_nine_seams);
         assert_eq!(result.certificate.exact_sphere_gauge_coefficients, 15);
         assert_eq!(result.seams.len(), 10);
+        assert!(result.face(NativeCornerFace::Original(3)).is_none());
+        assert_eq!(result.evidence.edge_stations, 351);
+        assert!(result.evidence.max_edge_radius_gap_mm < 1e-10);
+        assert!(
+            result.evidence.minimum_edge_jacobian_area_mm2_per_native_uv
+                >= result.certificate.edge_jacobian_area_lower_mm2_per_native_uv
+        );
         assert_eq!(result.cap.surface().axes().0.degree(), 4);
         assert_eq!(result.cap.surface().axes().1.degree(), 2);
         for (i, original) in originals.iter().enumerate() {
@@ -179,6 +186,10 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
         assert!(gap < 1e-10 && angle < 1e-8 && shape_error < 1e-8 && cap_error < 1e-10);
         assert!(result.seams.iter().all(|s| s.max_shape_gap_per_mm > 0.1));
         eprintln!("native exact sphere r={r}: {n} independent cap positions max gap {cap_error:.6e} mm, 290 original/cylinder-cap seam comparisons gap {gap:.6e} mm, normal {angle:.6e} deg, nonzero shape-gap error {shape_error:.6e}/mm, max full paired lift {:.6e} mm",result.evidence.max_paired_lift_bound_mm);
+        eprintln!("internal regularity: cap {} full-square stations radius gap {:.6e}, Jacobian min {:.6e}; 3 cylinders {} stations radius gap {:.6e}, Jacobian min {:.6e}; conservative full-support lower bounds {:.6e}/{:.6e}",
+            result.evidence.cap_stations,result.evidence.max_cap_radius_gap_mm,result.evidence.minimum_cap_jacobian_area_mm2_per_native_uv,
+            result.evidence.edge_stations,result.evidence.max_edge_radius_gap_mm,result.evidence.minimum_edge_jacobian_area_mm2_per_native_uv,
+            result.certificate.cap_jacobian_area_lower_mm2_per_native_uv,result.certificate.edge_jacobian_area_lower_mm2_per_native_uv);
         assert_eq!(
             result
                 .seams
@@ -197,6 +208,17 @@ fn rejects_nonrepresentable_radius_overlap_noncoincident_and_bad_source() {
     let origin = [0.; 3];
     let originals = std::array::from_fn::<_, 3, _>(|i| face(i, origin, w, signs, l));
     let sources = [&originals[0], &originals[1], &originals[2]];
+    // Exact admitted geometry still refuses a caller target that the
+    // generic degree/weight floating guard cannot certify.
+    let mut tight = spec(w, signs, 482205. / 65536.);
+    tight.position_tolerance_mm = 1e-6;
+    assert!(matches!(
+        blend_native_spherical_corner(sources, tight),
+        Err(NativeCornerBlendError::PairedTrim(
+            witness_x::intersection::PcurveError::Tolerance { .. }
+        ))
+    ));
+
     assert!(matches!(
         blend_native_spherical_corner(sources, spec(w, signs, 1.)),
         Err(NativeCornerBlendError::InexactArithmetic)
