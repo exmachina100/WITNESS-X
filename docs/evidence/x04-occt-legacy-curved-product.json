@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "version": "7.8.1.1",
+    "files": 3,
+    "accepted": 2,
+    "independently_observed_external_refusals": 1,
+    "actual_product_roots": 2,
+    "stations": 312,
+    "max_gap_mm": 1.6383220776192e-14,
+    "max_absolute_volume_error_mm3": 5.820766091346741e-11,
+    "max_relative_volume_error": 4.178881651689866e-16
+  },
+  "cases": [
+    {
+      "file": "AP203-inch-complex.stp",
+      "profile": "AP203-inch-complex",
+      "declared_scale_mm": 25.4,
+      "roots": 1,
+      "transferred": 1,
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "valid": true,
+      "closed": true,
+      "load_diagnostics": "**  Model Complete Check List  **\nCheck:1 -- Entity (n0:id) 319:#1012   Type:(CONVERSION_BASED_UNIT,LENGTH_UNIT,NAMED_UNIT)\nParameter n0.2 (conversion_factor) : Entity has illegal type",
+      "transfer_diagnostics": "",
+      "stations": 0,
+      "gap_mm": null,
+      "geometry_error": "no complete one-to-one trimmed-face correspondence (source 0)",
+      "volume_mm3": 8.5,
+      "analytic_volume_mm3": 139290.044,
+      "absolute_volume_error_mm3": 139281.544,
+      "relative_volume_error": 0.9999389762559052,
+      "interval_exceedance_mm3": 139281.54399999962,
+      "integration_error": 2.7096968736613997e-16,
+      "error": "legacy source geometry, physical volume or diagnostics gate failed",
+      "expected_external_refusal": true
+    },
+    {
+      "file": "AP203-inch-simple.stp",
+      "profile": "AP203-inch-simple",
+      "declared_scale_mm": 25.4,
+      "roots": 1,
+      "transferred": 1,
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "valid": true,
+      "closed": true,
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 156,
+      "gap_mm": 1.6383220776192e-14,
+      "geometry_error": null,
+      "volume_mm3": 139290.04399999994,
+      "analytic_volume_mm3": 139290.044,
+      "absolute_volume_error_mm3": 5.820766091346741e-11,
+      "relative_volume_error": 4.178881651689866e-16,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.6650231580951816e-16
+    },
+    {
+      "file": "AP214-cm.stp",
+      "profile": "AP214-cm",
+      "declared_scale_mm": 10.0,
+      "roots": 1,
+      "transferred": 1,
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "valid": true,
+      "closed": true,
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 156,
+      "gap_mm": 1.0841599276764049e-14,
+      "geometry_error": null,
+      "volume_mm3": 12500.0,
+      "analytic_volume_mm3": 12500.0,
+      "absolute_volume_error_mm3": 0.0,
+      "relative_volume_error": 0.0,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.6651279026670254e-16
+    }
+  ],
+  "input_sha256": {
+    "AP203-inch-complex.stp": "40cdcec0d4b5a73081a260b097b79f27c188774a3d66279d439e7569d5af63f3",
+    "AP203-inch-simple.stp": "3efcdca97a936f4094d0ac7e6a5bf92e0de2694d431ceac1c0ec3ba48a1f1acc",
+    "AP214-cm.stp": "d7f96ad8260cec55091390eb73040bee00780e9f466ef5efc9cbdaaa9c6201d2",
+    "manifest.csv": "3fec8ccc17411499c4c80fb2a8aab8067adc773bd18f5911b360cc933c2b7c00",
+    "samples.csv": "fa77a09e2039d9691c93ac41bb15efb8c7a238c95092142e0a3bcdceb1d81f47"
+  }
+}

@@ -81,3 +81,9 @@ dimension, competing selected link, nonidentity placement and
 subtolerance XYZ edge-control damage were refused, including the latter
 even though generic shell topology admits it. The unchanged B34 old
 orthogonal importer independently refused both new curved NURBS inputs.
+
+The equivalent simple AP203 LENGTH_MEASURE_WITH_UNIT conversion
+encoding also reconstructs the exact same native object and original
+product/source IDs as the complex variant. This is native equality,
+not a claim that independent kernels accept both encodings. See the
+separate measured external reference report.
