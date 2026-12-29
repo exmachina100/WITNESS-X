@@ -1,7 +1,7 @@
 name: PHOTON-001 optical evidence
 on:
   push:
-    branches: [research/photon]
+    branches: [research/photon, research/photon-connected-candidate]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,3 +15,4 @@ jobs:
       - run: lscpu
       - run: cargo +stable run --release --example photon_001
       - run: cargo +stable run --release --example photon_002
+      - run: cargo +stable run --release --example photon_connected

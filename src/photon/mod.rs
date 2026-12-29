@@ -1089,3 +1089,6 @@ impl PhotonDocument {
         Ok(())
     }
 }
+
+mod connected;
+pub use connected::{preview_connected_panels, ConnectedPhotonPreview, PhotonPanelEdit};

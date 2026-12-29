@@ -48,3 +48,47 @@ Fixed UV and camera, finite light centerline, desired normalized bar fraction in
 
 ## P05–P07 next 40 acceptance cases (2026-12-29)
 Previous 45 Photon test functions at 4b5a5bba passed geometry CI 52434792883 and release optics 52434792864. New batch: 14 multi-coordinate, 12 finite-bar derivative, 14 transaction cases. Multi-coordinate solve: max 16 unique (pole,axis) variables with individual absolute mm bounds <=1000; all other poles fixed; boundary order 0–3 locked and protected UV points conservatively outside each edited support, using existing proof rules. Damped simultaneous Gauss-Newton with monotonic backtracking, 32 iterations, 16 trials, <=256 fixed-point targets, sampled regularity; no hardpoint cancellation or global fairness certificate. Return immutable before/after and actual displacement vector. Finite-bar Jacobian: interior closest pair only, positive ray distance and strict bar interior, reject near parallel and active-set switch/endpoint/origin; residual vector [fraction error, (ray point-light point)/gap scale xyz], squared norm equals prior objective. Differentiate reciprocal ray and interior two-line closest pair at fixed UV and weights/knots; compare with central differences. Transactions: standalone research document with unique identity, revision, private proposals, bounded 32-entry undo/redo history, reject stale/cross-document/no-op commits, atomic validated transitions, clear redo on new commit. No application integration or multi-patch seam claim. Exact-SHA CI required; no score credit for unverified cases.
+
+## PHOTON-003 — connected fixed-seam panel inverse
+The next research step accepts a **connected** graph of 2–8 native
+polynomial single-span Bezier panels (degree through twelve), explicit
+full-edge affine seams, and per-panel fixed-point optical targets with
+up to 64 unique coordinate variables / 1,024 targets across the graph
+(existing per-panel limits remain). Every declared seam must have
+compatible along-edge basis degree, declared transverse widths
+1e-3..1e3 mm, unique edge use and matching polynomial inward-derivative
+control coefficients through order 0–3, under the prescribed reverse
+orientation and opposite inward direction. Whole-edge control residual
+<=1e-8; no sampled-only admission and no seam repair. Original source
+weights/knots, hardpoints and all required boundary pole layers remain
+locked. The candidate repeats the whole-edge coefficient test and
+requires identical residual arrays, verifying exact locked data.
+
+Optical targets are solved using the existing bounded simultaneous
+multi-coordinate optimizer in each panel. Since seams are fixed, the
+joint objective is block diagonal; combining these separately solved
+blocks is the admitted separable connected-panel inverse, not a coupled
+moving-seam/nullspace solver. Each panel has to decrease or already
+satisfy its own objective; report weighted joint RMS, individual
+previews, and before/after seam residuals. Return no partial result
+when any panel cannot meet its admission/optimization conditions.
+Current regularity check is sampled, not global; no rational or
+multi-span connected admission, generalized moving seam, global
+fairness/visibility, multipanel transaction or application integration.
+
+PHOTON-003 fixture: 40 distinct connected graphs of two/three panels,
+100 panels and 60 seams, orders 0–3 with sufficient interior degree
+2/4/6/8, varying widths, UV domains and reversed edge orientations.
+Independent mirror-law target construction on known feasible desired
+surfaces uses original native derivatives and explicit reciprocal
+ray formula (not the PHOTON forward function). All 40 recovered
+>=95% joint RMS reduction; minimum actual joint RMS reduction
+9.999999999804e-1, maximum final RMS 6.686672652659e-13. Maximum
+whole-edge seam coefficient gap, 4,400 before/after native boundary
+jet stations and protected hardpoint position discrepancy all zero.
+Local release 3 warmups/10 trials: whole 40-case batch median
+178.757273 ms, nearest-rank p95 832.108501 ms (shared machine, not
+frame time). Rejections: bad original seam, disconnected graph,
+insufficient locks, duplicate edges, rational support and wrong
+orientation. Four new tests and previous 40-case tests passed; strict
+focused Clippy/rustfmt clean. Exact branch CI remains mandatory.
