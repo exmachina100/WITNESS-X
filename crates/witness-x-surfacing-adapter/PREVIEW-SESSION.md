@@ -93,3 +93,30 @@ single-fill receipt is unchanged; its undo/redo functions explicitly refuse
 a multi-fill top transaction rather than conceal other fill IDs. Both
 single and multi-fill history entries can coexist. This bounded session
 does not claim model-wide B-rep collision avoidance or production UI wiring.
+
+## Disposable heterogeneous native 3DX consumer
+
+`Native3dxSession` is a separate native-only consumer profile of the same
+immutable registry and exact typed request/replay helpers. An ordered
+transaction of one to eight ID-only `Native3dxCommand` operations can mix:
+
+- Existing strict fill or matched multi-patch fan/network commands,
+  including explicit retained face picks and requested per-edge/spoke order.
+- Original multi-loop curve selections with stable loop IDs and four
+  ordered outer source IDs, returning a real native FreeTrimRegion with
+  all original ring/arc references and source-span/reversal/loop mappings.
+- Ranked quad boundary source IDs and an explicit candidate rank. The
+  selected actual native patch count, original links and both diagonal/
+  spoke sides are preserved. No implicit first-rank or continuity fallback.
+
+All requests are resolved from the same immutable source snapshot. Each
+native adapter solves and its actual geometry/topology is reconstructed
+before preview issuance; all requests and results are exactly replayed
+and reconstructed before a single mixed transaction is applied. Separate
+result/operation types preserve multi-loop topology instead of flattening
+or coercing it into FillResult. Undo/redo preserves every operation ID,
+actual native surfaces, native hole topology, selected rank and original
+source links. Missing sources, unsupported orders, unavailable rank,
+modified result/selection and foreign or stale tickets refuse without
+partial application. This profile is an isolated native consumer, not
+a production 3DX application integration or model-wide sewing claim.

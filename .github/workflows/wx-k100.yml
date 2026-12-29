@@ -356,3 +356,11 @@ jobs:
         run: cargo +stable test --release --test boundary_network_routing --test intersection_cross_cell --test graph_offset_side_trim --test step_graph_wedge -- --nocapture
       - name: Execute frozen synthetic automotive panel matrix
         run: cargo +stable run --release --example wx_k100_panel_fixture_matrix
+      - name: Verify trimmed offset shell and legacy product STEP
+        run: cargo +stable test --release --test graph_clipped_offset_shell --test step_legacy_product -- --nocapture
+      - name: Run actual frozen panel wall time and process RSS measurements
+        run: python3 tools/wxpanel_benchmark.py --native-binary target/release/examples/wx_k100_panel_fixture_matrix --native-version "$GITHUB_SHA" --profile release --warmups 3 --trials 10 --output /tmp/wxpanel-v1-run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wxpanel-matched-benchmark-evidence
+          path: /tmp/wxpanel-v1-run/

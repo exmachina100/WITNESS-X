@@ -16,6 +16,8 @@ pub use graph_lens::{
     export_fused_graph_slab, export_graph_lens, export_graph_slab, FusedGraphSlabStepExport,
     FusedGraphSlabStepImport, GraphLensStepExport, SlabSourceStepId,
 };
+mod legacy_product;
+pub use legacy_product::{LegacyFormationSource, LegacyProductBrep};
 mod selection;
 mod unified;
 pub use analytic_edges::{
@@ -586,6 +588,7 @@ impl StepFile {
             "SI_UNIT",
             "CONVERSION_BASED_UNIT",
             "LENGTH_MEASURE_WITH_UNIT",
+            "MEASURE_WITH_UNIT",
             "DIMENSIONAL_EXPONENTS",
             "GLOBAL_UNIT_ASSIGNED_CONTEXT",
             "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT",
@@ -729,7 +732,17 @@ impl StepFile {
                 }
             }
             let mid = reference(measure, id)?;
-            let m = self.entity(mid)?.simple("LENGTH_MEASURE_WITH_UNIT", 2)?;
+            let entity = self.entity(mid)?;
+            let m = if entity.components.len() == 2
+                && entity.component("LENGTH_MEASURE_WITH_UNIT") == Some(&[][..])
+            {
+                entity
+                    .component("MEASURE_WITH_UNIT")
+                    .filter(|a| a.len() == 2)
+                    .ok_or(invalid(mid))?
+            } else {
+                entity.simple("LENGTH_MEASURE_WITH_UNIT", 2)?
+            };
             let x = length_measure(&m[0], mid)?;
             x * self.unit_scale(reference(&m[1], mid)?, active)?
         } else {

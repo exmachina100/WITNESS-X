@@ -20,6 +20,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s tests -p 'test_reference.py' -v
+      - name: Verify matched benchmark schema and coverage audit
+        run: |
+          python3 -m unittest discover -s tests -p 'test_wxpanel_benchmark.py' -v
+          python3 -m unittest discover -s tests -p 'test_wx_k100_matched_coverage.py' -v
+          python3 tools/wx_k100_matched_coverage.py --output /tmp/wx-k100-b40
+          cmp /tmp/wx-k100-b40/coverage.json docs/evidence/wx-k100-matched-coverage-v1.json
+          cmp /tmp/wx-k100-b40/coverage.csv docs/evidence/wx-k100-matched-coverage-v1.csv
+          python3 -m unittest discover -s tests -p 'test_wx_k100_additive_coverage.py' -v
+          python3 tools/wx_k100_additive_coverage.py --output /tmp/wx-k100-b40a
+          cmp /tmp/wx-k100-b40a/additive-coverage.json docs/evidence/wx-k100-additive-coverage-v1.json
+          cmp /tmp/wx-k100-b40a/additive-coverage.csv docs/evidence/wx-k100-additive-coverage-v1.csv
   surfacing-adapter:
     runs-on: ubuntu-latest
     steps:

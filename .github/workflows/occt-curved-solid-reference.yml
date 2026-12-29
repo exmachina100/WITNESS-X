@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/b35-external-fused-reference
       - experiment/x04-tenth-capability-candidate
+      - experiment/x04-eleventh-capability-candidate
   workflow_dispatch:
 jobs:
   actual-occt-readback:

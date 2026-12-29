@@ -520,9 +520,22 @@ fn matrix() -> [FixtureFn; 5] {
     ]
 }
 fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let selected = match args.as_slice() {
+        [] => None,
+        [flag, id] if flag == "--fixture" && IDS.contains(&id.as_str()) => Some(id.as_str()),
+        _ => {
+            eprintln!("usage: wx_k100_panel_fixture_matrix [--fixture ID]");
+            std::process::exit(2);
+        }
+    };
+    let total = if selected.is_some() { 1 } else { IDS.len() };
     println!("fixture_matrix={VERSION} geometry=synthetic_mm score_claim=none mode=correctness");
     let mut passed = 0;
     for (i, run) in matrix().into_iter().enumerate() {
+        if selected.is_some_and(|id| id != IDS[i]) {
+            continue;
+        }
         match run() {
             Ok(row) => {
                 let pass = row.pass();
@@ -548,11 +561,8 @@ fn main() {
             Err(e) => println!("fixture={} status=FAIL error={e:?}", IDS[i]),
         }
     }
-    println!(
-        "fixture_matrix={VERSION} passed={passed} total={}",
-        IDS.len()
-    );
-    if passed != IDS.len() {
+    println!("fixture_matrix={VERSION} passed={passed} total={}", total);
+    if passed != total {
         std::process::exit(1);
     }
 }

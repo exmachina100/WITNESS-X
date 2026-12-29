@@ -2550,3 +2550,10 @@ pub use spatial_holes_preview::{
     SpatialHoleProjectionData, SpatialHoleSourceMap, SpatialHolesPreviewRequest,
     SpatialHolesPreviewResponse, SpatialHolesPreviewResult,
 };
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use preview_session::{
+    Native3dxCommand, Native3dxLoopPick, Native3dxMultiLoopCommit, Native3dxOperation,
+    Native3dxPreview, Native3dxQuadCommit, Native3dxRankedQuadCommand, Native3dxReceipt,
+    Native3dxRequest, Native3dxResult, Native3dxSession, Native3dxSpatialHolesCommand,
+};

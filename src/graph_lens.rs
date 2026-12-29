@@ -352,3 +352,8 @@ pub use offset_side_trim::{
     trim_offset_graph_against_side, OffsetSideTrim, OffsetSideTrimError, OffsetSideTrimSpec,
     OffsetTrimKeep,
 };
+
+mod trimmed_offset_shell;
+pub use trimmed_offset_shell::{
+    build_clipped_offset_shell, ClippedOffsetError, ClippedOffsetShell, ClippedOffsetSpec,
+};
