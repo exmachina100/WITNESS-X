@@ -67,7 +67,7 @@ fn exact_directional_rational_curve_projection_returns_native_uv_and_editable_wo
     assert_eq!(r.native_uv.axis().domain(), a.axis().domain());
     assert_eq!(r.projected_curve.axis().domain(), a.axis().domain());
     assert_eq!(r.projected_curve.axis().degree(), 8);
-    assert!(r.signed_travel_bounds_mm[1]<-5.);
+    assert!(r.signed_travel_bounds_mm[1] < -5.);
     assert!(
         r.whole_original_surface_lift_bound_mm < 1e-5 && r.whole_perpendicular_gap_bound_mm < 1e-5
     );
@@ -114,7 +114,7 @@ fn nonlinear_shear_inverse_preserves_rational_original_and_direction() {
         assert_eq!(r.native_uv.axis().degree(), 2);
         assert_eq!(r.projected_curve.axis().degree(), 8);
         assert!(r.native_uv.weights().iter().any(|&w| w < 1.));
-        assert!(r.signed_travel_bounds_mm[1]<-3.);
+        assert!(r.signed_travel_bounds_mm[1] < -3.);
         assert!(
             r.whole_original_surface_lift_bound_mm < 1e-5
                 && r.whole_perpendicular_gap_bound_mm < 1e-5
