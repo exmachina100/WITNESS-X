@@ -20,6 +20,10 @@ pub use graph_lens::{
     export_graph_ellipse_lens, GraphEllipseLensStepExport, GraphEllipseLensStepImport,
 };
 pub use graph_lens::{
+    export_mapped_graph_products, GraphProductPlacement, MappedGraphProduct,
+    MappedGraphProductExport, MappedGraphProductIdentity, MappedGraphProductSpec,
+};
+pub use graph_lens::{
     export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
     VariableClippedStepProvenance,
 };
