@@ -5,7 +5,13 @@ use witness_x::Error;
 fn patch(crown: f64) -> Surface {
     let a = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
     let poles = (0..9)
-        .map(|i| [(i % 3) as f64, (i / 3) as f64, if i == 4 { crown } else { 0.0 }])
+        .map(|i| {
+            [
+                (i % 3) as f64,
+                (i / 3) as f64,
+                if i == 4 { crown } else { 0.0 },
+            ]
+        })
         .collect();
     Surface::new(a.clone(), a, poles, vec![1.0; 9]).unwrap()
 }
