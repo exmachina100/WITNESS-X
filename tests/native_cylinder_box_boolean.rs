@@ -5,7 +5,7 @@ use witness_x::{
     },
     graph_lens::{build_graph_slab, EmbeddedGraphSlab},
     nurbs::{Axis, Surface},
-    trim::TrimLocation,
+    trim::{FreeTrimRegion,TrimLocation,UvCurve},
 };
 fn cylinder(
     center: [f64; 2],
@@ -128,6 +128,14 @@ fn actual_cylindrical_planar_native_boolean_preserves_original_half_disk_and_box
                     for q in &f.region.loops()[0][..2] {
                         assert!(original.region.loops()[0].contains(q));
                     }
+                    // A modified quarter control that crosses the diameter
+                    // is NOT the exact semicircle profile and still refuses.
+                    let mut bad=f.region.loops()[0].clone();
+                    let q=&bad[0];
+                    let mut poles=q.poles().to_vec();
+                    poles[1][0]=center[0]-sign*r;
+                    bad[0]=UvCurve::new(q.axis().clone(),poles,q.weights().to_vec()).unwrap();
+                    assert!(FreeTrimRegion::new(f.region.surface().clone(),bad,vec![]).is_err());
                 } else {
                     assert_eq!(src.original_face_id, 6);
                     assert_eq!(f.region.classify([0.5, 0.5]).unwrap(), TrimLocation::Inside);
