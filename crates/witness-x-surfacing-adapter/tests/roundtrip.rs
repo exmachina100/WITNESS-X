@@ -1,0 +1,263 @@
+use witness_x_surfacing_adapter::*;
+
+fn line(id: &str, a: [f64; 3], b: [f64; 3]) -> BoundaryInput {
+    BoundaryInput {
+        source_id: id.into(),
+        curve: CurveData {
+            axis: AxisData {
+                degree: 1,
+                knots: vec![2., 2., 7., 7.],
+            },
+            poles_mm: vec![a, b],
+            weights: vec![1., 1.],
+        },
+        continuity: Continuity::G0,
+        neighbor: None,
+    }
+}
+fn request(method: FillMethod, boundaries: Vec<BoundaryInput>) -> FillRequest {
+    FillRequest {
+        schema_version: 1,
+        base_revision: "rev-5".into(),
+        method,
+        boundaries,
+        options: FillOptions::default(),
+    }
+}
+fn square() -> Vec<BoundaryInput> {
+    let [a, b, c, d] = [[0., 0., 0.], [3., 0., 0.], [3., 2., 0.], [0., 2., 0.]];
+    vec![
+        line("a", a, b),
+        line("b", b, c),
+        line("c", c, d),
+        line("d", d, a),
+    ]
+}
+#[test]
+fn forty_native_constructs_preserve_source_and_serialized_surface() {
+    for i in 1..=40 {
+        let mut req = request(FillMethod::CoonsFour, square());
+        for b in &mut req.boundaries {
+            for p in &mut b.curve.poles_mm {
+                p[2] = i as f64 * 0.01 * p[0] * p[1];
+            }
+        }
+        let before = req.clone();
+        let out = fill_surface(&req).unwrap();
+        assert_eq!(req, before);
+        assert_eq!(out.base_revision, "rev-5");
+        assert_eq!(out.patches.len(), 1);
+        assert_eq!(out.boundaries.len(), 4);
+        assert!(out.boundaries.iter().all(|b| b.max_gap_mm <= 1e-10));
+        let json = serde_json::to_string(&req).unwrap();
+        let reply: FillResponse = serde_json::from_str(&fill_surface_json(&json)).unwrap();
+        match reply {
+            FillResponse::Success { result } => assert_eq!(result, out),
+            _ => panic!("native json refusal"),
+        }
+    }
+}
+#[test]
+fn ruled_two_and_n_loop_are_real_patches() {
+    let req = request(
+        FillMethod::RuledTwo,
+        vec![
+            line("a", [0., 0., 0.], [3., 0., 0.]),
+            line("b", [0., 2., 0.], [3., 2., 1.]),
+        ],
+    );
+    assert_eq!(fill_surface(&req).unwrap().patches.len(), 1);
+    let req = request(FillMethod::ClosedLoop, square());
+    let out = fill_surface(&req).unwrap();
+    assert_eq!(out.patches.len(), 4);
+    assert!(out.boundaries.iter().all(|b| b.max_gap_mm <= 1e-10));
+    assert!(out.boundaries.iter().all(|b| b.segments.len() == 2));
+}
+#[test]
+fn planar_loop_returns_native_pcurves_not_just_support() {
+    let mut req = request(FillMethod::PlanarLoop, square());
+    req.options.plane = Some(PlaneData {
+        origin_mm: [0.; 3],
+        u_direction: [1., 0., 0.],
+        v_direction: [0., 1., 0.],
+    });
+    let out = fill_surface(&req).unwrap();
+    assert_eq!(out.patches.len(), 1);
+    assert_eq!(out.patches[0].trim_arcs.len(), 4);
+    assert!(out.boundaries.iter().all(|b| b.max_gap_mm <= 1e-10));
+}
+#[test]
+fn rejects_unimplemented_options_bad_inputs_and_open_boundaries() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    req.options.flatness = Some(0.95);
+    assert_eq!(
+        fill_surface(&req).unwrap_err().code,
+        FailureCode::Unsupported
+    );
+    req.options.flatness = None;
+    req.boundaries[0].continuity = Continuity::G1;
+    assert_eq!(
+        fill_surface(&req).unwrap_err().code,
+        FailureCode::InvalidInput
+    );
+    req.boundaries[0].continuity = Continuity::G0;
+    req.boundaries[0].curve.poles_mm[0][0] = 0.1;
+    assert!(fill_surface(&req).is_err());
+    let reply: FillResponse = serde_json::from_str(&fill_surface_json("{\"unknown\":1}")).unwrap();
+    assert!(matches!(reply, FillResponse::Refused { .. }));
+}
+
+#[test]
+fn spatial_loop_returns_ring_native_parameter_map_and_cap_trims() {
+    let w = 1. / 2.0_f64.sqrt();
+    let mut req = request(
+        FillMethod::SpatialLoop,
+        vec![BoundaryInput {
+            source_id: "spatial-ellipse".into(),
+            curve: CurveData {
+                axis: AxisData {
+                    degree: 2,
+                    knots: vec![-2., -2., -2., 0., 0., 2., 2., 5., 5., 9., 9., 9.],
+                },
+                poles_mm: vec![
+                    [4., 0., 0.5],
+                    [4., 3., 0.2],
+                    [0., 3., -0.5],
+                    [-4., 3., 0.1],
+                    [-4., 0., 0.5],
+                    [-4., -3., 0.15],
+                    [0., -3., -0.5],
+                    [4., -3., -0.3],
+                    [4., 0., 0.5],
+                ],
+                weights: vec![1., w, 1., w, 1., w, 1., w, 1.],
+            },
+            continuity: Continuity::G0,
+            neighbor: None,
+        }],
+    );
+    req.options.plane = Some(PlaneData {
+        origin_mm: [0.; 3],
+        u_direction: [1., 0., 0.],
+        v_direction: [0., 1., 0.],
+    });
+    req.options.spatial_center_uv = Some([0., 0.]);
+    req.options.spatial_inner_scale = Some(0.4);
+    let out = fill_surface(&req).unwrap();
+    let joins = out.spatial_join.unwrap();
+    assert!(joins.center_patch >= 4);
+    assert_eq!(
+        out.patches[joins.center_patch].trim_arcs.len(),
+        joins.center_patch
+    );
+    assert_eq!(out.boundaries[0].segments.len(), joins.center_patch);
+    assert!(out.boundaries[0].max_gap_mm < 1e-8);
+    assert!(joins.max_center_shape_operator_gap < 1e-7);
+}
+
+#[test]
+fn floating_guide_changes_geometry_and_keeps_boundary() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    req.options.guides.push(GuideInput {
+        source_id: "floating".into(),
+        direction: GuideDirection::U,
+        fixed: 4.5,
+        span: [3.25, 5.75],
+        reverse: false,
+        curve: CurveData {
+            axis: AxisData {
+                degree: 2,
+                knots: vec![0., 0., 0., 1., 1., 1.],
+            },
+            poles_mm: vec![[0.75, 1., 0.1], [1.5, 1., 0.2], [2.25, 1., 0.1]],
+            weights: vec![1.; 3],
+        },
+    });
+    req.options.flatness = Some(0.95);
+    req.options.quality = Quality::High;
+    let out = fill_surface(&req).unwrap();
+    assert!(out.patches[0].surface.v.degree >= 4);
+    assert!(out.guides[0].max_distance_bound_mm < 1e-8);
+    assert!(out.boundaries.iter().all(|e| e.max_gap_mm < 1e-8));
+    let center = out.patches[0]
+        .surface
+        .native()
+        .unwrap()
+        .jet_ordered(4.5, 4.5, 0)
+        .unwrap()[0][0];
+    assert!((center[2] - 0.15).abs() < 1e-8);
+    assert!(out.require_revision("rev-6").is_err());
+}
+
+#[test]
+fn mixed_trim_and_grid_neighbor_continuities_are_verified() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    let axis = |a, b| AxisData {
+        degree: 1,
+        knots: vec![a, a, b, b],
+    };
+    let surface = SurfaceData {
+        u: axis(-4., 7.),
+        v: axis(-4., 6.),
+        poles_mm: vec![[-4., -4., 0.], [7., -4., 0.], [-4., 6., 0.], [7., 6., 0.]],
+        weights: vec![1.; 4],
+    };
+    let ring = |p: [[f64; 2]; 4]| {
+        (0..4)
+            .map(|i| TrimArcData {
+                axis: axis(2., 7.),
+                poles_uv: vec![p[i], p[(i + 1) % 4]],
+                weights: vec![1.; 2],
+            })
+            .collect::<Vec<_>>()
+    };
+    let rings = vec![
+        ring([[-4., -4.], [7., -4.], [7., 6.], [-4., 6.]]),
+        ring([[0., 0.], [3., 0.], [3., 2.], [0., 2.]]),
+    ];
+    let offsets = [[0., -2.], [3., 0.], [0., 2.], [-3., 0.]];
+    for i in 0..4 {
+        req.boundaries[i].continuity = [
+            Continuity::G2,
+            Continuity::G1,
+            Continuity::G0,
+            Continuity::G2,
+        ][i];
+        req.boundaries[i].neighbor = Some(NeighborData::Trimmed {
+            face_id: "retained-face".into(),
+            surface: surface.clone(),
+            rings: rings.clone(),
+            ring: 1,
+            arc: i,
+            native_span: [2., 7.],
+            reverse: false,
+            uv_offset: offsets[i],
+            mapping: NeighborMap::default(),
+        });
+    }
+    // Mix original native edge with retained trimmed hole edges in one solve.
+    req.boundaries[2].neighbor = Some(NeighborData::Grid {
+        face_id: "top-neighbor".into(),
+        surface: SurfaceData {
+            u: axis(2., 7.),
+            v: axis(2., 7.),
+            poles_mm: vec![[0., 2., 0.], [3., 2., 0.], [0., 4., 0.], [3., 4., 0.]],
+            weights: vec![1.; 4],
+        },
+        edge: GridSide::VMin,
+        native_span: [2., 7.],
+        reverse: true,
+        mapping: NeighborMap::default(),
+    });
+    let out = fill_surface(&req).unwrap();
+    for b in &out.boundaries {
+        assert!(b.max_gap_mm < 1e-8);
+        assert!(b.max_neighbor_gap_mm.unwrap() < 1e-8);
+        if b.requested_continuity != Continuity::G0 {
+            assert!(b.max_neighbor_normal_angle_deg.unwrap() < 0.1);
+        }
+        if b.requested_continuity == Continuity::G2 {
+            assert!(b.max_neighbor_shape_operator_gap.unwrap() < 1e-7);
+        }
+    }
+}

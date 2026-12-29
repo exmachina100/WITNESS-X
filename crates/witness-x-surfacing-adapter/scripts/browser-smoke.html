@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Witness X browser WASM smoke</title></head>
+<body>
+<output id="result">STARTING</output>
+<script type="module">
+import init, {fillSurfaceJson} from '../pkg/witness_x_surfacing_adapter.js';
+import {runCases} from './wasm-cases.mjs';
+const result=document.querySelector('#result');
+try {
+    await init();
+    result.textContent=runCases(fillSurfaceJson);
+    result.dataset.status='pass';
+} catch(e) {
+    result.textContent='FAIL: '+String(e.stack||e);
+    result.dataset.status='fail';
+}
+</script>
+</body>
+</html>

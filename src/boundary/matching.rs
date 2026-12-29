@@ -132,6 +132,15 @@ pub fn match_boundary_neighbors(
     matches: &[EdgeMatch<'_>],
     normal_direction: Point,
 ) -> Result<MatchedBoundary, NetworkError> {
+    match_boundary_neighbors_impl(candidate, matches, normal_direction, false)
+}
+
+pub(super) fn match_boundary_neighbors_impl(
+    candidate: &Surface,
+    matches: &[EdgeMatch<'_>],
+    normal_direction: Point,
+    lock_all_boundaries: bool,
+) -> Result<MatchedBoundary, NetworkError> {
     if matches.is_empty() || matches.len() > 4 {
         return Err(NetworkError::InvalidInput);
     }
@@ -176,13 +185,18 @@ pub fn match_boundary_neighbors(
         shears.push(m.shear);
     }
     let aligned = align_mixed_network(&surfaces, &seams)?;
+    let locked_edges = if lock_all_boundaries {
+        BTreeSet::new()
+    } else {
+        selected.clone()
+    };
     let mut locks = Vec::new();
     for (patch, s) in aligned.iter().enumerate() {
         let nu = s.axes().0.pole_count();
         let nv = s.axes().1.pole_count();
         for v in 0..nv {
             for u in 0..nu {
-                if patch != 0 || border(u, v, nu, nv, &selected) {
+                if patch != 0 || border(u, v, nu, nv, &locked_edges) {
                     locks.push(Edit::Pole {
                         patch,
                         u,
@@ -196,8 +210,12 @@ pub fn match_boundary_neighbors(
     let network = SplineNetwork::new_variable_shear(aligned, seams, maps, shears, true)?;
     let solved = network.propose(&locks)?;
     let surface = solved.surfaces[0].clone();
-    let cert = certify_rational_surface_normal(&surface, normal_direction)
-        .map_err(NetworkError::Geometry)?;
+    let cert = if lock_all_boundaries {
+        crate::differential::certify_composed_trim_normal(&surface, normal_direction)
+    } else {
+        certify_rational_surface_normal(&surface, normal_direction)
+    }
+    .map_err(NetworkError::Geometry)?;
     const STATIONS: usize = 33;
     let mut reports = Vec::with_capacity(matches.len());
     for m in matches {
@@ -251,7 +269,7 @@ pub fn match_boundary_neighbors(
     }
     let mut protected_gap = 0.0_f64;
     for e in [Edge::UMin, Edge::UMax, Edge::VMin, Edge::VMax] {
-        if selected.contains(&e) {
+        if locked_edges.contains(&e) {
             continue;
         }
         let ar = along(candidate, e);

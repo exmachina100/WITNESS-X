@@ -1,0 +1,81 @@
+# WITNESS X disposable surfacing adapter (schema v1)
+The desktop calls `fill_surface(&FillRequest) -> Result<FillResult, Failure>`
+directly through Rust. This crate is separate from the native kernel and
+production application. It does not have a document or commit method.
+Use `FillResult::require_revision` plus app-owned source identity resolution,
+permission checks and a single undo transaction when applying a preview.
+No change is made by any call here.
+
+Browser target uses the **same** kernel and typed Rust API. Only the browser
+transport uses wasm-bindgen (pinned 0.2.105); no browser runtime in desktop.
+All wire geometry coordinates in mm, knots in native parameters; poles
+flattened [v][u] (U varies fastest). Revision tokens and source/face IDs are
+opaque strings. JSON requests are bounded to 2 MB, unknown fields rejected.
+Failure returns a code/message and applicable measured residual, target/unit;
+native construction failures do not invent residual measurements.
+
+## Build and run
+From this directory, using Rust 1.101.0 or compatible stable:
+```sh
+cargo test --locked --all-targets
+cargo clippy --locked --all-targets -- -D warnings
+cargo fmt --check
+rustup target add wasm32-unknown-unknown
+cargo build --locked --release --target wasm32-unknown-unknown
+# Install the exactly matching CLI or use official prebuilt 0.2.105 binary:
+cargo install wasm-bindgen-cli --version 0.2.105 --locked
+wasm-bindgen --target web --out-dir pkg target/wasm32-unknown-unknown/release/witness_x_surfacing_adapter.wasm
+node scripts/wasm-smoke.mjs
+# With Chromium and Python installed, exercise the identical web cases in a real browser:
+bash scripts/browser-smoke.sh
+```
+Generated pkg/ and target/ remain untracked. The Node smoke and Chromium HTTP smoke load actual web glue and WASM bytes, not a JS reimplementation. For a browser,
+serve pkg/ with the generated JavaScript and wasm file over HTTP and use:
+```js
+import init, {fillSurfaceJson} from './pkg/witness_x_surfacing_adapter.js';
+await init();
+const reply = JSON.parse(fillSurfaceJson(JSON.stringify(request)));
+```
+
+## Request and response
+```json
+{
+  "schema_version": 1,
+  "base_revision": "model-revision:45",
+  "method": "ruled_two",
+  "boundaries": [
+    {"source_id":"edge-a","curve":{"axis":{"degree":1,"knots":[0,0,1,1]},"poles_mm":[[0,0,0],[50,0,5]],"weights":[1,1]}},
+    {"source_id":"edge-b","curve":{"axis":{"degree":1,"knots":[0,0,1,1]},"poles_mm":[[0,30,0],[50,30,5]],"weights":[1,1]}}
+  ],
+  "options":{"normal_direction":[0,0,1],"quality":"high"}
+}
+```
+Methods: two opposite ruled curves (optional second reversal); four
+compatible rational loop curves bottom/right/top/left in order (top and
+left reversed by adapter); N-side projected-straight closed loop (base fan
+or concave ear closure, optional reduced quad alternative); planar loop
+with explicit orthonormal plane frame; spatial loop with the same plane
+frame, `spatial_center_uv` and `spatial_inner_scale` for bounded star-shaped
+projection, returning a native ring and trimmed cap with explicit join
+indices. Ruled/four-patch mixed edge matching selects per-edge G0/G1/G2
+and a fixed neighbor. Neighbor `kind: "grid"` includes native edge and
+span; `kind: "trimmed"` includes ordered trim `rings` (outer then holes),
+selected ring/arc/span and transverse `uv_offset`. Both accept optional
+mapping (widths, scale, acceleration, shear); reversal is relative to
+the supplied source boundary curve. Guides specify source_id, curve,
+direction (u or v), fixed coordinate, native span and reversal;
+explicit floating partial iso paths are supported. Guided fitting uses
+flatness, tension and quality, preserving required boundary jets.
+Without guides, explicit flatness/tension are refused; non-Natural
+boundary flow and unmapped/closed guides are unsupported. No unrestricted
+trim, arbitrary 3D loop or guide claim. Native unselected edges and neighbor
+surfaces stay protected; final neighbor derivatives independently evaluated.
+
+Success returns actual NURBS control nets/axes/weights, trim arcs where
+applicable, explicit source IDs and parameter spans on each native output
+patch/trim, physical sampled residuals, normal guard and warnings. Curves
+are evaluated independently against output geometry, no tessellation or
+silent healing. Quality varies independent validation stations and the minimum guide solver degree, not a certified industrial quality optimum. Hard distance <=1e-8 mm and G1 <=0.1 degree
+are preserved even if satisfy_tolerances is false; tighter user tolerances
+are applied when true. This is a restricted construction and preview ABI,
+not a completed xNURBS parity claim or S08 exit.

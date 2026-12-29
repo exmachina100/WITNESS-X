@@ -1,0 +1,1305 @@
+//! Disposable typed native boundary preview and browser-WASM transport.
+//! Geometry is always constructed by the native WITNESS X kernel.
+#![forbid(unsafe_code)]
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use witness_x::{
+    boundary::{
+        bridge_two_curves, close_boundary_loop, coons_patch, fill_planar_boundary_curves,
+        fill_spatial_boundary_curves, fit_surface_guides, match_mixed_neighbors,
+        BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, EdgeMatch, GuideFitError, GuideOptions,
+        GuideQuality, GuideTolerances, PlaneFrame, QuadLayoutKind, SpatialFillError, SurfaceGuide,
+        TrimEdgeMatch, TrimMatchError,
+    },
+    differential::{certify_rational_surface_normal, compare_ordered, NormalAlignment},
+    network::Edge,
+    nurbs::{Axis, IsoCurve, Surface},
+    refine::Direction,
+    spline_network::TransverseMap,
+    trim::{FreeTrimRegion, UvCurve},
+    Point,
+};
+
+pub const SCHEMA_VERSION: u32 = 1;
+const MAX_JSON_BYTES: usize = 2_000_000;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AxisData {
+    pub degree: usize,
+    pub knots: Vec<f64>,
+}
+impl AxisData {
+    fn native(&self) -> Result<Axis, Failure> {
+        Axis::new(self.degree, self.knots.clone())
+            .map_err(|e| Failure::invalid(format!("axis: {e:?}")))
+    }
+    fn from_native(a: &Axis) -> Self {
+        Self {
+            degree: a.degree(),
+            knots: a.knots().to_vec(),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CurveData {
+    pub axis: AxisData,
+    pub poles_mm: Vec<Point>,
+    pub weights: Vec<f64>,
+}
+impl CurveData {
+    fn native(&self) -> Result<IsoCurve, Failure> {
+        IsoCurve::new(
+            self.axis.native()?,
+            self.poles_mm.clone(),
+            self.weights.clone(),
+        )
+        .map_err(|e| Failure::invalid(format!("curve: {e:?}")))
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceData {
+    pub u: AxisData,
+    pub v: AxisData,
+    /// Flattened [v][u], U varying fastest, in mm.
+    pub poles_mm: Vec<Point>,
+    pub weights: Vec<f64>,
+}
+impl SurfaceData {
+    pub fn native(&self) -> Result<Surface, Failure> {
+        Surface::new(
+            self.u.native()?,
+            self.v.native()?,
+            self.poles_mm.clone(),
+            self.weights.clone(),
+        )
+        .map_err(|e| Failure::invalid(format!("surface: {e:?}")))
+    }
+    fn from_native(s: &Surface) -> Self {
+        Self {
+            u: AxisData::from_native(s.axes().0),
+            v: AxisData::from_native(s.axes().1),
+            poles_mm: s.poles().to_vec(),
+            weights: s.weights().to_vec(),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrimArcData {
+    pub axis: AxisData,
+    pub poles_uv: Vec<[f64; 2]>,
+    pub weights: Vec<f64>,
+}
+impl TrimArcData {
+    fn native(&self) -> Result<UvCurve, Failure> {
+        UvCurve::new(
+            self.axis.native()?,
+            self.poles_uv.clone(),
+            self.weights.clone(),
+        )
+        .map_err(|e| Failure::invalid(format!("trim arc: {e:?}")))
+    }
+    fn from_native(a: &UvCurve) -> Self {
+        Self {
+            axis: AxisData::from_native(a.axis()),
+            poles_uv: a.poles().to_vec(),
+            weights: a.weights().to_vec(),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GridSide {
+    UMin,
+    UMax,
+    VMin,
+    VMax,
+}
+impl From<GridSide> for Edge {
+    fn from(v: GridSide) -> Self {
+        match v {
+            GridSide::UMin => Self::UMin,
+            GridSide::UMax => Self::UMax,
+            GridSide::VMin => Self::VMin,
+            GridSide::VMax => Self::VMax,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Continuity {
+    #[default]
+    G0,
+    G1,
+    G2,
+}
+impl Continuity {
+    fn order(self) -> usize {
+        match self {
+            Self::G0 => 0,
+            Self::G1 => 1,
+            Self::G2 => 2,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NeighborMap {
+    pub widths: [f64; 2],
+    pub scale: f64,
+    pub acceleration: f64,
+    pub shear: [f64; 2],
+}
+impl Default for NeighborMap {
+    fn default() -> Self {
+        Self {
+            widths: [1.; 2],
+            scale: 1.,
+            acceleration: 0.,
+            shear: [0.; 2],
+        }
+    }
+}
+impl NeighborMap {
+    fn transverse(self) -> TransverseMap {
+        TransverseMap {
+            scale: self.scale,
+            acceleration: self.acceleration,
+            jerk: 0.,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NeighborData {
+    Grid {
+        face_id: String,
+        surface: SurfaceData,
+        edge: GridSide,
+        native_span: [f64; 2],
+        reverse: bool,
+        #[serde(default)]
+        mapping: NeighborMap,
+    },
+    Trimmed {
+        face_id: String,
+        surface: SurfaceData,
+        rings: Vec<Vec<TrimArcData>>,
+        ring: usize,
+        arc: usize,
+        native_span: [f64; 2],
+        reverse: bool,
+        #[serde(default)]
+        mapping: NeighborMap,
+        uv_offset: [f64; 2],
+    },
+}
+impl NeighborData {
+    fn face_id(&self) -> &str {
+        match self {
+            Self::Grid { face_id, .. } | Self::Trimmed { face_id, .. } => face_id,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoundaryInput {
+    pub source_id: String,
+    pub curve: CurveData,
+    #[serde(default)]
+    pub continuity: Continuity,
+    #[serde(default)]
+    pub neighbor: Option<NeighborData>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FillMethod {
+    RuledTwo,
+    CoonsFour,
+    ClosedLoop,
+    PlanarLoop,
+    SpatialLoop,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlaneData {
+    pub origin_mm: Point,
+    pub u_direction: Point,
+    pub v_direction: Point,
+}
+impl From<PlaneData> for PlaneFrame {
+    fn from(p: PlaneData) -> Self {
+        Self {
+            origin_mm: p.origin_mm,
+            u_direction: p.u_direction,
+            v_direction: p.v_direction,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Quality {
+    #[default]
+    Auto,
+    High,
+    Max,
+}
+impl Quality {
+    fn stations(self) -> usize {
+        match self {
+            Self::Auto => 33,
+            Self::High => 65,
+            Self::Max => 129,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoundaryFlow {
+    #[default]
+    Natural,
+    Normal,
+    Next,
+    Adjacent,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuideDirection {
+    U,
+    V,
+}
+impl From<GuideDirection> for Direction {
+    fn from(d: GuideDirection) -> Self {
+        match d {
+            GuideDirection::U => Self::U,
+            GuideDirection::V => Self::V,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuideInput {
+    pub source_id: String,
+    pub curve: CurveData,
+    pub direction: GuideDirection,
+    pub fixed: f64,
+    pub span: [f64; 2],
+    pub reverse: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FillOptions {
+    pub normal_direction: Point,
+    pub plane: Option<PlaneData>,
+    pub spatial_center_uv: Option<[f64; 2]>,
+    pub spatial_inner_scale: Option<f64>,
+    pub reverse_second: bool,
+    pub quad_sided: bool,
+    /// Higher quality increases independent validation stations only.
+    pub quality: Quality,
+    pub distance_tolerance_mm: f64,
+    pub angle_tolerance_deg: f64,
+    pub satisfy_tolerances: bool,
+    pub flatness: Option<f64>,
+    pub tension: Option<f64>,
+    pub boundary_flow: BoundaryFlow,
+    pub guides: Vec<GuideInput>,
+}
+impl Default for FillOptions {
+    fn default() -> Self {
+        Self {
+            normal_direction: [0., 0., 1.],
+            plane: None,
+            spatial_center_uv: None,
+            spatial_inner_scale: None,
+            reverse_second: false,
+            quad_sided: false,
+            quality: Quality::Auto,
+            distance_tolerance_mm: 0.01,
+            angle_tolerance_deg: 0.1,
+            satisfy_tolerances: true,
+            flatness: None,
+            tension: None,
+            boundary_flow: BoundaryFlow::Natural,
+            guides: vec![],
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FillRequest {
+    pub schema_version: u32,
+    /// App-owned revision token; opaque string to avoid JavaScript u64 loss.
+    pub base_revision: String,
+    pub method: FillMethod,
+    pub boundaries: Vec<BoundaryInput>,
+    #[serde(default)]
+    pub options: FillOptions,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PatchData {
+    pub surface: SurfaceData,
+    /// Ordered trim arcs: empty means full rectangular support.
+    pub trim_arcs: Vec<TrimArcData>,
+    pub projected_normal_lower_bound: f64,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "location", rename_all = "snake_case")]
+pub enum OutputLocation {
+    Grid {
+        patch: usize,
+        side: GridSide,
+        native_span: [f64; 2],
+    },
+    Trim {
+        patch: usize,
+        arc: usize,
+        native_span: [f64; 2],
+    },
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoundarySegment {
+    /// Increasing original native curve interval; output span may be reversed.
+    pub source_span: [f64; 2],
+    pub output: OutputLocation,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoundaryReport {
+    pub source_id: String,
+    pub requested_continuity: Continuity,
+    pub segments: Vec<BoundarySegment>,
+    pub max_gap_mm: f64,
+    pub sampled_stations: usize,
+    pub neighbor_face_id: Option<String>,
+    pub max_neighbor_gap_mm: Option<f64>,
+    pub max_neighbor_normal_angle_deg: Option<f64>,
+    pub max_neighbor_shape_operator_gap: Option<f64>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FillResult {
+    pub schema_version: u32,
+    pub base_revision: String,
+    pub patches: Vec<PatchData>,
+    pub boundaries: Vec<BoundaryReport>,
+    pub warnings: Vec<String>,
+    pub guides: Vec<GuideEvidence>,
+    pub spatial_join: Option<SpatialJoinEvidence>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GuideEvidence {
+    pub source_id: String,
+    pub direction: GuideDirection,
+    pub fixed: f64,
+    pub span: [f64; 2],
+    pub reverse: bool,
+    pub max_distance_bound_mm: f64,
+    pub max_sample_distance_mm: f64,
+    pub max_sample_tangent_angle_deg: f64,
+    pub stations: usize,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpatialJoinEvidence {
+    pub ring_to_center_trim: Vec<(usize, usize, bool)>,
+    pub center_patch: usize,
+    pub max_internal_gap_mm: f64,
+    pub max_center_normal_angle_deg: f64,
+    pub max_center_shape_operator_gap: f64,
+}
+impl FillResult {
+    /// The application must also validate persistent source identities and permission before commit.
+    pub fn require_revision(&self, current: &str) -> Result<(), Failure> {
+        if self.base_revision == current {
+            Ok(())
+        } else {
+            Err(Failure::new(
+                FailureCode::StaleRevision,
+                "preview revision differs from current document",
+            ))
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureCode {
+    InvalidInput,
+    Unsupported,
+    KernelRefusal,
+    ToleranceExceeded,
+    StaleRevision,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Failure {
+    pub code: FailureCode,
+    pub message: String,
+    pub source_id: Option<String>,
+    pub observed: Option<f64>,
+    pub target: Option<f64>,
+    pub unit: Option<String>,
+}
+impl Failure {
+    fn new(code: FailureCode, msg: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: msg.into(),
+            source_id: None,
+            observed: None,
+            target: None,
+            unit: None,
+        }
+    }
+    fn invalid(msg: impl Into<String>) -> Self {
+        Self::new(FailureCode::InvalidInput, msg)
+    }
+    fn unsupported(msg: impl Into<String>) -> Self {
+        Self::new(FailureCode::Unsupported, msg)
+    }
+    fn kernel(e: impl std::fmt::Debug) -> Self {
+        Self::new(
+            FailureCode::KernelRefusal,
+            format!("native kernel rejected candidate: {e:?}"),
+        )
+    }
+    fn tolerance(source: &str, observed: f64, target: f64, unit: &str) -> Self {
+        Self {
+            code: FailureCode::ToleranceExceeded,
+            message: "independent sampled residual exceeds tolerance".into(),
+            source_id: Some(source.into()),
+            observed: Some(observed),
+            target: Some(target),
+            unit: Some(unit.into()),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum FillResponse {
+    Success { result: FillResult },
+    Refused { error: Failure },
+}
+
+fn reverse(c: &IsoCurve) -> Result<IsoCurve, Failure> {
+    let [a, b] = c.axis().domain();
+    let axis = Axis::new(
+        c.axis().degree(),
+        c.axis().knots().iter().rev().map(|x| a + (b - x)).collect(),
+    )
+    .map_err(Failure::kernel)?;
+    IsoCurve::new(
+        axis,
+        c.poles().iter().rev().copied().collect(),
+        c.weights().iter().rev().copied().collect(),
+    )
+    .map_err(Failure::kernel)
+}
+fn along(s: &Surface, side: GridSide) -> [f64; 2] {
+    match side {
+        GridSide::UMin | GridSide::UMax => s.axes().1.domain(),
+        _ => s.axes().0.domain(),
+    }
+}
+fn grid(
+    patch: usize,
+    side: GridSide,
+    s: &Surface,
+    source_span: [f64; 2],
+    reverse: bool,
+) -> BoundarySegment {
+    let mut native_span = along(s, side);
+    if reverse {
+        native_span.reverse();
+    }
+    BoundarySegment {
+        source_span,
+        output: OutputLocation::Grid {
+            patch,
+            side,
+            native_span,
+        },
+    }
+}
+fn interp(span: [f64; 2], f: f64) -> f64 {
+    if f == 0. {
+        span[0]
+    } else if f == 1. {
+        span[1]
+    } else {
+        span[0] + (span[1] - span[0]) * f
+    }
+}
+fn uv(s: &Surface, side: GridSide, t: f64) -> [f64; 2] {
+    let [a, b] = s.axes().0.domain();
+    let [c, d] = s.axes().1.domain();
+    match side {
+        GridSide::UMin => [a, t],
+        GridSide::UMax => [b, t],
+        GridSide::VMin => [t, c],
+        GridSide::VMax => [t, d],
+    }
+}
+fn native_patch(p: &BoundaryPatch) -> PatchData {
+    PatchData {
+        surface: SurfaceData::from_native(&p.surface),
+        trim_arcs: vec![],
+        projected_normal_lower_bound: p.projected_normal_lower_bound,
+    }
+}
+
+/// Pure preview. Inputs remain immutable, no document mutation or shadow state.
+pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
+    let o = &req.options;
+    if req.schema_version != SCHEMA_VERSION
+        || req.base_revision.is_empty()
+        || req.base_revision.len() > 256
+        || req.boundaries.is_empty()
+        || req.boundaries.len() > 64
+        || !o.normal_direction.iter().all(|x| x.is_finite())
+        || !o.distance_tolerance_mm.is_finite()
+        || o.distance_tolerance_mm <= 0.
+        || o.distance_tolerance_mm > 0.01
+        || !o.angle_tolerance_deg.is_finite()
+        || o.angle_tolerance_deg <= 0.
+        || o.angle_tolerance_deg > 0.1
+    {
+        return Err(Failure::invalid(
+            "schema, revision, edge count, normal or tolerance outside admitted bounds",
+        ));
+    }
+    let guided = !o.guides.is_empty();
+    let single = matches!(req.method, FillMethod::RuledTwo | FillMethod::CoonsFour);
+    if (!guided && (o.flatness.is_some() || o.tension.is_some())) || guided && !single {
+        return Err(Failure::unsupported("flatness/tension require explicitly mapped native guide fitting on a single rectangular support"));
+    }
+    if o.boundary_flow != BoundaryFlow::Natural {
+        return Err(Failure::unsupported(
+            "alternate boundary flow not implemented",
+        ));
+    }
+    if o.reverse_second && req.method != FillMethod::RuledTwo
+        || o.quad_sided && !(req.method == FillMethod::ClosedLoop || single)
+        || o.plane.is_some()
+            && !matches!(req.method, FillMethod::PlanarLoop | FillMethod::SpatialLoop)
+        || (o.spatial_center_uv.is_some() || o.spatial_inner_scale.is_some())
+            && req.method != FillMethod::SpatialLoop
+    {
+        return Err(Failure::invalid(
+            "option is not applicable to selected fill method",
+        ));
+    }
+    let mut ids = BTreeSet::new();
+    for b in &req.boundaries {
+        if b.source_id.is_empty()
+            || b.source_id.len() > 256
+            || !ids.insert(&b.source_id)
+            || b.continuity != Continuity::G0 && b.neighbor.is_none()
+            || b.neighbor
+                .as_ref()
+                .is_some_and(|n| n.face_id().is_empty() || n.face_id().len() > 256)
+        {
+            return Err(Failure::invalid(
+                "missing or duplicate identity, or missing required neighbor",
+            ));
+        }
+    }
+    for g in &o.guides {
+        if g.source_id.is_empty() || g.source_id.len() > 256 || !ids.insert(&g.source_id) {
+            return Err(Failure::invalid("missing or duplicate guide ID"));
+        }
+    }
+    let curves = req
+        .boundaries
+        .iter()
+        .map(|b| b.curve.native())
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut reports: Vec<_> = req
+        .boundaries
+        .iter()
+        .map(|b| BoundaryReport {
+            source_id: b.source_id.clone(),
+            requested_continuity: b.continuity,
+            segments: vec![],
+            max_gap_mm: 0.,
+            sampled_stations: 0,
+            neighbor_face_id: b.neighbor.as_ref().map(|n| n.face_id().to_owned()),
+            max_neighbor_gap_mm: None,
+            max_neighbor_normal_angle_deg: None,
+            max_neighbor_shape_operator_gap: None,
+        })
+        .collect();
+    let has_neighbors = req.boundaries.iter().any(|b| b.neighbor.is_some());
+    if has_neighbors && !matches!(req.method, FillMethod::RuledTwo | FillMethod::CoonsFour) {
+        return Err(Failure::unsupported("neighbor matching on multi-patch or trimmed output not implemented by this preview profile"));
+    }
+    let mut warnings=vec!["Disposable preview only. App transaction, source identity revalidation and undo are external.".into(),"Quality adjusts independent validation density; guided fitting also adjusts minimum solver degree. Not industrial certification.".into()];
+    let mut guide_evidence = Vec::new();
+    let mut spatial_join = None;
+    let patches = match req.method {
+        FillMethod::RuledTwo | FillMethod::CoonsFour => {
+            let (mut p, sides, rev) = if req.method == FillMethod::RuledTwo {
+                if curves.len() != 2 {
+                    return Err(Failure::invalid("ruled_two requires two opposite curves"));
+                }
+                (
+                    bridge_two_curves(&curves[0], &curves[1], o.reverse_second, o.normal_direction)
+                        .map_err(Failure::kernel)?,
+                    vec![GridSide::VMin, GridSide::VMax],
+                    vec![false, o.reverse_second],
+                )
+            } else {
+                if curves.len() != 4 {
+                    return Err(Failure::invalid("coons_four requires 4 ordered curves"));
+                }
+                (
+                    coons_patch(
+                        &curves[0],
+                        &reverse(&curves[2])?,
+                        &reverse(&curves[3])?,
+                        &curves[1],
+                        o.normal_direction,
+                    )
+                    .map_err(Failure::kernel)?,
+                    vec![
+                        GridSide::VMin,
+                        GridSide::UMax,
+                        GridSide::VMax,
+                        GridSide::UMin,
+                    ],
+                    vec![false, false, true, true],
+                )
+            };
+            if has_neighbors {
+                let mut native_surfaces = Vec::with_capacity(req.boundaries.len());
+                let mut trimmed_regions = Vec::with_capacity(req.boundaries.len());
+                for b in &req.boundaries {
+                    match &b.neighbor {
+                        Some(NeighborData::Grid { surface, .. }) => {
+                            native_surfaces.push(Some(surface.native()?));
+                            trimmed_regions.push(None);
+                        }
+                        Some(NeighborData::Trimmed { surface, rings, .. }) => {
+                            let mut loops = rings
+                                .iter()
+                                .map(|a| {
+                                    a.iter()
+                                        .map(TrimArcData::native)
+                                        .collect::<Result<Vec<_>, _>>()
+                                })
+                                .collect::<Result<Vec<_>, _>>()?;
+                            if loops.is_empty() {
+                                return Err(Failure::invalid(
+                                    "trimmed neighbor requires outer ring",
+                                ));
+                            }
+                            let outer = loops.remove(0);
+                            trimmed_regions.push(Some(
+                                FreeTrimRegion::new(surface.native()?, outer, loops)
+                                    .map_err(Failure::kernel)?,
+                            ));
+                            native_surfaces.push(None);
+                        }
+                        None => {
+                            native_surfaces.push(None);
+                            trimmed_regions.push(None);
+                        }
+                    }
+                }
+                let mut native_matches = vec![];
+                let mut native_indices = vec![];
+                let mut trim_matches = vec![];
+                let mut trim_indices = vec![];
+                for (i, b) in req.boundaries.iter().enumerate() {
+                    match &b.neighbor {
+                        Some(NeighborData::Grid {
+                            edge,
+                            native_span,
+                            reverse,
+                            mapping,
+                            ..
+                        }) => {
+                            let mut m = EdgeMatch::new(
+                                sides[i].into(),
+                                native_surfaces[i]
+                                    .as_ref()
+                                    .ok_or_else(|| Failure::kernel("missing grid support"))?,
+                                (*edge).into(),
+                                *native_span,
+                                *reverse ^ rev[i],
+                                b.continuity.order(),
+                            );
+                            m.widths = mapping.widths;
+                            m.map = mapping.transverse();
+                            m.shear = mapping.shear;
+                            native_matches.push(m);
+                            native_indices.push(i);
+                        }
+                        Some(NeighborData::Trimmed {
+                            ring,
+                            arc,
+                            native_span,
+                            reverse,
+                            uv_offset,
+                            mapping,
+                            ..
+                        }) => {
+                            let mut m = TrimEdgeMatch::new(
+                                sides[i].into(),
+                                trimmed_regions[i]
+                                    .as_ref()
+                                    .ok_or_else(|| Failure::kernel("missing trim support"))?,
+                                *ring,
+                                *arc,
+                                *native_span,
+                                *reverse ^ rev[i],
+                                b.continuity.order(),
+                                *uv_offset,
+                            );
+                            m.widths = mapping.widths;
+                            m.map = mapping.transverse();
+                            m.shear = mapping.shear;
+                            trim_matches.push(m);
+                            trim_indices.push(i);
+                        }
+                        None => {}
+                    }
+                }
+                let matched=match_mixed_neighbors(&p.surface,&native_matches,&trim_matches,o.normal_direction).map_err(|e|{
+                    let source=|ring,arc| {
+                        let mut ids=trim_indices.iter().copied().filter(|&i|matches!(&req.boundaries[i].neighbor,Some(NeighborData::Trimmed{ring:r,arc:a,..}) if *r==ring&&*a==arc));
+                        let first=ids.next();
+                        if ids.next().is_some() { "trim-edge" } else {first.map(|i|reports[i].source_id.as_str()).unwrap_or("trim-edge")}
+                    };
+                    match &e {
+                        TrimMatchError::BoundaryGap{ring,arc,gap_mm}=>return Failure::tolerance(source(*ring,*arc),*gap_mm,1e-8,"mm"),
+                        TrimMatchError::Residual{ring,arc,gap_mm,normal_angle_deg,shape_operator_gap}=>{
+                            let id=source(*ring,*arc);
+                            if *gap_mm>1e-8{return Failure::tolerance(id,*gap_mm,1e-8,"mm");}
+                            if let Some(angle)=normal_angle_deg.filter(|a|*a>0.1){return Failure::tolerance(id,angle,0.1,"degree");}
+                            if let Some(curvature)=shape_operator_gap.filter(|a|*a>1e-7){return Failure::tolerance(id,curvature,1e-7,"1/mm");}
+                        }
+                        TrimMatchError::Unsupported(_)=>return Failure::unsupported(format!("{e:?}")),
+                        _=>{}
+                    }
+                    Failure::kernel(e)
+                })?;
+                p = matched.patch;
+                for (i, r) in native_indices.into_iter().zip(matched.native_edges) {
+                    reports[i].max_neighbor_gap_mm = Some(r.max_gap_mm);
+                    reports[i].max_neighbor_normal_angle_deg = r.max_normal_angle_deg;
+                    reports[i].max_neighbor_shape_operator_gap = r.max_shape_operator_gap;
+                }
+                for (i, r) in trim_indices.into_iter().zip(matched.edges) {
+                    reports[i].max_neighbor_gap_mm = Some(r.max_gap_mm);
+                    reports[i].max_neighbor_normal_angle_deg = r.max_normal_angle_deg;
+                    reports[i].max_neighbor_shape_operator_gap = r.max_shape_operator_gap;
+                }
+            }
+            if guided {
+                let native_guides = o
+                    .guides
+                    .iter()
+                    .map(|g| g.curve.native())
+                    .collect::<Result<Vec<_>, _>>()?;
+                let guides = o
+                    .guides
+                    .iter()
+                    .zip(&native_guides)
+                    .map(|(g, c)| SurfaceGuide {
+                        curve: c,
+                        direction: g.direction.into(),
+                        fixed: g.fixed,
+                        span: g.span,
+                        reverse: g.reverse,
+                    })
+                    .collect::<Vec<_>>();
+                let mut protected = [0; 4];
+                for (i, b) in req.boundaries.iter().enumerate() {
+                    if b.neighbor.is_some() {
+                        let j = match sides[i] {
+                            GridSide::UMin => 0,
+                            GridSide::UMax => 1,
+                            GridSide::VMin => 2,
+                            GridSide::VMax => 3,
+                        };
+                        protected[j] = b.continuity.order();
+                    }
+                }
+                let fit = fit_surface_guides(
+                    &p.surface,
+                    &guides,
+                    o.normal_direction,
+                    GuideOptions {
+                        flatness: o.flatness.unwrap_or(0.95),
+                        tension: o.tension.unwrap_or(0.5),
+                        quad_sided: o.quad_sided,
+                        boundary_flow: NativeBoundaryFlow::Natural,
+                        quality: match o.quality {
+                            Quality::Auto => GuideQuality::Auto,
+                            Quality::High => GuideQuality::High,
+                            Quality::Max => GuideQuality::Max,
+                        },
+                        satisfy_tolerances: o.satisfy_tolerances,
+                        tolerances: GuideTolerances {
+                            distance_mm: o.distance_tolerance_mm,
+                            angle_deg: o.angle_tolerance_deg,
+                        },
+                        protected_continuity: protected,
+                    },
+                )
+                .map_err(|e| match &e {
+                    GuideFitError::Tolerance {
+                        guide,
+                        distance_bound_mm,
+                        tangent_angle_deg,
+                        distance_target_mm,
+                        angle_target_deg,
+                    } => {
+                        let id = o
+                            .guides
+                            .get(*guide)
+                            .map(|g| g.source_id.as_str())
+                            .unwrap_or("guide");
+                        if distance_bound_mm > distance_target_mm {
+                            Failure::tolerance(id, *distance_bound_mm, *distance_target_mm, "mm")
+                        } else {
+                            Failure::tolerance(id, *tangent_angle_deg, *angle_target_deg, "degree")
+                        }
+                    }
+                    GuideFitError::Unsupported { .. } => Failure::unsupported(format!("{e:?}")),
+                    GuideFitError::Conflict {
+                        guide_a,
+                        max_gap_mm,
+                        target_mm,
+                        ..
+                    } => Failure::tolerance(
+                        o.guides
+                            .get(*guide_a)
+                            .map(|g| g.source_id.as_str())
+                            .unwrap_or("guide"),
+                        *max_gap_mm,
+                        *target_mm,
+                        "mm",
+                    ),
+                    _ => Failure::kernel(e),
+                })?;
+                p = fit.patch;
+                for (g, r) in o.guides.iter().zip(fit.guides) {
+                    guide_evidence.push(GuideEvidence {
+                        source_id: g.source_id.clone(),
+                        direction: g.direction,
+                        fixed: r.fixed,
+                        span: r.span,
+                        reverse: r.reverse,
+                        max_distance_bound_mm: r.max_distance_bound_mm,
+                        max_sample_distance_mm: r.max_sample_distance_mm,
+                        max_sample_tangent_angle_deg: r.max_sample_tangent_angle_deg,
+                        stations: r.stations,
+                    });
+                }
+                // Protected native perimeter derivatives are retained by the guide solver.
+                warnings.push("Guide fitting retains seed edge derivatives through each requested continuity order; final neighbors independently resampled.".into());
+            }
+            for i in 0..curves.len() {
+                reports[i].segments.push(grid(
+                    0,
+                    sides[i],
+                    &p.surface,
+                    curves[i].axis().domain(),
+                    rev[i],
+                ));
+            }
+            vec![native_patch(&p)]
+        }
+        FillMethod::ClosedLoop => {
+            let count = curves.len();
+            let closure =
+                close_boundary_loop(&curves, o.normal_direction).map_err(Failure::kernel)?;
+            let layout = if o.quad_sided {
+                closure
+                    .alternatives
+                    .first()
+                    .ok_or_else(|| Failure::unsupported("no admitted reduced-quad alternative"))?
+            } else {
+                &closure.base
+            };
+            for region in &layout.regions {
+                let n = region.vertices.len();
+                for j in 0..n {
+                    let i = region.vertices[j];
+                    if region.vertices[(j + 1) % n] != (i + 1) % count {
+                        continue;
+                    }
+                    let span = curves[i].axis().domain();
+                    if layout.kind == QuadLayoutKind::DiagonalQuads {
+                        let side = [
+                            GridSide::VMin,
+                            GridSide::UMax,
+                            GridSide::VMax,
+                            GridSide::UMin,
+                        ][j];
+                        let patch = region.first_patch;
+                        reports[i].segments.push(grid(
+                            patch,
+                            side,
+                            &layout.patches[patch].surface,
+                            span,
+                            j >= 2,
+                        ));
+                    } else {
+                        let mid = interp(span, 0.5);
+                        let a = region.first_patch + j;
+                        let b = region.first_patch + (j + 1) % n;
+                        reports[i].segments.push(grid(
+                            a,
+                            GridSide::VMin,
+                            &layout.patches[a].surface,
+                            [span[0], mid],
+                            false,
+                        ));
+                        reports[i].segments.push(grid(
+                            b,
+                            GridSide::UMin,
+                            &layout.patches[b].surface,
+                            [mid, span[1]],
+                            true,
+                        ));
+                    }
+                }
+            }
+            warnings
+                .push("Base/quad closure has G0 internal joins; no general fairness claim.".into());
+            layout.patches.iter().map(native_patch).collect()
+        }
+        FillMethod::SpatialLoop => {
+            let plane = o
+                .plane
+                .ok_or_else(|| Failure::invalid("spatial_loop requires plane frame"))?;
+            let center_uv = o
+                .spatial_center_uv
+                .ok_or_else(|| Failure::invalid("spatial_loop requires projected center"))?;
+            let inner_scale = o
+                .spatial_inner_scale
+                .ok_or_else(|| Failure::invalid("spatial_loop requires inner scale"))?;
+            let closure =
+                fill_spatial_boundary_curves(&curves, plane.into(), center_uv, inner_scale)
+                    .map_err(|e| match &e {
+                        SpatialFillError::OpenLoop {
+                            source_curve,
+                            gap_mm,
+                        }
+                        | SpatialFillError::BoundaryResidual {
+                            source_curve,
+                            gap_mm,
+                            ..
+                        } => Failure::tolerance(
+                            reports
+                                .get(*source_curve)
+                                .map(|r| r.source_id.as_str())
+                                .unwrap_or("edge"),
+                            *gap_mm,
+                            if matches!(e, SpatialFillError::OpenLoop { .. }) {
+                                0.0
+                            } else {
+                                1e-8
+                            },
+                            "mm",
+                        ),
+                        SpatialFillError::ProjectionNotRadial { .. }
+                        | SpatialFillError::RegularityUnresolved { .. } => {
+                            Failure::unsupported(format!("{e:?}"))
+                        }
+                        _ => Failure::kernel(e),
+                    })?;
+            let center_patch = closure.ring.len();
+            let mut out = Vec::new();
+            let mut joins = Vec::new();
+            for (i, r) in closure.ring.iter().enumerate() {
+                reports[r.source_curve_index].segments.push(grid(
+                    i,
+                    GridSide::VMin,
+                    &r.patch.surface,
+                    r.source_range,
+                    false,
+                ));
+                out.push(native_patch(&r.patch));
+                joins.push((i, r.center_trim_arc, r.center_trim_reversed));
+            }
+            let center = closure.center.surface();
+            let guard = certify_rational_surface_normal(center, o.normal_direction)
+                .map_err(Failure::kernel)?;
+            out.push(PatchData {
+                surface: SurfaceData::from_native(center),
+                trim_arcs: closure
+                    .center
+                    .domain()
+                    .curves()
+                    .iter()
+                    .map(TrimArcData::from_native)
+                    .collect(),
+                projected_normal_lower_bound: guard.lower_bound,
+            });
+            if o.satisfy_tolerances && closure.max_center_normal_angle_deg > o.angle_tolerance_deg {
+                return Err(Failure::tolerance(
+                    "spatial-cap",
+                    closure.max_center_normal_angle_deg,
+                    o.angle_tolerance_deg,
+                    "degree",
+                ));
+            }
+            if o.satisfy_tolerances && closure.max_internal_gap_mm > o.distance_tolerance_mm {
+                return Err(Failure::tolerance(
+                    "spatial-cap",
+                    closure.max_internal_gap_mm,
+                    o.distance_tolerance_mm,
+                    "mm",
+                ));
+            }
+            spatial_join = Some(SpatialJoinEvidence {
+                ring_to_center_trim: joins,
+                center_patch,
+                max_internal_gap_mm: closure.max_internal_gap_mm,
+                max_center_normal_angle_deg: closure.max_center_normal_angle_deg,
+                max_center_shape_operator_gap: closure.max_center_shape_operator_gap,
+            });
+            warnings.push("Spatial closure certifies radial projection and ring-to-cap continuity; general ring seam fairness is not claimed.".into());
+            out
+        }
+        FillMethod::PlanarLoop => {
+            let plane = o
+                .plane
+                .ok_or_else(|| Failure::invalid("planar_loop requires plane frame"))?;
+            let closure =
+                fill_planar_boundary_curves(&curves, plane.into()).map_err(Failure::kernel)?;
+            for (arc, (i, c)) in closure
+                .source_curve_indices
+                .iter()
+                .zip(closure.arcs())
+                .enumerate()
+            {
+                let span = c.axis().domain();
+                reports[*i].segments.push(BoundarySegment {
+                    source_span: span,
+                    output: OutputLocation::Trim {
+                        patch: 0,
+                        arc,
+                        native_span: span,
+                    },
+                });
+            }
+            let s = closure.surface();
+            let guard =
+                certify_rational_surface_normal(s, o.normal_direction).map_err(Failure::kernel)?;
+            vec![PatchData {
+                surface: SurfaceData::from_native(s),
+                trim_arcs: closure
+                    .arcs()
+                    .iter()
+                    .map(TrimArcData::from_native)
+                    .collect(),
+                projected_normal_lower_bound: guard.lower_bound,
+            }]
+        }
+    };
+    // Independent source-space validation of the actual serialized output control nets and trim curves.
+    let native = patches
+        .iter()
+        .map(|p| p.surface.native())
+        .collect::<Result<Vec<_>, _>>()?;
+    for (i, r) in reports.iter_mut().enumerate() {
+        if r.segments.is_empty() {
+            return Err(Failure::kernel("missing source mapping"));
+        }
+        r.segments
+            .sort_by(|a, b| a.source_span[0].total_cmp(&b.source_span[0]));
+        let mut end = curves[i].axis().domain()[0];
+        for seg in &r.segments {
+            if end != seg.source_span[0] || seg.source_span[1] <= end {
+                return Err(Failure::kernel("noncovering source mapping"));
+            }
+            end = seg.source_span[1];
+            let trim = match seg.output {
+                OutputLocation::Trim { patch, arc, .. } => {
+                    Some(patches[patch].trim_arcs[arc].native()?)
+                }
+                _ => None,
+            };
+            for j in 0..o.quality.stations() {
+                let f = j as f64 / (o.quality.stations() - 1) as f64;
+                let src = curves[i]
+                    .jet_ordered(interp(seg.source_span, f), 0)
+                    .map_err(Failure::kernel)?[0];
+                let dst = match seg.output {
+                    OutputLocation::Grid {
+                        patch,
+                        side,
+                        native_span,
+                    } => {
+                        let [u, v] = uv(&native[patch], side, interp(native_span, f));
+                        native[patch]
+                            .jet_ordered(u, v, 0)
+                            .map_err(Failure::kernel)?[0][0]
+                    }
+                    OutputLocation::Trim {
+                        patch, native_span, ..
+                    } => trim
+                        .as_ref()
+                        .ok_or_else(|| Failure::kernel("missing trim"))?
+                        .lifted_jet(&native[patch], interp(native_span, f))
+                        .map_err(Failure::kernel)?[0],
+                };
+                let d = (src[0] - dst[0])
+                    .hypot(src[1] - dst[1])
+                    .hypot(src[2] - dst[2]);
+                if !d.is_finite() {
+                    return Err(Failure::kernel("nonfinite residual"));
+                }
+                r.max_gap_mm = r.max_gap_mm.max(d);
+                r.sampled_stations += 1;
+            }
+        }
+        if end != curves[i].axis().domain()[1] {
+            return Err(Failure::kernel("incomplete source domain"));
+        }
+        if let Some(n) = &req.boundaries[i].neighbor {
+            // The final surface (after guide shaping if requested) must independently
+            // satisfy the original native neighbor geometry, not only the solver strip.
+            let (face, edge, trim, span, reverse) = match n {
+                NeighborData::Grid {
+                    surface,
+                    edge,
+                    native_span,
+                    reverse,
+                    ..
+                } => (surface.native()?, Some(*edge), None, *native_span, *reverse),
+                NeighborData::Trimmed {
+                    surface,
+                    rings,
+                    ring,
+                    arc,
+                    native_span,
+                    reverse,
+                    ..
+                } => (
+                    surface.native()?,
+                    None,
+                    Some(
+                        rings
+                            .get(*ring)
+                            .and_then(|r| r.get(*arc))
+                            .ok_or_else(|| Failure::invalid("trim source index"))?
+                            .native()?,
+                    ),
+                    *native_span,
+                    *reverse,
+                ),
+            };
+            let mut ngap = 0.0_f64;
+            let mut angle = 0.0_f64;
+            let mut shape = 0.0_f64;
+            let order = r.requested_continuity.order();
+            let segment = &r.segments[0];
+            let OutputLocation::Grid {
+                patch,
+                side,
+                native_span,
+            } = segment.output
+            else {
+                return Err(Failure::kernel("neighbor mapping requires grid output"));
+            };
+            for j in 0..o.quality.stations() {
+                let f = j as f64 / (o.quality.stations() - 1) as f64;
+                let [u, v] = uv(&native[patch], side, interp(native_span, f));
+                let t = interp(span, if reverse { 1. - f } else { f });
+                let [x, y] = match (edge, &trim) {
+                    (Some(e), None) => uv(&face, e, t),
+                    (None, Some(c)) => c.jet(t).map_err(Failure::kernel)?[0],
+                    _ => return Err(Failure::kernel("neighbor domain not mapped")),
+                };
+                let a = native[patch]
+                    .jet_ordered(u, v, order)
+                    .map_err(Failure::kernel)?;
+                let b = face.jet_ordered(x, y, order).map_err(Failure::kernel)?;
+                let cross = |x: Point, y: Point| {
+                    [
+                        x[1] * y[2] - x[2] * y[1],
+                        x[2] * y[0] - x[0] * y[2],
+                        x[0] * y[1] - x[1] * y[0],
+                    ]
+                };
+                let alignment = if order > 0
+                    && cross(a[1][0], a[0][1])
+                        .into_iter()
+                        .zip(cross(b[1][0], b[0][1]))
+                        .map(|(x, y)| x * y)
+                        .sum::<f64>()
+                        < 0.
+                {
+                    NormalAlignment::Opposite
+                } else {
+                    NormalAlignment::Same
+                };
+                let q = compare_ordered(&a, &b, alignment, order).map_err(Failure::kernel)?;
+                ngap = ngap.max(q.position_gap_mm);
+                angle = angle.max(q.normal_angle_deg.unwrap_or(0.));
+                shape = shape.max(q.shape_operator_gap.unwrap_or(0.));
+            }
+            r.max_neighbor_gap_mm = Some(ngap);
+            r.max_neighbor_normal_angle_deg = (order > 0).then_some(angle);
+            r.max_neighbor_shape_operator_gap = (order > 1).then_some(shape);
+            if shape > 1e-7 {
+                return Err(Failure::tolerance(&r.source_id, shape, 1e-7, "1/mm"));
+            }
+        }
+        // Even when satisfy_tolerances is false the original hard gates are never weakened.
+        let distance = if o.satisfy_tolerances {
+            o.distance_tolerance_mm.min(1e-8)
+        } else {
+            1e-8
+        };
+        let angle = if o.satisfy_tolerances {
+            o.angle_tolerance_deg
+        } else {
+            0.1
+        };
+        let gap = r.max_gap_mm.max(r.max_neighbor_gap_mm.unwrap_or(0.));
+        if gap > distance {
+            return Err(Failure::tolerance(&r.source_id, gap, distance, "mm"));
+        }
+        if let Some(a) = r.max_neighbor_normal_angle_deg {
+            if a > angle {
+                return Err(Failure::tolerance(&r.source_id, a, angle, "degree"));
+            }
+        }
+    }
+    Ok(FillResult {
+        schema_version: SCHEMA_VERSION,
+        base_revision: req.base_revision.clone(),
+        patches,
+        boundaries: reports,
+        warnings,
+        guides: guide_evidence,
+        spatial_join,
+    })
+}
+
+/// Same schema/geometry entrypoint as the typed desktop API.
+pub fn fill_surface_json(input: &str) -> String {
+    let result = if input.len() > MAX_JSON_BYTES {
+        Err(Failure::invalid("JSON preview request too large"))
+    } else {
+        serde_json::from_str::<FillRequest>(input)
+            .map_err(|e| Failure::invalid(format!("JSON schema: {e}")))
+            .and_then(|req| fill_surface(&req))
+    };
+    let response = match result {
+        Ok(result) => FillResponse::Success { result },
+        Err(error) => FillResponse::Refused { error },
+    };
+    serde_json::to_string(&response).unwrap_or_else(|_|String::from(r#"{"status":"refused","error":{"code":"kernel_refusal","message":"response serialization failed","source_id":null,"observed":null,"target":null,"unit":null}}"#))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(js_name=fillSurfaceJson)]
+pub fn fill_surface_wasm(input: &str) -> String {
+    fill_surface_json(input)
+}

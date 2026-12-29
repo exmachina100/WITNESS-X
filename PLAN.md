@@ -115,3 +115,36 @@ and Parasolid's documented modeling functions are separate functional
 targets. Preserve the native Rust implementation and existing priority
 order, numerical thresholds, original 15 objectives, matched evidence
 requirements and all release gates.
+
+## Owner-approved integrated surfacing parity batch (2026-12-29)
+Execute the following as one coordinated batch from the accepted X0.4
+integration lane. Prioritize 1, 2 and 8 for side-by-side designer testing.
+No release gate, prior acceptance rule, or research objective is waived.
+
+1. Trimmed-edge continuity: G1/G2 to actual source trim pcurves, rather
+   than only isoparametric source grids; retain native correspondence.
+2. 3D curved outlines: valid spatial curved and single/multiple closed
+   curves, with real native NURBS support and valid trim/topology.
+3. Mixed G0/G1/G2 chosen independently per boundary in one solve.
+4. Interior open or closed guide curves, including floating guides.
+5. Flatness [0,1] default 0.95; tension [0,1] default 0.5; optional
+   quad-sided layout; boundary flow Natural, Normal, Next, Adjacent.
+6. Auto/High/Max quality; satisfy tolerances distance 0.001 cm (0.01 mm)
+   and angle 0.1 degrees. Preserve tighter existing numerical gates.
+7. Structured refusals with measured residuals and explicit unmet targets;
+   reject unsupported or infeasible combinations without silent downgrade.
+8. One callable typed app interface for native desktop Rust and a separate
+   browser WASM build, returning real analytic surfaces and diagnostics.
+   Verify a runtime round trip, not just target compilation.
+
+For each item distinguish implemented/admitted scope, explicit refusal and
+general feature gaps. Compare independently against authorized industrial
+fixtures before claiming parity. No third-party proprietary implementation
+reuse. See [batch acceptance](docs/x04-surfacing-parity-batch.md).
+
+## Broader core checkpoint (2026-12-29)
+The owner requested that surfacing not displace the original kernel plan.
+See [next core acceptance priorities](docs/x04-next-core-acceptance.md).
+Resume general intersection tracing, embedded curved B-rep and STEP before
+claiming X0.4 completion; the original parallel research allocation and
+X0.5/X0.6 gates remain intact.

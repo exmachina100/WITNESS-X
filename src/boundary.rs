@@ -369,3 +369,21 @@ pub use planar::{
     fill_planar_boundary_curves, fill_planar_closed_curve, PlanarClosure, PlanarTrimKind,
     PlaneFrame,
 };
+
+mod spatial;
+pub use spatial::{
+    fill_spatial_boundary_curves, fill_spatial_closed_curve, SpatialBoundaryPatch, SpatialClosure,
+    SpatialFillError,
+};
+
+mod guides;
+pub use guides::{
+    fit_surface_guides, BoundaryFlow, GuideFit, GuideFitError, GuideOptions, GuideQuality,
+    GuideReport, GuideTolerances, SurfaceGuide,
+};
+
+mod trim_matching;
+pub use trim_matching::{
+    match_mixed_neighbors, match_trimmed_neighbors, trim_edge_strip, TrimEdgeMatch, TrimMatchError,
+    TrimMatchReport, TrimMatchedBoundary, TrimStripIssue,
+};

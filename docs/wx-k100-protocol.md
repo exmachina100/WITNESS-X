@@ -482,3 +482,43 @@ process peak RSS, CPU and toolchain. Run cargo run --release --example
 wx_k100_step_selection. This measures same-kernel selected source
 geometry exchange. External CAD, edited geometry, product metadata
 and solid enclosure are outside this fixture.
+
+## BOUNDARY-MIX001 mixed continuity on one native patch
+
+Forty polynomial panel fills from one analytic quadratic height field and
+an interior seed perturbation. Four immutable neighboring panels per fill;
+cyclic permutation of orders G2/G1/G0/G1, including all four edge
+orientations. Require order-specific reported residuals at 33 stations per
+edge, no silent order change, distance <=1e-8 mm, G1 <=0.1 degrees,
+G2 shape operator gap <=1e-7. Forty simultaneous solves, 160 edges/5280
+station evaluations per trial, three warmups and ten measured trials.
+Report only actual test scope, no arbitrary trim/parity claim.
+
+## BOUNDARY-SP001 native spatial closed-loop construction
+
+Forty rational spatial closed outlines with varying radii and height profiles,
+nonuniform native knot spans and alternating source orientation. Real rational
+ring supports preserve each native boundary span; exact radially trimmed
+planar cap joins the ring G2 where admitted. Independently sample original
+curve and native patch positions, ring-to-cap continuity and cap containment.
+Report regular ring count, samples, maximum gaps, angle, curvature residual,
+median and p95; three warmups and ten trials. General non-star-shaped
+projections and ring-spoke G2 are outside this fixture.
+
+## BOUNDARY-V001 protected interior curve constraints
+
+Native protected tensor patches, full/partial mapped U/V source guides
+and independent coefficient-bound/point/tangent validation. Actual guide
+data and options are documented in [native guides](x04-native-guides.md).
+Report observed distance, angle, protected displacement and time for the
+documented release example. This is not arbitrary guide projection.
+
+## BOUNDARY-T001 trimmed-edge native neighbor continuity
+
+Forty actual G1/G2 edge matches, 1,320 original source trim stations per
+trial, three warmups and ten measured trials. Exact native rational pcurve
+pullback supports an admitted single knot rectangle with a constant UV
+transverse offset; source geometry is immutable, candidate boundary is
+locked, and original pcurve/source jets are evaluated independently.
+Record maximum position, angle and shape-operator errors. No general
+multi-cell curved pcurve or automatic nonlinear correspondence claim.

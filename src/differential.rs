@@ -422,7 +422,7 @@ pub fn certify_projected_normal(
 }
 
 // Bernstein product coefficient multiplier. Degrees in this bounded
-// certificate never exceed twelve, so the binomial coefficients are small.
+// certificate never exceed twenty-four, so the binomial coefficients are small.
 fn binomial(n: usize, k: usize) -> f64 {
     let k = k.min(n - k);
     (1..=k).fold(1.0, |p, i| p * (n + 1 - i) as f64 / i as f64)
@@ -486,11 +486,19 @@ pub fn certify_rational_bezier_normal(
     surface: &crate::nurbs::Surface,
     direction: Point,
 ) -> Result<NormalCertificate, Error> {
+    certify_bezier_normal_with_limit(surface, direction, 6)
+}
+
+fn certify_bezier_normal_with_limit(
+    surface: &crate::nurbs::Surface,
+    direction: Point,
+    degree_limit: usize,
+) -> Result<NormalCertificate, Error> {
     let (u, v) = surface.axes();
     let degrees = [u.degree(), v.degree()];
     if [u, v]
         .iter()
-        .any(|a| a.degree() > 6 || a.pole_count() != a.degree() + 1)
+        .any(|a| a.degree() > degree_limit || a.pole_count() != a.degree() + 1)
     {
         return Err(Error::InvalidInput);
     }
@@ -551,12 +559,30 @@ pub fn certify_rational_surface_normal(
     surface: &crate::nurbs::Surface,
     direction: Point,
 ) -> Result<NormalCertificate, Error> {
+    certify_surface_normal_with_limit(surface, direction, 6)
+}
+
+/// Exact higher-degree composition can exceed the public native guard's
+/// degree-six profile. Apply the same coefficient-cone certificate and
+/// unchanged per-cell and aggregate pair budgets, solely for trim matching.
+pub(crate) fn certify_composed_trim_normal(
+    surface: &crate::nurbs::Surface,
+    direction: Point,
+) -> Result<NormalCertificate, Error> {
+    certify_surface_normal_with_limit(surface, direction, 12)
+}
+
+fn certify_surface_normal_with_limit(
+    surface: &crate::nurbs::Surface,
+    direction: Point,
+    degree_limit: usize,
+) -> Result<NormalCertificate, Error> {
     use crate::nurbs::{Axis, Surface};
     use crate::refine::{insert_knot, Direction};
     let (u, v) = surface.axes();
     let p = u.degree();
     let q = v.degree();
-    if p > 6 || q > 6 {
+    if p > degree_limit || q > degree_limit {
         return Err(Error::InvalidInput);
     }
     let spans = |a: &Axis| {
@@ -611,7 +637,7 @@ pub fn certify_rational_surface_normal(
                 }
             }
             let cell = Surface::new(bezier_axis(p, ur)?, bezier_axis(q, vr)?, poles, weights)?;
-            let certificate = certify_rational_bezier_normal(&cell, direction)?;
+            let certificate = certify_bezier_normal_with_limit(&cell, direction, degree_limit)?;
             lower = lower.min(certificate.lower_bound);
             pairs += certificate.pairs;
         }
