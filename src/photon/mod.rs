@@ -1095,3 +1095,9 @@ pub use connected::{preview_connected_panels, ConnectedPhotonPreview, PhotonPane
 
 mod projected;
 pub use projected::{preview_projected_optics, ProjectedPreview, ProjectedTarget};
+
+mod coupled;
+pub use coupled::{preview_coupled_panels, CoupledEdit, CoupledOptions, CoupledPreview};
+
+mod network_document;
+pub use network_document::{PhotonNetworkDocument, PhotonNetworkProposal};
