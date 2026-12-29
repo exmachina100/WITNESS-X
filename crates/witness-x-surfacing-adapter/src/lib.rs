@@ -395,6 +395,9 @@ pub struct BoundaryReport {
     pub requested_continuity: Continuity,
     pub segments: Vec<BoundarySegment>,
     pub max_gap_mm: f64,
+    /// Continuous original-edge deviation bound for canonical uniform reversal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_uniform_reverse_bound_mm: Option<f64>,
     pub sampled_stations: usize,
     /// Independent original-neighbor sampled stations, including native knots.
     #[serde(default)]
@@ -879,6 +882,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             requested_continuity: b.continuity,
             segments: vec![],
             max_gap_mm: 0.,
+            native_uniform_reverse_bound_mm: None,
             sampled_stations: 0,
             neighbor_sampled_stations: 0,
             neighbor_face_id: b.neighbor.as_ref().map(|n| n.face_id().to_owned()),
@@ -936,15 +940,15 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 if curves.len() != 4 {
                     return Err(Failure::invalid("coons_four requires 4 ordered curves"));
                 }
+                let (top, top_bound) =
+                    uniform_reverse::reverse_for_uniform_coons(&curves[2], curves[0].axis())?;
+                let (left, left_bound) =
+                    uniform_reverse::reverse_for_uniform_coons(&curves[3], curves[1].axis())?;
+                reports[2].native_uniform_reverse_bound_mm = top_bound;
+                reports[3].native_uniform_reverse_bound_mm = left_bound;
                 (
-                    coons_patch(
-                        &curves[0],
-                        &reverse(&curves[2])?,
-                        &reverse(&curves[3])?,
-                        &curves[1],
-                        o.normal_direction,
-                    )
-                    .map_err(Failure::kernel)?,
+                    coons_patch(&curves[0], &top, &left, &curves[1], o.normal_direction)
+                        .map_err(Failure::kernel)?,
                     vec![
                         GridSide::VMin,
                         GridSide::UMax,
@@ -2561,3 +2565,5 @@ pub use preview_session::{
 };
 
 pub mod native_3dx_dispatch;
+
+mod uniform_reverse;

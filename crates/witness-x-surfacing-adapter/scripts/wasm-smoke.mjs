@@ -32,3 +32,6 @@ console.log(runFanMultispanTrimCases(fillSurfaceJson,fanFixture));
 import {Disposable3dxSession} from '../pkg/witness_x_surfacing_adapter.js';
 import {runDisposable3dxCases} from './disposable-3dx-cases.mjs';
 console.log(runDisposable3dxCases(Disposable3dxSession,boxFixture));
+
+import {runUniformSpanCases} from './uniform-span-cases.mjs';
+console.log(runUniformSpanCases(fillSurfaceJson));
