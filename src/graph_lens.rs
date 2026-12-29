@@ -384,3 +384,11 @@ pub use variable_g2_blend::{
     blend_variable_width_g2_edge, VariableWidthG2Blend, VariableWidthG2BlendError,
     VariableWidthG2BlendSpec, VariableWidthG2Certificate, VariableWidthG2Evidence,
 };
+
+mod native_curve_tools;
+pub use native_curve_tools::{
+    fillet_native_orthogonal_lines, intersect_native_rational_curve_line,
+    offset_native_circular_curve, CircularCurveOffset, CircularCurveOffsetSpec, NativeCurveLineHit,
+    NativeCurveLineIntersection, NativeCurveLineIntersectionSpec, NativeCurveToolError,
+    NativeOrthogonalCurveFillet, OrthogonalCurveFilletSpec,
+};
