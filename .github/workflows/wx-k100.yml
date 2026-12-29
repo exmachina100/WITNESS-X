@@ -34,6 +34,7 @@ on:
       - experiment/x04-fourth-capability-candidate
       - experiment/x04-fifth-capability-candidate
       - experiment/x04-sixth-capability-candidate
+      - experiment/x04-seventh-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -342,3 +343,5 @@ jobs:
         run: cargo +stable test --release --test boundary_projected_nonaffine --test boundary_projected_shear_multispan --test boundary_guide_shear_mixed --test intersection_open_pcurves --test intersection_open_partition --test graph_slab_crossing_boolean -- --nocapture
       - name: Verify closed trim continuity, joint network guides, ranked quads, solid blends and fused STEP
         run: cargo +stable test --release --test boundary_closed_trim_ring --test boundary_guide_transposed_quadratic --test boundary_network_guides --test quad_alternatives --test graph_slab_ridge_blend --test step_fused_graph_slab -- --nocapture
+      - name: Verify spatial hole topology, graph shell/Difference, projected network and delivered shape controls
+        run: cargo +stable test --release --test boundary_spatial_holes --test graph_slab_offset --test graph_slab_crossing_difference --test boundary_network_projected --test boundary_network_shape -- --nocapture

@@ -13,3 +13,13 @@ import {previewClosedTrimRingJson} from '../pkg/witness_x_surfacing_adapter.js';
 import {runClosedTrimRingCases} from './closed-trim-ring-cases.mjs';
 const closedFixture=await readFile(new URL('../tests/fixtures/closed_trim_ring_requests.jsonl', import.meta.url),'utf8');
 console.log(runClosedTrimRingCases(previewClosedTrimRingJson,closedFixture));
+
+import {previewRankedQuadsJson} from '../pkg/witness_x_surfacing_adapter.js';
+import {runRankedQuadCases} from './ranked-quad-cases.mjs';
+const rankedFixture=await readFile(new URL('../tests/fixtures/ranked_quad_request.json',import.meta.url),'utf8');
+console.log(runRankedQuadCases(previewRankedQuadsJson,rankedFixture));
+
+import {previewSpatialHolesJson} from '../pkg/witness_x_surfacing_adapter.js';
+import {runSpatialHolesCases} from './spatial-holes-cases.mjs';
+const holesFixture=await readFile(new URL('../tests/fixtures/spatial_holes_requests.jsonl', import.meta.url),'utf8');
+console.log(runSpatialHolesCases(previewSpatialHolesJson,holesFixture));

@@ -323,3 +323,15 @@ mod slab_ridge_blend;
 pub use slab_ridge_blend::{
     blend_graph_slab_ridge, GraphSlabRidgeBlend, GraphSlabRidgeBlendError, RidgeBlendContinuity,
 };
+
+mod slab_offset;
+pub use slab_offset::{
+    offset_graph_slab, shell_graph_surface, GraphOffsetMode, GraphSlabOffset, GraphSlabOffsetError,
+    GraphSlabOffsetSpec,
+};
+
+mod slab_wedge;
+pub use slab_wedge::{
+    build_graph_wedge, graph_slab_crossing_difference, CrossingGraphSlabDifference,
+    EmbeddedGraphWedge, GraphWedgeError,
+};

@@ -4,10 +4,12 @@
 <body>
 <output id="result">STARTING</output>
 <script type="module">
-import init, {fillSurfaceJson, proposeCornerApproximationJson, previewClosedTrimRingJson} from '../pkg/witness_x_surfacing_adapter.js';
+import init, {fillSurfaceJson, proposeCornerApproximationJson, previewClosedTrimRingJson, previewRankedQuadsJson, previewSpatialHolesJson} from '../pkg/witness_x_surfacing_adapter.js';
 import {runCases} from './wasm-cases.mjs';
 import {runApproximationCases} from './approximation-cases.mjs';
 import {runClosedTrimRingCases} from './closed-trim-ring-cases.mjs';
+import {runRankedQuadCases} from './ranked-quad-cases.mjs';
+import {runSpatialHolesCases} from './spatial-holes-cases.mjs';
 const result=document.querySelector('#result');
 try {
     await init();
@@ -15,6 +17,10 @@ try {
     result.textContent=runCases(fillSurfaceJson)+'; '+runApproximationCases(fillSurfaceJson,proposeCornerApproximationJson,fixture);
     const closedFixture=await fetch('../tests/fixtures/closed_trim_ring_requests.jsonl').then(r=>r.text());
     result.textContent+='; '+runClosedTrimRingCases(previewClosedTrimRingJson,closedFixture);
+    const rankedFixture=await fetch('../tests/fixtures/ranked_quad_request.json').then(r=>r.text());
+    result.textContent+='; '+runRankedQuadCases(previewRankedQuadsJson,rankedFixture);
+    const holesFixture=await fetch('../tests/fixtures/spatial_holes_requests.jsonl').then(r=>r.text());
+    result.textContent+='; '+runSpatialHolesCases(previewSpatialHolesJson,holesFixture);
     result.dataset.status='pass';
 } catch(e) {
     result.textContent='FAIL: '+String(e.stack||e);

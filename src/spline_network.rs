@@ -912,6 +912,141 @@ impl SplineNetwork {
         self.validate_solution(solution, edits)
     }
 
+    /// Exact coefficient constraints from already composed native curve paths.
+    pub(crate) fn propose_coefficient_rows(
+        &self,
+        edits: &[Edit],
+        coefficients: &[Constraint],
+    ) -> Result<SplineCandidate, NetworkError> {
+        let mut rows = self.hard_rows(edits)?;
+        if rows.len().saturating_add(coefficients.len()) > self.max_rows() {
+            return Err(NetworkError::InvalidInput);
+        }
+        rows.extend_from_slice(coefficients);
+        let reference = flatten(&self.surfaces);
+        let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
+        let targets: Vec<_> = rows.iter().map(|r| r.target).collect();
+        let solution = PivotedFactorization::new(reference.len(), &terms)
+            .and_then(|f| f.project(&reference, &targets))
+            .map_err(NetworkError::Solve)?;
+        self.validate_solution(solution, edits)
+    }
+
+    /// Joint weighted quadratic objective on the unchanged exact hard rows.
+    pub(crate) fn propose_coefficient_shape(
+        &self,
+        edits: &[Edit],
+        coefficients: &[Constraint],
+        objectives: &[crate::constraints::Objective],
+    ) -> Result<(SplineCandidate, SplineCandidate, Vec<f64>), NetworkError> {
+        let mut rows = self.hard_rows(edits)?;
+        if rows.len().saturating_add(coefficients.len()) > self.max_rows()
+            || objectives.len() > 1024
+            || objectives
+                .iter()
+                .any(|o| !o.weight.is_finite() || o.weight <= 0.)
+        {
+            return Err(NetworkError::InvalidInput);
+        }
+        rows.extend_from_slice(coefficients);
+        let reference = flatten(&self.surfaces);
+        let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
+        let targets: Vec<_> = rows.iter().map(|r| r.target).collect();
+        let factors =
+            PivotedFactorization::new(reference.len(), &terms).map_err(NetworkError::Solve)?;
+        let initial = factors
+            .project(&reference, &targets)
+            .map_err(NetworkError::Solve)?;
+        let anchor = initial.points.clone();
+        let baseline = self.validate_solution(initial.clone(), edits)?;
+        let mut current = initial;
+        let objective = |points: &[Point]| {
+            let mut value = points
+                .iter()
+                .zip(&anchor)
+                .map(|(&p, &a)| distance(p, a).powi(2))
+                .sum::<f64>();
+            for o in objectives {
+                let actual: Point = std::array::from_fn(|d| {
+                    o.row.terms.iter().map(|&(i, c)| points[i][d] * c).sum()
+                });
+                value += o.weight * distance(actual, o.row.target).powi(2);
+            }
+            value
+        };
+        let mut history = vec![objective(&current.points)];
+        if !history[0].is_finite() {
+            return Err(NetworkError::Validation);
+        }
+        let zero = vec![[0.; 3]; targets.len()];
+        for _ in 0..48 {
+            let mut gradient: Vec<Point> = current
+                .points
+                .iter()
+                .zip(&anchor)
+                .map(|(&p, &a)| std::array::from_fn(|d| p[d] - a[d]))
+                .collect();
+            for o in objectives {
+                let residual: Point = std::array::from_fn(|d| {
+                    o.row
+                        .terms
+                        .iter()
+                        .map(|&(i, c)| current.points[i][d] * c)
+                        .sum::<f64>()
+                        - o.row.target[d]
+                });
+                for &(i, c) in &o.row.terms {
+                    for (d, g) in gradient[i].iter_mut().enumerate() {
+                        *g += o.weight * c * residual[d];
+                    }
+                }
+            }
+            let direction = factors
+                .project(&gradient, &zero)
+                .map_err(NetworkError::Solve)?
+                .points;
+            let norm2 = direction.iter().map(|&p| norm(p).powi(2)).sum::<f64>();
+            if !norm2.is_finite() {
+                return Err(NetworkError::Validation);
+            }
+            if norm2 <= 1e-24 {
+                break;
+            }
+            let mut curvature = norm2;
+            for o in objectives {
+                let delta: Point = std::array::from_fn(|d| {
+                    o.row.terms.iter().map(|&(i, c)| direction[i][d] * c).sum()
+                });
+                curvature += o.weight * norm(delta).powi(2);
+            }
+            if !curvature.is_finite() || curvature <= 0. {
+                return Err(NetworkError::Validation);
+            }
+            let step = norm2 / curvature;
+            let proposed: Vec<Point> = current
+                .points
+                .iter()
+                .zip(direction)
+                .map(|(&p, g)| std::array::from_fn(|d| p[d] - step * g[d]))
+                .collect();
+            let projected = factors
+                .project(&proposed, &targets)
+                .map_err(NetworkError::Solve)?;
+            let value = objective(&projected.points);
+            if !value.is_finite() {
+                return Err(NetworkError::Validation);
+            }
+            if value
+                >= history[history.len() - 1] - 1e-12 * history[history.len() - 1].abs().max(1.)
+            {
+                break;
+            }
+            history.push(value);
+            current = projected;
+        }
+        Ok((baseline, self.validate_solution(current, edits)?, history))
+    }
+
     /// Eliminate explicitly locked point variables from the canonical seam
     /// rows before the minimum-displacement projection. This preserves the
     /// exact same hard equations and objective on the remaining variables,

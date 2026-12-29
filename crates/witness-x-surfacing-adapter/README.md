@@ -159,3 +159,31 @@ isolation brackets. Unresolved nonlinear crossings are disclosed in a
 warning rather than represented as complete coverage. All resulting
 boundary residual numbers are sampled evidence, not a global deviation or
 continuity certificate.
+
+### Ranked native quad alternatives preview
+
+`preview_ranked_quads(&RankedQuadPreviewRequest)` (desktop Rust),
+`preview_ranked_quads_json`, and browser
+`previewRankedQuadsJson(JSON.stringify(request))` use the native
+`boundary::rank_quad_layouts` exactly. See
+`tests/fixtures/ranked_quad_request.json` for a full request: original
+source curve IDs, native curves, opaque document revision, normal,
+distance limit, patch budget, minimum sampled normalized Jacobian and
+requested shared continuity. The dedicated typed boundary input supports
+only G0, with no neighbor-field coercion; higher original or shared
+continuity refuses explicitly. Constraints and response control-point
+budgets are hard limits, not rank preferences.
+
+A distinct `status: "ranked"` response returns actual native patch control
+nets, knot vectors and weights for each rank; original stable source IDs
+and complete source-interval-to-grid-side mapping; regions, canonical
+shared diagonals with both mapped sides, and actual full native spoke
+sides. Region/diagonal vertex indices refer to original boundary starts,
+and their accompanying IDs identify those source curves, not invented
+persistent vertex IDs. All patch indices are candidate-local. Actual
+native projected-normal certificates are retained; normalized Jacobian
+and positional residuals are sampled evidence. No result claims G1/G2,
+global optimum, or commit. The application must separately verify current
+revision and persistent source IDs; this endpoint does not mutate a
+document or replace production app behavior. The existing strict fill,
+quad switch and preview session are unchanged.

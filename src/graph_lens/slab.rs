@@ -97,7 +97,7 @@ type R<T> = Result<T, GraphSlabError>;
 fn unit_axis(d: usize) -> Result<Axis, Error> {
     Axis::new(d, [vec![0.; d + 1], vec![1.; d + 1]].concat())
 }
-fn face(
+pub(super) fn face(
     id: u64,
     surface: Surface,
     vertices: [u64; 4],
@@ -127,7 +127,7 @@ fn face(
 }
 /// Exact original control row/column along one full normalized side,
 /// in the counterclockwise order of the native UV rectangle.
-fn perimeter(s: &Surface, k: usize) -> Vec<Point> {
+pub(super) fn perimeter(s: &Surface, k: usize) -> Vec<Point> {
     let (u, v) = s.axes();
     let (nu, nv) = (u.pole_count(), v.pole_count());
     match k {

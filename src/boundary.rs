@@ -439,12 +439,20 @@ pub use closed_trim_ring::{
 };
 
 pub use guides::{
-    fit_network_guides, NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport,
-    NetworkGuideSeamReport, NetworkSurfaceGuide,
+    fit_network_chart_guides, fit_network_chart_guides_with_shape, fit_network_guides,
+    NetworkChartGuide, NetworkChartGuideFit, NetworkChartGuideReport, NetworkGuideFit,
+    NetworkGuideFitError, NetworkGuideReport, NetworkGuideSeamReport, NetworkShapeControls,
+    NetworkShapeReport, NetworkSurfaceGuide,
 };
 
 pub use layout::{
     rank_quad_layouts, QuadAlternativeError, QuadAlternativeOptions, QuadDiagonalLink,
     QuadEdgeSegment, QuadSourceLink, QuadSpokeLink, RankedQuadAlternatives,
     VerifiedQuadAlternative,
+};
+
+mod spatial_holes;
+pub use spatial_holes::{
+    fill_spatial_holes, SpatialHoleArcReport, SpatialHoleProjection, SpatialHolesClosure,
+    SpatialHolesError,
 };

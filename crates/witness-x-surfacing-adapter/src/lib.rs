@@ -2417,3 +2417,18 @@ pub use closed_trim_preview::{
     ClosedTrimPreviewRequest, ClosedTrimPreviewResponse, ClosedTrimPreviewResult,
     ClosedTrimSegmentEvidence,
 };
+
+mod ranked_quad_preview;
+pub use ranked_quad_preview::{
+    preview_ranked_quads, preview_ranked_quads_json, RankedQuadBoundaryInput, RankedQuadCandidate,
+    RankedQuadDiagonalEvidence, RankedQuadPreviewOptions, RankedQuadPreviewRequest,
+    RankedQuadPreviewResponse, RankedQuadPreviewResult, RankedQuadRegionEvidence,
+    RankedQuadSourceEvidence, RankedQuadSpokeEvidence,
+};
+
+mod spatial_holes_preview;
+pub use spatial_holes_preview::{
+    preview_spatial_holes, preview_spatial_holes_json, SpatialHoleCurveInput, SpatialHoleLoopInput,
+    SpatialHoleProjectionData, SpatialHoleSourceMap, SpatialHolesPreviewRequest,
+    SpatialHolesPreviewResponse, SpatialHolesPreviewResult,
+};
