@@ -41,3 +41,30 @@ recycle on history branches. A true no-op preserves revision.
 History is capped at 32. There is no existing arbitrary B-rep
 imprint, general surface-intersection completeness, or production
 adapter assertion.
+
+## Actual measured topology and revision acceptance
+
+| Actual original source | Native regions | Paired edges/vertices | Independent off-grid original lifts | Maximum paired gap mm |
+|---|---:|---:|---:|---:|
+| C15 multicell ellipse | 4 | 8 / 8 | 152 | 8.65823781404758e-14 |
+| C16 disjoint two circles | 6 | 16 / 16 | 304 | 1.8843153784524258e-14 |
+
+In addition to those linked seam edges, the graph preserves 8
+immutable original perimeter edges and 8 original perimeter
+vertices, individually attributed to their original source sheets.
+The C15 imprint has 32 shared actual region-arc uses; C16 has 64.
+Two-circle shared vertex groups contain eight vertices each and
+are disjoint. Each actual original region independently classifies
+the analytically expected inside/outside points. Every measured
+original lift lies within its stored whole-span paired bound.
+Actual C15 knot-cell ownership is checked on the off-grid source
+curve coordinates.
+
+The acceptance tests exercise actual changed region topology,
+original support identity, altered shared endpoint IDs and a
+2e-10 native B pcurve control mutation, foreign and stale proposals,
+an invalid changed circle request, a true no-op, and revision-safe
+clear/undo/redo. Seven monotone revisions restore exact prior
+graphs and retain original perimeter IDs; a new history branch
+allocates new shared IDs strictly beyond previously published IDs.
+Neither result is represented as a closed manifold solid.
