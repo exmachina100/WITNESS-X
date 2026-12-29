@@ -1,0 +1,369 @@
+{
+  "fixture_version": "WXPANEL-V1",
+  "fixture_input_sha256": "0ad63d02834b4df83b8ad3a8d46cae67546ba375b3685ce8e4a288b2b193950f",
+  "acceptance_sha256": {
+    "WXPANEL-V1-P001": "f921fb51d746654faf04c396c9b06a9609c3885aecbb5975b26ac38c146dc1ef",
+    "WXPANEL-V1-P002": "9f3e3c146f47c7e7eaca9dd0ce72a2bd90c193ace778ee4bf1b7e14fa0379d2d",
+    "WXPANEL-V1-P003": "ae142029b733486f3e3c57883f11a15496e3388744866a1d5cc65c7bd61e025c",
+    "WXPANEL-V1-P004": "70a4fd67107bb25d896d9d7e25243018a1f4f09078a0457a5698f4bed8aa8166",
+    "WXPANEL-V1-N001": "d27c7dbdd31779ad1eeded2f5ca39746434b0f6f023df3c676c51442819b0fc4"
+  },
+  "native_environment": {
+    "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "arch": "x86_64",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "toolchain": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "profile": "debug",
+    "measurement": "process-wall-perf_counter_ns+linux-posix_spawn-wait4-maxrss-kib",
+    "logical_cpus": 9,
+    "python": "3.12.16",
+    "rss_backend": "linux posix_spawn + wait4 per-child ru_maxrss KiB",
+    "affinity_cpus": 9
+  },
+  "warmups": 3,
+  "trials": 10,
+  "measurement_scope": "wall time of isolated executable process, including launch and output; per-child Linux wait4 or GNU time max RSS, as recorded",
+  "comparison_policy": "No rank; external CSV data is reported as independent-provider attestations, not locally verified runtime.",
+  "results": [
+    {
+      "provider": "occt-existing-reference",
+      "fixture_id": "WXPANEL-V1-N001",
+      "statuses": [
+        "unsupported"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "existing OCCT graph-lens/slab/reference fixtures are not WXPANEL-V1; no equivalent adapter supplied"
+    },
+    {
+      "provider": "occt-existing-reference",
+      "fixture_id": "WXPANEL-V1-P001",
+      "statuses": [
+        "unsupported"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "existing OCCT graph-lens/slab/reference fixtures are not WXPANEL-V1; no equivalent adapter supplied"
+    },
+    {
+      "provider": "occt-existing-reference",
+      "fixture_id": "WXPANEL-V1-P002",
+      "statuses": [
+        "unsupported"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "existing OCCT graph-lens/slab/reference fixtures are not WXPANEL-V1; no equivalent adapter supplied"
+    },
+    {
+      "provider": "occt-existing-reference",
+      "fixture_id": "WXPANEL-V1-P003",
+      "statuses": [
+        "unsupported"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "existing OCCT graph-lens/slab/reference fixtures are not WXPANEL-V1; no equivalent adapter supplied"
+    },
+    {
+      "provider": "occt-existing-reference",
+      "fixture_id": "WXPANEL-V1-P004",
+      "statuses": [
+        "unsupported"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "existing OCCT graph-lens/slab/reference fixtures are not WXPANEL-V1; no equivalent adapter supplied"
+    },
+    {
+      "provider": "parasolid",
+      "fixture_id": "WXPANEL-V1-N001",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "parasolid",
+      "fixture_id": "WXPANEL-V1-P001",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "parasolid",
+      "fixture_id": "WXPANEL-V1-P002",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "parasolid",
+      "fixture_id": "WXPANEL-V1-P003",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "parasolid",
+      "fixture_id": "WXPANEL-V1-P004",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "witness-x-native",
+      "fixture_id": "WXPANEL-V1-N001",
+      "statuses": [
+        "measured"
+      ],
+      "measured_trials": 10,
+      "wall_median_ms": 3.895212,
+      "wall_p95_nearest_rank_ms": 15.241782,
+      "peak_rss_kib": 17792,
+      "evidence": [
+        "local_subprocess"
+      ],
+      "provenance_count": 1,
+      "ranking": "none",
+      "reason": ""
+    },
+    {
+      "provider": "witness-x-native",
+      "fixture_id": "WXPANEL-V1-P001",
+      "statuses": [
+        "measured"
+      ],
+      "measured_trials": 10,
+      "wall_median_ms": 10.9846715,
+      "wall_p95_nearest_rank_ms": 17.043842,
+      "peak_rss_kib": 17792,
+      "evidence": [
+        "local_subprocess"
+      ],
+      "provenance_count": 1,
+      "ranking": "none",
+      "reason": ""
+    },
+    {
+      "provider": "witness-x-native",
+      "fixture_id": "WXPANEL-V1-P002",
+      "statuses": [
+        "measured"
+      ],
+      "measured_trials": 10,
+      "wall_median_ms": 50.64128,
+      "wall_p95_nearest_rank_ms": 65.114814,
+      "peak_rss_kib": 17792,
+      "evidence": [
+        "local_subprocess"
+      ],
+      "provenance_count": 1,
+      "ranking": "none",
+      "reason": ""
+    },
+    {
+      "provider": "witness-x-native",
+      "fixture_id": "WXPANEL-V1-P003",
+      "statuses": [
+        "measured"
+      ],
+      "measured_trials": 10,
+      "wall_median_ms": 11.505305,
+      "wall_p95_nearest_rank_ms": 18.108628,
+      "peak_rss_kib": 17792,
+      "evidence": [
+        "local_subprocess"
+      ],
+      "provenance_count": 1,
+      "ranking": "none",
+      "reason": ""
+    },
+    {
+      "provider": "witness-x-native",
+      "fixture_id": "WXPANEL-V1-P004",
+      "statuses": [
+        "measured"
+      ],
+      "measured_trials": 10,
+      "wall_median_ms": 20.177681,
+      "wall_p95_nearest_rank_ms": 25.360086,
+      "peak_rss_kib": 17792,
+      "evidence": [
+        "local_subprocess"
+      ],
+      "provenance_count": 1,
+      "ranking": "none",
+      "reason": ""
+    },
+    {
+      "provider": "xnurbs",
+      "fixture_id": "WXPANEL-V1-N001",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "xnurbs",
+      "fixture_id": "WXPANEL-V1-P001",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "xnurbs",
+      "fixture_id": "WXPANEL-V1-P002",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "xnurbs",
+      "fixture_id": "WXPANEL-V1-P003",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    },
+    {
+      "provider": "xnurbs",
+      "fixture_id": "WXPANEL-V1-P004",
+      "statuses": [
+        "unavailable"
+      ],
+      "measured_trials": 0,
+      "wall_median_ms": null,
+      "wall_p95_nearest_rank_ms": null,
+      "peak_rss_kib": null,
+      "evidence": [
+        "availability_only"
+      ],
+      "provenance_count": 0,
+      "ranking": "none",
+      "reason": "no authorized matched WXPANEL-V1 external result supplied"
+    }
+  ]
+}
