@@ -391,3 +391,9 @@ pub use rational_revolve::{
     NativeRationalRevolveSpec, NativeRevolveCertificate, NativeRevolveEvidence,
     NativeRevolveFaceSource,
 };
+
+mod profile_revolve;
+pub use profile_revolve::{
+    revolve_native_capped_profile, ProfileRevolveError, ProfileRevolveFaceSource,
+    ProfileRevolveResult, ProfileRevolveSpec,
+};
