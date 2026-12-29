@@ -10,7 +10,12 @@ chart; no sampled curve approximation, refit, or faceted proxy is used.
 The exact partial rectangular trim admission is limited to one-cell,
 unit-weight quadratic-by-linear or linear-by-quadratic ruled-wall supports
 that independently pass the existing global nonfolding/positive-ruling
-proof. Higher-degree full-side restrictions remain unchanged. New graph
+proof. Higher-degree full-side restrictions remain unchanged. The actual
+variable upper cut seam can turn in native height V; the exact diagonal
+original-side chart instead uses the same monotonicity and hull-separation
+proof along native U, with correctly swapped ray winding parity. Its
+original quadratic pcurve is preserved as one arc, not split or repaired.
+The public default V-monotone loop constructor retains its old guard. New graph
 shell writer/matcher profile callbacks isolate the new exact clipped edge
 coefficient and winding rules from existing slab/fused/wedge behavior.
 

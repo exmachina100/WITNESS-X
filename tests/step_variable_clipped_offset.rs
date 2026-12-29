@@ -84,6 +84,39 @@ fn exact_seven_face_signed_variable_offset_roundtrip() {
                 .surface(),
             &s
         );
+        let original_cut = p.nurbs_face(out.provenance.original_cut_side_face).unwrap();
+        // The real positive field has a turning-height upper trim. It is
+        // monotone in native U, not V. Preserve its exact one-arc pcurve
+        // and classify the actual interior using the alternate ray.
+        if sign > 0. {
+            let z = x.cut_seams[1].b.poles();
+            assert!(z[1][1] < z[0][1] && z[1][1] < z[2][1]);
+            let cut_native = x
+                .shell()
+                .faces()
+                .iter()
+                .find(|f| f.id == x.original_cut_side_face_id())
+                .unwrap();
+            assert!(witness_x::trim::MonotoneTrimLoop::new(
+                [[0., 1.], [-1., 2.]],
+                cut_native.region.loops()[0].clone()
+            )
+            .is_err());
+        }
+        assert_eq!(original_cut.domain().outer().curves().len(), 4);
+        for k in 0..9 {
+            let t = (k as f64 + 0.31) / 9.;
+            let l = x.cut_seams[0].b.jet(t).unwrap()[0][1];
+            let u = x.cut_seams[1].b.jet(t).unwrap()[0][1];
+            assert_eq!(
+                original_cut.classify([t, (l + u) * 0.5]).unwrap(),
+                witness_x::trim::TrimLocation::Inside
+            );
+            assert_eq!(
+                original_cut.classify([t, -0.9]).unwrap(),
+                witness_x::trim::TrimLocation::Outside
+            );
+        }
         let mut source_gap = 0.0_f64;
         let mut stations = 0;
         for f in x.shell().faces() {
