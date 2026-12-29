@@ -46,3 +46,28 @@ its own original stable seam IDs; combining them into one connected
 shell is explicitly refused. No arbitrary shell embedding,
 unrelated trimmed surfaces, general curved Booleans or production
 UI integration are asserted.
+
+## Actual measured sewing acceptance
+
+Every admitted result is an actual native sewn 2F/8E/8V closed
+orientable genus-zero shell with exact original native UV support and
+historical imprint edge/vertex IDs. The native sewer independently
+rejects identical face orientation, and its abstract shell still does
+not assert enclosure without this wrapper's original graph proof.
+
+| Actual selected component | Certified volume interval mm³ | Original seam stations | Maximum original lift gap mm |
+|---|---|---:|---:|
+| C15 original multicell ellipse | [3727.573314562105, 3727.5733145621107] | 184 | 8.735762196538182e-14 |
+| C16 original disjoint circle 0 | [0.1643859330482265, 0.16438593304822724] | 184 | 2.1381235243250575e-14 (combined max) |
+| C16 original disjoint circle 1 | [0.1643859330482265, 0.16438593304822724] | 184 | 2.1381235243250575e-14 (combined max) |
+
+Both focused native tests passed. All independently calculated analytic
+volumes fall within their certified positive intervals. The C15 source
+height proof was separately checked at 81 off-grid interior stations,
+with maximum original-vs-analytic thickness gap
+3.552713678800501e-15 mm. All 552 independently evaluated original
+native seams are within their whole-span paired lift bounds. The two
+C16 native closed components have disjoint original vertex identities.
+Open selections, duplicate faces, mismatched closed-loop regions,
+multiple components, full four-use intersecting imprint, stale
+selection and altered correspondence are rejected.
