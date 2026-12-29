@@ -228,7 +228,7 @@ fn no_partial_preview_or_commit_on_infeasible_rank_higher_orders_or_tampered_mix
     assert_eq!(receipt.operation_ids, vec![1, 2, 3]);
 }
 
-fn graph_face(id: &str, upper: bool) -> NativeFaceSource {
+fn broad_graph_face(id: &str, upper: bool) -> NativeFaceSource {
     let axis = AxisData {
         degree: 2,
         knots: vec![0., 0., 0., 1., 1., 1.],
@@ -253,6 +253,34 @@ fn graph_face(id: &str, upper: bool) -> NativeFaceSource {
             weights: vec![1.; 9],
         },
     }
+}
+// Analytic exact restriction of B18's admitted crossing graph fixture.
+// On x in [1,2], z=2+x²/8+y²/16±(x−1)/2; source U is [.5,1].
+// Degree-two Bernstein coefficients of x² are [1,2,4], not point samples.
+fn graph_face(id: &str, upper: bool) -> NativeFaceSource {
+    let mut f = broad_graph_face(id, upper);
+    f.surface.u.knots = vec![0.5, 0.5, 0.5, 1., 1., 1.];
+    let x = [1., 1.5, 2.];
+    let x2 = [1., 2., 4.];
+    let y2 = [0., 0., 4.];
+    f.surface.poles_mm = (0..3)
+        .flat_map(|j| {
+            (0..3).map(move |i| {
+                [
+                    x[i],
+                    j as f64,
+                    2. + x2[i] / 8.
+                        + y2[j] / 16.
+                        + if upper {
+                            (x[i] - 1.) / 2.
+                        } else {
+                            -(x[i] - 1.) / 2.
+                        },
+                ]
+            })
+        })
+        .collect();
+    f
 }
 #[test]
 fn graph_wedge_preserves_exact_source_surfaces_and_atomic_mixed_history() {
@@ -293,7 +321,7 @@ fn graph_wedge_preserves_exact_source_surfaces_and_atomic_mixed_history() {
         w.faces.iter().filter(|f| f.outer_ring.len() == 3).count(),
         2
     );
-    assert!(w.volume_bounds_mm3[0] <= 2. && w.volume_bounds_mm3[1] >= 2.);
+    assert!(w.volume_bounds_mm3[0] <= 1. && w.volume_bounds_mm3[1] >= 1.);
     assert!(w.volume_bounds_mm3[1] - w.volume_bounds_mm3[0] < 1e-8);
     assert_eq!(w.source_links[0].source_id, lower.source_id);
     assert_eq!(w.source_links[1].source_id, upper.source_id);
@@ -325,7 +353,7 @@ fn graph_wedge_preserves_exact_source_surfaces_and_atomic_mixed_history() {
             .region
             .surface();
         assert_eq!(dst, &src);
-        for u in [0., 0.2, 0.7, 1.] {
+        for u in [0.5, 0.6, 0.8, 1.] {
             for v in [0., 0.4, 0.9, 1.] {
                 assert_eq!(
                     src.jet_ordered(u, v, 1).unwrap(),
@@ -380,4 +408,29 @@ fn graph_wedge_refuses_wrong_order_and_tampered_or_foreign_ticket_without_partia
     );
     assert!(session.committed().is_empty());
     assert_eq!(session.commit(p).unwrap().operation_ids, vec![1, 2]);
+}
+
+#[test]
+fn graph_wedge_refuses_native_trim_constraint_beyond_admitted_geometry() {
+    let (mut sources, mut commands) = fixtures();
+    sources.extend([
+        SessionSource::native_face(broad_graph_face("broad-lower", false)),
+        SessionSource::native_face(broad_graph_face("broad-upper", true)),
+    ]);
+    let mut session = Native3dxSession::new(sources).unwrap();
+    let original = session.sources().clone();
+    commands.truncate(1);
+    commands.push(Native3dxCommand::GraphWedge(Native3dxGraphWedgeCommand {
+        lower_source_id: "broad-lower".into(),
+        upper_source_id: "broad-upper".into(),
+        projection_axes: [0, 1, 2],
+        tolerance_mm: 1e-8,
+    }));
+    let Err(SessionError::Kernel(error)) = session.preview(&commands) else {
+        panic!("broader curved native trim constraint must refuse without fallback");
+    };
+    assert!(error.message.contains("Geometry(ConstraintViolation)"));
+    assert_eq!(session.revision(), 0);
+    assert!(session.committed().is_empty());
+    assert_eq!(session.sources(), &original);
 }
