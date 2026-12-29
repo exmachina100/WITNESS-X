@@ -1,0 +1,21 @@
+name: Frozen panel stability
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/wxpanel_stability.py'
+      - 'tools/wxpanel_stability_body.rs'
+      - '.github/workflows/wxpanel-stability.yml'
+jobs:
+  native-stability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt
+      - run: rustup default 1.101.0
+      - run: python3 tools/wxpanel_stability.py --profile release --output wxpanel-stability.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wxpanel-stability
+          path: wxpanel-stability.json
