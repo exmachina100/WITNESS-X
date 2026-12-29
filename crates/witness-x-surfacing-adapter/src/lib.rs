@@ -159,8 +159,8 @@ pub struct NeighborMap {
     pub scale: f64,
     pub acceleration: f64,
     pub shear: [f64; 2],
-    /// Infer compatible map from locked corner traces, or for the two-edge G1
-    /// free-rail bridge from full original native neighbor geometry.
+    /// Infer a compatible locked-corner map, or positive free-rail bridge
+    /// handle from admitted original grid/trimmed neighbor geometry.
     pub infer_corner_map: bool,
 }
 impl Default for NeighborMap {
@@ -994,13 +994,22 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 )
             };
             let free_bridge_controls = req.method == FillMethod::RuledTwo
-                && req.boundaries.iter().all(|b| {
-                    b.continuity == Continuity::G1
-                        && matches!(&b.neighbor, Some(NeighborData::Grid { mapping, .. }) if mapping.infer_corner_map)
+                && req.boundaries.iter().all(|b| match &b.neighbor {
+                    Some(NeighborData::Grid { mapping, .. }) => {
+                        b.continuity == Continuity::G1 && mapping.infer_corner_map
+                    }
+                    Some(NeighborData::Trimmed { mapping, .. }) => {
+                        matches!(b.continuity, Continuity::G1 | Continuity::G2)
+                            && mapping.infer_corner_map
+                    }
+                    None => false,
                 })
                 && o.guides.is_empty()
                 && o.projected_guides.is_empty()
-                && matches!(o.boundary_flow, BoundaryFlow::Natural | BoundaryFlow::Normal);
+                && matches!(
+                    o.boundary_flow,
+                    BoundaryFlow::Natural | BoundaryFlow::Normal
+                );
             if has_neighbors {
                 let mut native_surfaces = Vec::with_capacity(req.boundaries.len());
                 let mut trimmed_regions = Vec::with_capacity(req.boundaries.len());
@@ -1110,59 +1119,64 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                             m.map = mapping.transverse();
                             m.shear = mapping.shear;
                             if mapping.infer_corner_map && b.continuity != Continuity::G0 {
-                                if req.method != FillMethod::CoonsFour {
-                                    return Err(Failure::unsupported(
-                                        "automatic trim map requires locked exterior corner traces",
-                                    ));
-                                }
-                                // This is the actual-equivalent admitted rational
-                                // strip, not a sampled proxy or an approximated trim.
-                                let strip = match trim_edge_strip(
-                                    m.neighbor,
-                                    m.ring,
-                                    m.arc,
-                                    m.span,
-                                    m.uv_offset,
-                                ) {
-                                    Ok(strip) => strip,
-                                    Err(TrimMatchError::Unsupported(
-                                        TrimStripIssue::OutsideSingleKnotCell,
-                                    )) => trim_edge_jet_strip(
+                                if req.method == FillMethod::RuledTwo {
+                                    reports[i].free_bridge_map =
+                                        Some(free_bridge_map::infer_trimmed(
+                                            &p.surface,
+                                            &mut m,
+                                            &b.source_id,
+                                            free_bridge_controls.then_some(o),
+                                        )?);
+                                } else {
+                                    // This is the actual-equivalent admitted rational
+                                    // strip, not a sampled proxy or an approximated trim.
+                                    let strip = match trim_edge_strip(
                                         m.neighbor,
                                         m.ring,
                                         m.arc,
                                         m.span,
                                         m.uv_offset,
+                                    ) {
+                                        Ok(strip) => strip,
+                                        Err(TrimMatchError::Unsupported(
+                                            TrimStripIssue::OutsideSingleKnotCell,
+                                        )) => trim_edge_jet_strip(
+                                            m.neighbor,
+                                            m.ring,
+                                            m.arc,
+                                            m.span,
+                                            m.uv_offset,
+                                            m.order,
+                                        )
+                                        .map_err(|e| {
+                                            Failure::unsupported(format!(
+                                                "trim map auxiliary jet strip: {e:?}"
+                                            ))
+                                        })?,
+                                        Err(e) => {
+                                            return Err(Failure::unsupported(format!(
+                                                "trim map requires admitted strip: {e:?}"
+                                            )))
+                                        }
+                                    };
+                                    let mut equivalent = EdgeMatch::new(
+                                        m.candidate_edge,
+                                        &strip,
+                                        Edge::VMin,
+                                        m.span,
+                                        m.reverse,
                                         m.order,
-                                    )
-                                    .map_err(|e| {
-                                        Failure::unsupported(format!(
-                                            "trim map auxiliary jet strip: {e:?}"
-                                        ))
-                                    })?,
-                                    Err(e) => {
-                                        return Err(Failure::unsupported(format!(
-                                            "trim map requires admitted strip: {e:?}"
-                                        )))
-                                    }
-                                };
-                                let mut equivalent = EdgeMatch::new(
-                                    m.candidate_edge,
-                                    &strip,
-                                    Edge::VMin,
-                                    m.span,
-                                    m.reverse,
-                                    m.order,
-                                );
-                                equivalent.widths = m.widths;
-                                let inferred =
-                                    infer_edge_match_map(&p.surface, equivalent, [true, true])
-                                        .map_err(|e| infer_failure(&b.source_id, e))?;
-                                m.map = inferred.map;
-                                m.shear = inferred.shear;
-                                reports[i]
-                                    .inferred_neighbor_maps
-                                    .push(inferred_evidence(&inferred, 0, sides[i]));
+                                    );
+                                    equivalent.widths = m.widths;
+                                    let inferred =
+                                        infer_edge_match_map(&p.surface, equivalent, [true, true])
+                                            .map_err(|e| infer_failure(&b.source_id, e))?;
+                                    m.map = inferred.map;
+                                    m.shear = inferred.shear;
+                                    reports[i]
+                                        .inferred_neighbor_maps
+                                        .push(inferred_evidence(&inferred, 0, sides[i]));
+                                }
                             }
                             trim_matches.push(m);
                             trim_indices.push(i);
@@ -1232,7 +1246,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 }
             }
             if guided && free_bridge_controls {
-                warnings.push("Free-rail G1 bridge shape controls determine the positive native source-tangent handle scales; actual original wall tangent planes and spatial regularity remain hard constraints.".into());
+                warnings.push("Free-rail bridge shape controls determine the positive native source-tangent handle scales; original requested G1/G2 continuity and spatial regularity remain hard constraints.".into());
             }
             if guided && !free_bridge_controls {
                 if bridge_regularity.is_some() {
@@ -2630,7 +2644,7 @@ pub mod native_3dx_dispatch;
 mod uniform_reverse;
 
 mod free_bridge_map;
-pub use free_bridge_map::FreeBridgeMapEvidence;
+pub use free_bridge_map::{FreeBridgeMapEvidence, OriginalTrimBridgeEvidence};
 
 mod mixed_network_guides_preview;
 pub use mixed_network_guides_preview::*;
