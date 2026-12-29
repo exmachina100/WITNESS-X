@@ -10,6 +10,7 @@ on:
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-integration
     paths:
+      - STATUS.md
       - src/display_mesh.rs
       - src/sewing.rs
       - examples/wx_native_display_mesh.rs

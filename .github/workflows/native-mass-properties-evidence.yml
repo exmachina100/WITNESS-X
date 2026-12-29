@@ -10,6 +10,7 @@ on:
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-integration
     paths:
+      - STATUS.md
       - src/mass_properties.rs
       - tests/native_mass_properties.rs
       - .github/workflows/native-mass-properties-evidence.yml

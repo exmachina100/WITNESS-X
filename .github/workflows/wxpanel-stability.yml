@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - STATUS.md
       - 'tools/wxpanel_stability.py'
       - 'tools/wxpanel_stability_body.rs'
       - 'tests/test_wxpanel_stability.py'

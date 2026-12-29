@@ -10,6 +10,7 @@ on:
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-integration
     paths:
+      - STATUS.md
       - examples/wx_k100_scaling.rs
       - .github/workflows/native-scaling-evidence.yml
       - src/nurbs.rs

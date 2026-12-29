@@ -10,6 +10,7 @@ on:
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-integration
     paths:
+      - STATUS.md
       - src/subd_conversion.rs
       - tests/native_subd_conversion.rs
       - .github/workflows/native-subd-conversion-evidence.yml

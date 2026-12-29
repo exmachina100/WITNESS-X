@@ -55,6 +55,7 @@ on:
       - experiment/x04-photon-merged-capability-candidate
       - experiment/x04-post24-gaps-capability-candidate
     paths:
+      - STATUS.md
       - 'src/step.rs'
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
