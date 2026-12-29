@@ -264,7 +264,7 @@ fn check_exact_gauge() -> R<()> {
     Ok(())
 }
 const CAP_UV_SCALE: f64 = 15.;
-fn cap_surface(origin: Point, spec: NativeCornerBlendSpec) -> R<Surface> {
+pub(super) fn cap_surface(origin: Point, spec: NativeCornerBlendSpec) -> R<Surface> {
     check_exact_gauge()?;
     let mut p = Vec::with_capacity(15);
     for row in RATIOS {
@@ -307,7 +307,7 @@ fn cap_equator(part: usize) -> R<UvCurve> {
     };
     Ok(UvCurve::new(axis(2, [0., 1.])?, p, w)?)
 }
-fn cap_region(s: Surface) -> R<FreeTrimRegion> {
+pub(super) fn cap_region(s: Surface) -> R<FreeTrimRegion> {
     Ok(FreeTrimRegion::new(
         s,
         vec![

@@ -391,3 +391,9 @@ pub use native_corner_blend::{
     NativeCornerBlendSpec, NativeCornerCertificate, NativeCornerEvidence, NativeCornerFace,
     NativeCornerSeam,
 };
+
+mod native_sphere;
+pub use native_sphere::{
+    build_native_regular_sphere, EmbeddedNativeSphere, NativeSphereError, NativeSphereEvidence,
+    NativeSphereSpec,
+};
