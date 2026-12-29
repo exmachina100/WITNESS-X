@@ -252,3 +252,6 @@ pub use blind::{
     offset_cylinder_blind_difference, BlindCylinderEdgeSource, BlindCylinderVertexSource,
     EmbeddedBlindCylinderDifference,
 };
+
+mod mixed;
+pub use mixed::{offset_cylinder_mixed_difference, EmbeddedMixedCylinderDifference};

@@ -515,9 +515,11 @@ pub use history::{
 
 mod eccentric;
 pub use eccentric::{
-    offset_cylinder_blind_difference, offset_cylinder_through_difference, BlindCylinderEdgeSource,
-    BlindCylinderVertexSource, EmbeddedBlindCylinderDifference, EmbeddedOffsetCylinderDifference,
-    MultiCylinderDifferenceError, MultiCylinderFaceSource, MultiCylinderSourceIdentity,
+    offset_cylinder_blind_difference, offset_cylinder_mixed_difference,
+    offset_cylinder_through_difference, BlindCylinderEdgeSource, BlindCylinderVertexSource,
+    EmbeddedBlindCylinderDifference, EmbeddedMixedCylinderDifference,
+    EmbeddedOffsetCylinderDifference, MultiCylinderDifferenceError, MultiCylinderFaceSource,
+    MultiCylinderSourceIdentity,
 };
 
 mod box_cut;
@@ -525,4 +527,12 @@ pub use box_cut::{
     cylinder_box_bisect_boolean, union_cylinder_box_bisect, CylinderBoxBoundarySource,
     CylinderBoxError, CylinderBoxFaceSource, CylinderBoxOperand, EmbeddedCylinderBoxBoolean,
     EmbeddedCylinderBoxUnion,
+};
+
+mod nonparallel;
+pub use nonparallel::{
+    intersect_orthogonal_equal_radius_native_cylinder_sides, place_native_cylinder_world_x,
+    OrthogonalCylinderArc, OrthogonalCylinderArcEndpoint, OrthogonalCylinderBranch,
+    OrthogonalCylinderEvidenceKind, OrthogonalCylinderIntersection,
+    OrthogonalCylinderIntersectionError, OrthogonalCylinderTangentNode, WorldXNativeCylinder,
 };

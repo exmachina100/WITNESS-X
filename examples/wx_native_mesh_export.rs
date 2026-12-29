@@ -2,7 +2,7 @@
 use std::{env, fmt::Write, fs, path::Path};
 use witness_x::{
     cylinder_boolean::{
-        build_native_cylinder, offset_cylinder_blind_difference,
+        build_native_cylinder, offset_cylinder_blind_difference, offset_cylinder_mixed_difference,
         offset_cylinder_through_difference, NativeCylinderSpec,
     },
     display_mesh::{mesh_native_holed_shell, DisplayMeshOptions, NativeDisplayMesh},
@@ -141,14 +141,40 @@ fn multi_hole_fixture(blind: bool) -> NativeDisplayMesh {
         mesh_native_holed_shell(solid.shell(), options).unwrap()
     }
 }
+fn mixed_cavity_fixture() -> NativeDisplayMesh {
+    let cylinder = |center_mm, radius_mm, z_mm| {
+        build_native_cylinder(
+            NativeCylinderSpec {
+                center_mm,
+                radius_mm,
+                z_mm,
+            },
+            1e-7,
+        )
+        .unwrap()
+    };
+    let target = cylinder([0., 0.], 5., [0., 4.]);
+    let through = cylinder([1.5, 0.], 1., [0., 4.]);
+    let blind = cylinder([-2., 1.], 0.75, [3., 5.]);
+    let solid = offset_cylinder_mixed_difference(&target, &through, &blind, 1e-7).unwrap();
+    mesh_native_holed_shell(
+        solid.shell(),
+        DisplayMeshOptions {
+            edge_divisions: 16,
+            radial_divisions: 12,
+            ..DisplayMeshOptions::default()
+        },
+    )
+    .unwrap()
+}
 fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
     if !matches!(args.as_slice(), [flag, _] if flag == "--out")
         && !matches!(args.as_slice(), [flag, _, profile, name]
             if flag == "--out" && profile == "--profile"
-                && matches!(name.as_str(), "blind-two" | "through-two"))
+                && matches!(name.as_str(), "blind-two" | "through-two" | "mixed-cavity"))
     {
-        eprintln!("Usage: wx_native_mesh_export --out directory [--profile blind-two|through-two]");
+        eprintln!("Usage: wx_native_mesh_export --out directory [--profile blind-two|through-two|mixed-cavity]");
         std::process::exit(2);
     }
     let dir = Path::new(&args[1]);
@@ -156,6 +182,7 @@ fn main() {
     let mesh = match args.get(3).map(String::as_str) {
         Some("blind-two") => multi_hole_fixture(true),
         Some("through-two") => multi_hole_fixture(false),
+        Some("mixed-cavity") => mixed_cavity_fixture(),
         _ => fixture_mesh(false),
     };
     fs::write(dir.join("native-reference.json"), native_reference(&mesh)).unwrap();

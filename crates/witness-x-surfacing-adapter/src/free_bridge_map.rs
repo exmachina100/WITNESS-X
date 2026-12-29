@@ -32,6 +32,12 @@ pub struct OriginalTrimBridgeEvidence {
     pub midpoint_uv: [f64; 2],
     pub inward_uv_offset: [f64; 2],
     pub requested_order: usize,
+    /// The exact selected original arc interval, not the whole source domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_native_span: Option<[f64; 2]>,
+    /// Positive original normalized rational pcurve weight range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_pcurve_weight_range: Option<[f64; 2]>,
 }
 
 fn dot(a: Point, b: Point) -> f64 {
@@ -125,15 +131,29 @@ pub(super) fn infer_trimmed(
         .get(m.ring)
         .and_then(|ring| ring.get(m.arc))
         .ok_or_else(|| Failure::invalid("missing original bridge trim arc"))?;
-    if !matches!(m.order, 1 | 2)
-        || m.span != curve.axis().domain()
-        || !matches!(m.candidate_edge, Edge::VMin | Edge::VMax)
-    {
+    if !matches!(m.order, 1 | 2) || !matches!(m.candidate_edge, Edge::VMin | Edge::VMax) {
         return Err(Failure::unsupported(
-            "free trimmed bridge inference requires G1 or G2 and an entire original trim arc",
+            "free trimmed bridge inference requires G1 or G2 on an original trim arc",
         ));
     }
-    let c = curve.jet(mid(m.span)).map_err(Failure::kernel)?;
+    // Preserve the original domain identity even when a caller selects an
+    // interior subinterval. The exact kernel trim strip restricts the original
+    // homogeneous pcurve later; the midpoint is independently evaluated on
+    // the original unreplaced native pcurve here.
+    let domain = curve.axis().domain();
+    let selected_mid = mid(m.span);
+    if !(m.span[0].is_finite()
+        && m.span[1].is_finite()
+        && domain[0] <= m.span[0]
+        && m.span[0] < selected_mid
+        && selected_mid < m.span[1]
+        && m.span[1] <= domain[1])
+    {
+        return Err(Failure::invalid(
+            "selected bridge interval must be a finite positive subinterval of the original trim arc",
+        ));
+    }
+    let c = curve.jet(selected_mid).map_err(Failure::kernel)?;
     let [u, v] = c[0];
     let j = m
         .neighbor
@@ -146,7 +166,7 @@ pub(super) fn infer_trimmed(
     let (map, mut evidence) = infer_from_source(
         seed,
         m.candidate_edge,
-        m.span,
+        domain,
         m.reverse,
         m.widths,
         j[0][0],
@@ -161,6 +181,13 @@ pub(super) fn infer_trimmed(
         midpoint_uv: c[0],
         inward_uv_offset: m.uv_offset,
         requested_order: m.order,
+        selected_native_span: Some(m.span),
+        original_pcurve_weight_range: Some(
+            curve
+                .weights()
+                .iter()
+                .fold([f64::INFINITY, 0.0_f64], |[a, b], &w| [a.min(w), b.max(w)]),
+        ),
     });
     m.map = map;
     m.shear = [0.; 2];
