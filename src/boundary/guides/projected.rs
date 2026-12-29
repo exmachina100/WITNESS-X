@@ -2859,7 +2859,7 @@ pub struct ClosedRoutedNetworkGuideCrossing {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClosedRoutedNetworkGuideFit {
     pub fit: NetworkChartGuideFit,
-    pub original_source_domain: [f64;2],
+    pub original_source_domain: [f64; 2],
     pub original_span_count: usize,
     pub segments: Vec<ClosedRoutedNetworkGuideSegment>,
     pub crossings: Vec<ClosedRoutedNetworkGuideCrossing>,
@@ -2875,145 +2875,465 @@ pub struct ClosedRoutedNetworkGuideFit {
     pub original_stations: usize,
 }
 /// Unique chart entrance defined by the first non-seam original control.
-fn closed_route_start(charts:&[Chart],used:&std::collections::BTreeSet<crate::network::EdgeRef>,curve:&IsoCurve)->Result<usize,GuideFitError>{
+fn closed_route_start(
+    charts: &[Chart],
+    used: &std::collections::BTreeSet<crate::network::EdgeRef>,
+    curve: &IsoCurve,
+) -> Result<usize, GuideFitError> {
     use super::network_guides::EDGES;
     use crate::network::EdgeRef;
-    let start=curve.poles()[0];
-    let candidates:Vec<_>=charts.iter().enumerate().filter_map(|(patch,chart)|{
-        let uv=chart.map(start);
-        if uv.iter().any(|&x|!x.is_finite()||!(-ROUTE_TOL..=1.+ROUTE_TOL).contains(&x)){return None;}
-        for edge in EDGES{
-            if route_signed(edge,uv).abs()<=ROUTE_TOL{
-                if !used.contains(&EdgeRef{patch,edge}){return None;}
-                let direction=curve.poles().iter().skip(1).map(|&p|route_signed(edge,chart.map(p))).find(|x|x.abs()>ROUTE_TOL).unwrap_or(0.);
-                if direction<=ROUTE_TOL{return None;}
+    let start = curve.poles()[0];
+    let candidates: Vec<_> = charts
+        .iter()
+        .enumerate()
+        .filter_map(|(patch, chart)| {
+            let uv = chart.map(start);
+            if uv
+                .iter()
+                .any(|&x| !x.is_finite() || !(-ROUTE_TOL..=1. + ROUTE_TOL).contains(&x))
+            {
+                return None;
             }
-        }
-        Some(patch)
-    }).collect();
-    if candidates.len()!=1{return Err(unsupported("closed routed guide unique entering chart",candidates.len()as f64));}
+            for edge in EDGES {
+                if route_signed(edge, uv).abs() <= ROUTE_TOL {
+                    if !used.contains(&EdgeRef { patch, edge }) {
+                        return None;
+                    }
+                    let direction = curve
+                        .poles()
+                        .iter()
+                        .skip(1)
+                        .map(|&p| route_signed(edge, chart.map(p)))
+                        .find(|x| x.abs() > ROUTE_TOL)
+                        .unwrap_or(0.);
+                    if direction <= ROUTE_TOL {
+                        return None;
+                    }
+                }
+            }
+            Some(patch)
+        })
+        .collect();
+    if candidates.len() != 1 {
+        return Err(unsupported(
+            "closed routed guide unique entering chart",
+            candidates.len() as f64,
+        ));
+    }
     Ok(candidates[0])
 }
-fn closed_route_transition(charts:&[Chart],seams:&[crate::network::Seam],from:usize,to:usize,point:Point,t:f64)->Result<RoutedNetworkGuideCrossing,GuideFitError>{
-    let a=charts[from].map(point);let b=charts[to].map(point);let mut found=Vec::new();
-    for seam in seams{
-        let(from_edge,to_edge)=if seam.a.patch==from&&seam.b.patch==to{(seam.a,seam.b)}else if seam.b.patch==from&&seam.a.patch==to{(seam.b,seam.a)}else{continue;};
-        let fa=route_along(from_edge.edge,a);let fb=route_along(to_edge.edge,b);let expected=if seam.reverse{1.-fa}else{fa};
-        let error=(expected-fb).abs().max(route_signed(from_edge.edge,a).abs()).max(route_signed(to_edge.edge,b).abs());
-        if error<=ROUTE_TOL&&ROUTE_TOL<fa&&fa<1.-ROUTE_TOL{
-            found.push(RoutedNetworkGuideCrossing{source_parameter:t,from:from_edge,to:to_edge,from_normalized_along:fa,to_normalized_along:fb,max_normalized_projection_error:error});
+fn closed_route_transition(
+    charts: &[Chart],
+    seams: &[crate::network::Seam],
+    from: usize,
+    to: usize,
+    point: Point,
+    t: f64,
+) -> Result<RoutedNetworkGuideCrossing, GuideFitError> {
+    let a = charts[from].map(point);
+    let b = charts[to].map(point);
+    let mut found = Vec::new();
+    for seam in seams {
+        let (from_edge, to_edge) = if seam.a.patch == from && seam.b.patch == to {
+            (seam.a, seam.b)
+        } else if seam.b.patch == from && seam.a.patch == to {
+            (seam.b, seam.a)
+        } else {
+            continue;
+        };
+        let fa = route_along(from_edge.edge, a);
+        let fb = route_along(to_edge.edge, b);
+        let expected = if seam.reverse { 1. - fa } else { fa };
+        let error = (expected - fb)
+            .abs()
+            .max(route_signed(from_edge.edge, a).abs())
+            .max(route_signed(to_edge.edge, b).abs());
+        if error <= ROUTE_TOL && ROUTE_TOL < fa && fa < 1. - ROUTE_TOL {
+            found.push(RoutedNetworkGuideCrossing {
+                source_parameter: t,
+                from: from_edge,
+                to: to_edge,
+                from_normalized_along: fa,
+                to_normalized_along: fb,
+                max_normalized_projection_error: error,
+            });
         }
     }
-    if found.len()!=1{return Err(unsupported("closed routed guide unambiguous seam correspondence",found.len()as f64));}
-    found.pop().ok_or(invalid("closed routing seam count",0.))
+    if found.len() != 1 {
+        return Err(unsupported(
+            "closed routed guide unambiguous seam correspondence",
+            found.len() as f64,
+        ));
+    }
+    found.pop().ok_or(invalid("closed routing seam count", 0.))
 }
-fn closed_route_part_admission(chart:Chart,curve:&IsoCurve,patch:usize,used:&std::collections::BTreeSet<crate::network::EdgeRef>)->Result<(),GuideFitError>{
+fn closed_route_part_admission(
+    chart: Chart,
+    curve: &IsoCurve,
+    patch: usize,
+    used: &std::collections::BTreeSet<crate::network::EdgeRef>,
+) -> Result<(), GuideFitError> {
     use super::network_guides::EDGES;
     use crate::network::EdgeRef;
-    let outside=chart_outside(chart,curve);
-    if outside>ROUTE_TOL{return Err(unsupported("closed routed part outside chart hull",outside));}
-    for edge in EDGES{
-        if !used.contains(&EdgeRef{patch,edge}){
-            let minimum=curve.poles().iter().map(|&p|route_signed(edge,chart.map(p))).fold(f64::INFINITY,f64::min);
-            if minimum<=ROUTE_TOL{return Err(unsupported("closed floating guide touches actual exterior hull",minimum));}
+    let outside = chart_outside(chart, curve);
+    if outside > ROUTE_TOL {
+        return Err(unsupported(
+            "closed routed part outside chart hull",
+            outside,
+        ));
+    }
+    for edge in EDGES {
+        if !used.contains(&EdgeRef { patch, edge }) {
+            let minimum = curve
+                .poles()
+                .iter()
+                .map(|&p| route_signed(edge, chart.map(p)))
+                .fold(f64::INFINITY, f64::min);
+            if minimum <= ROUTE_TOL {
+                return Err(unsupported(
+                    "closed floating guide touches actual exterior hull",
+                    minimum,
+                ));
+            }
         }
     }
     Ok(())
 }
-fn closed_endpoint_jet(surface:&Surface,uv:&IsoCurve,t:f64)->Result<(Point,Point),GuideFitError>{
-    let path=uv.jet_ordered(t,1).map_err(geo("closed periodic UV endpoint"))?;
-    let[a,b]=surface.axes().0.domain();let[c,d]=surface.axes().1.domain();
-    let jet=surface.jet_ordered(path[0][0].clamp(a,b),path[0][1].clamp(c,d),1).map_err(geo("closed periodic surface endpoint"))?;
-    let tangent=std::array::from_fn(|i|jet[1][0][i]*path[1][0]+jet[0][1][i]*path[1][1]);
-    Ok((jet[0][0],tangent))
+fn closed_endpoint_jet(
+    surface: &Surface,
+    uv: &IsoCurve,
+    t: f64,
+) -> Result<(Point, Point), GuideFitError> {
+    let path = uv
+        .jet_ordered(t, 1)
+        .map_err(geo("closed periodic UV endpoint"))?;
+    let [a, b] = surface.axes().0.domain();
+    let [c, d] = surface.axes().1.domain();
+    let jet = surface
+        .jet_ordered(path[0][0].clamp(a, b), path[0][1].clamp(c, d), 1)
+        .map_err(geo("closed periodic surface endpoint"))?;
+    let tangent = std::array::from_fn(|i| jet[1][0][i] * path[1][0] + jet[0][1][i] * path[1][1]);
+    Ok((jet[0][0], tangent))
 }
 /// Smooth original closed multi-span floating guide on the connected affine
 /// chart graph. Exact original Bezier extraction and homogeneous seam splits
 /// preserve native domains and source identity. A single shared hard solve
 /// enforces all parts, original exterior and requested seam jets.
-pub fn fit_routed_closed_network_guide(seeds:&[Surface],seams:&[crate::network::Seam],source:&IsoCurve,normal_directions:&[Point],options:GuideOptions)->Result<ClosedRoutedNetworkGuideFit,NetworkGuideFitError>{
-    use super::network_guides::{validate_graph,EDGES};
+pub fn fit_routed_closed_network_guide(
+    seeds: &[Surface],
+    seams: &[crate::network::Seam],
+    source: &IsoCurve,
+    normal_directions: &[Point],
+    options: GuideOptions,
+) -> Result<ClosedRoutedNetworkGuideFit, NetworkGuideFitError> {
+    use super::network_guides::{validate_graph, EDGES};
     use crate::network::EdgeRef;
     validate_options(options)?;
-    let used=validate_graph(seeds.len(),seams)?;
-    if normal_directions.len()!=seeds.len(){return Err(invalid("closed routed normal count",normal_directions.len()as f64).into());}
-    let original=source.axis().domain();let spans=extract_guide_spans(source)?;
-    if !(2..=MAX_GUIDES).contains(&spans.len()){return Err(unsupported("closed routed original span count",spans.len()as f64).into());}
-    let mut source_gap=0.0_f64;let mut source_angle=0.0_f64;let mut periodic_gap=0.0_f64;let mut periodic_angle=0.0_f64;
-    for i in 0..spans.len(){
-        let a=&spans[i];let j=(i+1)%spans.len();let b=&spans[j];
-        let x=a.jet_ordered(a.axis().domain()[1],1).map_err(geo("closed routed source knot left"))?;
-        let y=b.jet_ordered(b.axis().domain()[0],1).map_err(geo("closed routed source knot right"))?;
-        let d=gap(x[0],y[0]);let angle=tangent_angle(x[1],y[1]);
-        if !d.is_finite()||!angle.is_finite()||d>1e-8||angle>1e-7{return Err(GuideFitError::Tolerance{guide:0,distance_bound_mm:d,tangent_angle_deg:angle,distance_target_mm:1e-8,angle_target_deg:1e-7}.into());}
-        source_gap=source_gap.max(d);source_angle=source_angle.max(angle);
-        if j==0{periodic_gap=d;periodic_angle=angle;}
+    let used = validate_graph(seeds.len(), seams)?;
+    if normal_directions.len() != seeds.len() {
+        return Err(invalid("closed routed normal count", normal_directions.len() as f64).into());
     }
-    let mut charts=Vec::new();let mut normals=Vec::new();
-    for(i,(s,&n))in seeds.iter().zip(normal_directions).enumerate(){
-        if !unit_bezier(s.axes().0,s.weights())||!unit_bezier(s.axes().1,s.weights()){return Err(unsupported("closed routed guide requires polynomial single-span chart",i as f64).into());}
-        let len=crate::norm(n);
-        if !len.is_finite()||len<=0.{return Err(invalid("closed routed normal length",len).into());}
-        let n=n.map(|x|x/len);let chart=Chart::new(s,n)?;
-        if chart.shear!=0.{return Err(unsupported("closed routed guide requires affine chart",i as f64).into());}
-        charts.push(chart);normals.push(n);
+    let original = source.axis().domain();
+    let spans = extract_guide_spans(source)?;
+    if !(2..=MAX_GUIDES).contains(&spans.len()) {
+        return Err(unsupported("closed routed original span count", spans.len() as f64).into());
     }
-    if normals.iter().any(|&n|(1.-dot(normals[0],n).abs()).abs()>ROUTE_TOL){return Err(unsupported("closed routed guide requires parallel projection frames",1.).into());}
-    let mut parts:Vec<(usize,usize,IsoCurve)>=Vec::new();let mut crossings=Vec::new();let mut first_patch=None;let mut last_patch=None;
-    for(span_index,span)in spans.iter().enumerate(){
-        let mut current=closed_route_start(&charts,&used,span)?;
-        if let Some(last)=last_patch {
-            if last!=current{
-                let t=span.axis().domain()[0];let point=span.jet_ordered(t,0).map_err(geo("closed routed knot crossing"))?[0];
-                crossings.push(ClosedRoutedNetworkGuideCrossing{crossing:closed_route_transition(&charts,seams,last,current,point,t)?,at_original_knot:true,periodic_closure:false});
+    let mut source_gap = 0.0_f64;
+    let mut source_angle = 0.0_f64;
+    let mut periodic_gap = 0.0_f64;
+    let mut periodic_angle = 0.0_f64;
+    for i in 0..spans.len() {
+        let a = &spans[i];
+        let j = (i + 1) % spans.len();
+        let b = &spans[j];
+        let x = a
+            .jet_ordered(a.axis().domain()[1], 1)
+            .map_err(geo("closed routed source knot left"))?;
+        let y = b
+            .jet_ordered(b.axis().domain()[0], 1)
+            .map_err(geo("closed routed source knot right"))?;
+        let d = gap(x[0], y[0]);
+        let angle = tangent_angle(x[1], y[1]);
+        if !d.is_finite() || !angle.is_finite() || d > 1e-8 || angle > 1e-7 {
+            return Err(GuideFitError::Tolerance {
+                guide: 0,
+                distance_bound_mm: d,
+                tangent_angle_deg: angle,
+                distance_target_mm: 1e-8,
+                angle_target_deg: 1e-7,
             }
-        }else{first_patch=Some(current);}
-        let mut remaining=span.clone();let mut visited=std::collections::BTreeSet::new();
-        loop{
-            if !visited.insert(current)||parts.len()>=MAX_GUIDES{return Err(unsupported("closed routed per-span repeated chart or part budget",parts.len()as f64).into());}
-            let chart=charts[current];let outside=chart_outside(chart,&remaining);
-            if outside<=ROUTE_TOL{closed_route_part_admission(chart,&remaining,current,&used)?;parts.push((span_index,current,remaining));last_patch=Some(current);break;}
-            let mut exits=Vec::new();for edge in EDGES{if let Some(t)=route_exit(chart,&remaining,edge)?{exits.push((edge,t));}}
-            exits.sort_by(|a,b|a.1.total_cmp(&b.1));
-            let Some(&(edge,t))=exits.first()else{return Err(unsupported("closed routed outside hull without exit",outside).into());};
-            let[lo,hi]=remaining.axis().domain();
-            if exits.get(1).is_some_and(|x|(x.1-t).abs()<=ROUTE_TOL*(hi-lo)){return Err(unsupported("closed routed ambiguous corner crossing",t).into());}
-            let from=EdgeRef{patch:current,edge};
-            let next=seams.iter().find_map(|s|if s.a==from{Some(s.b)}else if s.b==from{Some(s.a)}else{None}).ok_or(unsupported("closed routed guide exits graph exterior",current as f64))?;
-            let(left,right)=routed_bezier_split(&remaining,t)?;
-            closed_route_part_admission(chart,&left,current,&used)?;
-            let point=left.jet_ordered(t,0).map_err(geo("closed routed split endpoint"))?[0];
-            let transition=closed_route_transition(&charts,seams,current,next.patch,point,t)?;
-            if transition.from!=from{return Err(unsupported("closed routed exit seam mismatch",t).into());}
-            let entering=closed_route_start(&charts,&used,&right)?;
-            if entering!=next.patch{return Err(unsupported("closed routed wrong adjacent entering chart",entering as f64).into());}
-            crossings.push(ClosedRoutedNetworkGuideCrossing{crossing:transition,at_original_knot:false,periodic_closure:false});
-            parts.push((span_index,current,left));current=next.patch;remaining=right;
+            .into());
+        }
+        source_gap = source_gap.max(d);
+        source_angle = source_angle.max(angle);
+        if j == 0 {
+            periodic_gap = d;
+            periodic_angle = angle;
         }
     }
-    let first=first_patch.ok_or(invalid("closed routed starting chart",0.))?;let last=last_patch.ok_or(invalid("closed routed final chart",0.))?;
-    if first!=last{
-        let p=source.jet_ordered(original[1],0).map_err(geo("closed routed periodic crossing"))?[0];
-        crossings.push(ClosedRoutedNetworkGuideCrossing{crossing:closed_route_transition(&charts,seams,last,first,p,original[1])?,at_original_knot:true,periodic_closure:true});
+    let mut charts = Vec::new();
+    let mut normals = Vec::new();
+    for (i, (s, &n)) in seeds.iter().zip(normal_directions).enumerate() {
+        if !unit_bezier(s.axes().0, s.weights()) || !unit_bezier(s.axes().1, s.weights()) {
+            return Err(unsupported(
+                "closed routed guide requires polynomial single-span chart",
+                i as f64,
+            )
+            .into());
+        }
+        let len = crate::norm(n);
+        if !len.is_finite() || len <= 0. {
+            return Err(invalid("closed routed normal length", len).into());
+        }
+        let n = n.map(|x| x / len);
+        let chart = Chart::new(s, n)?;
+        if chart.shear != 0. {
+            return Err(unsupported("closed routed guide requires affine chart", i as f64).into());
+        }
+        charts.push(chart);
+        normals.push(n);
     }
-    if crossings.is_empty(){return Err(unsupported("closed routed guide does not cross supports",0.).into());}
-    let guides:Vec<_>=parts.iter().map(|(_,patch,c)|NetworkChartGuide{patch:*patch,guide:ChartGuide::Projected(c)}).collect();
-    let fit=fit_network_chart_guides(seeds,seams,&guides,normal_directions,options)?;
-    let stations=match options.quality{GuideQuality::Auto=>17,GuideQuality::High=>33,GuideQuality::Max=>65};
-    let mut segments=Vec::new();let mut uv_paths=Vec::new();let mut max_gap=0.0_f64;let mut angle=0.0_f64;let mut bound=0.0_f64;let mut count=0;
-    for((span_index,patch,curve),report)in parts.iter().zip(&fit.guides){
-        let d=report.path.uv_degree;let interval=curve.axis().domain();
-        let uv=IsoCurve::new(Axis::new(d,vec![interval[0];d+1].into_iter().chain(vec![interval[1];d+1]).collect()).map_err(geo("closed routed original UV axis"))?,report.path.uv_poles.iter().map(|p|[p[0],p[1],0.]).collect(),report.path.uv_weights.clone()).map_err(geo("closed routed original UV curve"))?;
-        let(g,a,n)=original_proof(&fit.patches[*patch].surface,source,&uv,&[interval],stations)?;
-        max_gap=max_gap.max(g);angle=angle.max(a);count+=n;bound=bound.max(report.path.max_distance_bound_mm);
-        segments.push(ClosedRoutedNetworkGuideSegment{original_span_index:*span_index,segment:RoutedNetworkGuideSegment{patch:*patch,source_domain:interval,path:report.path.clone()}});
+    if normals
+        .iter()
+        .any(|&n| (1. - dot(normals[0], n).abs()).abs() > ROUTE_TOL)
+    {
+        return Err(unsupported(
+            "closed routed guide requires parallel projection frames",
+            1.,
+        )
+        .into());
+    }
+    let mut parts: Vec<(usize, usize, IsoCurve)> = Vec::new();
+    let mut crossings = Vec::new();
+    let mut first_patch = None;
+    let mut last_patch = None;
+    for (span_index, span) in spans.iter().enumerate() {
+        let mut current = closed_route_start(&charts, &used, span)?;
+        if let Some(last) = last_patch {
+            if last != current {
+                let t = span.axis().domain()[0];
+                let point = span
+                    .jet_ordered(t, 0)
+                    .map_err(geo("closed routed knot crossing"))?[0];
+                crossings.push(ClosedRoutedNetworkGuideCrossing {
+                    crossing: closed_route_transition(&charts, seams, last, current, point, t)?,
+                    at_original_knot: true,
+                    periodic_closure: false,
+                });
+            }
+        } else {
+            first_patch = Some(current);
+        }
+        let mut remaining = span.clone();
+        let mut visited = std::collections::BTreeSet::new();
+        loop {
+            if !visited.insert(current) || parts.len() >= MAX_GUIDES {
+                return Err(unsupported(
+                    "closed routed per-span repeated chart or part budget",
+                    parts.len() as f64,
+                )
+                .into());
+            }
+            let chart = charts[current];
+            let outside = chart_outside(chart, &remaining);
+            if outside <= ROUTE_TOL {
+                closed_route_part_admission(chart, &remaining, current, &used)?;
+                parts.push((span_index, current, remaining));
+                last_patch = Some(current);
+                break;
+            }
+            let mut exits = Vec::new();
+            for edge in EDGES {
+                if let Some(t) = route_exit(chart, &remaining, edge)? {
+                    exits.push((edge, t));
+                }
+            }
+            exits.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let Some(&(edge, t)) = exits.first() else {
+                return Err(unsupported("closed routed outside hull without exit", outside).into());
+            };
+            let [lo, hi] = remaining.axis().domain();
+            if exits
+                .get(1)
+                .is_some_and(|x| (x.1 - t).abs() <= ROUTE_TOL * (hi - lo))
+            {
+                return Err(unsupported("closed routed ambiguous corner crossing", t).into());
+            }
+            let from = EdgeRef {
+                patch: current,
+                edge,
+            };
+            let next = seams
+                .iter()
+                .find_map(|s| {
+                    if s.a == from {
+                        Some(s.b)
+                    } else if s.b == from {
+                        Some(s.a)
+                    } else {
+                        None
+                    }
+                })
+                .ok_or(unsupported(
+                    "closed routed guide exits graph exterior",
+                    current as f64,
+                ))?;
+            let (left, right) = routed_bezier_split(&remaining, t)?;
+            closed_route_part_admission(chart, &left, current, &used)?;
+            let point = left
+                .jet_ordered(t, 0)
+                .map_err(geo("closed routed split endpoint"))?[0];
+            let transition =
+                closed_route_transition(&charts, seams, current, next.patch, point, t)?;
+            if transition.from != from {
+                return Err(unsupported("closed routed exit seam mismatch", t).into());
+            }
+            let entering = closed_route_start(&charts, &used, &right)?;
+            if entering != next.patch {
+                return Err(unsupported(
+                    "closed routed wrong adjacent entering chart",
+                    entering as f64,
+                )
+                .into());
+            }
+            crossings.push(ClosedRoutedNetworkGuideCrossing {
+                crossing: transition,
+                at_original_knot: false,
+                periodic_closure: false,
+            });
+            parts.push((span_index, current, left));
+            current = next.patch;
+            remaining = right;
+        }
+    }
+    let first = first_patch.ok_or(invalid("closed routed starting chart", 0.))?;
+    let last = last_patch.ok_or(invalid("closed routed final chart", 0.))?;
+    if first != last {
+        let p = source
+            .jet_ordered(original[1], 0)
+            .map_err(geo("closed routed periodic crossing"))?[0];
+        crossings.push(ClosedRoutedNetworkGuideCrossing {
+            crossing: closed_route_transition(&charts, seams, last, first, p, original[1])?,
+            at_original_knot: true,
+            periodic_closure: true,
+        });
+    }
+    if crossings.is_empty() {
+        return Err(unsupported("closed routed guide does not cross supports", 0.).into());
+    }
+    let guides: Vec<_> = parts
+        .iter()
+        .map(|(_, patch, c)| NetworkChartGuide {
+            patch: *patch,
+            guide: ChartGuide::Projected(c),
+        })
+        .collect();
+    let fit = fit_network_chart_guides(seeds, seams, &guides, normal_directions, options)?;
+    let stations = match options.quality {
+        GuideQuality::Auto => 17,
+        GuideQuality::High => 33,
+        GuideQuality::Max => 65,
+    };
+    let mut segments = Vec::new();
+    let mut uv_paths = Vec::new();
+    let mut max_gap = 0.0_f64;
+    let mut angle = 0.0_f64;
+    let mut bound = 0.0_f64;
+    let mut count = 0;
+    for ((span_index, patch, curve), report) in parts.iter().zip(&fit.guides) {
+        let d = report.path.uv_degree;
+        let interval = curve.axis().domain();
+        let uv = IsoCurve::new(
+            Axis::new(
+                d,
+                vec![interval[0]; d + 1]
+                    .into_iter()
+                    .chain(vec![interval[1]; d + 1])
+                    .collect(),
+            )
+            .map_err(geo("closed routed original UV axis"))?,
+            report
+                .path
+                .uv_poles
+                .iter()
+                .map(|p| [p[0], p[1], 0.])
+                .collect(),
+            report.path.uv_weights.clone(),
+        )
+        .map_err(geo("closed routed original UV curve"))?;
+        let (g, a, n) = original_proof(
+            &fit.patches[*patch].surface,
+            source,
+            &uv,
+            &[interval],
+            stations,
+        )?;
+        max_gap = max_gap.max(g);
+        angle = angle.max(a);
+        count += n;
+        bound = bound.max(report.path.max_distance_bound_mm);
+        segments.push(ClosedRoutedNetworkGuideSegment {
+            original_span_index: *span_index,
+            segment: RoutedNetworkGuideSegment {
+                patch: *patch,
+                source_domain: interval,
+                path: report.path.clone(),
+            },
+        });
         uv_paths.push(uv);
     }
-    let x=closed_endpoint_jet(&fit.patches[first].surface,uv_paths.first().ok_or(invalid("closed routed first UV",0.))?,original[0])?;
-    let y=closed_endpoint_jet(&fit.patches[last].surface,uv_paths.last().ok_or(invalid("closed routed last UV",0.))?,original[1])?;
-    let output_gap=gap(x.0,y.0);let output_angle=tangent_angle(x.1,y.1);
-    let tol=if options.satisfy_tolerances{options.tolerances}else{GuideTolerances::default()};
-    let distance=bound.max(max_gap).max(output_gap);let tangent=angle.max(output_angle);
-    if !distance.is_finite()||!tangent.is_finite()||distance>tol.distance_mm||tangent>tol.angle_deg{return Err(GuideFitError::Tolerance{guide:0,distance_bound_mm:distance,tangent_angle_deg:tangent,distance_target_mm:tol.distance_mm,angle_target_deg:tol.angle_deg}.into());}
-    Ok(ClosedRoutedNetworkGuideFit{fit,original_source_domain:original,original_span_count:spans.len(),segments,crossings,source_periodic_gap_mm:periodic_gap,source_periodic_angle_deg:periodic_angle,max_source_knot_gap_mm:source_gap,max_source_knot_angle_deg:source_angle,output_periodic_gap_mm:output_gap,output_periodic_angle_deg:output_angle,max_segment_distance_bound_mm:bound,max_original_sample_gap_mm:max_gap,max_original_sample_tangent_angle_deg:angle,original_stations:count})
+    let x = closed_endpoint_jet(
+        &fit.patches[first].surface,
+        uv_paths
+            .first()
+            .ok_or(invalid("closed routed first UV", 0.))?,
+        original[0],
+    )?;
+    let y = closed_endpoint_jet(
+        &fit.patches[last].surface,
+        uv_paths
+            .last()
+            .ok_or(invalid("closed routed last UV", 0.))?,
+        original[1],
+    )?;
+    let output_gap = gap(x.0, y.0);
+    let output_angle = tangent_angle(x.1, y.1);
+    let tol = if options.satisfy_tolerances {
+        options.tolerances
+    } else {
+        GuideTolerances::default()
+    };
+    let distance = bound.max(max_gap).max(output_gap);
+    let tangent = angle.max(output_angle);
+    if !distance.is_finite()
+        || !tangent.is_finite()
+        || distance > tol.distance_mm
+        || tangent > tol.angle_deg
+    {
+        return Err(GuideFitError::Tolerance {
+            guide: 0,
+            distance_bound_mm: distance,
+            tangent_angle_deg: tangent,
+            distance_target_mm: tol.distance_mm,
+            angle_target_deg: tol.angle_deg,
+        }
+        .into());
+    }
+    Ok(ClosedRoutedNetworkGuideFit {
+        fit,
+        original_source_domain: original,
+        original_span_count: spans.len(),
+        segments,
+        crossings,
+        source_periodic_gap_mm: periodic_gap,
+        source_periodic_angle_deg: periodic_angle,
+        max_source_knot_gap_mm: source_gap,
+        max_source_knot_angle_deg: source_angle,
+        output_periodic_gap_mm: output_gap,
+        output_periodic_angle_deg: output_angle,
+        max_segment_distance_bound_mm: bound,
+        max_original_sample_gap_mm: max_gap,
+        max_original_sample_tangent_angle_deg: angle,
+        original_stations: count,
+    })
 }

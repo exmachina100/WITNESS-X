@@ -465,6 +465,7 @@ pub use guides::{
 };
 
 pub use guides::{
-    fit_routed_closed_network_guide, ClosedRoutedNetworkGuideFit, ClosedRoutedNetworkGuideSegment, ClosedRoutedNetworkGuideCrossing, fit_routed_network_guide, RoutedNetworkGuideCrossing, RoutedNetworkGuideFit,
-    RoutedNetworkGuideSegment,
+    fit_routed_closed_network_guide, fit_routed_network_guide, ClosedRoutedNetworkGuideCrossing,
+    ClosedRoutedNetworkGuideFit, ClosedRoutedNetworkGuideSegment, RoutedNetworkGuideCrossing,
+    RoutedNetworkGuideFit, RoutedNetworkGuideSegment,
 };
