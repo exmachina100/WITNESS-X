@@ -1650,13 +1650,15 @@ fn refined_arc_separation(
 }
 
 /// Simple, possibly non-star-shaped loop of positive-weight rational
-/// Bezier arcs. Every arc must be monotone in Y, or horizontal and
-/// monotone in X. Adjacent hulls must separate at their common endpoint;
+/// Bezier arcs. The public constructor requires monotonic Y arcs or
+/// horizontal monotonic X arcs; the internal alternate-ray constructor
+/// applies the identical proof with swapped coordinates. Adjacent hulls must separate at their common endpoint;
 /// all other arc pairs must pass bounded hull subdivision.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MonotoneTrimLoop {
     bounds: [[f64; 2]; 2],
     curves: Vec<UvCurve>,
+    ray_axis: usize,
 }
 
 fn adjacent_hulls_separate(a: &UvCurve, b: &UvCurve, bounds: [[f64; 2]; 2]) -> bool {
@@ -1687,7 +1689,16 @@ fn adjacent_hulls_separate(a: &UvCurve, b: &UvCurve, bounds: [[f64; 2]; 2]) -> b
 
 impl MonotoneTrimLoop {
     pub fn new(bounds: [[f64; 2]; 2], curves: Vec<UvCurve>) -> Result<Self, Error> {
-        if !(3..=64).contains(&curves.len())
+        Self::new_with_ray_axis(bounds, curves, 1)
+    }
+    // Internal alternate native ray axis, identical monotone/hull guards.
+    pub(crate) fn new_with_ray_axis(
+        bounds: [[f64; 2]; 2],
+        curves: Vec<UvCurve>,
+        ray_axis: usize,
+    ) -> Result<Self, Error> {
+        if ray_axis > 1
+            || !(3..=64).contains(&curves.len())
             || !bounds.iter().all(|b| {
                 b.iter().all(|x| x.is_finite()) && (b[1] - b[0]).is_finite() && b[1] > b[0]
             })
@@ -1706,12 +1717,16 @@ impl MonotoneTrimLoop {
             }
             let first = arc.poles[0];
             let last = arc.poles[arc.poles.len() - 1];
-            let k = usize::from(first[1] != last[1]);
+            let k = if first[ray_axis] != last[ray_axis] {
+                ray_axis
+            } else {
+                1 - ray_axis
+            };
             let monotone = arc.poles.windows(2).all(|w| w[0][k] <= w[1][k])
                 || arc.poles.windows(2).all(|w| w[0][k] >= w[1][k]);
             if !monotone
                 || (first[k] - last[k]).abs() / (bounds[k][1] - bounds[k][0]) <= EPS
-                || (k == 0 && arc.poles.iter().any(|p| p[1] != first[1]))
+                || (k != ray_axis && arc.poles.iter().any(|p| p[ray_axis] != first[ray_axis]))
             {
                 return Err(Error::InvalidInput);
             }
@@ -1728,9 +1743,16 @@ impl MonotoneTrimLoop {
                 refined_arc_separation(&curves[i], &curves[j], bounds, &mut budget)?;
             }
         }
-        Ok(Self { bounds, curves })
+        Ok(Self {
+            bounds,
+            curves,
+            ray_axis,
+        })
     }
 
+    pub(crate) fn ray_axis(&self) -> usize {
+        self.ray_axis
+    }
     pub fn bounds(&self) -> [[f64; 2]; 2] {
         self.bounds
     }
@@ -1752,9 +1774,10 @@ impl MonotoneTrimLoop {
             return Ok(TrimLocation::Outside);
         }
         let normalize = |q: Uv| -> Uv {
-            std::array::from_fn(|k| {
+            let unit: Uv = std::array::from_fn(|k| {
                 (q[k] - self.bounds[k][0]) / (self.bounds[k][1] - self.bounds[k][0])
-            })
+            });
+            [unit[1 - self.ray_axis], unit[self.ray_axis]]
         };
         let p = normalize(p);
         let mut inside = false;
