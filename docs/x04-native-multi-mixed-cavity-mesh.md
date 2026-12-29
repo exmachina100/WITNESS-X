@@ -69,6 +69,48 @@ cargo +1.101.0 run --example wx_native_mesh_export -- --out multi-mixed --profil
 python3 tools/native_mesh_export_reference.py multi-mixed multi-mixed-cavity
 ```
 
+## Measured native fixture (Rust 1.101.0 Linux)
+
+Focused actual native tests passed **4/4**, including the unchanged
+two-blind, two-through and single-mixed geometry profiles. The new
+four-tool mixed fixture has 24F/60E/40V actual native topology, genus 2
+and Euler −2; the two distinct three-tool combinations are also admitted:
+two through + one blind (19F/48E/32V, genus 2) and one through + two
+blind (20F/48E/32V, genus 1). Old wrapper refusals, invalid cross-family
+overlap, unsupported total count and damaged cap direction passed.
+
+Four-tool actual closed display: **16,450 vertices and 32,904 oriented
+triangles**, with 98,712 source support triangle-corner evaluations and
+2,040 independently reconstructed paired original pcurve stations.
+Maximum source position and paired gap 2.360366527284141e-15 mm,
+sampled boundary chord deviation 0.01558696257442947 mm, sampled surface
+triangle deviation 0.038932979738626916 mm below the unchanged 0.05 mm
+limit. Actual OBJ/3MF approximate signed mesh volume relative analytic
+error 9.902752904751289e-4; binary STL vertex quantization gap
+3.173544045487262e-7 mm, relative volume error 9.902712043858841e-4.
+The exact native analytic volume is separately enclosed by outward
+interval arithmetic.
+
+The independent actual OBJ/STL/3MF reader passed the new four-tool
+profile, independently validating all 24 source face groups and
+60 native edge groups, including each distinct through/section/floor
+support and original analytic radius. Maximum actual emitted OBJ
+radial gap 2.664535259100e-15 mm and plane gap 8.881784197001e-16 mm.
+Independently reconstructed signed volume: 768.3395296407 mm³
+(OBJ/3MF), 768.3395327834 mm³ (STL), with exact analytic reference
+769.1011515069513 mm³ in the native interval. No binary32 source
+vertex collision, Euler −2. The existing native blind, eccentric,
+coaxial and stepped Boolean tests and native display/export/open
+trim examples all passed **14/14**.
+The existing default-annulus and single-mixed-cavity actual file consumer
+decoders also remained green; their independently checked Euler values
+2 and 0 and original source topology remain unchanged.
+Direct native sewing, embedded graph lens and graph ellipse slab
+Boolean regressions also passed **9/9**, including previous open,
+nonmanifold, pinched and orientation refusals and unrelated curved
+annulus admission. Strict pinned `cargo +1.101.0 fmt --check` and
+`cargo +1.101.0 clippy --all-targets -- -D warnings` passed (1m55s lint).
+
 Scope: one/two full-height through and one/two strict blind parallel-Z
 circular tools in a target original circular cylinder, total three or four.
 Strictly separated exact conservative lateral support is required.
