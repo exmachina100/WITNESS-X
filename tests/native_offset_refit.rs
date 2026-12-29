@@ -56,9 +56,14 @@ fn true_offset_native_bilinear_refit_on_four_original_rational_cells() {
                 for j in 0..5 {
                     let x = u[0] + (u[1] - u[0]) * (i as f64 + 0.29) / 5.;
                     let y = v[0] + (v[1] - v[0]) * (j as f64 + 0.41) / 5.;
-                    let original = offset_sample(&s.jet(x, y).unwrap(), distance).unwrap().point;
+                    let original = offset_sample(&s.jet(x, y).unwrap(), distance)
+                        .unwrap()
+                        .point;
                     let p = tile.surface.jet(x, y).unwrap()[0][0];
-                    let e = (0..3).map(|k| (p[k] - original[k]).powi(2)).sum::<f64>().sqrt();
+                    let e = (0..3)
+                        .map(|k| (p[k] - original[k]).powi(2))
+                        .sum::<f64>()
+                        .sqrt();
                     assert!(e <= tile.max_deviation_mm + 1e-10);
                     max_actual = max_actual.max(e);
                 }

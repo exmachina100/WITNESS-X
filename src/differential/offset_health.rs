@@ -473,7 +473,14 @@ fn original_jets(surface: &Surface, node: Node) -> R<Jets> {
         w,
     )?;
     Ok(Jets {
-        point: add_vec(p, [I::point(origin[0])?, I::point(origin[1])?, I::point(origin[2])?])?,
+        point: add_vec(
+            p,
+            [
+                I::point(origin[0])?,
+                I::point(origin[1])?,
+                I::point(origin[2])?,
+            ],
+        )?,
         du,
         dv,
         duu,
@@ -808,11 +815,7 @@ fn offset_interval(j: &Jets, distance: f64) -> R<([I; 3], [I; 3], [I; 3])> {
     ))
 }
 
-fn native_tile(
-    source: &Surface,
-    node: Node,
-    distance: f64,
-) -> R<Option<OffsetRefitTile>> {
+fn native_tile(source: &Surface, node: Node, distance: f64) -> R<Option<OffsetRefitTile>> {
     let Some(health) = certify(source, node, distance)? else {
         return Ok(None);
     };
@@ -881,8 +884,8 @@ pub fn refit_surface_normal_offset(
     if !tolerance_mm.is_finite() || tolerance_mm <= 0. {
         return Err(OffsetRefitError::InvalidSpec);
     }
-    let audit = audit_surface_offset_health(source, spec)
-        .map_err(|_| OffsetRefitError::InvalidSpec)?;
+    let audit =
+        audit_surface_offset_health(source, spec).map_err(|_| OffsetRefitError::InvalidSpec)?;
     if audit.state != OffsetHealthState::CertifiedCells {
         return Err(OffsetRefitError::LocalHealth(audit.state));
     }
