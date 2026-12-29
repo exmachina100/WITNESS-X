@@ -534,18 +534,6 @@ pub fn graph_slab_mass_properties(
     unreachable!()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn interval_overflow_cannot_be_masked_by_zero_or_square() {
-        let overflow = I::exact(f64::MAX).mul(I::exact(2.));
-        assert!(!overflow.finite());
-        assert!(!overflow.mul(Z).finite());
-        assert!(!overflow.square().sqrt().finite());
-    }
-}
-
 /// Enclose the exact mathematical constant pi, not just its nearest binary64.
 fn pi_i() -> I {
     let p = std::f64::consts::PI;
@@ -916,5 +904,17 @@ pub fn native_rational_extrusion_mass_properties(
             limit: o.relative_moment_width,
             depth: o.max_subdivision_depth,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn interval_overflow_cannot_be_masked_by_zero_or_square() {
+        let overflow = I::exact(f64::MAX).mul(I::exact(2.));
+        assert!(!overflow.finite());
+        assert!(!overflow.mul(Z).finite());
+        assert!(!overflow.square().sqrt().finite());
     }
 }
