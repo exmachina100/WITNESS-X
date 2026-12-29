@@ -16,6 +16,7 @@ pub mod energy;
 pub mod exchange;
 pub mod extraordinary_subd;
 pub mod graph_lens;
+pub mod healing;
 pub mod iges;
 pub mod intersection;
 pub mod mass_properties;
