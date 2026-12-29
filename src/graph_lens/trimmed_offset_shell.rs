@@ -55,13 +55,13 @@ impl std::error::Error for ClippedOffsetError {}
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClippedOffsetShell {
     shell: NativeTrimShell,
-    pub spec: ClippedOffsetSpec,
+    spec: ClippedOffsetSpec,
     /// Lower and upper exact cap/diagonal-original-side paired UV seams.
     pub cut_seams: [PairedPcurveSegment; 2],
     /// Independent numerical continuation on the actual original cut side.
     pub traces: [OpenIntersectionPcurves; 2],
     /// Maximum normalized UV difference between the numerical continuation
-    /// and analytic exact seams at independent off-grid stations.
+    /// and analytic exact seams at endpoint-inclusive off-grid stations.
     pub max_trace_correspondence_gap: f64,
     pub trace_correspondence_stations: usize,
     projected_area: f64,
@@ -73,6 +73,9 @@ impl ClippedOffsetShell {
     }
     pub fn enclosure_verified(&self) -> bool {
         true
+    }
+    pub fn spec(&self) -> ClippedOffsetSpec {
+        self.spec
     }
     pub fn projected_area_mm2(&self) -> f64 {
         self.projected_area
@@ -112,11 +115,8 @@ fn axis(d: usize) -> Result<Axis, Error> {
     Axis::new(d, [vec![0.; d + 1], vec![1.; d + 1]].concat())
 }
 fn curve(p: Vec<[f64; 2]>) -> R<UvCurve> {
-    Ok(UvCurve::new(
-        axis(p.len() - 1)?,
-        p.clone(),
-        vec![1.; p.len()],
-    )?)
+    let n = p.len();
+    Ok(UvCurve::new(axis(n - 1)?, p, vec![1.; n])?)
 }
 fn line(a: [f64; 2], b: [f64; 2]) -> R<UvCurve> {
     curve(vec![a, b])
@@ -157,7 +157,9 @@ fn height_blossom(q: [[f64; 3]; 2], a: [f64; 2], b: [f64; 2]) -> R<f64> {
 fn exact_side(s: &Surface, a: [f64; 2], b: [f64; 2]) -> R<[f64; 2]> {
     let (u, v) = s.axes();
     let z = v.domain();
-    if u.degree() != 1
+    if !(z[1] - z[0]).is_finite()
+        || z[0] >= z[1]
+        || u.degree() != 1
         || v.degree() != 1
         || u.pole_count() != 2
         || v.pole_count() != 2
@@ -238,8 +240,15 @@ fn trace(
     for seg in &r.segments {
         let [lo, hi] = seg.a.axis().domain();
         for f in [0., 0.137, 0.419, 0.731, 1.] {
-            let t = lo + (hi - lo) * f;
-            let normalized = (t / width).clamp(0., 1.);
+            let t = if f == 1. { hi } else { lo + (hi - lo) * f };
+            let fraction = t / width;
+            if !fraction.is_finite() || !(-1e-12..=1. + 1e-12).contains(&fraction) {
+                return Err(ClippedOffsetError::TraceCorrespondence {
+                    gap: (fraction - fraction.clamp(0., 1.)).abs(),
+                    target: 1e-12,
+                });
+            }
+            let normalized = fraction.clamp(0., 1.);
             let x = s.a.jet(normalized)?[0];
             let y = s.b.jet(normalized)?[0];
             let u = seg.a.jet(t)?[0];
@@ -249,6 +258,12 @@ fn trace(
                 .max((x[1] - u[1]).abs())
                 .max((y[0] - v[0]).abs())
                 .max((y[1] - v[1]).abs() / (z[1] - z[0]));
+            if !d.is_finite() {
+                return Err(ClippedOffsetError::TraceCorrespondence {
+                    gap: d,
+                    target: 1e-7,
+                });
+            }
             gap = gap.max(d);
             n += 1;
         }
