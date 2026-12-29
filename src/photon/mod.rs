@@ -1140,3 +1140,11 @@ pub use protected_trim_mode::{
     preview_protected_trim_multi_mode, protected_trim_multi_mode_coefficients,
     ProtectedTrimMultiModePreview, ProtectedTrimMultiModeView,
 };
+
+pub use network_document::{
+    PhotonProtectedDoubleTrimModeDocument, PhotonProtectedDoubleTrimModeProposal,
+};
+pub use protected_trim_mode::{
+    preview_protected_double_trim_mode, protected_double_trim_mode_coefficients,
+    ProtectedDoubleTrimModePreview,
+};

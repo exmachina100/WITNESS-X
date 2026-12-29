@@ -2024,3 +2024,280 @@ fn protected_multi_mode_refuses_conflicting_view_atomically() {
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
+
+// PHOTON-012: two actual rational apertures and intervening visible bridge.
+use witness_x::photon::{
+    protected_double_trim_mode_coefficients, PhotonProtectedDoubleTrimModeDocument,
+};
+fn double_trim_panels(approximate_right: bool, reverse: bool) -> Vec<NativeTrimmedPhotonPanel> {
+    let axis = Axis::new(12, [vec![0.; 13], vec![1.; 13]].concat()).unwrap();
+    let modes = protected_double_trim_mode_coefficients();
+    let make = |front: bool| {
+        let poles = (0..13)
+            .flat_map(|j| {
+                let m = &modes;
+                (0..13).map(move |i| {
+                    [
+                        i as f64,
+                        j as f64 * 0.25,
+                        if front {
+                            i as f64 / 8. + 16. * m[j * 13 + i]
+                        } else {
+                            0.
+                        },
+                    ]
+                })
+            })
+            .collect();
+        Surface::new(axis.clone(), axis.clone(), poles, vec![1.; 169]).unwrap()
+    };
+    let circle = |center: f64, approximate: bool| {
+        exact_rational_circle(approximate)
+            .iter()
+            .map(|a| {
+                UvCurve::new(
+                    a.axis().clone(),
+                    a.poles()
+                        .iter()
+                        .map(|p| [center + (p[0] - 0.5) / 2., 0.5 + (p[1] - 0.5) / 2.])
+                        .collect(),
+                    a.weights().to_vec(),
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut holes = vec![circle(0.25, false), circle(0.75, approximate_right)];
+    if reverse {
+        holes.reverse();
+    }
+    vec![
+        NativeTrimmedPhotonPanel {
+            source_id: "editable-double-aperture".into(),
+            region: FreeTrimRegion::new(make(true), trim_rectangle(), holes).unwrap(),
+        },
+        NativeTrimmedPhotonPanel {
+            source_id: "fixed-rear".into(),
+            region: FreeTrimRegion::new(make(false), trim_rectangle(), vec![]).unwrap(),
+        },
+    ]
+}
+fn double_trim_views() -> Vec<CameraStrokeView> {
+    [("through both holes", 1.5), ("around both holes", 0.75)]
+        .into_iter()
+        .map(|(id, y)| {
+            let mut cal = calibration();
+            cal.origin_mm = [0., y, 400.];
+            cal.focal_px = [4000., 4000.];
+            cal.depth_range_mm = [1., 800.];
+            let samples = [
+                0.8, 1.2, 2.2, 3., 3.8, 4.9, 6., 7.1, 8.2, 9., 9.8, 10.8, 11.2,
+            ]
+            .into_iter()
+            .map(|x| {
+                let front = y != 1.5 || !((1.5..4.5).contains(&x) || (7.5..10.5).contains(&x));
+                let p = [x, y, if front { x / 8. } else { 0. }];
+                let n = if front {
+                    unit([-0.125, 0., 1.])
+                } else {
+                    [0., 0., 1.]
+                };
+                let i = unit([p[0], 0., p[2] - 400.]);
+                let dot = i.iter().zip(n).map(|(a, b)| a * b).sum::<f64>();
+                let d: [f64; 3] = std::array::from_fn(|k| i[k] - 2. * dot * n[k]);
+                let t = (400. - p[2]) / d[2];
+                CameraStrokeSample {
+                    pixel: [500. + 4000. * p[0] / (400. - p[2]), 400.],
+                    desired_bar_fraction: (p[0] + t * d[0] + 200.) / 280.,
+                    weight: 1.,
+                }
+            })
+            .collect();
+            CameraStrokeView {
+                view_id: id.into(),
+                view_weight: 1.,
+                stroke: CameraStrokeRequest {
+                    camera: PinholeCamera::new(cal).unwrap(),
+                    bar: LightBar::new([-200., y, 400.], [80., y, 400.]).unwrap(),
+                    gap_scale_mm: 4.,
+                    samples,
+                    max_material_drift_px: 0.2,
+                    min_screen_rms_reduction: 0.95,
+                },
+            }
+        })
+        .collect()
+}
+fn double_trim_options() -> ProtectedTrimModeOptions {
+    ProtectedTrimModeOptions {
+        source_id: "editable-double-aperture".into(),
+        max_amplitude_mm: 32.,
+        hardpoints: vec![[0.125, 0.5], [0.875, 0.5], [0., 0.5]],
+    }
+}
+fn analytic_double_mode(u: f64, v: f64) -> f64 {
+    27720_f64.powi(2) / 1099511627776.
+        * u.powi(2)
+        * (1. - u).powi(2)
+        * v.powi(2)
+        * (1. - v).powi(2)
+        * ((8. * u - 2.).powi(2) + (8. * v - 4.).powi(2) - 1.).powi(2)
+        * ((8. * u - 6.).powi(2) + (8. * v - 4.).powi(2) - 1.).powi(2)
+}
+#[test]
+fn double_aperture_native_optical_edit_preserves_both_whole_original_trim_first_jets() {
+    let panels = double_trim_panels(false, true);
+    let views = double_trim_views();
+    let opt = double_trim_options();
+    let mut doc = PhotonProtectedDoubleTrimModeDocument::new(
+        panels.clone(),
+        conic_mode_seams(),
+        opt.source_id.clone(),
+    )
+    .unwrap();
+    let proposal = doc.preview(&views, &opt).unwrap();
+    let preview = proposal.preview();
+    assert_eq!(preview.conic_zero_homogeneous_coefficients, [20, 20]);
+    assert_eq!(preview.protected_derivative_order, 1);
+    assert_eq!(preview.amplitude_mm, -16.);
+    assert!(preview.changed_poles > 0);
+    assert!(preview.max_hardpoint_gap_mm < 1e-8);
+    assert!(preview.seams_after.iter().flatten().all(|x| *x < 1e-8));
+    assert_eq!(preview.candidate_panels[1], panels[1]);
+    assert_eq!(
+        preview.candidate_panels[0].region.loops(),
+        panels[0].region.loops()
+    );
+    let old = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let new = preview
+        .candidate_panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    for u in [0.05, 0.125, 0.25, 0.4, 0.5, 0.6, 0.75, 0.875, 0.95] {
+        for v in [0.2, 0.375, 0.5, 0.625, 0.8] {
+            let a = old[0].jet_ordered(u, v, 0).unwrap()[0][0];
+            let b = new[0].jet_ordered(u, v, 0).unwrap()[0][0];
+            assert!((a[2] - b[2] - 16. * analytic_double_mode(u, v)).abs() < 1e-10);
+        }
+    }
+    let through = &preview.views[0];
+    for hits in [&through.original_hits, &through.candidate_hits] {
+        assert_eq!(hits[3].selected.source_id, "fixed-rear");
+        assert_eq!(hits[9].selected.source_id, "fixed-rear");
+        assert_eq!(hits[6].selected.source_id, "editable-double-aperture");
+        assert!((hits[3].skipped_foreground[0].hit.native_uv[0] - 0.25).abs() < 0.02);
+        assert!((hits[9].skipped_foreground[0].hit.native_uv[0] - 0.75).abs() < 0.02);
+        assert_eq!(
+            hits.iter()
+                .filter(|h| !h.skipped_foreground.is_empty())
+                .count(),
+            6
+        );
+    }
+    for ((view, report), y) in views.iter().zip(&preview.views).zip([1.5, 0.75]) {
+        let a = report
+            .original_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let b = report
+            .candidate_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        assert!(report.audit.optical_accepted);
+        assert!(report.audit.screen_rms_after < report.audit.screen_rms_before * 0.05);
+        assert!(
+            (oracle_multi_rms(
+                &old,
+                &a,
+                &view.stroke,
+                [0., y, 400.],
+                [-200., y, 400.],
+                280.
+            ) - report.audit.screen_rms_before)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (oracle_multi_rms(
+                &new,
+                &b,
+                &view.stroke,
+                [0., y, 400.],
+                [-200., y, 400.],
+                280.
+            ) - report.audit.screen_rms_after)
+                .abs()
+                < 1e-12
+        );
+        eprintln!(
+            "PHOTON-012 {} ray RMS {:.12e}->{:.12e}, drift {:.12e}px, lift {:.12e}mm",
+            report.audit.view_id,
+            report.audit.screen_rms_before,
+            report.audit.screen_rms_after,
+            report.audit.max_material_drift_px,
+            b.iter().map(|h| h.ray_gap_mm).fold(0., f64::max)
+        );
+    }
+    let mut gaps = [[0.0_f64; 2]; 3];
+    for (ring, report) in panels[0].region.loops().iter().zip(&mut gaps) {
+        for arc in ring {
+            let [a, b] = arc.axis().domain();
+            for k in 0..=32 {
+                let uv = arc.jet(a + (b - a) * k as f64 / 32.).unwrap()[0];
+                let x = old[0].jet_ordered(uv[0], uv[1], 1).unwrap();
+                let y = new[0].jet_ordered(uv[0], uv[1], 1).unwrap();
+                let d =
+                    |x: [f64; 3], y: [f64; 3]| (x[0] - y[0]).hypot(x[1] - y[1]).hypot(x[2] - y[2]);
+                report[0] = report[0].max(d(x[0][0], y[0][0]));
+                report[1] = report[1].max(d(x[0][1], y[0][1])).max(d(x[1][0], y[1][0]));
+            }
+        }
+    }
+    assert!(gaps.iter().flatten().all(|x| *x < 1e-10));
+    let material = old[0].jet_ordered(0.5, 0.25, 0).unwrap()[0][0][2]
+        - new[0].jet_ordered(0.5, 0.25, 0).unwrap()[0][0][2];
+    assert!(material > 0.03);
+    eprintln!("PHOTON-012 exact amplitude {:.12e}mm, changed poles {}, visible bridge adjacent material {:.12e}mm, 396 trim/perimeter stations per-ring position and first-jet gaps {:?}, {} steps",preview.amplitude_mm,preview.changed_poles,material,gaps,preview.accepted_steps);
+    let expected = preview.candidate_panels.clone();
+    let stale = doc.preview(&views, &opt).unwrap();
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(
+        doc.commit(stale),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+}
+#[test]
+fn double_aperture_rejects_one_nonexact_hole_and_unprotected_hardpoint_atomically() {
+    let opt = double_trim_options();
+    let bad = double_trim_panels(true, false);
+    assert!(matches!(
+        PhotonProtectedDoubleTrimModeDocument::new(bad, conic_mode_seams(), opt.source_id.clone()),
+        Err(ProtectedTrimModeError::UnsupportedConic { .. })
+    ));
+    let panels = double_trim_panels(false, false);
+    let doc = PhotonProtectedDoubleTrimModeDocument::new(
+        panels.clone(),
+        conic_mode_seams(),
+        opt.source_id.clone(),
+    )
+    .unwrap();
+    let mut bad = opt.clone();
+    bad.hardpoints.push([0.5, 0.5]);
+    assert!(matches!(
+        doc.preview(&double_trim_views(), &bad),
+        Err(ProtectedTrimModeError::UnprotectedHardpoint { .. })
+    ));
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}
