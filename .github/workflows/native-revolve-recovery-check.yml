@@ -1,0 +1,15 @@
+name: C28 isolated native revolve verification
+on:
+  push:
+    branches:
+      - recovery/native-rational-revolve-next
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - run: cargo +1.101.0 test --test native_rational_revolve -- --nocapture
+      - run: cargo +1.101.0 clippy --lib --test native_rational_revolve -- -D warnings
+      - run: cargo +1.101.0 fmt --all -- --check
