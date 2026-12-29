@@ -474,8 +474,8 @@ pub fn preview_interior_pole(
         let mut improved = false;
         for trial in 0..16 {
             let scale = 0.5_f64.powi(trial);
-            let delta = (displacement_mm + scale * step)
-                .clamp(-max_displacement_mm, max_displacement_mm);
+            let delta =
+                (displacement_mm + scale * step).clamp(-max_displacement_mm, max_displacement_mm);
             let coordinate = original + delta;
             let actual = coordinate - original;
             if actual == displacement_mm || actual.abs() > max_displacement_mm {
@@ -483,8 +483,7 @@ pub fn preview_interior_pole(
             }
             let mut poles = surface.poles().to_vec();
             poles[pole_index][axis] = coordinate;
-            let candidate =
-                Surface::new(u.clone(), v.clone(), poles, surface.weights().to_vec())?;
+            let candidate = Surface::new(u.clone(), v.clone(), poles, surface.weights().to_vec())?;
             let Ok(report) = evaluate_targets(&candidate, targets) else {
                 continue;
             };
