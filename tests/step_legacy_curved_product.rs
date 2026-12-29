@@ -200,6 +200,19 @@ fn actual_legacy_product_curved_native_source_and_world_units() {
         }
         assert!(gap < 1e-10);
         assert!(f.legacy_product_brep(1009).is_err());
+        if ap203 {
+            let simple = text.replace(
+                "#1011=(LENGTH_MEASURE_WITH_UNIT() MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1));",
+                "#1011=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1);",
+            );
+            assert_ne!(simple, text);
+            let s = StepFile::parse(&simple)
+                .unwrap()
+                .legacy_curved_graph_product(1009, [0, 1, 2])
+                .unwrap();
+            assert_eq!(s, r);
+        }
+
         println!("LEGACY CURVED {:?}: volume analytic {exact:e} bound width {:e}, source-world gap {gap:e}",r.identity.schema,hi-lo);
     }
 }

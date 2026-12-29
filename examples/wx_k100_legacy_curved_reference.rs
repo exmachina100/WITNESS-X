@@ -115,10 +115,16 @@ fn main() {
     let mut manifest =
         "file,profile,scale_mm,volume_min_mm3,volume_max_mm3,analytic_volume_mm3\n".to_string();
     let mut samples = "file,face,station,x,y,z\n".to_string();
-    for ap203 in [true, false] {
+    for (ap203, complex) in [(true, true), (true, false), (false, false)] {
         let h = if ap203 { 2. } else { 3. };
         let source = slab(h);
-        let (text, _, _) = fixture(&source, ap203);
+        let (mut text, _, _) = fixture(&source, ap203);
+        if ap203 && !complex {
+            text = text.replace(
+                "#1011=(LENGTH_MEASURE_WITH_UNIT() MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1));",
+                "#1011=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1);",
+            );
+        }
         let r = StepFile::parse(&text)
             .unwrap()
             .legacy_curved_graph_product(1009, [0, 1, 2])
@@ -127,7 +133,15 @@ fn main() {
         let exact = (4. * h + 0.5) * scale.powi(3);
         let [lo, hi] = r.solid.volume_bounds_mm3();
         assert!(lo <= exact && exact <= hi);
-        let profile = if ap203 { "AP203-inch" } else { "AP214-cm" };
+        let profile = if ap203 {
+            if complex {
+                "AP203-inch-complex"
+            } else {
+                "AP203-inch-simple"
+            }
+        } else {
+            "AP214-cm"
+        };
         let file = format!("{profile}.stp");
         std::fs::write(dir.join(&file), text).unwrap();
         writeln!(
@@ -160,5 +174,5 @@ fn main() {
     }
     std::fs::write(dir.join("manifest.csv"), manifest).unwrap();
     std::fs::write(dir.join("samples.csv"), samples).unwrap();
-    println!("Emitted two actual linked legacy curved solid STEP files with genuine AP203/AP214 context and explicit units, 312 original source-world stations");
+    println!("Emitted three actual linked legacy curved STEP files (AP203 explicit complex/simple inch, AP214 cm), 468 original source-world stations");
 }
