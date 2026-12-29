@@ -453,3 +453,10 @@ pub fn trace_regular_closed_intersection(
     report.status = LoopTraceStatus::BudgetExhausted;
     Ok(report)
 }
+
+mod automatic_open;
+pub use automatic_open::{
+    discover_regular_open_surface_pair, trace_regular_open_surface_pair, BoundarySide,
+    OpenBoundaryContact, RegularOpenBranch, RegularOpenDiscovery, RegularOpenDiscoveryStatus,
+    RegularOpenEndpoint, RegularOpenError, RegularOpenSeedAttempt, RegularOpenTraceOptions,
+};
