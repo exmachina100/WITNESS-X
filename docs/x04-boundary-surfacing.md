@@ -99,3 +99,40 @@ No general concave or curved projected boundary, G1/G2 junction, trim
 or fairness claim. Retain precise per-patch topology and no source
 mutation. Next generalize the side admission and smooth internal seams
 without replacing the exact native boundaries.
+
+## Owner refinement: hole closure first, optional usable quad layouts
+Keep boundary closure independent of the optional topology suggestion.
+A base fill should try the admitted convex fan first and fall back to a
+native concave simple-loop decomposition when the convex fan is not
+applicable. For the current projected-straight rational edge scope,
+triangulate the simple projected polygon, retain exact original edge
+curves, create shared native diagonal curves and turn each triangle
+into three regular NURBS quads. Report region/patch mapping. Never
+pretend a self-crossing, open, degenerate, nonfinite or otherwise
+unsupported boundary is a valid hole. General curved projected loops,
+holes within holes, and arbitrary nonplanar loops remain further scope.
+
+Optional quad candidates use fewer patches when an even convex loop
+admits a non-crossing quadrilateral decomposition and each actual native
+four-edge fill validates. Align degrees/knots and normalized domains
+with exact kernel refinement rather than resampling. Report patch count,
+maximum corner-chord ratio and projected-normal lower bound; these are
+layout indicators, not Class-A continuity/fairness scores. Users can retain
+the base fill even when no lower-count alternative is admitted. Keep
+sources immutable, G0 only until per-edge G1/G2 and guides are tested.
+
+### Base closure + optional layout evidence checkpoint
+Expected E0432 (missing close_boundary_loop and QuadLayoutKind) observed
+locally. Five focused test functions pass: eight concave L-shaped
+rational loop transforms with external boundary checks and decomposition
+area equality; forty convex 4/6/8/10-edge layouts with actual reduced
+patch counts 1/2/3/4; mixed degree/domain external edges and diagonal
+agreement; odd-loop independent base; invalid open and crossing loops.
+Source curves unchanged. Region indices and contiguous patch ranges
+are supplied for later topology and per-seam continuity work. Base
+closure is returned independently of an optional suggestion. Suggested
+quad quality uses measured corner-chord ratio and projected-normal
+admission; it does not certify G1/G2 or fairness. Explicit persistent
+seam identities, general curved projected boundary admission, arbitrary
+trim and neighbor matching remain next. BOUNDARY-Q001 release fixture
+compares 40 convex and eight concave loops. Full exact CI pending.

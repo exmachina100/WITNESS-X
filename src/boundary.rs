@@ -351,3 +351,6 @@ pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSide
         split_parameters,
     })
 }
+
+mod layout;
+pub use layout::{close_boundary_loop, HoleClosure, QuadLayout, QuadLayoutKind, QuadRegion};
