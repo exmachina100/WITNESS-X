@@ -454,3 +454,9 @@ pub use cross_cell::{
     trace_cross_cell_intersection, CrossCellError, CrossCellEventEvidence, CrossCellIntersection,
     CrossCellLeg,
 };
+
+mod disconnected_graph;
+pub use disconnected_graph::{
+    discover_disconnected_quadratic_graph_branches, DisconnectedGraphBranch,
+    DisconnectedGraphError, DisconnectedGraphIntersection,
+};
