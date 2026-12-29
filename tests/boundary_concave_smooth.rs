@@ -200,3 +200,79 @@ fn refuses_rational_or_non_coordinate_aligned_profile() {
         Err(ConcaveSmoothError::Unsupported { .. })
     ));
 }
+
+#[test]
+fn exact_projected_chart_g2_diagonals_preserve_caps_and_boundary() {
+    use witness_x::boundary::{
+        fill_g2_concave_spatial_boundary_curves, fill_g2_concave_spatial_closed_curve,
+    };
+    use witness_x::differential::{compare_ordered, NormalAlignment};
+    for (reverse, turn) in [(false, false), (true, true)] {
+        let (mut curves, frame) = source(reverse, turn);
+        if reverse {
+            let mut poles = Vec::new();
+            for c in &curves {
+                poles.extend(&c.poles()[..2]);
+            }
+            poles.push(curves[0].poles()[0]);
+            let mut knots = vec![0.; 3];
+            for i in 1..curves.len() {
+                knots.extend([i as f64; 2]);
+            }
+            knots.extend([curves.len() as f64; 3]);
+            let count = poles.len();
+            curves =
+                vec![IsoCurve::new(Axis::new(2, knots).unwrap(), poles, vec![1.; count]).unwrap()];
+        }
+        let immutable = curves.clone();
+        let baseline = fill_concave_spatial_boundary_curves(&curves, frame, 0.4).unwrap();
+        let solved = if reverse {
+            fill_g2_concave_spatial_closed_curve(&curves[0], frame, 0.4)
+        } else {
+            fill_g2_concave_spatial_boundary_curves(&curves, frame, 0.4)
+        }
+        .unwrap();
+        assert_eq!(curves, immutable);
+        assert!(solved.max_original_boundary_gap_mm < 1e-8);
+        assert!(solved.max_projected_gap_mm < 1e-8);
+        assert!(solved.max_cap_shape_operator_gap < 1e-7);
+        assert!(solved
+            .diagonals
+            .iter()
+            .any(|d| d.max_input_shape_operator_gap.unwrap() > 1e-4));
+        for (old, new) in baseline.regions.iter().zip(&solved.closure.regions) {
+            assert_eq!(old.closure.center, new.closure.center);
+        }
+        for d in &solved.diagonals {
+            assert_eq!(d.order, 2);
+            assert!(d.max_output_shape_operator_gap.unwrap() < 1e-7);
+            let [[r, e], [s, f]] = d.sides;
+            let a = &solved.closure.regions[r].closure.ring[e].patch.surface;
+            let b = &solved.closure.regions[s].closure.ring[f].patch.surface;
+            for t in [0., 0.137, 0.493, 0.817, 1.] {
+                let p = a.jet_ordered(t, 0., 2).unwrap();
+                let q = b.jet_ordered(1. - t, 0., 2).unwrap();
+                let rep = compare_ordered(&p, &q, NormalAlignment::Same, 2).unwrap();
+                assert!(
+                    rep.position_gap_mm < 1e-8
+                        && rep.normal_angle_deg.unwrap() < 0.1
+                        && rep.shape_operator_gap.unwrap() < 1e-7,
+                    "{rep:?}"
+                );
+            }
+        }
+        println!(
+            "G2 diagonal shapes: {:?}, projected gap {}, cap shape {}",
+            solved
+                .diagonals
+                .iter()
+                .map(|d| (
+                    d.max_input_shape_operator_gap,
+                    d.max_output_shape_operator_gap
+                ))
+                .collect::<Vec<_>>(),
+            solved.max_projected_gap_mm,
+            solved.max_cap_shape_operator_gap
+        );
+    }
+}

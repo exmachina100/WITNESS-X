@@ -84,9 +84,20 @@ pub struct ProjectedGuideSpanReport {
     pub stations: usize,
 }
 
+/// Analytically invertible projection of the single polynomial support.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProjectedChart {
+    Affine,
+    /// In the admitted affine corner frame, a=u, b=v+k*u*(1-u).
+    TriangularQuadraticShear {
+        coefficient: f64,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectedGuideFit {
     pub patch: BoundaryPatch,
+    pub chart: ProjectedChart,
     pub guides: Vec<ProjectedGuideReport>,
     pub max_protected_boundary_pole_displacement_mm: f64,
     pub rank: usize,
@@ -101,6 +112,7 @@ struct Chart {
     n: Point,
     gram: [f64; 3],
     det: f64,
+    shear: f64,
 }
 fn sub(a: Point, b: Point) -> Point {
     std::array::from_fn(|d| a[d] - b[d])
@@ -126,31 +138,79 @@ impl Chart {
         {
             return Err(unsupported("degenerate projected affine chart", area));
         }
-        let chart = Self {
+        let mut chart = Self {
             origin,
             u,
             v,
             n,
             gram,
             det,
+            shear: 0.,
         };
-        // Require a globally affine projected chart at all native controls.
-        // Positive weights must be unit, and axes one-span, so identities
-        // of Bernstein controls certify the full polynomial projection.
-        let mut max_gap = 0.0_f64;
-        for j in 0..nv {
-            for i in 0..nu {
-                let p = planar(sub(s.poles()[j * nu + i], origin), n);
-                let expected = std::array::from_fn(|d| {
-                    u[d] * i as f64 / (nu - 1) as f64 + v[d] * j as f64 / (nv - 1) as f64
-                });
-                max_gap = max_gap.max(gap(p, expected));
+        // Unit weights and single clamped spans are checked by the caller.
+        // A coefficient identity certifies the entire polynomial projected
+        // chart. First try the preexisting affine profile.
+        let p = nu - 1;
+        let q = nv - 1;
+        let chart_gap = |k: f64| -> f64 {
+            let mut max_gap = 0.0_f64;
+            for j in 0..nv {
+                for i in 0..nu {
+                    let a = i as f64 / p as f64;
+                    // Exact Bernstein degree-p coefficients of u(1-u).
+                    let shape = if p >= 2 {
+                        (i * (p - i)) as f64 / (p * (p - 1)) as f64
+                    } else {
+                        0.
+                    };
+                    let b = j as f64 / q as f64 + k * shape;
+                    let actual = planar(sub(s.poles()[j * nu + i], origin), n);
+                    let expected = std::array::from_fn(|d| u[d] * a + v[d] * b);
+                    let error = gap(actual, expected);
+                    if !error.is_finite() {
+                        return f64::INFINITY;
+                    }
+                    max_gap = max_gap.max(error);
+                }
+            }
+            max_gap
+        };
+        let affine_gap = chart_gap(0.);
+        if affine_gap <= 1e-8 {
+            return Ok(chart);
+        }
+        // Bounded non-affine profile: triangular quadratic shear.
+        // The corner frame is unchanged; the (1,0) projected control
+        // gives k/p. Verify *every* control, not just this fit parameter.
+        // Analytic inverse b-k*a*(1-a) exists everywhere, determinant 1.
+        if p < 2 {
+            return Err(unsupported(
+                "projected chart control deviation mm",
+                affine_gap,
+            ));
+        }
+        let k = chart.map(s.poles()[1])[1] * p as f64;
+        if !k.is_finite() || k.abs() > 0.5 || k.abs() <= 1e-12 {
+            return Err(unsupported("projected quadratic shear coefficient", k));
+        }
+        let residual = chart_gap(k);
+        if residual > 1e-8 {
+            return Err(unsupported(
+                "projected quadratic chart control deviation mm",
+                residual,
+            ));
+        }
+        chart.shear = k;
+        Ok(chart)
+    }
+    fn kind(self) -> ProjectedChart {
+        if self.shear == 0. {
+            ProjectedChart::Affine
+        } else {
+            ProjectedChart::TriangularQuadraticShear {
+                coefficient: self.shear,
             }
         }
-        if !max_gap.is_finite() || max_gap > 1e-8 {
-            return Err(unsupported("projected chart control deviation mm", max_gap));
-        }
-        Ok(chart)
     }
     fn map(self, p: Point) -> [f64; 2] {
         let q = sub(p, self.origin);
@@ -315,13 +375,36 @@ fn prescribed_normalized(s: &Surface, g: SurfaceGuide<'_>, t: f64) -> [f64; 2] {
 /// discrepancy numerator in a common elevated Bernstein basis before
 /// admitting the height constraints. No nearest-point remapping.
 fn mapped_projection_bound(source: &IsoCurve, path: &[[f64; 2]; 2], chart: Chart) -> f64 {
-    let degree = source.axis().degree() + 1;
+    // The explicit native path remains affine over the original source
+    // parameter. Forward-compose that path through the admitted chart
+    // before comparing the source: the triangular shear contributes an
+    // exact quadratic Bernstein term to the projected world coordinates.
+    let u = path.map(|p| p[0]);
+    let v = path.map(|p| p[1]);
+    let (a, b) = if chart.shear == 0. {
+        (u.to_vec(), v.to_vec())
+    } else {
+        let q = multiply(&u, &u.map(|x| 1. - x));
+        let ve = elevate_coefficients(&v, 2);
+        (
+            elevate_coefficients(&u, 2),
+            ve.into_iter()
+                .zip(q)
+                .map(|(x, y)| x + chart.shear * y)
+                .collect(),
+        )
+    };
+    let degree = source.axis().degree() + a.len() - 1;
     let w = source.weights();
     let denominator = elevate_coefficients(w, degree);
     let expected: Vec<_> = (0..3)
         .map(|d| {
-            let line = path.map(|p| chart.u[d] * p[0] + chart.v[d] * p[1]);
-            multiply(&line, w)
+            let projected: Vec<_> = a
+                .iter()
+                .zip(&b)
+                .map(|(a, b)| chart.u[d] * a + chart.v[d] * b)
+                .collect();
+            multiply(&projected, w)
         })
         .collect();
     let actual: Vec<_> = (0..3)
@@ -375,6 +458,9 @@ impl<'a> Path<'a> {
                 "projected guide requires single span",
                 source.axis().degree() as f64,
             ));
+        }
+        if chart.shear != 0. {
+            return Self::new_sheared(source, s, chart, allow_reduce, [None; 2]);
         }
         let polynomial = source.weights().iter().all(|w| *w == 1.);
         let source_uv: Vec<_> = source.poles().iter().map(|&p| chart.map(p)).collect();
@@ -448,6 +534,156 @@ impl<'a> Path<'a> {
         path.target = path.source_coefficients(&height);
         Ok(path)
     }
+    /// Exact rational inverse of the admitted triangular quadratic chart.
+    /// World-space projected coordinates a=A/W, b=B/W yield
+    /// u=A/W and v=B/W-k*(A/W)*(1-A/W). Form homogeneous UV controls
+    /// U=A*W, V=B*W-k*A*(W-A), D=W^2 by Bernstein multiplication.
+    fn new_sheared(
+        source: &'a IsoCurve,
+        s: &Surface,
+        chart: Chart,
+        allow_reduce: bool,
+        anchors: [Option<[f64; 2]>; 2],
+    ) -> Result<Self, GuideFitError> {
+        let polynomial = source.weights().iter().all(|w| *w == 1.);
+        let w = source.weights();
+        let affine_uv: Vec<_> = source.poles().iter().map(|&p| chart.map(p)).collect();
+        let a: Vec<_> = affine_uv.iter().zip(w).map(|(uv, w)| uv[0] * w).collect();
+        let b: Vec<_> = affine_uv.iter().zip(w).map(|(uv, w)| uv[1] * w).collect();
+        let complement: Vec<_> = w.iter().zip(&a).map(|(w, a)| w - a).collect();
+        let au = multiply(&a, w);
+        let ab = multiply(&b, w);
+        let bend = multiply(&a, &complement);
+        let bv: Vec<_> = ab
+            .iter()
+            .zip(&bend)
+            .map(|(x, y)| x - chart.shear * y)
+            .collect();
+        let d = if polynomial {
+            vec![1.; 2 * source.axis().degree() + 1]
+        } else {
+            multiply(w, w)
+        };
+        let scale = d.iter().copied().fold(0., f64::max);
+        if !scale.is_finite()
+            || scale <= 0.
+            || d.iter()
+                .any(|w| !w.is_finite() || *w <= 0. || *w / scale < 1e-12)
+        {
+            return Err(unsupported(
+                "projected quadratic inverse denominator",
+                scale,
+            ));
+        }
+        let raw_uv: Vec<_> = au
+            .iter()
+            .zip(&bv)
+            .zip(&d)
+            .map(|((u, v), w)| [u / w, v / w])
+            .collect();
+        let uv = if polynomial && allow_reduce {
+            reduce(raw_uv)
+        } else {
+            raw_uv
+        };
+        let outside = uv
+            .iter()
+            .flatten()
+            .map(|&x| (-x).max(x - 1.).max(0.))
+            .fold(0., f64::max);
+        if outside > 1e-12 || uv.iter().flatten().any(|x| !x.is_finite()) {
+            return Err(unsupported(
+                "projected quadratic inverse outside chart control hull",
+                outside,
+            ));
+        }
+        // Exact inverse path admission is based on its positive rational
+        // control hull. Tiny numerical endpoint clamping is included in
+        // the later full original-source 3D correspondence bound.
+        let mut uv: Vec<_> = uv.into_iter().map(|p| p.map(|x| x.clamp(0., 1.))).collect();
+        // A shared original knot has one exact inverse. Reconcile only
+        // floating-point extraction residue at that knot, before
+        // composition and the hard solve. Every adjusted endpoint then
+        // participates in the whole original-source XYZ coefficient bound.
+        for (index, anchor) in [0, uv.len() - 1].into_iter().zip(anchors) {
+            if let Some(a) = anchor {
+                let error = (a[0] - uv[index][0]).hypot(a[1] - uv[index][1]);
+                if !error.is_finite() || error > 1e-12 {
+                    return Err(unsupported(
+                        "quadratic inverse shared-knot UV discrepancy",
+                        error,
+                    ));
+                }
+                uv[index] = a;
+            }
+        }
+        let uv_weights = if polynomial {
+            vec![1.; uv.len()]
+        } else {
+            d.iter().map(|w| w / scale).collect()
+        };
+        let u: Vec<_> = uv.iter().zip(&uv_weights).map(|(p, w)| p[0] * w).collect();
+        let v: Vec<_> = uv.iter().zip(&uv_weights).map(|(p, w)| p[1] * w).collect();
+        let p = s.axes().0.degree();
+        let q = s.axes().1.degree();
+        let m = p + q;
+        let degree = ((uv.len() - 1) * m).max(source.axis().degree());
+        if degree > 72 {
+            return Err(unsupported(
+                "projected quadratic composition degree budget",
+                degree as f64,
+            ));
+        }
+        let bu = compose_basis(&u, &uv_weights, p);
+        let bv = compose_basis(&v, &uv_weights, q);
+        let denominator = if polynomial {
+            vec![1.; degree + 1]
+        } else {
+            elevate_coefficients(&power(&uv_weights, m), degree)
+        };
+        let mut basis: Vec<_> = bv
+            .iter()
+            .flat_map(|b| {
+                bu.iter()
+                    .map(move |a| elevate_coefficients(&multiply(a, b), degree))
+            })
+            .collect();
+        normalize_composition(&mut basis, &denominator)?;
+        // The normalized inverse denominator is D/scale=W^2/scale.
+        // Its tensor composition denominator is W^(2m)/scale^m.
+        // Lift the *original* world numerator by W^(2m-1)/scale^m.
+        let source_multiplier = if polynomial {
+            None
+        } else {
+            let divisor = scale.powi(m as i32);
+            if !divisor.is_finite() || divisor <= 0. {
+                return Err(unsupported(
+                    "projected quadratic denominator normalization",
+                    divisor,
+                ));
+            }
+            Some(
+                power(w, 2 * m - 1)
+                    .into_iter()
+                    .map(|x| x / divisor)
+                    .collect(),
+            )
+        };
+        let height: Vec<_> = source.poles().iter().map(|&p| chart.height(p)).collect();
+        let mut result = Self {
+            source,
+            uv,
+            uv_weights,
+            basis,
+            target: vec![],
+            degree,
+            denominator,
+            source_multiplier,
+        };
+        result.target = result.source_coefficients(&height);
+        Ok(result)
+    }
+
     fn new_mapped(
         source: &'a IsoCurve,
         s: &Surface,
@@ -672,6 +908,84 @@ fn verify_span(
     })
 }
 
+/// Join already-certified inverse Bézier paths as one native clamped
+/// rational B-spline with full interior multiplicity. A positive constant
+/// homogeneous rescaling leaves each span's locus and parameterization
+/// unchanged. Match weights at the shared control; normalize globally.
+type JoinedInverseUv = (usize, Vec<f64>, Vec<[f64; 2]>, Vec<f64>);
+fn join_inverse_uv_spans(
+    spans: &[ProjectedGuideSpanReport],
+) -> Result<JoinedInverseUv, GuideFitError> {
+    let first = spans.first().ok_or(invalid("inverse span count", 0.))?;
+    let degree = first.uv_degree;
+    let mut knots = vec![first.source_domain[0]; degree + 1];
+    let mut poles: Vec<[f64; 2]> = Vec::new();
+    let mut weights: Vec<f64> = Vec::new();
+    for (i, span) in spans.iter().enumerate() {
+        if span.uv_degree != degree
+            || span.uv_poles.len() != degree + 1
+            || span.uv_weights.len() != degree + 1
+        {
+            return Err(unsupported(
+                "quadratic inverse joined span degree",
+                span.uv_degree as f64,
+            ));
+        }
+        if i > 0 {
+            if spans[i - 1].source_domain[1] != span.source_domain[0]
+                || poles.last() != span.uv_poles.first()
+            {
+                return Err(unsupported(
+                    "quadratic inverse joined span continuity",
+                    i as f64,
+                ));
+            }
+            knots.extend(vec![span.source_domain[0]; degree]);
+        }
+        let scale = if i == 0 {
+            1.
+        } else {
+            weights[weights.len() - 1] / span.uv_weights[0]
+        };
+        if !scale.is_finite() || scale <= 0. {
+            return Err(unsupported("quadratic inverse joined weight scale", scale));
+        }
+        for (&p, &w) in span
+            .uv_poles
+            .iter()
+            .zip(&span.uv_weights)
+            .skip(usize::from(i > 0))
+        {
+            let scaled = w * scale;
+            if !scaled.is_finite() || scaled <= 0. {
+                return Err(unsupported("quadratic inverse joined weight", scaled));
+            }
+            poles.push(p);
+            weights.push(scaled);
+        }
+    }
+    let end = spans
+        .last()
+        .ok_or(invalid("inverse span count", 0.))?
+        .source_domain[1];
+    knots.extend(vec![end; degree + 1]);
+    let max = weights.iter().copied().fold(0., f64::max);
+    if !max.is_finite() || max <= 0. {
+        return Err(unsupported("quadratic inverse joined denominator", max));
+    }
+    for w in &mut weights {
+        *w /= max;
+        if !w.is_finite() || *w < 1e-12 {
+            return Err(unsupported(
+                "quadratic inverse joined denominator ratio",
+                *w,
+            ));
+        }
+    }
+    Axis::new(degree, knots.clone()).map_err(geo("quadratic inverse joined native axis"))?;
+    Ok((degree, knots, poles, weights))
+}
+
 fn original_proof(
     surface: &Surface,
     source: &IsoCurve,
@@ -733,7 +1047,7 @@ pub fn fit_projected_surface_guides(
 
 /// One canonical hard-constraint height solve for any mixture of
 /// explicitly mapped isoparametric guides and automatically projected
-/// polynomial or rational guides on the admitted affine chart.
+/// polynomial or rational guides on either admitted chart profile.
 pub fn fit_chart_surface_guides(
     seed: &Surface,
     guides: &[ChartGuide<'_>],
@@ -831,13 +1145,28 @@ pub fn fit_chart_surface_guides(
     let mut map_bounds = Vec::new();
     let mut initial_gap = 0.0_f64;
     for (guide_index, (guide, source_spans)) in guides.iter().zip(&extracted).enumerate() {
-        let mut group = Vec::new();
+        let mut group: Vec<Path<'_>> = Vec::new();
         let mut max_map_bound = 0.0_f64;
         // Multispan retains each source UV Bézier basis exactly, so the
         // original native full UV mapping and its span restrictions agree.
         let allow_reduce = source_spans.len() == 1;
-        for span in source_spans {
+        for (span_index, span) in source_spans.iter().enumerate() {
             let path = match *guide {
+                ChartGuide::Projected(source) if chart.shear != 0. && !allow_reduce => {
+                    let start = group.last().and_then(|p| p.uv.last().copied());
+                    let end = if span_index + 1 == source_spans.len()
+                        && source
+                            .poles()
+                            .first()
+                            .zip(source.poles().last())
+                            .is_some_and(|(a, b)| gap(*a, *b) <= 1e-12)
+                    {
+                        group.first().map(|p| p.uv[0])
+                    } else {
+                        None
+                    };
+                    Path::new_sheared(span, &candidate, chart, false, [start, end])?
+                }
                 ChartGuide::Projected(_) => Path::new(span, &candidate, chart, allow_reduce)?,
                 ChartGuide::Mapped(g) => {
                     let (path, bound) = Path::new_mapped(span, &candidate, chart, g, guide_index)?;
@@ -946,6 +1275,8 @@ pub fn fit_chart_surface_guides(
                 span.uv_poles.clone(),
                 span.uv_weights.clone(),
             )
+        } else if chart.shear != 0. {
+            join_inverse_uv_spans(&spans)?
         } else {
             // The full original B-spline chart map is affine in rational
             // control points and retains original knots, multiplicities,
@@ -1031,6 +1362,7 @@ pub fn fit_chart_surface_guides(
             surface,
             projected_normal_lower_bound: cert.lower_bound,
         },
+        chart: chart.kind(),
         guides: reports,
         max_protected_boundary_pole_displacement_mm: protected_gap,
         rank: solved.rank,

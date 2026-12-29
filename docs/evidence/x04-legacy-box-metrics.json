@@ -1,0 +1,607 @@
+{
+  "app_G0": {
+    "ocp": "7.8.1.1",
+    "make_face_done": true,
+    "brep_valid": true,
+    "edge_reports": [
+      {
+        "source_id": "occt-box-top-edge:11",
+        "output_edge": 0,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 1.7763568394002505e-15,
+        "max_normal_angle_deg": 90.0,
+        "max_interior_angle_deg": 90.0,
+        "max_shape_operator_frobenius_gap_1_per_mm": 2.757638235743155e-16,
+        "min_boundary_jacobian": 2499.999999999999,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999997,
+            "shape_gap_1_per_mm": 2.049912714057538e-16,
+            "jacobian": 2500.0
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999997,
+            "shape_gap_1_per_mm": 2.757638235743155e-16,
+            "jacobian": 2500.000000000001
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:6",
+        "output_edge": 1,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 1.7763568394002505e-15,
+        "max_normal_angle_deg": 90.0,
+        "max_interior_angle_deg": 90.0,
+        "max_shape_operator_frobenius_gap_1_per_mm": 3.813172459387804e-16,
+        "min_boundary_jacobian": 2499.999999999999,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999994,
+            "shape_gap_1_per_mm": 2.757638235743155e-16,
+            "jacobian": 2500.000000000001
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999994,
+            "shape_gap_1_per_mm": 3.813172459387804e-16,
+            "jacobian": 2500.0000000000014
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:10",
+        "output_edge": 2,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 1.7763568394002505e-15,
+        "max_normal_angle_deg": 90.0,
+        "max_interior_angle_deg": 90.0,
+        "max_shape_operator_frobenius_gap_1_per_mm": 3.813172459387804e-16,
+        "min_boundary_jacobian": 2499.9999999999995,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999994,
+            "shape_gap_1_per_mm": 3.813172459387804e-16,
+            "jacobian": 2500.0000000000014
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999994,
+            "shape_gap_1_per_mm": 3.433972989160269e-16,
+            "jacobian": 2500.000000000001
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:2",
+        "output_edge": 3,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 1.7763568394002505e-15,
+        "max_normal_angle_deg": 90.0,
+        "max_interior_angle_deg": 90.0,
+        "max_shape_operator_frobenius_gap_1_per_mm": 3.433972989160269e-16,
+        "min_boundary_jacobian": 2499.999999999998,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999997,
+            "shape_gap_1_per_mm": 3.433972989160269e-16,
+            "jacobian": 2500.000000000001
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999997,
+            "shape_gap_1_per_mm": 2.049912714057538e-16,
+            "jacobian": 2500.0
+          }
+        ]
+      }
+    ],
+    "max_gap_mm": 1.7763568394002505e-15,
+    "max_normal_angle_deg": 90.0,
+    "max_interior_angle_deg": 90.0,
+    "max_shape_operator_frobenius_gap_1_per_mm": 3.813172459387804e-16,
+    "sampled_grid_points": 4225,
+    "min_jacobian": 2499.999999999998,
+    "min_projected_normal": 2499.999999999998,
+    "negative_projected_normal_samples": 0,
+    "singular_grid_samples": 0,
+    "app_report": {
+      "gap": 8.140289677804162e-15,
+      "turn": 0,
+      "bend": 0,
+      "spans": [
+        1,
+        1
+      ]
+    },
+    "app_analysis": {
+      "gap": 8.140289677804162e-15,
+      "turn": null,
+      "bend": null,
+      "ok": {
+        "g0": true,
+        "g1": null,
+        "g2": null
+      }
+    }
+  },
+  "app_G1": {
+    "ocp": "7.8.1.1",
+    "make_face_done": true,
+    "brep_valid": true,
+    "edge_reports": [
+      {
+        "source_id": "occt-box-top-edge:11",
+        "output_edge": 0,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 4.819135301037582e-14,
+        "max_normal_angle_deg": 89.99999999997186,
+        "max_interior_angle_deg": 7.125016348904387,
+        "max_shape_operator_frobenius_gap_1_per_mm": 5.430580079511326,
+        "min_boundary_jacobian": 2499.9999999989354,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999997186,
+            "shape_gap_1_per_mm": 5.430580079509326,
+            "jacobian": 2500.0000000002956
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999997186,
+            "shape_gap_1_per_mm": 5.430580079511326,
+            "jacobian": 2500.0000000002956
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:6",
+        "output_edge": 1,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 4.819135301037582e-14,
+        "max_normal_angle_deg": 89.99999999998593,
+        "max_interior_angle_deg": 7.125016348902592,
+        "max_shape_operator_frobenius_gap_1_per_mm": 5.43058007951229,
+        "min_boundary_jacobian": 2499.999999999443,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999998593,
+            "shape_gap_1_per_mm": 5.430580079511326,
+            "jacobian": 2500.0000000002956
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999998593,
+            "shape_gap_1_per_mm": 5.43058007951229,
+            "jacobian": 2500.0000000002956
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:10",
+        "output_edge": 2,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 4.819135301037582e-14,
+        "max_normal_angle_deg": 89.99999999998593,
+        "max_interior_angle_deg": 7.125016348903427,
+        "max_shape_operator_frobenius_gap_1_per_mm": 5.43058007951229,
+        "min_boundary_jacobian": 2499.999999999204,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999998593,
+            "shape_gap_1_per_mm": 5.43058007951229,
+            "jacobian": 2500.0000000002956
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999998593,
+            "shape_gap_1_per_mm": 5.4305800795101415,
+            "jacobian": 2500.0000000002956
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:2",
+        "output_edge": 3,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 4.819135301037582e-14,
+        "max_normal_angle_deg": 89.99999999997186,
+        "max_interior_angle_deg": 7.125016348904114,
+        "max_shape_operator_frobenius_gap_1_per_mm": 5.4305800795101415,
+        "min_boundary_jacobian": 2499.999999999781,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999997186,
+            "shape_gap_1_per_mm": 5.4305800795101415,
+            "jacobian": 2500.0000000002956
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999997186,
+            "shape_gap_1_per_mm": 5.430580079509326,
+            "jacobian": 2500.0000000002956
+          }
+        ]
+      }
+    ],
+    "max_gap_mm": 4.819135301037582e-14,
+    "max_normal_angle_deg": 89.99999999998593,
+    "max_interior_angle_deg": 7.125016348904387,
+    "max_shape_operator_frobenius_gap_1_per_mm": 5.43058007951229,
+    "sampled_grid_points": 4225,
+    "min_jacobian": 2499.9999999989354,
+    "min_projected_normal": -4.5917748078995606e-40,
+    "negative_projected_normal_samples": 0,
+    "singular_grid_samples": 0,
+    "app_report": {
+      "gap": 6.357769481785624e-14,
+      "turn": 2.671609307563666,
+      "bend": 0,
+      "spans": [
+        64,
+        64
+      ]
+    },
+    "app_analysis": {
+      "gap": 6.357769481785624e-14,
+      "turn": 2.671609307563666,
+      "bend": 3.8403670214558296,
+      "ok": {
+        "g0": true,
+        "g1": false,
+        "g2": true
+      }
+    }
+  },
+  "app_G2": {
+    "ocp": "7.8.1.1",
+    "make_face_done": true,
+    "brep_valid": true,
+    "edge_reports": [
+      {
+        "source_id": "occt-box-top-edge:11",
+        "output_edge": 0,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 4.0351070721557915e-14,
+        "max_normal_angle_deg": 89.99999999999766,
+        "max_interior_angle_deg": 13.929198698478725,
+        "max_shape_operator_frobenius_gap_1_per_mm": 4.072935059634897,
+        "min_boundary_jacobian": 2499.999999998887,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999766,
+            "shape_gap_1_per_mm": 4.07293505963419,
+            "jacobian": 2500.000000000398
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999766,
+            "shape_gap_1_per_mm": 4.072935059634897,
+            "jacobian": 2500.0000000002146
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:6",
+        "output_edge": 1,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 4.0351070721557915e-14,
+        "max_normal_angle_deg": 89.99999999999297,
+        "max_interior_angle_deg": 13.929198698478984,
+        "max_shape_operator_frobenius_gap_1_per_mm": 4.072935059634897,
+        "min_boundary_jacobian": 2499.9999999997135,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999297,
+            "shape_gap_1_per_mm": 4.072935059634897,
+            "jacobian": 2500.0000000002146
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999297,
+            "shape_gap_1_per_mm": 4.072935059634856,
+            "jacobian": 2500.0000000000314
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:10",
+        "output_edge": 2,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 4.0351070721557915e-14,
+        "max_normal_angle_deg": 89.99999999999297,
+        "max_interior_angle_deg": 13.929198698478453,
+        "max_shape_operator_frobenius_gap_1_per_mm": 4.072935059634856,
+        "min_boundary_jacobian": 2499.99999999938,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999297,
+            "shape_gap_1_per_mm": 4.072935059634856,
+            "jacobian": 2500.0000000000314
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999297,
+            "shape_gap_1_per_mm": 4.072935059633731,
+            "jacobian": 2500.0000000002146
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:2",
+        "output_edge": 3,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 4.0351070721557915e-14,
+        "max_normal_angle_deg": 89.99999999999766,
+        "max_interior_angle_deg": 13.929198698480539,
+        "max_shape_operator_frobenius_gap_1_per_mm": 4.07293505963419,
+        "min_boundary_jacobian": 2499.9999999998854,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999764,
+            "shape_gap_1_per_mm": 4.072935059633731,
+            "jacobian": 2500.0000000002146
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 89.99999999999766,
+            "shape_gap_1_per_mm": 4.07293505963419,
+            "jacobian": 2500.000000000398
+          }
+        ]
+      }
+    ],
+    "max_gap_mm": 4.0351070721557915e-14,
+    "max_normal_angle_deg": 89.99999999999766,
+    "max_interior_angle_deg": 13.929198698480539,
+    "max_shape_operator_frobenius_gap_1_per_mm": 4.072935059634897,
+    "sampled_grid_points": 4225,
+    "min_jacobian": 1330.0280783210076,
+    "min_projected_normal": -1.2598255771934638e-11,
+    "negative_projected_normal_samples": 0,
+    "singular_grid_samples": 0,
+    "app_report": {
+      "gap": 4.112563410810646e-14,
+      "turn": 3.8870092362091815,
+      "bend": 0.2676029666308019,
+      "spans": [
+        48,
+        48
+      ]
+    },
+    "app_analysis": {
+      "gap": 4.112563410810646e-14,
+      "turn": 3.8870092362091815,
+      "bend": 0.2676029666308019,
+      "ok": {
+        "g0": true,
+        "g1": false,
+        "g2": true
+      }
+    }
+  },
+  "native_G0": {
+    "ocp": "7.8.1.1",
+    "make_face_done": true,
+    "brep_valid": true,
+    "edge_reports": [
+      {
+        "source_id": "occt-box-top-edge:11",
+        "output_edge": 0,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 0.0,
+        "max_normal_angle_deg": 90.0,
+        "max_interior_angle_deg": 90.0,
+        "max_shape_operator_frobenius_gap_1_per_mm": 0.0,
+        "min_boundary_jacobian": 1.0,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 90.0,
+            "shape_gap_1_per_mm": 0.0,
+            "jacobian": 1.0
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 90.0,
+            "shape_gap_1_per_mm": 0.0,
+            "jacobian": 1.0
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:6",
+        "output_edge": 1,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 0.0,
+        "max_normal_angle_deg": 90.0,
+        "max_interior_angle_deg": 90.0,
+        "max_shape_operator_frobenius_gap_1_per_mm": 0.0,
+        "min_boundary_jacobian": 0.9999999999999999,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 90.0,
+            "shape_gap_1_per_mm": 0.0,
+            "jacobian": 1.0
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 90.0,
+            "shape_gap_1_per_mm": 0.0,
+            "jacobian": 1.0
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:10",
+        "output_edge": 2,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 0.0,
+        "max_normal_angle_deg": 90.0,
+        "max_interior_angle_deg": 90.0,
+        "max_shape_operator_frobenius_gap_1_per_mm": 0.0,
+        "min_boundary_jacobian": 1.0,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 90.0,
+            "shape_gap_1_per_mm": 0.0,
+            "jacobian": 1.0
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 90.0,
+            "shape_gap_1_per_mm": 0.0,
+            "jacobian": 1.0
+          }
+        ]
+      },
+      {
+        "source_id": "occt-box-top-edge:2",
+        "output_edge": 3,
+        "reversed": false,
+        "stations": 65,
+        "max_gap_mm": 0.0,
+        "max_normal_angle_deg": 90.0,
+        "max_interior_angle_deg": 90.0,
+        "max_shape_operator_frobenius_gap_1_per_mm": 0.0,
+        "min_boundary_jacobian": 0.9999999999999999,
+        "singular_stations": [],
+        "corner_reports": [
+          {
+            "station": 0,
+            "gap_mm": 0.0,
+            "normal_deg": 90.0,
+            "shape_gap_1_per_mm": 0.0,
+            "jacobian": 1.0
+          },
+          {
+            "station": 64,
+            "gap_mm": 0.0,
+            "normal_deg": 90.0,
+            "shape_gap_1_per_mm": 0.0,
+            "jacobian": 1.0
+          }
+        ]
+      }
+    ],
+    "max_gap_mm": 0.0,
+    "max_normal_angle_deg": 90.0,
+    "max_interior_angle_deg": 90.0,
+    "max_shape_operator_frobenius_gap_1_per_mm": 0.0,
+    "sampled_grid_points": 4225,
+    "min_jacobian": 0.9999999999999998,
+    "min_projected_normal": 0.9999999999999998,
+    "negative_projected_normal_samples": 0,
+    "singular_grid_samples": 0,
+    "source_snapshot_unchanged": true,
+    "committed_fills": 1
+  },
+  "native_G1": {
+    "committed_fills": 0,
+    "fixture_revision": "legacy-box-fixture:G1",
+    "response": {
+      "error": {
+        "code": "tolerance_exceeded",
+        "message": "Incompatible corner occt-box-top-edge:11/occt-box-top-edge:2: immutable source tangent planes differ by 90.000000 degrees; every regular single patch has at least 45.000000 degrees worst-case endpoint residual. Choose G0 or split the corner; no G1/G2 downgrade was performed.",
+        "observed": 45.0,
+        "source_id": "occt-box-top-edge:11",
+        "target": 0.1,
+        "unit": "degree"
+      },
+      "status": "refused"
+    },
+    "session_revision_after": 0,
+    "source_snapshot_unchanged": true
+  },
+  "native_G2": {
+    "committed_fills": 0,
+    "fixture_revision": "legacy-box-fixture:G2",
+    "response": {
+      "error": {
+        "code": "tolerance_exceeded",
+        "message": "Incompatible corner occt-box-top-edge:11/occt-box-top-edge:2: immutable source tangent planes differ by 90.000000 degrees; every regular single patch has at least 45.000000 degrees worst-case endpoint residual. Choose G0 or split the corner; no G1/G2 downgrade was performed.",
+        "observed": 45.0,
+        "source_id": "occt-box-top-edge:11",
+        "target": 0.1,
+        "unit": "degree"
+      },
+      "status": "refused"
+    },
+    "session_revision_after": 0,
+    "source_snapshot_unchanged": true
+  }
+}

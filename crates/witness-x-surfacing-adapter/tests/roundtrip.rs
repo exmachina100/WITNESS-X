@@ -817,6 +817,23 @@ fn concave_polynomial_diagonal_g1_is_joint_and_source_preserving() {
         .any(|r| r.max_input_angle_deg > 0.01));
     assert!(join.max_projected_gap_mm.unwrap() < 1e-8);
     assert!(out.boundaries.iter().all(|b| b.max_gap_mm < 1e-8));
+    assert!(join
+        .diagonal_g1
+        .iter()
+        .all(|r| r.order == 1 && r.max_output_shape_operator_gap.is_none()));
+    req.options.concave_diagonal_continuity = Continuity::G2;
+    let out = fill_surface(&req).unwrap_or_else(|e| panic!("{e:?}"));
+    let join = out.concave_spatial_join.unwrap();
+    assert_eq!(join.diagonal_g1.len(), 5);
+    assert!(join.diagonal_g1.iter().all(|r| r.order == 2
+        && r.max_output_shape_operator_gap.unwrap() < 1e-7
+        && r.max_output_angle_deg < 0.1));
+    assert!(join
+        .diagonal_g1
+        .iter()
+        .any(|r| r.max_input_shape_operator_gap.unwrap() > 0.01));
+    assert!(join.max_projected_gap_mm.unwrap() < 1e-8);
+    assert!(out.boundaries.iter().all(|r| r.max_gap_mm < 1e-8));
 }
 
 #[test]
@@ -1096,6 +1113,62 @@ fn n_sided_trim_and_grid_neighbor_native_roundtrip() {
         value,
         FillResponse::Success {
             result: Box::new(out)
+        }
+    );
+}
+
+#[test]
+fn projected_guide_on_curved_coons_chart_keeps_native_inverse() {
+    let mut boundaries = vec![
+        line("bottom", [0., 0., 0.], [10., 0., 0.]),
+        line("right", [10., 0., 0.], [10., 12., 0.]),
+        line("top", [10., 12., 0.], [0., 12., 0.]),
+        line("left", [0., 12., 0.], [0., 0., 0.]),
+    ];
+    for (i, mid) in [(0, [5., 1.5, 0.]), (2, [5., 13.5, 0.])] {
+        boundaries[i].curve.axis = AxisData {
+            degree: 2,
+            knots: vec![2., 2., 2., 7., 7., 7.],
+        };
+        boundaries[i].curve.poles_mm.insert(1, mid);
+        boundaries[i].curve.weights = vec![1.; 3];
+    }
+    let mut req = request(FillMethod::CoonsFour, boundaries);
+    req.options.projected_guides.push(ProjectedGuideInput {
+        source_id: "sheared-inverse".into(),
+        curve: CurveData {
+            axis: AxisData {
+                degree: 2,
+                knots: vec![4., 4., 4., 9., 9., 9.],
+            },
+            poles_mm: vec![
+                [5., 3.75, 0.28125],
+                [5., 6.75, 0.46875],
+                [5., 9.75, 0.28125],
+            ],
+            weights: vec![1.; 3],
+        },
+    });
+    let result = fill_surface(&req).unwrap_or_else(|e| panic!("{e:?}"));
+    let report = &result.projected_guides[0];
+    assert!(
+        matches!(report.chart,ProjectedChartEvidence::TriangularQuadraticShear{coefficient} if (coefficient-0.25).abs()<1e-12)
+    );
+    assert!(report.max_distance_bound_mm < 1e-8);
+    assert!(result.boundaries.iter().all(|r| r.max_gap_mm < 1e-8));
+    let center = result.patches[0]
+        .surface
+        .native()
+        .unwrap()
+        .jet_ordered(4.5, 4.5, 0)
+        .unwrap()[0][0];
+    assert!((center[2] - 0.375).abs() < 1e-8);
+    let r: FillResponse =
+        serde_json::from_str(&fill_surface_json(&serde_json::to_string(&req).unwrap())).unwrap();
+    assert_eq!(
+        r,
+        FillResponse::Success {
+            result: Box::new(result)
         }
     );
 }

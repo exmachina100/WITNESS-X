@@ -119,3 +119,24 @@ concave_diagonal_continuity G1 jointly clears compatible internal triangle
 seams while preserving the native exterior, projected coordinates and
 original G2 trimmed cap joins. It is a bounded unit-weight coordinate-
 aligned profile; G2 diagonals and arbitrary rational regions refuse.
+
+### Explicit incompatible-corner approximation (preview only)
+
+The strict `fill_surface` / `fillSurfaceJson` API is unchanged. For a refused
+four-sided Coons patch whose requested G1/G2 grid-neighbor tangent planes
+conflict at an immutable shared corner, a separate explicit call
+`propose_corner_approximation(&request)` or browser
+`proposeCornerApproximationJson(JSON.stringify(request))` may return an
+`approximation` response. No other failure is automatically relaxed.
+
+The proposal retains the original strict refusal, conflicting source IDs,
+paired endpoint indices and independently measured half-angle lower bounds,
+an actual regular G0 fill constructed using unchanged source geometry,
+and per-edge requested versus guaranteed achieved order. Independent
+endpoint-inclusive samples measure the original neighbor distance, normal
+angle and shape-operator gap (at least 65 stations per edge); these sampled
+metrics are not global continuity guarantees. Even if the returned G0
+surface has a small sampled angle, it is not represented as higher-order
+success. The strict preview session does not accept this proposal as a
+successful original command. Commit requires a separately explicit revised
+lower-order request through the normal revision-safe session API.

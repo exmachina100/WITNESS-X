@@ -429,3 +429,15 @@ pub use partition::{
     partition_surface_pair_by_pcurves, PairedPartitionError, PairedSurfacePartition,
     SurfaceLoopPartition,
 };
+
+mod open_pcurves;
+pub use open_pcurves::{
+    trace_open_intersection_pcurves, OpenIntersectionPcurves, OpenPcurveError, OpenPcurveOptions,
+};
+
+mod open_partition;
+pub(crate) use open_partition::partition_open_pcurve_segments;
+pub use open_partition::{
+    partition_surface_pair_by_open_pcurves, OpenPartitionArcUse, OpenPartitionError,
+    OpenPartitionSeamUse, OpenSurfacePartition, PairedOpenSurfacePartition,
+};

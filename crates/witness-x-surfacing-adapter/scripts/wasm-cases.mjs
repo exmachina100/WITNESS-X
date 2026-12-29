@@ -167,6 +167,11 @@ assert.equal(smoothResult.status,'success',JSON.stringify(smoothResult));
 assert.equal(smoothResult.result.concave_spatial_join.diagonal_g1.length,5);
 assert.ok(smoothResult.result.concave_spatial_join.diagonal_g1.every(d=>d.max_output_angle_deg<=.1));
 assert.ok(smoothResult.result.concave_spatial_join.max_projected_gap_mm<1e-8);
+const g2Concave=fill('concave_spatial_loop',smoothLoop,{plane:{origin_mm:[2,-3,4],u_direction:[1,0,0],v_direction:[0,1,0]},concave_diagonal_continuity:'G2'});
+assert.equal(g2Concave.status,'success',JSON.stringify(g2Concave));
+assert.equal(g2Concave.result.concave_spatial_join.diagonal_g1.length,5);
+assert.ok(g2Concave.result.concave_spatial_join.diagonal_g1.every(d=>d.order===2&&d.max_output_shape_operator_gap<1e-7&&d.max_output_angle_deg<.1));
+assert.ok(g2Concave.result.concave_spatial_join.max_projected_gap_mm<1e-8);
 const auxiliary=JSON.parse(fillSurfaceJson(JSON.stringify(auxiliaryTrimRequest)));
 assert.equal(auxiliary.status,'success',JSON.stringify(auxiliary));
 assert.ok(auxiliary.result.boundaries[0].used_auxiliary_jet_strip);
@@ -192,6 +197,17 @@ assert.equal(trimFanResult.status,'success',JSON.stringify(trimFanResult));
 assert.ok(trimFanResult.result.boundaries[0].used_auxiliary_jet_strip);
 assert.ok(trimFanResult.result.boundaries[0].max_neighbor_shape_operator_gap<1e-7);
 assert.ok(trimFanResult.result.fan_joins.every(j=>j.requested_order===1&&j.max_gap_mm<1e-8&&j.max_normal_angle_deg<.1));
+// The exact bounded non-affine Coons projection and original native inverse path.
+const shearEdges=[line('bottom',[0,0,0],[10,0,0]),line('right',[10,0,0],[10,12,0]),line('top',[10,12,0],[0,12,0]),line('left',[0,12,0],[0,0,0])];
+for(const [i,mid] of [[0,[5,1.5,0]],[2,[5,13.5,0]]]){
+ shearEdges[i].curve.axis={degree:2,knots:[2,2,2,7,7,7]};
+ shearEdges[i].curve.poles_mm.splice(1,0,mid);shearEdges[i].curve.weights=[1,1,1];
+}
+const shearFill=fill('coons_four',shearEdges,{projected_guides:[{source_id:'sheared-inverse',curve:{axis:{degree:2,knots:[4,4,4,9,9,9]},poles_mm:[[5,3.75,.28125],[5,6.75,.46875],[5,9.75,.28125]],weights:[1,1,1]}}]});
+assert.equal(shearFill.status,'success',JSON.stringify(shearFill));
+const shearMap=shearFill.result.projected_guides[0];
+assert.equal(shearMap.chart.kind,'triangular_quadratic_shear');assert.ok(Math.abs(shearMap.chart.coefficient-.25)<1e-12);
+assert.ok(shearMap.max_distance_bound_mm<1e-8 && shearFill.result.boundaries.every(b=>b.max_gap_mm<1e-8));
 runOppositeNeighborCases(fillSurfaceJson);
-return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2; inferred corner maps; native multispan guides; G1 concave seams; two-axis auxiliary trim jets; simultaneous mapped/projected guides; G2 curvature incompatibility; mixed trimmed/grid N-sided fan.';
+return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2; inferred corner maps; native multispan guides; G1 concave seams; two-axis auxiliary trim jets; simultaneous mapped/projected guides; G2 curvature incompatibility; mixed trimmed/grid N-sided fan; exact non-affine quadratic inverse chart; strict G2 concave diagonal solve.';
 }

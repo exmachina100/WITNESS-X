@@ -130,10 +130,10 @@ reversal determine a polynomial affine UV path over the original source
 parameter domain. It is not silently replaced with a projected path.
 
 Before allowing a mapped constraint, the entire physical projected source
-curve is compared with the explicitly prescribed path. The original source
-rational in-plane numerator is degree-elevated to the same Bernstein basis
-as the prescribed linear chart path multiplied by the source denominator
-W. The maximum normalized XYZ numerator difference coefficient bounds the
+curve is compared with the explicitly prescribed path forward-composed
+through the admitted chart. The original source rational in-plane numerator
+is degree-elevated to the same Bernstein basis as the prescribed projected
+chart path multiplied by the source denominator W. The maximum normalized XYZ numerator difference coefficient bounds the
 whole physical in-plane discrepancy. A bound exceeding 1e-8 mm produces
 a numeric guide conflict rather than a nearest-point interpretation.
 
@@ -153,6 +153,100 @@ native interval and reversal, the maximum map discrepancy bound, and
 the original full affine UV path with its per-span restrictions.
 Projected placement reports retain the inferred weighted native UV path
 and span maps. Mixed constraints are admitted only on the same bounded
-affine polynomial graph support as projected guides. Explicit maps that
+certified polynomial chart profiles as projected guides. Explicit maps that
 conflict with the immutable in-plane chart, or heights that cannot all be
 represented jointly, fail closed.
+
+## Automatic projection onto a curved triangular chart
+
+In addition to the affine chart, the same automatic projected-guide entry
+point admits a bounded, analytically invertible non-affine polynomial chart.
+In the positively oriented projection frame derived from the support
+corners, normalized coordinates satisfy
+
+- `a = u`
+- `b = v + k*u*(1-u)`, with `|k| <= 0.5`.
+
+The shear coefficient is inferred from the first transverse bottom-row
+control and independently checked against **every** projected control:
+the degree-p Bernstein coefficients of `u*(1-u)` are
+`i*(p-i)/(p*(p-1))`. The maximum physical control residual must be no more
+than 1e-8 mm. This verifies the entire polynomial projection in floating
+point under the existing unit-weight single-span support gate. The
+triangular map's Jacobian determinant is one in normalized frame
+coordinates; its inverse is unique, `u=a, v=b-k*a*(1-a)`.
+
+For a polynomial or rational single-span world-space guide, form
+homogeneous affine-frame coordinates `a=A/W, b=B/W` and construct the
+entire exact inverse rational path using Bernstein products:
+`U=A*W, V=B*W-k*A*(W-A), D=W^2`. Thus `u=U/D, v=V/D` retains the
+original guide parameter; no pointwise inverse fitting is used. The
+positive denominator's normalized weights and inverse UV control hull
+must satisfy the existing domain/conditioning budgets. Polynomial path
+degree reduction is checked as before; rational inverse controls and
+weights are preserved.
+
+For tensor degrees p,q, m=p+q, the inverse path denominator normalized
+by factor s gives composition denominator `W^(2m)/s^m`. Lift the original
+world numerator by `W^(2m-1)/s^m` to that same positive denominator.
+All coefficient equations enter the same hard height solve. The
+independent full XYZ convex-hull bound and original-source station/quotient
+derivative checks remain mandatory, together with protected boundary
+constraints and projected-normal regularity. The result reports the
+admitted chart kind and coefficient.
+
+This bounded implementation admits automatically projected single-span
+and multispan polynomial or rational guides on the quadratic chart (the
+explicit mapped path is handled below).
+Every original source knot interval is first extracted exactly as a native
+rational Bézier span; then the analytic quadratic inverse is constructed
+on each span. For a multispan source no per-span polynomial degree reduction
+is used, ensuring the common inverse UV degree is twice the original source
+degree. Neighboring inverse span endpoints represent the same original
+source knot. Only a floating-point discrepancy of at most 1e-12 in
+normalized UV is reconciled to a shared endpoint, **before** composing
+constraint rows; larger gaps refuse. The whole original-source XYZ
+coefficient bounds therefore include any endpoint reconciliation.
+Exactly closed source guides likewise retain a shared inverse endpoint.
+
+All inverse spans of every source enter the same joint hard solve.
+To reconstruct the complete native UV path, adjacent span homogeneous
+control nets are rescaled by positive constants so their shared control
+weights match; original weights within each span retain their ratios.
+The joined clamped rational B-spline uses the original interval boundaries
+at full interior multiplicity of the inverse degree, preserving every
+span's parameterization. The global positive weight range is checked.
+Aggregate full native UV poles/knots/weights and the independently checked
+per-span mappings are both returned, with an additional independent
+verification against the original unsplit source at native stations.
+The existing span, row, degree, denominator and protected-boundary budgets
+remain mandatory. This is a geometric closed-path map, not a generic
+periodic derivative-certification claim.
+
+### Explicit mapped guides on the quadratic chart
+
+The same joint solver also admits caller-prescribed affine native UV maps
+on the quadratic chart. Instead of treating the prescribed UV coordinates
+as an affine **world** path, forward-compose them through the certified
+chart: `a=u, b=v+k*u*(1-u)`. The exact degree-two Bernstein projected
+world path is multiplied by the original source rational denominator W;
+the original source numerator is elevated into that same common basis.
+The maximum coefficient discrepancy divided by the corresponding
+positive denominator coefficient bounds the entire in-plane source/map
+difference in world millimetres. A discrepancy above 1e-8 mm is a typed
+numeric conflict, not a silent closest-point remap.
+
+The actual height solve uses the caller's exact affine native UV path
+unchanged. For rational world source guides the polynomial tensor
+composition is lifted by W just as in the explicit affine-chart route.
+Both explicit mapped directions (including reversal), all extracted mapped
+source spans, and every inferred weighted quadratic inverse path contribute
+hard rows to one shared solve. The returned aggregate mapped path remains
+the original prescribed degree-one UV map; inferred paths retain their
+weighted native knots and span controls. Per-guide original-source
+station/derivative checks, whole-locus bounds, protected boundary jets,
+positive denominators and projected-normal regularity all remain required.
+The earlier affine mixed and multispan profiles remain available.
+
+Arbitrary non-affine/folded/rational support maps, over-budget paths or
+inverse control hulls outside the domain are not approximated.

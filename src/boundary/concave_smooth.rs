@@ -68,6 +68,9 @@ pub struct ConcaveDiagonalG1Report {
     pub max_output_angle_deg: f64,
     pub max_gap_mm: f64,
     pub stations: usize,
+    pub order: usize,
+    pub max_input_shape_operator_gap: Option<f64>,
+    pub max_output_shape_operator_gap: Option<f64>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct SmoothedConcaveSpatialClosure {
@@ -81,7 +84,7 @@ pub struct SmoothedConcaveSpatialClosure {
     pub max_cap_normal_angle_deg: f64,
     pub max_cap_shape_operator_gap: f64,
 }
-fn unsupported(reason: &'static str) -> ConcaveSmoothError {
+pub(super) fn unsupported(reason: &'static str) -> ConcaveSmoothError {
     ConcaveSmoothError::Unsupported { reason }
 }
 fn dot(a: Point, b: Point) -> f64 {
@@ -106,7 +109,7 @@ fn axes(frame: PlaneFrame) -> Result<[usize; 2], ConcaveSmoothError> {
     }
     Ok([a, b])
 }
-fn project(p: Point, indices: [usize; 2]) -> Point {
+pub(super) fn project(p: Point, indices: [usize; 2]) -> Point {
     std::array::from_fn(|k| if indices.contains(&k) { p[k] } else { 0. })
 }
 fn identity() -> TransverseMap {
@@ -116,10 +119,10 @@ fn identity() -> TransverseMap {
         jerk: 0.,
     }
 }
-fn outer_jet(s: &Surface, t: f64, order: usize) -> Result<crate::Jet, Error> {
+pub(super) fn outer_jet(s: &Surface, t: f64, order: usize) -> Result<crate::Jet, Error> {
     s.jet_ordered(param(s.axes().0.domain(), t), s.axes().1.domain()[0], order)
 }
-fn diagonal_map(
+pub(super) fn diagonal_map(
     a: &Surface,
     b: &Surface,
     indices: [usize; 2],
@@ -188,18 +191,22 @@ fn diagonal_map(
         shear,
     ))
 }
-fn diagonal_audit(a: &Surface, b: &Surface) -> Result<(f64, f64), Error> {
+fn diagonal_audit(a: &Surface, b: &Surface, order: usize) -> Result<(f64, f64, f64), Error> {
+    let mut shape = 0.0_f64;
     let mut gap = 0.0_f64;
     let mut angle = 0.0_f64;
     for k in 0..STATIONS {
         let t = k as f64 / (STATIONS - 1) as f64;
-        let a = outer_jet(a, t, 1)?;
-        let b = outer_jet(b, 1. - t, 1)?;
-        let r = compare_ordered(&a, &b, NormalAlignment::Same, 1)?;
+        let a = outer_jet(a, t, order)?;
+        let b = outer_jet(b, 1. - t, order)?;
+        let r = compare_ordered(&a, &b, NormalAlignment::Same, order)?;
         gap = gap.max(r.position_gap_mm);
         angle = angle.max(r.normal_angle_deg.ok_or(Error::Singular)?);
+        if order == 2 {
+            shape = shape.max(r.shape_operator_gap.ok_or(Error::Singular)?);
+        }
     }
-    Ok((gap, angle))
+    Ok((gap, angle, shape))
 }
 fn reject(
     region: Option<usize>,
@@ -244,6 +251,34 @@ pub fn fill_smooth_concave_spatial_boundary_curves(
     frame: PlaneFrame,
     inner_scale: f64,
 ) -> Result<SmoothedConcaveSpatialClosure, ConcaveSmoothError> {
+    fill_smooth_order(curves, frame, inner_scale, 1)
+}
+/// G2 diagonal variant within the same bounded single-span polynomial
+/// profile. A degree-six radial height solve retains the exact projection,
+/// outer boundaries and last three cap rows, imposes G0 radial spokes,
+/// and matches first and second physical chart jets across every diagonal.
+/// No claim of G2 radial spokes or arbitrary rational outlines.
+pub fn fill_g2_concave_spatial_boundary_curves(
+    curves: &[IsoCurve],
+    frame: PlaneFrame,
+    inner_scale: f64,
+) -> Result<SmoothedConcaveSpatialClosure, ConcaveSmoothError> {
+    fill_smooth_order(curves, frame, inner_scale, 2)
+}
+/// G2 diagonal closure for one closed native curve represented by admitted spans.
+pub fn fill_g2_concave_spatial_closed_curve(
+    curve: &IsoCurve,
+    frame: PlaneFrame,
+    inner_scale: f64,
+) -> Result<SmoothedConcaveSpatialClosure, ConcaveSmoothError> {
+    fill_g2_concave_spatial_boundary_curves(std::slice::from_ref(curve), frame, inner_scale)
+}
+fn fill_smooth_order(
+    curves: &[IsoCurve],
+    frame: PlaneFrame,
+    inner_scale: f64,
+    order: usize,
+) -> Result<SmoothedConcaveSpatialClosure, ConcaveSmoothError> {
     let indices = axes(frame)?;
     if curves.iter().any(|c| c.weights().iter().any(|&w| w != 1.)) {
         return Err(unsupported("unit-weight polynomial profile required"));
@@ -285,10 +320,11 @@ pub fn fill_smooth_concave_spatial_boundary_curves(
             for &p in s.poles() {
                 width = width.max(crate::distance(p, s.poles()[0]));
             }
-            surfaces.push(elevate_degree(
-                &elevate_degree(s, Direction::V)?,
-                Direction::V,
-            )?);
+            let mut elevated = elevate_degree(&elevate_degree(s, Direction::V)?, Direction::V)?;
+            if order == 2 {
+                elevated = elevate_degree(&elevated, Direction::V)?;
+            }
+            surfaces.push(elevated);
         }
     }
     if !width.is_finite() || width > 1e3 {
@@ -317,6 +353,8 @@ pub fn fill_smooth_concave_spatial_boundary_curves(
         }
     }
     let mut input_angles = Vec::new();
+    let mut input_shapes = Vec::new();
+    let mut pairs = Vec::new();
     for (i, d) in closure.diagonals.iter().enumerate() {
         let [[r, e], [s, f]] = d.sides;
         let a = 3 * r + e;
@@ -327,7 +365,9 @@ pub fn fill_smooth_concave_spatial_boundary_curves(
             return Err(unsupported("linear original shared diagonal required"));
         }
         let (map, shear) = diagonal_map(x, y, indices, normal, width, i)?;
-        let (gap, angle) = diagonal_audit(x, y)?;
+        let (gap, angle, shape) = diagonal_audit(x, y, order)?;
+        input_shapes.push(shape);
+        pairs.push([a, b]);
         reject(None, Some(i), gap, 0., 0.)?;
         input_angles.push(angle);
         seams.push(Seam {
@@ -368,20 +408,26 @@ pub fn fill_smooth_concave_spatial_boundary_curves(
             }
         }
     }
-    let network = SplineNetwork::new_variable_shear(surfaces, seams, maps, shears, true)
-        .map_err(network_error)?;
-    let solved = network
-        .propose_fixed_poles_preserving_axes(&locks, indices)
-        .map_err(network_error)?;
+    let solved = if order == 2 {
+        super::concave_g2::solve(&surfaces, &pairs, indices, normal, max_input, width)?
+    } else {
+        let network =
+            SplineNetwork::new_variable_shear(surfaces.clone(), seams, maps, shears, true)
+                .map_err(network_error)?;
+        network
+            .propose_fixed_poles_preserving_axes(&locks, indices)
+            .map_err(network_error)?
+            .surfaces
+    };
     let mut max_original_boundary_gap_mm = 0.0_f64;
     let mut max_projected_gap_mm = 0.0_f64;
     let mut max_cap_normal_angle_deg = 0.0_f64;
     let mut max_cap_shape_operator_gap = 0.0_f64;
-    for (i, s) in solved.surfaces.iter().enumerate() {
+    for (i, s) in solved.iter().enumerate() {
         // Independent exact projected-coefficient invariant.
         if s.poles()
             .iter()
-            .zip(network.surfaces()[i].poles())
+            .zip(surfaces[i].poles())
             .any(|(p, q)| indices.into_iter().any(|k| p[k] != q[k]))
         {
             return Err(unsupported("projected control invariant"));
@@ -395,7 +441,7 @@ pub fn fill_smooth_concave_spatial_boundary_curves(
         let mut cap_angle = 0.0_f64;
         let mut cap_shape = 0.0_f64;
         let mut spoke_gap = 0.0_f64;
-        let next = &solved.surfaces[3 * r + (e + 1) % 3];
+        let next = &solved[3 * r + (e + 1) % 3];
         for k in 0..STATIONS {
             let f = k as f64 / (STATIONS - 1) as f64;
             let t = param(old_patch.source_range, f);
@@ -477,9 +523,8 @@ pub fn fill_smooth_concave_spatial_boundary_curves(
     let mut max_diagonal_gap = 0.0_f64;
     for (i, d) in closure.diagonals.iter_mut().enumerate() {
         let [[r, e], [s, f]] = d.sides;
-        let (gap, angle) =
-            diagonal_audit(&solved.surfaces[3 * r + e], &solved.surfaces[3 * s + f])?;
-        reject(None, Some(i), gap, angle, 0.)?;
+        let (gap, angle, shape) = diagonal_audit(&solved[3 * r + e], &solved[3 * s + f], order)?;
+        reject(None, Some(i), gap, angle, shape)?;
         d.max_gap_mm = gap;
         max_diagonal_gap = max_diagonal_gap.max(gap);
         diagonals.push(ConcaveDiagonalG1Report {
@@ -489,6 +534,9 @@ pub fn fill_smooth_concave_spatial_boundary_curves(
             max_output_angle_deg: angle,
             max_gap_mm: gap,
             stations: STATIONS,
+            order,
+            max_input_shape_operator_gap: (order == 2).then_some(input_shapes[i]),
+            max_output_shape_operator_gap: (order == 2).then_some(shape),
         });
     }
     closure.max_boundary_gap_mm = max_original_boundary_gap_mm;

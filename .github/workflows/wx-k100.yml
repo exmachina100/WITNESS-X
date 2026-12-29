@@ -32,6 +32,7 @@ on:
       - experiment/x04-next-surfacing-candidate
       - experiment/x04-third-surfacing-candidate
       - experiment/x04-fourth-capability-candidate
+      - experiment/x04-fifth-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -336,3 +337,5 @@ jobs:
         run: cargo +stable test --release --test boundary_fan_match --test boundary_bridge_regularity --test boundary_vertical_hermite --test boundary_concave_spatial --test boundary_projected_rational -- --nocapture
       - name: Verify inferred maps, joint multispan guides, auxiliary trim jets and G1 concave diagonals
         run: cargo +stable test --release --test boundary_infer_map --test boundary_projected_multispan --test boundary_concave_smooth --test boundary_trim_jet_extension --test boundary_fan_trim_match --test boundary_guide_mixed --test graph_slab_fusion --test graph_slab_split_fusion -- --nocapture
+      - name: Verify nonaffine guidance, strict concave G2 and open curved crossing/solid assembly
+        run: cargo +stable test --release --test boundary_projected_nonaffine --test boundary_projected_shear_multispan --test boundary_guide_shear_mixed --test intersection_open_pcurves --test intersection_open_partition --test graph_slab_crossing_boolean -- --nocapture

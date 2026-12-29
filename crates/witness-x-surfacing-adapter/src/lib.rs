@@ -6,16 +6,17 @@ use std::collections::BTreeSet;
 use witness_x::{
     boundary::{
         bridge_two_curves, close_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
-        fill_n_sided, fill_planar_boundary_curves, fill_smooth_concave_spatial_boundary_curves,
-        fill_spatial_boundary_curves, fit_chart_surface_guides, fit_surface_guides,
-        infer_edge_match_map, match_corner_fan_mixed_neighbors, match_corner_fan_neighbors,
-        match_mixed_neighbors, match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
+        fill_g2_concave_spatial_boundary_curves, fill_n_sided, fill_planar_boundary_curves,
+        fill_smooth_concave_spatial_boundary_curves, fill_spatial_boundary_curves,
+        fit_chart_surface_guides, fit_surface_guides, infer_edge_match_map,
+        match_corner_fan_mixed_neighbors, match_corner_fan_neighbors, match_mixed_neighbors,
+        match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
         BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ChartGuide, ChartGuidePlacement,
         ConcaveSmoothError, ConcaveSpatialFillError, EdgeMapInferenceError, EdgeMatch,
         FanEdgeMatch, FanMatchError, FanTrimEdgeMatch, FanTrimMatchError, GuideFitError,
-        GuideOptions, GuideQuality, GuideTolerances, InferredEdgeMap, PlaneFrame, QuadLayoutKind,
-        SpatialFillError, SpatialRegionEdge, SurfaceGuide, TrimEdgeMatch, TrimMatchError,
-        TrimStripIssue,
+        GuideOptions, GuideQuality, GuideTolerances, InferredEdgeMap, PlaneFrame, ProjectedChart,
+        QuadLayoutKind, SpatialFillError, SpatialRegionEdge, SurfaceGuide, TrimEdgeMatch,
+        TrimMatchError, TrimStripIssue,
     },
     differential::{certify_rational_surface_normal, compare_ordered, NormalAlignment},
     network::Edge,
@@ -447,8 +448,20 @@ pub struct GuideEvidence {
     pub max_sample_tangent_angle_deg: f64,
     pub stations: usize,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProjectedChartEvidence {
+    #[default]
+    Affine,
+    TriangularQuadraticShear {
+        coefficient: f64,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectedGuideEvidence {
+    #[serde(default)]
+    pub chart: ProjectedChartEvidence,
     pub source_id: String,
     pub guide_index: usize,
     pub uv_degree: usize,
@@ -499,8 +512,17 @@ pub struct ConcaveSpatialEvidence {
     #[serde(default)]
     pub max_projected_gap_mm: Option<f64>,
 }
+fn default_g1_order() -> usize {
+    1
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ConcaveDiagonalG1Evidence {
+    #[serde(default = "default_g1_order")]
+    pub order: usize,
+    #[serde(default)]
+    pub max_input_shape_operator_gap: Option<f64>,
+    #[serde(default)]
+    pub max_output_shape_operator_gap: Option<f64>,
     pub vertices: [usize; 2],
     pub sides: [[usize; 2]; 2],
     pub max_input_angle_deg: f64,
@@ -768,9 +790,6 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
         return Err(Failure::invalid(
             "concave diagonal order only applies to concave spatial loop",
         ));
-    }
-    if o.concave_diagonal_continuity == Continuity::G2 {
-        return Err(Failure::unsupported("concave diagonal G2 not yet admitted"));
     }
     if o.reverse_second && req.method != FillMethod::RuledTwo
         || o.quad_sided && !(req.method == FillMethod::ClosedLoop || single)
@@ -1252,6 +1271,12 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     let fit =
                         fit_chart_surface_guides(&p.surface, &refs, o.normal_direction, options)
                             .map_err(guide_failure)?;
+                    let chart = match fit.chart {
+                        ProjectedChart::Affine => ProjectedChartEvidence::Affine,
+                        ProjectedChart::TriangularQuadraticShear { coefficient } => {
+                            ProjectedChartEvidence::TriangularQuadraticShear { coefficient }
+                        }
+                    };
                     p = fit.patch;
                     for r in fit.guides {
                         if let ChartGuidePlacement::Mapped {
@@ -1287,6 +1312,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                             .get(local_index)
                             .ok_or_else(|| Failure::kernel("invalid projected guide identity"))?;
                         projected_guide_evidence.push(ProjectedGuideEvidence {
+                            chart,
                             source_id: g.source_id.clone(),
                             guide_index: local_index,
                             uv_degree: r.uv_degree,
@@ -1820,30 +1846,34 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             let scale = o.spatial_inner_scale.unwrap_or(0.4);
             let mut diagonal_g1 = Vec::new();
             let mut max_projected_gap_mm = None;
-            let closure = if o.concave_diagonal_continuity == Continuity::G1 {
-                let fit = fill_smooth_concave_spatial_boundary_curves(&curves, plane.into(), scale)
-                    .map_err(|e| match &e {
-                        ConcaveSmoothError::Unsupported { .. } => {
-                            Failure::unsupported(format!("{e:?}"))
+            let closure = if o.concave_diagonal_continuity != Continuity::G0 {
+                let solve = if o.concave_diagonal_continuity == Continuity::G2 {
+                    fill_g2_concave_spatial_boundary_curves
+                } else {
+                    fill_smooth_concave_spatial_boundary_curves
+                };
+                let fit = solve(&curves, plane.into(), scale).map_err(|e| match &e {
+                    ConcaveSmoothError::Unsupported { .. } => {
+                        Failure::unsupported(format!("{e:?}"))
+                    }
+                    ConcaveSmoothError::Residual {
+                        gap_mm,
+                        angle_deg,
+                        shape_operator_gap,
+                        ..
+                    } => {
+                        if *gap_mm > 1e-8 {
+                            Failure::tolerance("spatial-diagonal", *gap_mm, 1e-8, "mm")
+                        } else if *angle_deg > 0.1 {
+                            Failure::tolerance("spatial-diagonal", *angle_deg, 0.1, "degree")
+                        } else if *shape_operator_gap > 1e-7 {
+                            Failure::tolerance("spatial-cap", *shape_operator_gap, 1e-7, "1/mm")
+                        } else {
+                            Failure::kernel(e)
                         }
-                        ConcaveSmoothError::Residual {
-                            gap_mm,
-                            angle_deg,
-                            shape_operator_gap,
-                            ..
-                        } => {
-                            if *gap_mm > 1e-8 {
-                                Failure::tolerance("spatial-diagonal", *gap_mm, 1e-8, "mm")
-                            } else if *angle_deg > 0.1 {
-                                Failure::tolerance("spatial-diagonal", *angle_deg, 0.1, "degree")
-                            } else if *shape_operator_gap > 1e-7 {
-                                Failure::tolerance("spatial-cap", *shape_operator_gap, 1e-7, "1/mm")
-                            } else {
-                                Failure::kernel(e)
-                            }
-                        }
-                        _ => Failure::kernel(e),
-                    })?;
+                    }
+                    _ => Failure::kernel(e),
+                })?;
                 max_projected_gap_mm = Some(fit.max_projected_gap_mm);
                 for d in fit.diagonals {
                     if o.satisfy_tolerances && d.max_output_angle_deg > o.angle_tolerance_deg {
@@ -1855,6 +1885,9 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         ));
                     }
                     diagonal_g1.push(ConcaveDiagonalG1Evidence {
+                        order: d.order,
+                        max_input_shape_operator_gap: d.max_input_shape_operator_gap,
+                        max_output_shape_operator_gap: d.max_output_shape_operator_gap,
                         vertices: d.vertices,
                         sides: d.sides,
                         max_input_angle_deg: d.max_input_angle_deg,
@@ -1996,7 +2029,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 diagonal_g1,
                 max_projected_gap_mm,
             });
-            warnings.push(if o.concave_diagonal_continuity==Continuity::G1 {"Concave diagonal G1 jointly verified; original cap joins preserved and radial spokes remain G0.".into()}else{"Concave spatial regions have checked G0 shared diagonals; higher internal continuity is not implied.".into()});
+            warnings.push(match o.concave_diagonal_continuity { Continuity::G2 => "Concave diagonal G2 jointly verified; original cap joins preserved and radial spokes remain G0.".into(), Continuity::G1 => "Concave diagonal G1 jointly verified; original cap joins preserved and radial spokes remain G0.".into(), Continuity::G0 => "Concave spatial regions have checked G0 shared diagonals; higher internal continuity is not implied.".into()});
             out
         }
         FillMethod::PlanarLoop => {
@@ -2269,4 +2302,10 @@ pub use preview_session::{
     BoundaryPick, CommitReceipt, CommittedFill, NativeCommittedPatch, NativeLinkTarget,
     NativePatchId, PreviewCommand, PreviewProposal, PreviewSession, SessionError, SessionSource,
     SourceSegmentLink,
+};
+
+mod approximation;
+pub use approximation::{
+    propose_corner_approximation, propose_corner_approximation_json, ApproximateEdgeResidual,
+    CornerApproximationProposal, CornerApproximationResponse, CornerLowerBound,
 };

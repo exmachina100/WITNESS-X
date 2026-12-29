@@ -313,3 +313,8 @@ pub use slab_split_fusion::{
     fuse_split_graph_slabs, GraphSlabSplitFusionError, SplitFusedGraphSlab, SplitSlabCell,
     SplitSlabFaceSource,
 };
+
+mod slab_crossing_boolean;
+pub use slab_crossing_boolean::{
+    graph_slab_crossing_boolean, CrossingGraphSlabBoolean, GraphSlabCrossingError,
+};

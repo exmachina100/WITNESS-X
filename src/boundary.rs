@@ -396,7 +396,7 @@ pub use concave_spatial::{
 };
 pub use guides::{
     fit_chart_surface_guides, fit_projected_surface_guides, ChartGuide, ChartGuidePlacement,
-    ProjectedGuideFit, ProjectedGuideReport, ProjectedGuideSpanReport,
+    ProjectedChart, ProjectedGuideFit, ProjectedGuideReport, ProjectedGuideSpanReport,
 };
 
 mod fan_matching;
@@ -416,8 +416,10 @@ pub use infer_map::{
     infer_edge_match_map, EdgeMapEndpointEvidence, EdgeMapInferenceError, InferredEdgeMap,
 };
 
+mod concave_g2;
 mod concave_smooth;
 pub use concave_smooth::{
+    fill_g2_concave_spatial_boundary_curves, fill_g2_concave_spatial_closed_curve,
     fill_smooth_concave_spatial_boundary_curves, fill_smooth_concave_spatial_closed_curve,
     ConcaveDiagonalG1Report, ConcaveSmoothError, SmoothedConcaveSpatialClosure,
 };

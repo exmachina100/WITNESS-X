@@ -4,3 +4,7 @@ const wasmBytes = await readFile(new URL('../pkg/witness_x_surfacing_adapter_bg.
 initSync({module: wasmBytes});
 import {runCases} from './wasm-cases.mjs';
 console.log(runCases(fillSurfaceJson));
+import {proposeCornerApproximationJson} from '../pkg/witness_x_surfacing_adapter.js';
+import {runApproximationCases} from './approximation-cases.mjs';
+const boxFixture=await readFile(new URL('../tests/fixtures/top_box_requests.jsonl', import.meta.url),'utf8');
+console.log(runApproximationCases(fillSurfaceJson, proposeCornerApproximationJson, boxFixture));
