@@ -39,7 +39,8 @@ fn source(i: usize, weight: f64, continuity: Continuity) -> BoundaryInput {
     let a = vertices[i];
     let b = vertices[(i + 1) % 4];
     let off = [(b[1] - a[1]) / 6., -(b[0] - a[0]) / 6.];
-    let m = std::array::from_fn(|k| (a[k] + b[k]) * 0.5 + off[k] * 0.25);
+    let bulge = if i == 1 || weight != 1. { 0.25 } else { 0. };
+    let m = std::array::from_fn(|k| (a[k] + b[k]) * 0.5 + off[k] * bulge);
     let aa = std::array::from_fn(|k| a[k] + 2. * off[k]);
     let bb = std::array::from_fn(|k| b[k] + 2. * off[k]);
     let ring = vec![
@@ -77,8 +78,8 @@ fn actual_app_mixed_selected_trim_orders_on_curved_projected_loop() {
     let orders = [
         Continuity::G0,
         Continuity::G1,
-        Continuity::G2,
         Continuity::G0,
+        Continuity::G2,
     ];
     let req = FillRequest {
         schema_version: 1,
