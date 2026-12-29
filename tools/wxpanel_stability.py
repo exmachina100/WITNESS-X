@@ -84,6 +84,9 @@ def parse(stdout, returncode):
                 raise ValueError("bad actual input coefficient words")
             insert(row(fid, variant), "actual_input_sha256", sha(bytes.fromhex(bits)))
             insert(row(fid, variant), "actual_input_words", len(bits) // 16)
+        elif kind == "REFUSAL" and len(parts) == 4:
+            _, fid, variant, refusal = parts
+            insert(row(fid, variant), "refusal_kind", refusal)
         elif kind in ("METRIC", "STABILITY") and len(parts) == 7:
             _, fid, variant, name, unit, val, limit = parts
             insert(row(fid, variant)["metrics" if kind == "METRIC" else "stability_metrics"], name, metric_record(unit, val, limit))
@@ -102,7 +105,12 @@ def parse(stdout, returncode):
         passed &= b["pass"]
         for variant in VARIANTS:
             q = row(fid, variant)
-            result, metrics, stability = q.get("result", {}), q["metrics"], q["stability_metrics"]
+            if "result" not in q:
+                found = next((e for e in errors if e["fixture_id"] == fid and e["variant"] == variant), None)
+                q["result"] = {"expected": expected, "observed": "operation_error" if found else "not_measured", "valid": False}
+                if found:
+                    q["reason"] = found["reason"]
+            result, metrics, stability = q["result"], q["metrics"], q["stability_metrics"]
             correct_schema = set(metrics) == set(b["metrics"]["first"]) and all(
                 metrics[k]["unit"] == m["unit"] and metrics[k]["limit"] == m["limit"] for k, m in b["metrics"]["first"].items())
             wanted = set()
@@ -117,15 +125,16 @@ def parse(stdout, returncode):
             q["pass"] = (result.get("expected") == expected and result.get("observed") == expected and result.get("valid") is True
                          and result.get("stations", 0) > 0 and q.get("actual_input_words", 0) > 0 and correct_schema and stability_schema
                          and all(m["pass"] for m in [*metrics.values(), *stability.values()])
-                         and (expected == "refuse" or (result.get("geometry_positions", 0) > 0 and result.get("geometry_jets", 0) > 0)))
+                         and ((expected == "refuse" and q.get("refusal_kind") == "InvalidInput") or (expected == "accept" and "refusal_kind" not in q and result.get("geometry_positions", 0) > 0 and result.get("geometry_jets", 0) > 0)))
             passed &= q["pass"]
         identity, repeat, rigid, perturb = (row(fid, k) for k in VARIANTS)
         same = bool(identity.get("actual_input_sha256")) and identity.get("actual_input_sha256") == repeat.get("actual_input_sha256")
         changed = (rigid.get("actual_input_sha256") != identity.get("actual_input_sha256")) if expected == "accept" else (rigid.get("actual_input_sha256") == identity.get("actual_input_sha256"))
         perturbed = perturb.get("actual_input_sha256") != identity.get("actual_input_sha256") and bool(perturb.get("actual_input_sha256"))
+        b["frozen_identity_metric_match"] = identity["metrics"] == b["metrics"]["first"]
         b["actual_input_repeat_pass"] = same
         b["actual_input_transform_pass"] = changed and perturbed
-        passed &= same and changed and perturbed
+        passed &= same and changed and perturbed and b["frozen_identity_metric_match"]
     return {"passed": bool(passed), "native_exit_code": returncode, "frozen_repeat": frozen, "cases": list(rows.values()), "errors": errors}
 
 def main():
@@ -133,6 +142,7 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--profile", choices=("debug", "release"), default="release")
     parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--lint", action="store_true", help="Strict Clippy on the exact generated native harness before measurement")
     args = parser.parse_args()
     if not 1 <= args.timeout <= 3600:
         parser.error("timeout must be between 1 and 3600 seconds")
@@ -146,13 +156,21 @@ def main():
         if args.profile == "release":
             command.append("--release")
         try:
+            if args.lint:
+                lint = ["cargo", "clippy", "--quiet", "--offline", "--manifest-path", str(path / "Cargo.toml"), "--target-dir", str(ROOT / "target/wxpanel-stability")]
+                if args.profile == "release":
+                    lint.append("--release")
+                lint.extend(("--", "-D", "warnings"))
+                checked = subprocess.run(lint, capture_output=True, text=True, timeout=args.timeout, check=False)
+                if checked.returncode:
+                    raise RuntimeError("generated harness strict Clippy failed:\n" + checked.stderr)
             proc = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout, check=False)
             report = parse(proc.stdout, proc.returncode)
             if proc.stderr:
                 report["native_stderr"] = proc.stderr
         except subprocess.TimeoutExpired:
             report = {"passed": False, "errors": [{"reason": "native compile/execution timeout"}], "cases": []}
-    report.update(schema="WXPANEL-STABILITY-V1", original_fixture_input_sha256=input_hash, transformation_body_sha256=body_hash, generated_harness_sha256=sha(generated), profile=args.profile, transformations=VARIANTS, score_claim=None, measurement="actual native re-execution, independent analytic metrics and sampled geometry invariance")
+    report.update(strict_lint_requested=args.lint, schema="WXPANEL-STABILITY-V1", original_fixture_input_sha256=input_hash, transformation_body_sha256=body_hash, generated_harness_sha256=sha(generated), profile=args.profile, transformations=VARIANTS, score_claim=None, measurement="actual native re-execution, independent analytic metrics and sampled geometry invariance")
     text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
     if args.output:
         args.output.write_text(text)

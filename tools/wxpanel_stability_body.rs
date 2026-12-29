@@ -150,6 +150,7 @@ struct Stability {
     positions: Vec<Point>,
     jets: Vec<(usize, Point)>,
     observed: &'static str,
+    refusal_kind: Option<String>,
 }
 fn sampled(
     s: &Surface,
@@ -234,6 +235,7 @@ fn st_hood(v: Variant) -> Result<Stability, String> {
         positions,
         jets,
         observed: "accept",
+        refusal_kind: None,
     })
 }
 fn st_character(v: Variant) -> Result<Stability, String> {
@@ -375,6 +377,7 @@ fn st_character(v: Variant) -> Result<Stability, String> {
         positions,
         jets,
         observed: "accept",
+        refusal_kind: None,
     })
 }
 fn st_aperture(v: Variant, bad: bool) -> Result<Stability, String> {
@@ -394,6 +397,7 @@ fn st_aperture(v: Variant, bad: bool) -> Result<Stability, String> {
         let result = RadialTrimRegion::new_topological(outer, vec![hole]);
         let refused = matches!(&result, Err(witness_x::Error::InvalidInput));
         let observed = if result.is_ok() { "accept" } else { "refuse" };
+        let refusal_kind = result.as_ref().err().map(|e| format!("{e:?}"));
         return Ok(Stability {
             row: Row {
                 id: IDS[4],
@@ -412,6 +416,7 @@ fn st_aperture(v: Variant, bad: bool) -> Result<Stability, String> {
             positions: vec![],
             jets: vec![],
             observed,
+            refusal_kind,
         });
     }
     let region = RadialTrimRegion::new_topological(outer, vec![hole.clone()]).map_err(err)?;
@@ -468,6 +473,7 @@ fn st_aperture(v: Variant, bad: bool) -> Result<Stability, String> {
         positions,
         jets,
         observed: "accept",
+        refusal_kind: None,
     })
 }
 fn st_ribbon(v: Variant) -> Result<Stability, String> {
@@ -545,6 +551,7 @@ fn st_ribbon(v: Variant) -> Result<Stability, String> {
         positions,
         jets,
         observed: "accept",
+        refusal_kind: None,
     })
 }
 fn st_run(i: usize, v: Variant) -> Result<Stability, String> {
@@ -586,7 +593,20 @@ fn emit_metrics(kind: &str, id: &str, variant: &str, metrics: &[Metric]) {
     }
 }
 fn compare(base: &Stability, s: &Stability, v: Variant) -> (bool, Vec<Metric>) {
-    let mut ok = base.positions.len() == s.positions.len() && base.jets.len() == s.jets.len();
+    let finite = base
+        .positions
+        .iter()
+        .chain(&s.positions)
+        .flatten()
+        .all(|x| x.is_finite())
+        && base
+            .jets
+            .iter()
+            .chain(&s.jets)
+            .flat_map(|(_, p)| p)
+            .all(|x| x.is_finite());
+    let mut ok =
+        finite && base.positions.len() == s.positions.len() && base.jets.len() == s.jets.len();
     let mut out = vec![];
     if v.id == "identity" || v.id == "repeat" {
         ok &= base.input.0 == s.input.0
@@ -614,7 +634,7 @@ fn compare(base: &Stability, s: &Stability, v: Variant) -> (bool, Vec<Metric>) {
         out.push(metric(
             "physical_position_drift",
             "mm",
-            drift,
+            if finite { drift } else { f64::NAN },
             if v.id == "perturb" { 0.2 } else { GAP_MM },
         ));
         // A perturbed aperture/ribbon changes native UV correspondence;
@@ -647,17 +667,22 @@ fn compare(base: &Stability, s: &Stability, v: Variant) -> (bool, Vec<Metric>) {
                 }
             }
             ok &= counts.iter().all(|&n| n > 0);
-            out.push(metric("invariant_position_gap", "mm", p, GAP_MM));
+            out.push(metric(
+                "invariant_position_gap",
+                "mm",
+                if finite { p } else { f64::NAN },
+                GAP_MM,
+            ));
             out.push(metric(
                 "invariant_first_jet_gap",
                 "mm/native_parameter",
-                first,
+                if finite { first } else { f64::NAN },
                 GAP_MM,
             ));
             out.push(metric(
                 "invariant_second_jet_gap",
                 "mm/native_parameter_squared",
-                second,
+                if finite { second } else { f64::NAN },
                 GAP_MM,
             ));
         }
@@ -668,6 +693,7 @@ fn compare(base: &Stability, s: &Stability, v: Variant) -> (bool, Vec<Metric>) {
     (ok, out)
 }
 fn main() {
+    assert_eq!(VERSION, "WXPANEL-V1");
     let mut all = true;
     for (i, f) in matrix().into_iter().enumerate() {
         match (f(), f()) {
@@ -717,6 +743,9 @@ fn main() {
                 s.jets.len()
             );
             println!("INPUT\t{}\t{}\t{}", s.row.id, v.id, s.input.hex());
+            if let Some(kind) = &s.refusal_kind {
+                println!("REFUSAL\t{}\t{}\t{}", s.row.id, v.id, kind);
+            }
             emit_metrics("METRIC", s.row.id, v.id, &s.row.metrics);
             emit_metrics("STABILITY", s.row.id, v.id, &metrics);
         }
