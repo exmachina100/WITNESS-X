@@ -512,3 +512,9 @@ pub use history::{
     CylinderDocumentProposal, CylinderDocumentRef, CylinderDocumentSnapshot,
     NativeCylinderDocument,
 };
+
+mod eccentric;
+pub use eccentric::{
+    offset_cylinder_through_difference, EmbeddedOffsetCylinderDifference,
+    MultiCylinderDifferenceError, MultiCylinderFaceSource, MultiCylinderSourceIdentity,
+};
