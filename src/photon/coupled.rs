@@ -4,7 +4,11 @@ use super::projected::{columns, dot4, hardpoint_error, residual};
 use super::{check_sampled_regularity, optical_step, PoleVariable, ProjectedTarget};
 use crate::constraints::Factorization;
 use crate::network::{Edge, EdgeRef, Seam};
-use crate::{norm, nurbs::{Axis, Surface}, Error, Point};
+use crate::{
+    norm,
+    nurbs::{Axis, Surface},
+    Error, Point,
+};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +46,10 @@ pub(super) fn validate_graph(
     if !(2..=8).contains(&n)
         || seams.len() < n - 1
         || seams.len() > 2 * n
-        || surfaces.iter().any(|s| { let (u,v)=s.axes(); u.pole_count()>32 || v.pole_count()>32 })
+        || surfaces.iter().any(|s| {
+            let (u, v) = s.axes();
+            u.pole_count() > 32 || v.pole_count() > 32
+        })
     {
         return Err(Error::InvalidInput);
     }
@@ -139,39 +146,46 @@ fn add_term(
 }
 
 fn edge_axes(s: &Surface, edge: Edge) -> (&Axis, &Axis) {
-    let (u,v)=s.axes();
+    let (u, v) = s.axes();
     match edge {
-        Edge::UMin | Edge::UMax => (u,v),
-        Edge::VMin | Edge::VMax => (v,u),
+        Edge::UMin | Edge::UMax => (u, v),
+        Edge::VMin | Edge::VMax => (v, u),
     }
 }
 
 fn normalized_knots(a: &Axis, reverse: bool) -> Vec<f64> {
-    let [lo,hi]=a.domain();
-    let mut k: Vec<_>=a.knots().iter().map(|x| (x-lo)/(hi-lo)).collect();
+    let [lo, hi] = a.domain();
+    let mut k: Vec<_> = a.knots().iter().map(|x| (x - lo) / (hi - lo)).collect();
     if reverse {
         k.reverse();
-        for x in &mut k { *x=1.0-*x; }
+        for x in &mut k {
+            *x = 1.0 - *x;
+        }
     }
     k
 }
 
 fn compatible_edge(a: &Surface, b: &Surface, seam: &Seam) -> Result<usize, Error> {
-    let (ta,aa)=edge_axes(a,seam.a.edge);
-    let (tb,ab)=edge_axes(b,seam.b.edge);
-    if seam.order>ta.degree().min(tb.degree()) || aa.degree()!=ab.degree()
-        || normalized_knots(aa,false)!=normalized_knots(ab,seam.reverse) {
+    let (ta, aa) = edge_axes(a, seam.a.edge);
+    let (tb, ab) = edge_axes(b, seam.b.edge);
+    if seam.order > ta.degree().min(tb.degree())
+        || aa.degree() != ab.degree()
+        || normalized_knots(aa, false) != normalized_knots(ab, seam.reverse)
+    {
         return Err(Error::InvalidInput);
     }
-    let count=aa.pole_count();
+    let count = aa.pole_count();
     for i in 0..count {
-        let j=if seam.reverse {count-1-i}else{i};
-        let wa=a.weights()[edge_index(a,seam.a.edge,i,0)];
-        let wb=b.weights()[edge_index(b,seam.b.edge,j,0)];
-        if wa!=wb {return Err(Error::InvalidInput);}
+        let j = if seam.reverse { count - 1 - i } else { i };
+        let wa = a.weights()[edge_index(a, seam.a.edge, i, 0)];
+        let wb = b.weights()[edge_index(b, seam.b.edge, j, 0)];
+        if wa != wb {
+            return Err(Error::InvalidInput);
+        }
         for l in 1..=seam.order {
-            if a.weights()[edge_index(a,seam.a.edge,i,l)]!=wa ||
-                b.weights()[edge_index(b,seam.b.edge,j,l)]!=wb {
+            if a.weights()[edge_index(a, seam.a.edge, i, l)] != wa
+                || b.weights()[edge_index(b, seam.b.edge, j, l)] != wb
+            {
                 return Err(Error::InvalidInput);
             }
         }
@@ -182,72 +196,107 @@ fn compatible_edge(a: &Surface, b: &Surface, seam: &Seam) -> Result<usize, Error
 // Derivative coefficients in the shared physical inward coordinate.
 // A common transverse-constant denominator jet reduces rational seam
 // equality to equality of Cartesian coefficients in the shared along basis.
-fn edge_terms(s: &Surface, edge: Edge, k:usize,width:f64) -> Result<Vec<(usize,f64)>,Error> {
-    let (a,_)=edge_axes(s,edge);
-    let [lo,hi]=a.domain();
-    let max=matches!(edge,Edge::UMax|Edge::VMax);
-    let scale=if max {-(hi-lo)/width}else{(hi-lo)/width};
-    let basis=a.basis_derivatives(if max{hi}else{lo},k)?;
-    let mut out=Vec::new();
-    for (i,v) in basis.iter().enumerate(){
-        let l=if max {a.pole_count()-1-i}else{i};
-        let c=v[k]*scale.powi(k as i32);
-        if !c.is_finite(){return Err(Error::Singular);}
-        if c!=0.0 {
-            if l>k{return Err(Error::InvalidInput);}
-            out.push((l,c));
+fn edge_terms(s: &Surface, edge: Edge, k: usize, width: f64) -> Result<Vec<(usize, f64)>, Error> {
+    let (a, _) = edge_axes(s, edge);
+    let [lo, hi] = a.domain();
+    let max = matches!(edge, Edge::UMax | Edge::VMax);
+    let scale = if max {
+        -(hi - lo) / width
+    } else {
+        (hi - lo) / width
+    };
+    let basis = a.basis_derivatives(if max { hi } else { lo }, k)?;
+    let mut out = Vec::new();
+    for (i, v) in basis.iter().enumerate() {
+        let l = if max { a.pole_count() - 1 - i } else { i };
+        let c = v[k] * scale.powi(k as i32);
+        if !c.is_finite() {
+            return Err(Error::Singular);
+        }
+        if c != 0.0 {
+            if l > k {
+                return Err(Error::InvalidInput);
+            }
+            out.push((l, c));
         }
     }
     Ok(out)
 }
 
-fn edge_value(s:&Surface,edge:Edge,along:usize,terms:&[(usize,f64)])->Point{
-    std::array::from_fn(|axis|terms.iter().map(|(l,c)|c*s.poles()[edge_index(s,edge,along,*l)][axis]).sum())
+fn edge_value(s: &Surface, edge: Edge, along: usize, terms: &[(usize, f64)]) -> Point {
+    std::array::from_fn(|axis| {
+        terms
+            .iter()
+            .map(|(l, c)| c * s.poles()[edge_index(s, edge, along, *l)][axis])
+            .sum()
+    })
 }
 
-fn sample_inward(s:&Surface,edge:Edge,t:f64,k:usize,width:f64)->Result<Point,Error>{
-    let (a,b)=edge_axes(s,edge);
-    let [lo,hi]=a.domain();
-    let [l,h]=b.domain();
-    let along=if t==0.0{l}else if t==1.0{h}else{l+t*(h-l)};
-    let max=matches!(edge,Edge::UMax|Edge::VMax);
-    let transverse=if max{hi}else{lo};
-    let scale=if max{-(hi-lo)/width}else{(hi-lo)/width};
-    let p=match edge{
-        Edge::UMin|Edge::UMax=>s.jet_ordered(transverse,along,k)?[k][0],
-        Edge::VMin|Edge::VMax=>s.jet_ordered(along,transverse,k)?[0][k],
+fn sample_inward(s: &Surface, edge: Edge, t: f64, k: usize, width: f64) -> Result<Point, Error> {
+    let (a, b) = edge_axes(s, edge);
+    let [lo, hi] = a.domain();
+    let [l, h] = b.domain();
+    let along = if t == 0.0 {
+        l
+    } else if t == 1.0 {
+        h
+    } else {
+        l + t * (h - l)
     };
-    Ok(p.map(|x|x*scale.powi(k as i32)))
+    let max = matches!(edge, Edge::UMax | Edge::VMax);
+    let transverse = if max { hi } else { lo };
+    let scale = if max {
+        -(hi - lo) / width
+    } else {
+        (hi - lo) / width
+    };
+    let p = match edge {
+        Edge::UMin | Edge::UMax => s.jet_ordered(transverse, along, k)?[k][0],
+        Edge::VMin | Edge::VMax => s.jet_ordered(along, transverse, k)?[0][k],
+    };
+    Ok(p.map(|x| x * scale.powi(k as i32)))
 }
 
-fn coupled_seam_report(surfaces:&[Surface],seams:&[Seam])->Result<Vec<[f64;4]>,Error>{
-    let mut reports=Vec::new();
-    for seam in seams{
-        let a=&surfaces[seam.a.patch];let b=&surfaces[seam.b.patch];
-        if polynomial_cell(a)&&polynomial_cell(b){
-            reports.extend(seam_report(surfaces,std::slice::from_ref(seam))?);
+fn coupled_seam_report(surfaces: &[Surface], seams: &[Seam]) -> Result<Vec<[f64; 4]>, Error> {
+    let mut reports = Vec::new();
+    for seam in seams {
+        let a = &surfaces[seam.a.patch];
+        let b = &surfaces[seam.b.patch];
+        if polynomial_cell(a) && polynomial_cell(b) {
+            reports.extend(seam_report(surfaces, std::slice::from_ref(seam))?);
             continue;
         }
-        let count=compatible_edge(a,b,seam)?;
-        let mut stations:Vec<_>=(0..=20).map(|i|i as f64/20.0).collect();
-        stations.extend(normalized_knots(edge_axes(a,seam.a.edge).1,false));
-        let mut gaps=[0.0_f64;4];
-        for (k,gap) in gaps.iter_mut().enumerate().take(seam.order+1){
-            let ca=edge_terms(a,seam.a.edge,k,seam.widths[0])?;
-            let cb=edge_terms(b,seam.b.edge,k,seam.widths[1])?;
-            let sign=if k%2==0{1.0}else{-1.0};
-            for i in 0..count{
-                let j=if seam.reverse{count-1-i}else{i};
-                let x=edge_value(a,seam.a.edge,i,&ca);let y=edge_value(b,seam.b.edge,j,&cb);
-                let d=norm(std::array::from_fn(|axis|x[axis]-sign*y[axis]));
-                if !d.is_finite()||d>1e-8{return Err(Error::ConstraintViolation);}
-                *gap=gap.max(d);
+        let count = compatible_edge(a, b, seam)?;
+        let mut stations: Vec<_> = (0..=20).map(|i| i as f64 / 20.0).collect();
+        stations.extend(normalized_knots(edge_axes(a, seam.a.edge).1, false));
+        let mut gaps = [0.0_f64; 4];
+        for (k, gap) in gaps.iter_mut().enumerate().take(seam.order + 1) {
+            let ca = edge_terms(a, seam.a.edge, k, seam.widths[0])?;
+            let cb = edge_terms(b, seam.b.edge, k, seam.widths[1])?;
+            let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+            for i in 0..count {
+                let j = if seam.reverse { count - 1 - i } else { i };
+                let x = edge_value(a, seam.a.edge, i, &ca);
+                let y = edge_value(b, seam.b.edge, j, &cb);
+                let d = norm(std::array::from_fn(|axis| x[axis] - sign * y[axis]));
+                if !d.is_finite() || d > 1e-8 {
+                    return Err(Error::ConstraintViolation);
+                }
+                *gap = gap.max(d);
             }
-            for &t in &stations{
-                let x=sample_inward(a,seam.a.edge,t,k,seam.widths[0])?;
-                let y=sample_inward(b,seam.b.edge,if seam.reverse{1.0-t}else{t},k,seam.widths[1])?;
-                let d=norm(std::array::from_fn(|axis|x[axis]-sign*y[axis]));
-                if !d.is_finite()||d>if k==0{1e-8}else{1e-7}{return Err(Error::ConstraintViolation);}
+            for &t in &stations {
+                let x = sample_inward(a, seam.a.edge, t, k, seam.widths[0])?;
+                let y = sample_inward(
+                    b,
+                    seam.b.edge,
+                    if seam.reverse { 1.0 - t } else { t },
+                    k,
+                    seam.widths[1],
+                )?;
+                let d = norm(std::array::from_fn(|axis| x[axis] - sign * y[axis]));
+                if !d.is_finite() || d > if k == 0 { 1e-8 } else { 1e-7 } {
+                    return Err(Error::ConstraintViolation);
+                }
             }
         }
         reports.push(gaps);
@@ -256,28 +305,46 @@ fn coupled_seam_report(surfaces:&[Surface],seams:&[Seam])->Result<Vec<[f64;4]>,E
 }
 
 fn seam_rows(surfaces: &[Surface], seams: &[Seam], vars: &[Variable]) -> Result<Vec<Row>, Error> {
-    let mut rows=Vec::new();
+    let mut rows = Vec::new();
     for seam in seams {
-        let a=&surfaces[seam.a.patch];
-        let b=&surfaces[seam.b.patch];
-        let count=if polynomial_cell(a)&&polynomial_cell(b){
-            transverse_along(a,seam.a.edge).1+1
-        }else{compatible_edge(a,b,seam)?};
-        for k in 0..=seam.order{
-            let ca=edge_terms(a,seam.a.edge,k,seam.widths[0])?;
-            let cb=edge_terms(b,seam.b.edge,k,seam.widths[1])?;
-            let sign=if k%2==0{-1.0}else{1.0};
-            for i in 0..count{
-                let j=if seam.reverse{count-1-i}else{i};
-                for axis in 0..3{
-                    let mut row=Vec::new();
-                    for &(l,c) in &ca{
-                        add_term(&mut row,vars,seam.a.patch,edge_index(a,seam.a.edge,i,l),axis,c);
+        let a = &surfaces[seam.a.patch];
+        let b = &surfaces[seam.b.patch];
+        let count = if polynomial_cell(a) && polynomial_cell(b) {
+            transverse_along(a, seam.a.edge).1 + 1
+        } else {
+            compatible_edge(a, b, seam)?
+        };
+        for k in 0..=seam.order {
+            let ca = edge_terms(a, seam.a.edge, k, seam.widths[0])?;
+            let cb = edge_terms(b, seam.b.edge, k, seam.widths[1])?;
+            let sign = if k % 2 == 0 { -1.0 } else { 1.0 };
+            for i in 0..count {
+                let j = if seam.reverse { count - 1 - i } else { i };
+                for axis in 0..3 {
+                    let mut row = Vec::new();
+                    for &(l, c) in &ca {
+                        add_term(
+                            &mut row,
+                            vars,
+                            seam.a.patch,
+                            edge_index(a, seam.a.edge, i, l),
+                            axis,
+                            c,
+                        );
                     }
-                    for &(l,c) in &cb{
-                        add_term(&mut row,vars,seam.b.patch,edge_index(b,seam.b.edge,j,l),axis,sign*c);
+                    for &(l, c) in &cb {
+                        add_term(
+                            &mut row,
+                            vars,
+                            seam.b.patch,
+                            edge_index(b, seam.b.edge, j, l),
+                            axis,
+                            sign * c,
+                        );
                     }
-                    if !row.is_empty(){rows.push(row);}
+                    if !row.is_empty() {
+                        rows.push(row);
+                    }
                 }
             }
         }
