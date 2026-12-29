@@ -832,6 +832,7 @@ pub use projected::{
 };
 
 pub use projected::{
+    fit_mixed_routed_network_guides, fit_mixed_routed_network_guides_with_shape,
     fit_multiple_routed_network_guides, fit_routed_closed_network_guide, fit_routed_network_guide,
     ClosedRoutedNetworkGuideCrossing, ClosedRoutedNetworkGuideFit, ClosedRoutedNetworkGuideSegment,
     MultiRoutedNetworkGuideFit, RoutedNetworkGuideCrossing, RoutedNetworkGuideFit,

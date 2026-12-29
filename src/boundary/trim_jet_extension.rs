@@ -59,7 +59,11 @@ fn all_cuts(source: &Surface, curve: &UvCurve, order: usize) -> Result<Vec<f64>,
         } else {
             // This proves a strict rational derivative sign cone in
             // the crossing coordinate and isolates each unique root.
-            cuts.extend(trim_multicell::split_axis(source, curve, k)?);
+            if order == 2 {
+                cuts.extend(trim_multicell::split_axis_g2_contacts(source, curve, k)?);
+            } else {
+                cuts.extend(trim_multicell::split_axis(source, curve, k)?);
+            }
         }
     }
     cuts.sort_by(f64::total_cmp);

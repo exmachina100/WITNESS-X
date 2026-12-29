@@ -4,7 +4,7 @@
 <body>
 <output id="result">STARTING</output>
 <script type="module">
-import init, {fillSurfaceJson, proposeCornerApproximationJson, previewClosedTrimRingJson, previewRankedQuadsJson, previewSpatialHolesJson, Disposable3dxSession} from '../pkg/witness_x_surfacing_adapter.js';
+import init, {fillSurfaceJson, proposeCornerApproximationJson, previewClosedTrimRingJson, previewRankedQuadsJson, previewSpatialHolesJson, Disposable3dxSession, previewMixedNetworkGuidesJson} from '../pkg/witness_x_surfacing_adapter.js';
 import {runCases} from './wasm-cases.mjs';
 import {runApproximationCases,runCurvatureApproximationCases} from './approximation-cases.mjs';
 import {runClosedTrimRingCases} from './closed-trim-ring-cases.mjs';
@@ -13,6 +13,13 @@ import {runSpatialHolesCases} from './spatial-holes-cases.mjs';
 import {runFanMultispanTrimCases} from './fan-multispan-trim-cases.mjs';
 import {runDisposable3dxCases} from './disposable-3dx-cases.mjs';
 import {runUniformSpanCases} from './uniform-span-cases.mjs';
+import {runFullFaceBridgeCases} from './full-face-bridge-cases.mjs';
+import {runCornerDispatchCases} from './corner-dispatch-cases.mjs';
+import {runFreeFanCases} from './free-fan-cases.mjs';
+import {runMixedNetworkGuideCases} from './mixed-network-guide-cases.mjs';
+import {runAlignedQuadCases} from './aligned-quad-cases.mjs';
+import {runClosedTrimDispatchCases} from './closed-trim-dispatch-cases.mjs';
+import {runRegenerateCases} from './regenerate-dispatch-cases.mjs';
 const result=document.querySelector('#result');
 try {
     await init();
@@ -29,6 +36,13 @@ try {
     result.textContent+='; '+runFanMultispanTrimCases(fillSurfaceJson,fanFixture);
     result.textContent+='; '+runDisposable3dxCases(Disposable3dxSession,fixture);
     result.textContent+='; '+runUniformSpanCases(fillSurfaceJson);
+    result.textContent+='; '+runFullFaceBridgeCases(fillSurfaceJson,fixture);
+    result.textContent+='; '+runCornerDispatchCases(Disposable3dxSession,fixture);
+    result.textContent+='; '+runFreeFanCases(fillSurfaceJson);
+    result.textContent+='; '+runMixedNetworkGuideCases(previewMixedNetworkGuidesJson);
+    result.textContent+='; '+runAlignedQuadCases(fillSurfaceJson);
+    result.textContent+='; '+runClosedTrimDispatchCases(Disposable3dxSession,closedFixture);
+    result.textContent+='; '+runRegenerateCases(Disposable3dxSession);
     result.dataset.status='pass';
 } catch(e) {
     result.textContent='FAIL: '+String(e.stack||e);

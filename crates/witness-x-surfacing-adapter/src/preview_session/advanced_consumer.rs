@@ -9,6 +9,8 @@ use crate::{
     SpatialHoleSourceMap, SpatialHolesPreviewRequest, SpatialHolesPreviewResult,
 };
 
+mod closed_trim;
+pub use closed_trim::*;
 mod graph_wedge;
 pub use graph_wedge::*;
 mod variable_offset;
@@ -48,6 +50,7 @@ pub enum Native3dxCommand {
     RankedQuads(Native3dxRankedQuadCommand),
     GraphWedge(Native3dxGraphWedgeCommand),
     VariableOffset(Native3dxVariableOffsetCommand),
+    ClosedTrim(Native3dxClosedTrimCommand),
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
@@ -56,6 +59,7 @@ pub enum Native3dxRequest {
     SpatialHoles(Box<SpatialHolesPreviewRequest>),
     GraphWedge(Box<Native3dxGraphWedgeRequest>),
     VariableOffset(Box<Native3dxVariableOffsetRequest>),
+    ClosedTrim(Box<crate::ClosedTrimPreviewRequest>),
     RankedQuads {
         request: Box<RankedQuadPreviewRequest>,
         selected_rank: usize,
@@ -69,6 +73,7 @@ pub enum Native3dxResult {
     RankedQuads(Box<RankedQuadPreviewResult>),
     GraphWedge(Box<Native3dxGraphWedgeResult>),
     VariableOffset(Box<Native3dxVariableOffsetResult>),
+    ClosedTrim(Box<crate::ClosedTrimPreviewResult>),
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +84,8 @@ pub struct Native3dxPreview {
     commands: Vec<Native3dxCommand>,
     requests: Vec<Native3dxRequest>,
     results: Vec<Native3dxResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replace_operation: Option<u64>,
 }
 impl Native3dxPreview {
     pub fn ticket_id(&self) -> &str {
@@ -162,6 +169,7 @@ pub enum Native3dxOperation {
     RankedQuads(Box<Native3dxQuadCommit>),
     GraphWedge(Box<Native3dxGraphWedgeCommit>),
     VariableOffset(Box<Native3dxVariableOffsetCommit>),
+    ClosedTrim(Box<Native3dxClosedTrimCommit>),
 }
 impl Native3dxOperation {
     pub fn id(&self) -> u64 {
@@ -171,6 +179,7 @@ impl Native3dxOperation {
             Self::RankedQuads(q) => q.id(),
             Self::GraphWedge(w) => w.id(),
             Self::VariableOffset(v) => v.id(),
+            Self::ClosedTrim(c) => c.id(),
         }
     }
 }
@@ -180,6 +189,22 @@ pub struct Native3dxReceipt {
     pub revision: u64,
 }
 
+#[derive(Debug)]
+enum AppliedHistory {
+    Append(usize),
+    Replace {
+        index: usize,
+        before: Box<Native3dxOperation>,
+    },
+}
+#[derive(Debug)]
+enum RedoHistory {
+    Append(Vec<Native3dxOperation>),
+    Replace {
+        index: usize,
+        after: Box<Native3dxOperation>,
+    },
+}
 /// Native heterogeneous consumer. The inner PreviewSession supplies its
 /// existing immutable original source registry/typed request resolution;
 /// no inner document mutation occurs. Operations have separate real native
@@ -192,8 +217,8 @@ pub struct Native3dxSession {
     next_operation: u64,
     issued: BTreeMap<String, Native3dxPreview>,
     applied: Vec<Native3dxOperation>,
-    transactions: Vec<usize>,
-    redo: Vec<Vec<Native3dxOperation>>,
+    transactions: Vec<AppliedHistory>,
+    redo: Vec<RedoHistory>,
 }
 impl Native3dxSession {
     pub fn new(sources: Vec<SessionSource>) -> Result<Self, SessionError> {
@@ -238,6 +263,9 @@ impl Native3dxSession {
     fn resolve(&self, c: &Native3dxCommand) -> Result<Native3dxRequest, SessionError> {
         let revision = self.revision_token();
         match c {
+            Native3dxCommand::ClosedTrim(c) => Ok(Native3dxRequest::ClosedTrim(Box::new(
+                self.resolve_closed_trim(c)?,
+            ))),
             Native3dxCommand::VariableOffset(v) => Ok(Native3dxRequest::VariableOffset(Box::new(
                 self.resolve_variable_offset(v)?,
             ))),
@@ -340,16 +368,107 @@ impl Native3dxSession {
     fn pending(&self) -> usize {
         self.issued.values().map(|p| p.commands.len()).sum()
     }
+    /// Non-mutating proposal against immutable original source IDs;
+    /// the proposed lower order is never issued a commit token.
+    pub fn propose_corner_approximation(
+        &self,
+        item: &BatchPreviewItem,
+    ) -> Result<(crate::CornerApproximationProposal, BatchPreviewItem), SessionError> {
+        let req = self.resolve(&Native3dxCommand::Fill(item.clone()))?;
+        let Native3dxRequest::Fill(req) = req else {
+            return Err(invalid_result("corner approximation fill command"));
+        };
+        let proposal = crate::propose_corner_approximation(&req)
+            .map_err(|error| SessionError::Kernel(Box::new(error)))?;
+        let mut revised = item.clone();
+        for pick in &mut revised.command.boundaries {
+            let edge = proposal
+                .actual_edge_residuals
+                .iter()
+                .find(|edge| edge.source_id == pick.source_id)
+                .ok_or_else(|| invalid_result("corner approximation source correspondence"))?;
+            pick.continuity = edge.achieved;
+        }
+        Ok((proposal, revised))
+    }
     pub fn preview(
         &mut self,
         commands: &[Native3dxCommand],
+    ) -> Result<Native3dxPreview, SessionError> {
+        self.issue_preview(commands, None)
+    }
+    /// Regenerate one admitted actual fill without changing original
+    /// source identities or the existing output patch correspondence.
+    pub fn preview_regenerate(
+        &mut self,
+        operation_id: u64,
+        revised: Native3dxCommand,
+    ) -> Result<Native3dxPreview, SessionError> {
+        self.issue_preview(&[revised], Some(operation_id))
+    }
+    fn regeneration_index(
+        &self,
+        id: u64,
+        req: &Native3dxRequest,
+        result: &Native3dxResult,
+    ) -> Result<usize, SessionError> {
+        let index = self
+            .applied
+            .iter()
+            .position(|op| op.id() == id)
+            .ok_or_else(|| {
+                SessionError::InvalidCommand("unknown original committed fill operation".into())
+            })?;
+        let (
+            Native3dxOperation::Fill(before),
+            Native3dxRequest::Fill(req),
+            Native3dxResult::Fill(result),
+        ) = (&self.applied[index], req, result)
+        else {
+            return Err(SessionError::InvalidCommand(
+                "regeneration currently requires a committed native fill".into(),
+            ));
+        };
+        let old = before.request();
+        if req.method != old.method
+            || req.boundaries.len() != old.boundaries.len()
+            || req.boundaries.iter().zip(&old.boundaries).any(|(a, b)| {
+                a.source_id != b.source_id || a.curve != b.curve || a.neighbor != b.neighbor
+            })
+        {
+            return Err(SessionError::InvalidCommand("regeneration must keep original ordered native boundary identities and selected original faces".into()));
+        }
+        let previous = before.result();
+        if result.patches.len() != previous.patches.len()
+            || result.boundaries.len() != previous.boundaries.len()
+            || result
+                .boundaries
+                .iter()
+                .zip(&previous.boundaries)
+                .any(|(a, b)| a.source_id != b.source_id || a.segments != b.segments)
+            || result
+                .patches
+                .iter()
+                .zip(&previous.patches)
+                .any(|(a, b)| a.trim_arcs.len() != b.trim_arcs.len())
+        {
+            return Err(SessionError::InvalidCommand("regeneration would change native patch topology or source correspondence; create a new fill".into()));
+        }
+        Ok(index)
+    }
+    fn issue_preview(
+        &mut self,
+        commands: &[Native3dxCommand],
+        replace_operation: Option<u64>,
     ) -> Result<Native3dxPreview, SessionError> {
         if commands.is_empty() || commands.len() > MAX_OPS_PER_TRANSACTION {
             return Err(SessionError::InvalidCommand(
                 "native 3DX transaction requires one to eight operations".into(),
             ));
         }
-        if self.pending().saturating_add(commands.len()) > MAX_PENDING {
+        if self.pending().saturating_add(commands.len()) > MAX_PENDING
+            || self.transactions.len() >= MAX_COMMITTED
+        {
             return Err(SessionError::Capacity);
         }
         let next = self
@@ -361,7 +480,10 @@ impl Native3dxSession {
         for c in commands {
             let req = self.resolve(c)?;
             let result = solve(&req)?;
-            reconstruct(0, &req, &result)?;
+            if let Some(id) = replace_operation {
+                self.regeneration_index(id, &req, &result)?;
+            }
+            reconstruct(replace_operation.unwrap_or(0), &req, &result)?;
             requests.push(req);
             results.push(result);
         }
@@ -372,6 +494,7 @@ impl Native3dxSession {
             commands: commands.to_vec(),
             requests,
             results,
+            replace_operation,
         };
         self.issued.insert(p.ticket_id.clone(), p.clone());
         self.next_ticket = next;
@@ -400,6 +523,9 @@ impl Native3dxSession {
     }
     pub fn commit(&mut self, p: Native3dxPreview) -> Result<Native3dxReceipt, SessionError> {
         self.verify(&p)?;
+        if let Some(id) = p.replace_operation {
+            return self.commit_regeneration(p, id);
+        }
         let count = p.commands.len();
         if self.applied.len().saturating_add(count) > MAX_COMMITTED {
             return Err(SessionError::Capacity);
@@ -427,7 +553,7 @@ impl Native3dxSession {
         }
         let operation_ids = operations.iter().map(Native3dxOperation::id).collect();
         self.applied.extend(operations);
-        self.transactions.push(count);
+        self.transactions.push(AppliedHistory::Append(count));
         self.redo.clear();
         self.issued.clear();
         self.revision = revision;
@@ -437,18 +563,71 @@ impl Native3dxSession {
             revision,
         })
     }
+    fn commit_regeneration(
+        &mut self,
+        p: Native3dxPreview,
+        id: u64,
+    ) -> Result<Native3dxReceipt, SessionError> {
+        if p.commands.len() != 1
+            || p.requests.len() != 1
+            || p.results.len() != 1
+            || self.transactions.len() >= MAX_COMMITTED
+        {
+            return Err(SessionError::Capacity);
+        }
+        let revision = self.next_revision()?;
+        let req = self.resolve(&p.commands[0])?;
+        if !exact_typed_eq(&req, &p.requests[0])? {
+            return Err(SessionError::TamperedProposal);
+        }
+        let result = solve(&req)?;
+        if !exact_typed_eq(&result, &p.results[0])? {
+            return Err(SessionError::ReplayMismatch);
+        }
+        let index = self.regeneration_index(id, &req, &result)?;
+        let replaced = reconstruct(id, &req, &result)?;
+        let before = std::mem::replace(&mut self.applied[index], replaced);
+        self.transactions.push(AppliedHistory::Replace {
+            index,
+            before: Box::new(before),
+        });
+        self.redo.clear();
+        self.issued.clear();
+        self.revision = revision;
+        Ok(Native3dxReceipt {
+            operation_ids: vec![id],
+            revision,
+        })
+    }
     pub fn undo(&mut self) -> Result<Native3dxReceipt, SessionError> {
         let revision = self.next_revision()?;
-        let count = *self.transactions.last().ok_or(SessionError::NoUndo)?;
-        let start = self
-            .applied
-            .len()
-            .checked_sub(count)
-            .ok_or_else(|| invalid_result("native 3DX transaction history"))?;
-        let operations = self.applied.split_off(start);
-        self.transactions.pop();
-        let operation_ids = operations.iter().map(Native3dxOperation::id).collect();
-        self.redo.push(operations);
+        let action = self.transactions.last().ok_or(SessionError::NoUndo)?;
+        match action {
+            AppliedHistory::Append(count) if *count > self.applied.len() => {
+                return Err(invalid_result("native 3DX transaction history"))
+            }
+            AppliedHistory::Replace { index, .. } if *index >= self.applied.len() => {
+                return Err(invalid_result("native 3DX regeneration history"))
+            }
+            _ => {}
+        }
+        let operation_ids = match self.transactions.pop().ok_or(SessionError::NoUndo)? {
+            AppliedHistory::Append(count) => {
+                let operations = self.applied.split_off(self.applied.len() - count);
+                let ids = operations.iter().map(Native3dxOperation::id).collect();
+                self.redo.push(RedoHistory::Append(operations));
+                ids
+            }
+            AppliedHistory::Replace { index, before } => {
+                let id = before.id();
+                let after = std::mem::replace(&mut self.applied[index], *before);
+                self.redo.push(RedoHistory::Replace {
+                    index,
+                    after: Box::new(after),
+                });
+                vec![id]
+            }
+        };
         self.issued.clear();
         self.revision = revision;
         Ok(Native3dxReceipt {
@@ -458,14 +637,36 @@ impl Native3dxSession {
     }
     pub fn redo(&mut self) -> Result<Native3dxReceipt, SessionError> {
         let revision = self.next_revision()?;
-        let count = self.redo.last().ok_or(SessionError::NoRedo)?.len();
-        if self.applied.len().saturating_add(count) > MAX_COMMITTED {
-            return Err(SessionError::Capacity);
+        let action = self.redo.last().ok_or(SessionError::NoRedo)?;
+        match action {
+            RedoHistory::Append(ops)
+                if self.applied.len().saturating_add(ops.len()) > MAX_COMMITTED =>
+            {
+                return Err(SessionError::Capacity)
+            }
+            RedoHistory::Replace { index, .. } if *index >= self.applied.len() => {
+                return Err(invalid_result("native 3DX regeneration redo history"))
+            }
+            _ => {}
         }
-        let operations = self.redo.pop().ok_or(SessionError::NoRedo)?;
-        let operation_ids = operations.iter().map(Native3dxOperation::id).collect();
-        self.applied.extend(operations);
-        self.transactions.push(count);
+        let operation_ids = match self.redo.pop().ok_or(SessionError::NoRedo)? {
+            RedoHistory::Append(ops) => {
+                let count = ops.len();
+                let ids = ops.iter().map(Native3dxOperation::id).collect();
+                self.applied.extend(ops);
+                self.transactions.push(AppliedHistory::Append(count));
+                ids
+            }
+            RedoHistory::Replace { index, after } => {
+                let id = after.id();
+                let before = std::mem::replace(&mut self.applied[index], *after);
+                self.transactions.push(AppliedHistory::Replace {
+                    index,
+                    before: Box::new(before),
+                });
+                vec![id]
+            }
+        };
         self.issued.clear();
         self.revision = revision;
         Ok(Native3dxReceipt {
@@ -476,6 +677,9 @@ impl Native3dxSession {
 }
 fn solve(req: &Native3dxRequest) -> Result<Native3dxResult, SessionError> {
     match req {
+        Native3dxRequest::ClosedTrim(req) => Ok(Native3dxResult::ClosedTrim(Box::new(
+            closed_trim::solve_closed_trim(req)?,
+        ))),
         Native3dxRequest::VariableOffset(r) => Ok(Native3dxResult::VariableOffset(Box::new(
             solve_variable_offset(r)?.1,
         ))),
@@ -512,6 +716,9 @@ fn reconstruct(
     result: &Native3dxResult,
 ) -> Result<Native3dxOperation, SessionError> {
     match (req, result) {
+        (Native3dxRequest::ClosedTrim(req), Native3dxResult::ClosedTrim(r)) => Ok(
+            Native3dxOperation::ClosedTrim(Box::new(closed_trim::native_closed_trim(id, req, r)?)),
+        ),
         (Native3dxRequest::VariableOffset(req), Native3dxResult::VariableOffset(r)) => Ok(
             Native3dxOperation::VariableOffset(Box::new(native_variable_offset(id, req, r)?)),
         ),

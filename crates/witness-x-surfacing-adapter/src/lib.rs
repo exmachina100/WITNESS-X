@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use witness_x::{
     boundary::{
-        bridge_two_curves, close_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
+        bridge_two_curves, bridge_two_curves_for_trim, close_boundary_loop,
+        coons_aligned_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
         fill_g2_concave_spatial_boundary_curves, fill_n_sided, fill_planar_boundary_curves,
         fill_smooth_concave_spatial_boundary_curves, fill_spatial_boundary_curves,
         fit_chart_surface_guides, fit_surface_guides, infer_edge_match_map,
@@ -158,7 +159,8 @@ pub struct NeighborMap {
     pub scale: f64,
     pub acceleration: f64,
     pub shear: [f64; 2],
-    /// Infer compatible local map from immutable corner traces instead of explicit scale/shear.
+    /// Infer compatible map from locked corner traces, or for the two-edge G1
+    /// free-rail bridge from full original native neighbor geometry.
     pub infer_corner_map: bool,
 }
 impl Default for NeighborMap {
@@ -398,6 +400,8 @@ pub struct BoundaryReport {
     /// Continuous original-edge deviation bound for canonical uniform reversal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_uniform_reverse_bound_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_bridge_map: Option<FreeBridgeMapEvidence>,
     pub sampled_stations: usize,
     /// Independent original-neighbor sampled stations, including native knots.
     #[serde(default)]
@@ -883,6 +887,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             segments: vec![],
             max_gap_mm: 0.,
             native_uniform_reverse_bound_mm: None,
+            free_bridge_map: None,
             sampled_stations: 0,
             neighbor_sampled_stations: 0,
             neighbor_face_id: b.neighbor.as_ref().map(|n| n.face_id().to_owned()),
@@ -907,12 +912,15 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             "neighbor matching on selected output profile not implemented",
         ));
     }
-    if !o.spoke_continuity.is_empty() && !(has_neighbors && req.method == FillMethod::ClosedLoop) {
+    if !o.spoke_continuity.is_empty() && req.method != FillMethod::ClosedLoop {
         return Err(Failure::unsupported(
-            "spoke continuity requires a selected-neighbor corner fan",
+            "spoke continuity requires an explicit closed-loop corner fan",
         ));
     }
-    if has_neighbors && req.method == FillMethod::ClosedLoop && o.quad_sided {
+    if (has_neighbors || !o.spoke_continuity.is_empty())
+        && req.method == FillMethod::ClosedLoop
+        && o.quad_sided
+    {
         return Err(Failure::unsupported(
             "mixed-neighbor fan does not yet support reduced quad alternative",
         ));
@@ -931,8 +939,28 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     return Err(Failure::invalid("ruled_two requires two opposite curves"));
                 }
                 (
-                    bridge_two_curves(&curves[0], &curves[1], o.reverse_second, o.normal_direction)
-                        .map_err(Failure::kernel)?,
+                    if curves.iter().any(|c| c.axis().degree() > 6)
+                        && req
+                            .boundaries
+                            .iter()
+                            .any(|b| matches!(&b.neighbor, Some(NeighborData::Trimmed { .. })))
+                    {
+                        bridge_two_curves_for_trim(
+                            &curves[0],
+                            &curves[1],
+                            o.reverse_second,
+                            o.normal_direction,
+                        )
+                        .map_err(Failure::kernel)?
+                    } else {
+                        bridge_two_curves(
+                            &curves[0],
+                            &curves[1],
+                            o.reverse_second,
+                            o.normal_direction,
+                        )
+                        .map_err(Failure::kernel)?
+                    },
                     vec![GridSide::VMin, GridSide::VMax],
                     vec![false, o.reverse_second],
                 )
@@ -940,15 +968,22 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 if curves.len() != 4 {
                     return Err(Failure::invalid("coons_four requires 4 ordered curves"));
                 }
-                let (top, top_bound) =
-                    uniform_reverse::reverse_for_uniform_coons(&curves[2], curves[0].axis())?;
-                let (left, left_bound) =
-                    uniform_reverse::reverse_for_uniform_coons(&curves[3], curves[1].axis())?;
-                reports[2].native_uniform_reverse_bound_mm = top_bound;
-                reports[3].native_uniform_reverse_bound_mm = left_bound;
-                (
+                let p = if o.quad_sided {
+                    warnings.push("Explicit untrimmed quad uses exact opposite native degree elevation and normalized knot union; original source correspondence audited.".into());
+                    coons_aligned_boundary_loop(&curves, o.normal_direction)
+                        .map_err(Failure::kernel)?
+                } else {
+                    let (top, top_bound) =
+                        uniform_reverse::reverse_for_uniform_coons(&curves[2], curves[0].axis())?;
+                    let (left, left_bound) =
+                        uniform_reverse::reverse_for_uniform_coons(&curves[3], curves[1].axis())?;
+                    reports[2].native_uniform_reverse_bound_mm = top_bound;
+                    reports[3].native_uniform_reverse_bound_mm = left_bound;
                     coons_patch(&curves[0], &top, &left, &curves[1], o.normal_direction)
-                        .map_err(Failure::kernel)?,
+                        .map_err(Failure::kernel)?
+                };
+                (
+                    p,
                     vec![
                         GridSide::VMin,
                         GridSide::UMax,
@@ -958,6 +993,14 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     vec![false, false, true, true],
                 )
             };
+            let free_bridge_controls = req.method == FillMethod::RuledTwo
+                && req.boundaries.iter().all(|b| {
+                    b.continuity == Continuity::G1
+                        && matches!(&b.neighbor, Some(NeighborData::Grid { mapping, .. }) if mapping.infer_corner_map)
+                })
+                && o.guides.is_empty()
+                && o.projected_guides.is_empty()
+                && matches!(o.boundary_flow, BoundaryFlow::Natural | BoundaryFlow::Normal);
             if has_neighbors {
                 let mut native_surfaces = Vec::with_capacity(req.boundaries.len());
                 let mut trimmed_regions = Vec::with_capacity(req.boundaries.len());
@@ -1021,16 +1064,23 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                             m.map = mapping.transverse();
                             m.shear = mapping.shear;
                             if mapping.infer_corner_map && b.continuity != Continuity::G0 {
-                                if req.method != FillMethod::CoonsFour {
-                                    return Err(Failure::unsupported("corner map inference requires actual locked neighboring traces and G1/G2"));
+                                if req.method == FillMethod::RuledTwo {
+                                    reports[i].free_bridge_map = Some(free_bridge_map::infer(
+                                        &p.surface,
+                                        &mut m,
+                                        &b.source_id,
+                                        free_bridge_controls.then_some(o),
+                                    )?);
+                                } else {
+                                    let inferred =
+                                        infer_edge_match_map(&p.surface, m, [true, true])
+                                            .map_err(|e| infer_failure(&b.source_id, e))?;
+                                    m.map = inferred.map;
+                                    m.shear = inferred.shear;
+                                    reports[i]
+                                        .inferred_neighbor_maps
+                                        .push(inferred_evidence(&inferred, 0, sides[i]));
                                 }
-                                let inferred = infer_edge_match_map(&p.surface, m, [true, true])
-                                    .map_err(|e| infer_failure(&b.source_id, e))?;
-                                m.map = inferred.map;
-                                m.shear = inferred.shear;
-                                reports[i]
-                                    .inferred_neighbor_maps
-                                    .push(inferred_evidence(&inferred, 0, sides[i]));
                             }
                             native_matches.push(m);
                             native_indices.push(i);
@@ -1181,7 +1231,13 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     reports[i].used_auxiliary_jet_strip = r.used_auxiliary_jet_strip;
                 }
             }
-            if guided {
+            if guided && free_bridge_controls {
+                warnings.push("Free-rail G1 bridge shape controls determine the positive native source-tangent handle scales; actual original wall tangent planes and spatial regularity remain hard constraints.".into());
+            }
+            if guided && !free_bridge_controls {
+                if bridge_regularity.is_some() {
+                    return Err(Failure::unsupported("selected bridge has zero projected endpoint normal; requested guide/flow combination has no admitted boundary-degenerate native solver"));
+                }
                 let native_guides = o
                     .guides
                     .iter()
@@ -1401,7 +1457,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             }
             vec![native_patch(&p)]
         }
-        FillMethod::ClosedLoop if has_neighbors => {
+        FillMethod::ClosedLoop if has_neighbors || !o.spoke_continuity.is_empty() => {
             let n = curves.len();
             let fill = fill_n_sided(&curves, o.normal_direction).map_err(Failure::kernel)?;
             let mut native_surfaces = Vec::with_capacity(req.boundaries.len());
@@ -2554,16 +2610,22 @@ pub use spatial_holes_preview::{
 };
 
 pub use preview_session::{
-    Native3dxCommand, Native3dxGraphWedgeCommand, Native3dxGraphWedgeCommit,
-    Native3dxGraphWedgeRequest, Native3dxGraphWedgeResult, Native3dxLoopPick,
-    Native3dxMultiLoopCommit, Native3dxOffsetCutSeam, Native3dxOffsetDerivedFaceLink,
-    Native3dxOperation, Native3dxPreview, Native3dxQuadCommit, Native3dxRankedQuadCommand,
-    Native3dxReceipt, Native3dxRequest, Native3dxResult, Native3dxSession, Native3dxSolidArc,
-    Native3dxSolidFace, Native3dxSourceFaceLink, Native3dxSpatialHolesCommand,
-    Native3dxVariableOffsetCommand, Native3dxVariableOffsetCommit, Native3dxVariableOffsetRequest,
-    Native3dxVariableOffsetResult,
+    Native3dxClosedTrimCommand, Native3dxClosedTrimCommit, Native3dxCommand,
+    Native3dxGraphWedgeCommand, Native3dxGraphWedgeCommit, Native3dxGraphWedgeRequest,
+    Native3dxGraphWedgeResult, Native3dxLoopPick, Native3dxMultiLoopCommit, Native3dxOffsetCutSeam,
+    Native3dxOffsetDerivedFaceLink, Native3dxOperation, Native3dxPreview, Native3dxQuadCommit,
+    Native3dxRankedQuadCommand, Native3dxReceipt, Native3dxRequest, Native3dxResult,
+    Native3dxSession, Native3dxSolidArc, Native3dxSolidFace, Native3dxSourceFaceLink,
+    Native3dxSpatialHolesCommand, Native3dxVariableOffsetCommand, Native3dxVariableOffsetCommit,
+    Native3dxVariableOffsetRequest, Native3dxVariableOffsetResult,
 };
 
 pub mod native_3dx_dispatch;
 
 mod uniform_reverse;
+
+mod free_bridge_map;
+pub use free_bridge_map::FreeBridgeMapEvidence;
+
+mod mixed_network_guides_preview;
+pub use mixed_network_guides_preview::*;

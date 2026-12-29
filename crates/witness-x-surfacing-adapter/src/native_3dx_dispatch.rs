@@ -3,9 +3,10 @@
 //! Preview tokens are preserved verbatim by clients, not reserialized
 //! JavaScript floating-point/model IDs. Native replay remains authoritative.
 use crate::{
-    Continuity, Failure, GridSide, Native3dxCommand, Native3dxOperation, Native3dxPreview,
-    Native3dxReceipt, Native3dxRequest, Native3dxResult, Native3dxSession, NativeLinkTarget,
-    NativePatchId, SessionError, SessionSource, SourceSegmentLink,
+    BatchPreviewItem, Continuity, CornerApproximationProposal, Failure, GridSide, Native3dxCommand,
+    Native3dxOperation, Native3dxPreview, Native3dxReceipt, Native3dxRequest, Native3dxResult,
+    Native3dxSession, NativeLinkTarget, NativePatchId, SessionError, SessionSource,
+    SourceSegmentLink,
 };
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +38,17 @@ pub enum Native3dxDispatchCommand {
     Preview {
         base_revision: String,
         commands: Vec<Native3dxCommand>,
+    },
+    /// Regenerate one existing original-ID fill, preserving its patch topology.
+    Regenerate {
+        base_revision: String,
+        operation_id: String,
+        command: Box<Native3dxCommand>,
+    },
+    /// Preview-only; caller must explicitly issue a revised strict fill.
+    ProposeCornerApproximation {
+        base_revision: String,
+        item: Box<BatchPreviewItem>,
     },
     Commit {
         token: String,
@@ -146,6 +158,7 @@ pub enum Native3dxOperationKind {
     RankedQuads,
     GraphWedge,
     VariableOffset,
+    ClosedTrim,
 }
 fn kind(op: &Native3dxOperation) -> Native3dxOperationKind {
     match op {
@@ -154,6 +167,7 @@ fn kind(op: &Native3dxOperation) -> Native3dxOperationKind {
         Native3dxOperation::RankedQuads(_) => Native3dxOperationKind::RankedQuads,
         Native3dxOperation::GraphWedge(_) => Native3dxOperationKind::GraphWedge,
         Native3dxOperation::VariableOffset(_) => Native3dxOperationKind::VariableOffset,
+        Native3dxOperation::ClosedTrim(_) => Native3dxOperationKind::ClosedTrim,
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,6 +313,12 @@ fn operation(op: &Native3dxOperation) -> Native3dxDispatchOperation {
             vec![],
             vec![],
         ),
+        Native3dxOperation::ClosedTrim(c) => (
+            Native3dxRequest::ClosedTrim(Box::new(c.request().clone())),
+            Native3dxResult::ClosedTrim(Box::new(c.result().clone())),
+            c.patches().iter().map(|p| p.id().into()).collect(),
+            c.links().iter().map(Into::into).collect(),
+        ),
         Native3dxOperation::VariableOffset(v) => (
             Native3dxRequest::VariableOffset(Box::new(v.request().clone())),
             Native3dxResult::VariableOffset(Box::new(v.result().clone())),
@@ -321,6 +341,10 @@ pub enum Native3dxDispatchResult {
     Preview {
         proposal: Box<Native3dxPreview>,
         token: String,
+    },
+    CornerApproximation {
+        proposal: Box<CornerApproximationProposal>,
+        revised_command: Box<BatchPreviewItem>,
     },
     Discarded,
     Receipt(Native3dxDispatchReceipt),
@@ -405,6 +429,25 @@ impl Native3dxDispatcher {
             Native3dxDispatchFailure::new(Native3dxDispatchCode::InvalidJson, e.to_string())
         })
     }
+    fn issue_result(
+        &mut self,
+        p: Native3dxPreview,
+    ) -> Result<Native3dxDispatchResult, Native3dxDispatchFailure> {
+        let token = match serde_json::to_string(&p) {
+            Ok(token) if token.len() <= MAX_TOKEN_BYTES => token,
+            Ok(_) | Err(_) => {
+                self.session.discard(&p)?;
+                return Err(Native3dxDispatchFailure::new(
+                    Native3dxDispatchCode::WireBudget,
+                    "issued native preview exceeds token transport budget",
+                ));
+            }
+        };
+        Ok(Native3dxDispatchResult::Preview {
+            proposal: Box::new(p),
+            token,
+        })
+    }
     fn execute(
         &mut self,
         c: Native3dxDispatchCommand,
@@ -418,19 +461,39 @@ impl Native3dxDispatcher {
             } => {
                 self.current(&base_revision)?;
                 let p = self.session.preview(&commands)?;
-                let token = match serde_json::to_string(&p) {
-                    Ok(token) if token.len() <= MAX_TOKEN_BYTES => token,
-                    Ok(_) | Err(_) => {
-                        self.session.discard(&p)?;
-                        return Err(Native3dxDispatchFailure::new(
-                            Native3dxDispatchCode::WireBudget,
-                            "issued native preview exceeds token transport budget",
-                        ));
-                    }
-                };
-                Ok(Native3dxDispatchResult::Preview {
-                    proposal: Box::new(p),
-                    token,
+                self.issue_result(p)
+            }
+            C::Regenerate {
+                base_revision,
+                operation_id,
+                command,
+            } => {
+                self.current(&base_revision)?;
+                let id = operation_id.parse::<u64>().map_err(|_| {
+                    Native3dxDispatchFailure::new(
+                        Native3dxDispatchCode::InvalidCommand,
+                        "invalid original operation ID",
+                    )
+                })?;
+                if id.to_string() != operation_id {
+                    return Err(Native3dxDispatchFailure::new(
+                        Native3dxDispatchCode::InvalidCommand,
+                        "noncanonical original operation ID",
+                    ));
+                }
+                let p = self.session.preview_regenerate(id, *command)?;
+                self.issue_result(p)
+            }
+            C::ProposeCornerApproximation {
+                base_revision,
+                item,
+            } => {
+                self.current(&base_revision)?;
+                let (proposal, revised_command) =
+                    self.session.propose_corner_approximation(&item)?;
+                Ok(Native3dxDispatchResult::CornerApproximation {
+                    proposal: Box::new(proposal),
+                    revised_command: Box::new(revised_command),
                 })
             }
             C::Commit { token } => Ok(Native3dxDispatchResult::Receipt(

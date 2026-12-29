@@ -291,7 +291,7 @@ pub fn match_corner_fan_neighbors(
         || fill.split_parameters.len() != n
         || spoke_orders.len() != n
         || spoke_orders.iter().any(|&o| o > 2)
-        || matches.is_empty()
+        || matches.is_empty() && spoke_orders.iter().all(|&order| order == 0)
         || matches.len() > n
         || !len.is_finite()
         || len <= 0.

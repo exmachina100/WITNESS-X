@@ -35,3 +35,19 @@ console.log(runDisposable3dxCases(Disposable3dxSession,boxFixture));
 
 import {runUniformSpanCases} from './uniform-span-cases.mjs';
 console.log(runUniformSpanCases(fillSurfaceJson));
+
+import {previewMixedNetworkGuidesJson} from '../pkg/witness_x_surfacing_adapter.js';
+import {runFullFaceBridgeCases} from './full-face-bridge-cases.mjs';
+console.log(runFullFaceBridgeCases(fillSurfaceJson,boxFixture));
+import {runCornerDispatchCases} from './corner-dispatch-cases.mjs';
+console.log(runCornerDispatchCases(Disposable3dxSession,boxFixture));
+import {runFreeFanCases} from './free-fan-cases.mjs';
+console.log(runFreeFanCases(fillSurfaceJson));
+import {runMixedNetworkGuideCases} from './mixed-network-guide-cases.mjs';
+console.log(runMixedNetworkGuideCases(previewMixedNetworkGuidesJson));
+import {runAlignedQuadCases} from './aligned-quad-cases.mjs';
+console.log(runAlignedQuadCases(fillSurfaceJson));
+import {runClosedTrimDispatchCases} from './closed-trim-dispatch-cases.mjs';
+console.log(runClosedTrimDispatchCases(Disposable3dxSession,closedFixture));
+import {runRegenerateCases} from './regenerate-dispatch-cases.mjs';
+console.log(runRegenerateCases(Disposable3dxSession));
