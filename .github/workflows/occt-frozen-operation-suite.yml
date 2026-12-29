@@ -1,0 +1,26 @@
+name: Frozen expanded matched CAD operation suite
+on:
+  push:
+    branches:
+      - recovery/c38-expanded-operation-suite
+  workflow_dispatch:
+jobs:
+  real-matched-operators:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --example occt_fixed_sweep_native -- -D warnings
+      - run: python tools/wx_k100_frozen_operation_suite.py --output /tmp/wx-frozen-operations
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-expanded-actual-operations
+          path: /tmp/wx-frozen-operations/
+          if-no-files-found: ignore
