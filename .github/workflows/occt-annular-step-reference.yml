@@ -10,6 +10,7 @@ on:
       - experiment/x04-nineteenth-capability-candidate
       - experiment/x04-twentieth-capability-candidate
       - experiment/x04-twentyfirst-capability-candidate
+      - experiment/x04-twentysecond-capability-candidate
   workflow_dispatch:
 jobs:
   actual-annular-step-readback:

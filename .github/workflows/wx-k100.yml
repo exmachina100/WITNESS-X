@@ -49,6 +49,7 @@ on:
       - experiment/x04-nineteenth-capability-candidate
       - experiment/x04-twentieth-capability-candidate
       - experiment/x04-twentyfirst-capability-candidate
+      - experiment/x04-twentysecond-capability-candidate
     paths:
       - 'src/step.rs'
       - 'examples/wx_k100.rs'
@@ -396,3 +397,7 @@ jobs:
         run: cargo +stable test --release --test native_stepped_cylinder_boolean --test native_circular_rim_edit --test native_mass_properties --test native_subd_conversion -- --nocapture
       - name: Verify actual native open curved STEP products and native IGES geometry
         run: cargo +stable test --release --test step_rational_sweep_products --test iges_geometry -- --nocapture
+      - name: Verify native cylinder intersections, edits, history and eccentric through holes
+        run: cargo +stable test --release --test native_cylinder_side_intersection --test native_cylinder_edit --test native_cylinder_topology_history --test native_eccentric_cylinder_boolean -- --nocapture
+      - name: Verify native sphere, frustum, capped profile revolve, torus normal layer, curve tools and selected rim edit
+        run: cargo +stable test --release --test native_regular_sphere --test native_cylinder_frustum --test native_capped_profile_revolve --test native_torus_normal_offset --test native_rational_curve_tools --test native_circular_rim_edit --test step_rational_torus -- --nocapture

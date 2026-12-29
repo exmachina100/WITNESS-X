@@ -322,6 +322,10 @@ fn admit_support(s: &Surface) -> Result<bool, StepError> {
     if crate::step::sweep_sheet::fixed_sweep_full_support(s) {
         return Ok(true);
     }
+    // Exact C28 original rational toroidal quarter profile, full sides only.
+    if crate::step::graph_lens::torus_patch_admitted(s) {
+        return Ok(true);
+    }
     // A polynomial graph can use another world-axis pair. Only exact
     // separable monotone control coordinates qualify for this extension.
     let nu = u.pole_count();

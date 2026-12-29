@@ -264,7 +264,7 @@ fn check_exact_gauge() -> R<()> {
     Ok(())
 }
 const CAP_UV_SCALE: f64 = 15.;
-fn cap_surface(origin: Point, spec: NativeCornerBlendSpec) -> R<Surface> {
+pub(super) fn cap_surface(origin: Point, spec: NativeCornerBlendSpec) -> R<Surface> {
     check_exact_gauge()?;
     let mut p = Vec::with_capacity(15);
     for row in RATIOS {

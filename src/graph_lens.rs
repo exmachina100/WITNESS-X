@@ -459,3 +459,36 @@ pub use circular_rim_edit::{
     edit_native_circular_terminal_rim, CircularRimCertificate, CircularRimEditError,
     CircularRimEditSpec, CircularRimEvidence, CircularRimOperation, EmbeddedCircularRimEdit,
 };
+
+mod torus_normal_offset;
+pub use torus_normal_offset::{
+    offset_native_torus_normal, thicken_native_torus_layer, EmbeddedNativeTorusLayer,
+    NativeTorusNormalOffset, TorusLayerSpec, TorusNormalOffsetError, TorusNormalOffsetEvidence,
+    TorusNormalOffsetSpec,
+};
+
+mod native_curve_tools;
+pub use native_curve_tools::{
+    fillet_native_orthogonal_lines, intersect_native_rational_curve_line,
+    offset_native_circular_curve, CircularCurveOffset, CircularCurveOffsetSpec, NativeCurveLineHit,
+    NativeCurveLineIntersection, NativeCurveLineIntersectionSpec, NativeCurveToolError,
+    NativeOrthogonalCurveFillet, OrthogonalCurveFilletSpec,
+};
+
+mod native_sphere;
+pub use native_sphere::{
+    build_native_regular_sphere, EmbeddedNativeSphere, NativeSphereError, NativeSphereEvidence,
+    NativeSphereSpec,
+};
+
+mod native_frustum;
+pub use native_frustum::{
+    build_native_right_circular_frustum, EmbeddedNativeFrustum, NativeFrustumError,
+    NativeFrustumEvidence, NativeFrustumKind, NativeFrustumSpec,
+};
+
+mod profile_revolve;
+pub use profile_revolve::{
+    revolve_native_capped_profile, ProfileRevolveError, ProfileRevolveFaceSource,
+    ProfileRevolveResult, ProfileRevolveSpec,
+};

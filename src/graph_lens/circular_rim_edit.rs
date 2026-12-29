@@ -20,6 +20,11 @@ use crate::{
 pub enum CircularRimOperation {
     /// True constant-radius rolling-ball round of a cylinder/plane rim.
     ConstantRadiusFillet { radius_mm: f64 },
+    /// Noncircular quintic transition matching cylinder and plane G2.
+    CurvatureMatchedBlend {
+        radial_setback_mm: f64,
+        axial_setback_mm: f64,
+    },
     /// Actual conical band with independent radial and axial setbacks.
     Chamfer {
         radial_setback_mm: f64,
@@ -82,6 +87,7 @@ pub struct CircularRimCertificate {
     pub axial_setback_mm: f64,
     pub toroidal_rolling_ball: bool,
     pub exact_source_tangency_g1: bool,
+    pub exact_source_curvature_g2: bool,
     pub expected_shoulder_normal_angle_deg: f64,
     pub expected_cap_normal_angle_deg: f64,
     pub new_patch_jacobian_lower_mm2_per_native_uv: f64,
@@ -97,6 +103,7 @@ pub struct CircularRimEvidence {
     pub max_edited_rim_angle_error_deg: f64,
     /// Only measured/required for the smooth toroidal fillet, not chamfer.
     pub max_fillet_shape_jump_error_per_mm: Option<f64>,
+    pub max_g2_blend_shape_gap_per_mm: Option<f64>,
     pub max_patch_meridian_normal_angle_deg: f64,
     pub max_patch_meridian_shape_gap_per_mm: f64,
     pub max_paired_lift_bound_mm: f64,
@@ -278,6 +285,18 @@ fn true_volume(r: f64, r2: f64, l: f64, h: f64, op: CircularRimOperation) -> R<[
                 .add(r2.mul(pi).mul(f2).div_exact(2.))
                 .add(f2.mul(f).mul(Positive::exact(2.)).div_exact(3.))
         }
+        CircularRimOperation::CurvatureMatchedBlend {
+            radial_setback_mm, ..
+        } => {
+            // Exact integration: radius=r2+a*A(t), normalized axial derivative B(t).
+            // Integral B=1, integral A*B=323/336, integral A²*B=16771/18018.
+            // All terms positive; outward arithmetic preserves the analytic enclosure.
+            let a = Positive::exact(radial_setback_mm);
+            r2.mul(r2)
+                .add(r2.mul(a).mul(Positive::exact(646.)).div_exact(336.))
+                .add(a.mul(a).mul(Positive::exact(16771.)).div_exact(18018.))
+                .mul(Positive::exact(h))
+        }
         CircularRimOperation::Chamfer { .. } => r
             .mul(r)
             .add(r.mul(r2))
@@ -331,12 +350,18 @@ pub fn edit_native_circular_terminal_rim(
     if requested != expected {
         return Err(IncompatibleSelectedRim);
     }
-    let (radial, axial, fillet) = match spec.operation {
-        CircularRimOperation::ConstantRadiusFillet { radius_mm } => (radius_mm, radius_mm, true),
+    let (radial, axial, fillet, g2) = match spec.operation {
+        CircularRimOperation::ConstantRadiusFillet { radius_mm } => {
+            (radius_mm, radius_mm, true, false)
+        }
         CircularRimOperation::Chamfer {
             radial_setback_mm,
             axial_setback_mm,
-        } => (radial_setback_mm, axial_setback_mm, false),
+        } => (radial_setback_mm, axial_setback_mm, false, false),
+        CircularRimOperation::CurvatureMatchedBlend {
+            radial_setback_mm,
+            axial_setback_mm,
+        } => (radial_setback_mm, axial_setback_mm, false, true),
     };
     if !radial.is_finite()
         || !axial.is_finite()
@@ -366,7 +391,7 @@ pub fn edit_native_circular_terminal_rim(
         .into_iter()
         .fold(0., f64::max);
     let area_bound = Positive::exact(r2)
-        .mul(Positive::exact(axial))
+        .mul(Positive::exact(if g2 { axial.min(radial) } else { axial }))
         .div_exact(max_span)
         .div_exact(2.)
         .lo;
@@ -413,6 +438,17 @@ pub fn edit_native_circular_terminal_rim(
         let mut weights = vec![];
         let meridian = if fillet {
             vec![(r, h, 0.5), (r, l, 0.5), (r2, l, 1.)]
+        } else if g2 {
+            // First three radial controls equal, last three axial controls equal:
+            // true endpoint meridian curvature zero, nonzero tangent at both.
+            vec![
+                (r, h, 1.),
+                (r, add(h, mul(axial, 0.5)?)?, 1.),
+                (r, l, 1.),
+                (r, l, 1.),
+                (sub(r, mul(radial, 0.5)?)?, l, 1.),
+                (r2, l, 1.),
+            ]
         } else {
             vec![(r, h, 1.), (r2, l, 1.)]
         };
@@ -429,7 +465,17 @@ pub fn edit_native_circular_terminal_rim(
         }
         let surface = Surface::new(
             c.axis().clone(),
-            axis(if fillet { 2 } else { 1 }, 0., 1.)?,
+            axis(
+                if fillet {
+                    2
+                } else if g2 {
+                    5
+                } else {
+                    1
+                },
+                0.,
+                1.,
+            )?,
             poles,
             weights.clone(),
         )?;
@@ -469,6 +515,7 @@ pub fn edit_native_circular_terminal_rim(
         max_edited_rim_normal_angle_deg: 0.,
         max_edited_rim_angle_error_deg: 0.,
         max_fillet_shape_jump_error_per_mm: fillet.then_some(0.),
+        max_g2_blend_shape_gap_per_mm: g2.then_some(0.),
         max_patch_meridian_normal_angle_deg: 0.,
         max_patch_meridian_shape_gap_per_mm: 0.,
         max_paired_lift_bound_mm: 0.,
@@ -486,6 +533,13 @@ pub fn edit_native_circular_terminal_rim(
                 let (rho, z) = if fillet {
                     let d = 1. + t * t;
                     (r2 + radial * (1. - t * t) / d, h + axial * 2. * t / d)
+                } else if g2 {
+                    // Independently evaluate explicit polynomial Bernstein tails.
+                    let v = 1. - t;
+                    (
+                        r - radial * (2.5 * v * t.powi(4) + t.powi(5)),
+                        l - axial * (v.powi(5) + 2.5 * t * v.powi(4)),
+                    )
                 } else {
                     (r - radial * t, h + axial * t)
                 };
@@ -512,12 +566,12 @@ pub fn edit_native_circular_terminal_rim(
             }
         }
     }
-    let shoulder_angle = if fillet {
+    let shoulder_angle = if fillet || g2 {
         0.
     } else {
         radial.atan2(axial).to_degrees()
     };
-    let cap_angle = if fillet {
+    let cap_angle = if fillet || g2 {
         0.
     } else {
         axial.atan2(radial).to_degrees()
@@ -598,6 +652,14 @@ pub fn edit_native_circular_terminal_rim(
                     e.max_edited_rim_normal_angle_deg =
                         e.max_edited_rim_normal_angle_deg.max(angle);
                     e.max_edited_rim_angle_error_deg = e.max_edited_rim_angle_error_deg.max(error);
+                    if let Some(old) = e.max_g2_blend_shape_gap_per_mm {
+                        gate(
+                            "g2_original_shape_per_mm",
+                            shape,
+                            spec.shape_tolerance_per_mm,
+                        )?;
+                        e.max_g2_blend_shape_gap_per_mm = Some(old.max(shape));
+                    }
                     if let Some(old) = e.max_fillet_shape_jump_error_per_mm {
                         let error = (shape - 1. / radial).abs();
                         gate(
@@ -633,7 +695,8 @@ pub fn edit_native_circular_terminal_rim(
             radial_setback_mm: radial,
             axial_setback_mm: axial,
             toroidal_rolling_ball: fillet,
-            exact_source_tangency_g1: fillet,
+            exact_source_tangency_g1: fillet || g2,
+            exact_source_curvature_g2: g2,
             expected_shoulder_normal_angle_deg: shoulder_angle,
             expected_cap_normal_angle_deg: cap_angle,
             new_patch_jacobian_lower_mm2_per_native_uv: area_bound,

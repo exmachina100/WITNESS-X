@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/native-scaling-runner-next
       - experiment/x04-*-capability-candidate
+      - experiment/x04-twentysecond-capability-candidate
       - experiment/x04-integration
     paths:
       - examples/wx_k100_scaling.rs

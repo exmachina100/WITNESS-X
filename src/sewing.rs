@@ -257,6 +257,70 @@ fn admitted_circle_annulus(f: &NativeSewFace) -> bool {
         && s.poles() == [[u0, v0, z], [u1, v0, z], [u0, v1, z], [u1, v1, z]]
 }
 
+// Exact bounded offset circular-hole cap profile: identity XY plane,
+// one outer and one or two strictly nested/disjoint circular holes. L1
+// containment and axis-wise separation are conservative exact proofs.
+fn exact_cap_add(a: f64, b: f64) -> Option<f64> {
+    let s = a + b;
+    let bp = s - a;
+    (s.is_finite()
+        && (a - (s - bp)) + (b - bp) == 0.
+        && [a, b, s].iter().all(|v| *v == 0. || v.abs() >= 1e-180))
+    .then_some(s)
+}
+fn admitted_offset_circle_holes(f: &NativeSewFace) -> bool {
+    let rings = f.region.loops();
+    if !(2..=3).contains(&rings.len()) {
+        return false;
+    }
+    let Some((center, radius)) = exact_circle_ring(&rings[0], true) else {
+        return false;
+    };
+    let mut holes = Vec::new();
+    for ring in &rings[1..] {
+        let Some((c, r)) = exact_circle_ring(ring, false) else {
+            return false;
+        };
+        let (Some(dx), Some(dy)) = (
+            exact_cap_add(c[0], -center[0]),
+            exact_cap_add(c[1], -center[1]),
+        ) else {
+            return false;
+        };
+        let Some(extent) = exact_cap_add(dx.abs(), dy.abs()).and_then(|d| exact_cap_add(d, r))
+        else {
+            return false;
+        };
+        if extent >= radius {
+            return false;
+        }
+        holes.push((c, r));
+    }
+    for i in 0..holes.len() {
+        for j in 0..i {
+            let ((a, r), (b, s)) = (holes[i], holes[j]);
+            let (Some(dx), Some(dy), Some(sum)) = (
+                exact_cap_add(a[0], -b[0]),
+                exact_cap_add(a[1], -b[1]),
+                exact_cap_add(r, s),
+            ) else {
+                return false;
+            };
+            if dx.abs().max(dy.abs()) <= sum {
+                return false;
+            }
+        }
+    }
+    let s = f.region.surface();
+    let [u0, u1] = s.axes().0.domain();
+    let [v0, v1] = s.axes().1.domain();
+    let z = s.poles()[0][2];
+    s.axes().0.degree() == 1
+        && s.axes().1.degree() == 1
+        && s.weights() == [1.; 4]
+        && s.poles() == [[u0, v0, z], [u1, v0, z], [u0, v1, z], [u1, v1, z]]
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum NativeSewError {
     InvalidInput,
@@ -296,7 +360,7 @@ pub fn sew_closed_native_trim_shell(
     faces: &[NativeSewFace],
     tolerance_mm: f64,
 ) -> Result<NativeTrimShell, NativeSewError> {
-    sew_impl(faces, tolerance_mm, false, false)
+    sew_impl(faces, tolerance_mm, false, false, false)
 }
 /// Actual orientable multi-ring incidence for the bounded rectangle minus
 /// strict rational quadrant ring profile. Exactly one holed face; all
@@ -309,7 +373,7 @@ pub fn sew_closed_native_holed_trim_shell(
     if faces.iter().filter(|f| f.region.loops().len() > 1).count() != 1 {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, true, false).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, true, false, false).map(NativeHoledTrimShell)
 }
 /// Ring-aware native sewing of one or two certified circular annular cap faces
 /// on original identity-XY planar supports. All other faces are disks.
@@ -325,13 +389,39 @@ pub fn sew_closed_native_circular_annulus_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, true).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, false, true, false).map(NativeHoledTrimShell)
+}
+/// Separate native circular offset hole-face profile. Exactly two
+/// identity-XY cap faces, each with the same count (one or two) of
+/// exact circular holes strictly nested by L1 and pairwise disjoint
+/// by axis separation. The old rectangle and concentric annulus APIs
+/// remain unchanged. This is native topology, not a general embedding
+/// or Boolean certificate.
+pub fn sew_closed_native_offset_circular_holes_shell(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    let holes = faces
+        .iter()
+        .filter(|f| f.region.loops().len() > 1)
+        .collect::<Vec<_>>();
+    let [a, b] = holes.as_slice() else {
+        return Err(NativeSewError::InvalidInput);
+    };
+    if a.region.loops().len() != b.region.loops().len()
+        || !admitted_offset_circle_holes(a)
+        || !admitted_offset_circle_holes(b)
+    {
+        return Err(NativeSewError::InvalidInput);
+    }
+    sew_impl(faces, tolerance_mm, false, false, true).map(NativeHoledTrimShell)
 }
 fn sew_impl(
     faces: &[NativeSewFace],
     tolerance_mm: f64,
     allow_hole: bool,
     allow_circle: bool,
+    allow_offset_holes: bool,
 ) -> Result<NativeTrimShell, NativeSewError> {
     if !tolerance_mm.is_finite()
         || !(0. < tolerance_mm && tolerance_mm <= 0.01)
@@ -353,7 +443,8 @@ fn sew_impl(
             || faces[..i].iter().any(|p| p.region == f.region)
             || (rings.len() != 1
                 && !(allow_hole && admitted_holed_face(f))
-                && !(allow_circle && admitted_circle_annulus(f)))
+                && !(allow_circle && admitted_circle_annulus(f))
+                && !(allow_offset_holes && admitted_offset_circle_holes(f)))
             || rings.iter().map(Vec::len).sum::<usize>() != f.arcs.len()
             || total > 4096
         {

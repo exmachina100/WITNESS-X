@@ -483,3 +483,38 @@ pub use stepped::{
     stepped_cylinder_boolean, EmbeddedSteppedCylinderBoolean, SteppedCylinderEdgeSource,
     SteppedCylinderShell,
 };
+
+mod intersection;
+pub use intersection::{
+    intersect_parallel_native_cylinder_sides, CylinderIntersectionError, CylinderIntersectionKind,
+    CylinderNativeLineUse, CylinderPairLineEvidence, NativeCylinderIntersection,
+    NativeCylinderIntersectionBranch,
+};
+
+mod edit;
+pub use edit::{
+    draft_native_cylinder, move_native_cylinder_cap, remove_native_cylindrical_hole,
+    CylinderDraftAnchor, CylinderEditError, CylinderEditFaceStatus, EmbeddedDraftedCylinder,
+    NativeCylinderCapMove, NativeCylinderHoleRemoval,
+};
+
+mod topology;
+pub use topology::{
+    imprint_native_cylinder_side_pair, repair_native_cylinder_identity, split_native_cylinder_at_z,
+    CylinderArcIdentityRepair, CylinderImprintedSide, CylinderTopologyError,
+    NativeCylinderPairedImprint, NativeCylinderSplit, NativeCylinderSplitBody,
+    NativeCylinderTopologyRepair,
+};
+
+mod history;
+pub use history::{
+    CylinderDocumentAction, CylinderDocumentBody, CylinderDocumentEdit, CylinderDocumentError,
+    CylinderDocumentProposal, CylinderDocumentRef, CylinderDocumentSnapshot,
+    NativeCylinderDocument,
+};
+
+mod eccentric;
+pub use eccentric::{
+    offset_cylinder_through_difference, EmbeddedOffsetCylinderDifference,
+    MultiCylinderDifferenceError, MultiCylinderFaceSource, MultiCylinderSourceIdentity,
+};

@@ -20,6 +20,7 @@ pub mod mass_properties;
 pub mod mesh_export;
 pub mod network;
 pub mod nurbs;
+pub mod open_trim_mesh;
 pub mod optimize;
 pub mod orthogonal;
 pub mod projection;
