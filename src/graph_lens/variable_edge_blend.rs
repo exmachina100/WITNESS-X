@@ -213,11 +213,11 @@ pub fn blend_variable_circular_edge(
                 face_width_mm: w,
             });
         }
-        for j in 0..2 {
+        for (j, &v) in along.iter().enumerate() {
             for k in 0..2 {
                 let mut local = [0.; 3];
                 local[i] = if k == 0 { 0. } else { w };
-                local[2] = along[j];
+                local[2] = v;
                 if s.poles()[j * 2 + k] != translated(origin, spec.axes, spec.signs, local)? {
                     return Err(UnsupportedSource { face: i });
                 }
