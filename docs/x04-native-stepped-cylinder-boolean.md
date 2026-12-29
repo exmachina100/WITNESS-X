@@ -44,3 +44,31 @@ intersection is pi times r² overlap height. Both use outward
 binary64 bounds. This is a real bounded curved Boolean family with
 different lower/upper source support topology, not a graph-height
 slab, arbitrary intersection claim, or full app usability.
+
+## Actual measured native operations
+
+Both focused tests pass, including two distinct source pairs and
+both actual Boolean operations, with reversed input order in the
+second fixture. All output supports equal their original source
+support objects, and actual trimmed side parameter intervals retain
+or exclude the proper original native coordinates.
+
+| Actual original center/radii and source order | Operation | Certified volume interval mm³ |
+|---|---|---|
+| (0,0), 2/1, original Z 0–3 and 2–4 | Union | [40.84070449666728, 40.84070449666735] |
+| same | Intersection | [3.141592653589791, 3.1415926535897962] |
+| (2,-1), 3/1.5, original Z -2–2 and 0–4, swapped operands | Union | [127.2345024703865, 127.23450247038674] |
+| same | Intersection | [14.137166941154058, 14.137166941154081] |
+
+The independent analytic volumes lie within those intervals.
+1512 independently evaluated actual original cylindrical source
+stations give maximum radial gap 1.7763568394002505e-15 mm.
+1368 actual original paired seam evaluations give maximum gap
+2.2813664943870954e-15 mm; all are within the whole-span native
+paired lift bound. The genuine union annular shoulder (11F/24E/16V)
+excludes its center and retains its actual annular section; the
+intersection disk on the other original upper cap plane (6F/12E/8V)
+contains the center and excludes the outer shoulder. All are Euler
+2/genus 0. New section edges are not falsely attributed to original
+source edges. Unsupported source order, offset axes, touching/equal
+radii, inexact native section fraction and wrong operations refuse.
