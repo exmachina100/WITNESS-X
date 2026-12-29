@@ -215,3 +215,168 @@ pub fn evaluate_light_bar(
         gap_mm,
     })
 }
+
+/// A fixed native UV specular target under point illumination.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OpticalTarget {
+    uv: [f64; 2],
+    light_mm: Point,
+    camera_mm: Point,
+    weight: f64,
+}
+
+impl OpticalTarget {
+    pub fn new(
+        uv: [f64; 2],
+        light_mm: Point,
+        camera_mm: Point,
+        weight: f64,
+    ) -> Result<Self, Error> {
+        if !uv.iter().all(|x| x.is_finite())
+            || !bounded_position(light_mm)
+            || !bounded_position(camera_mm)
+            || !weight.is_finite()
+            || weight <= 0.0
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self {
+            uv,
+            light_mm,
+            camera_mm,
+            weight,
+        })
+    }
+}
+
+/// Directional residual in dimensionless unit-vector coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TargetSample {
+    pub residual: Point,
+    pub chord: f64,
+    pub angle_rad: f64,
+}
+
+/// Deterministic target report in input order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TargetReport {
+    pub samples: Vec<TargetSample>,
+    pub mean_squared_chord: f64,
+    pub rms_chord: f64,
+    pub max_chord: f64,
+    pub max_angle_rad: f64,
+}
+
+/// Positive-weight normalized mean squared chord. Never return a partial report.
+pub fn evaluate_targets(
+    surface: &Surface,
+    targets: &[OpticalTarget],
+) -> Result<TargetReport, Error> {
+    if targets.is_empty() || targets.len() > MAX_GRID_SAMPLES {
+        return Err(Error::InvalidInput);
+    }
+    let max_weight = targets.iter().map(|t| t.weight).fold(0.0_f64, f64::max);
+    let mut report = TargetReport {
+        samples: Vec::with_capacity(targets.len()),
+        mean_squared_chord: 0.0,
+        rms_chord: 0.0,
+        max_chord: 0.0,
+        max_angle_rad: 0.0,
+    };
+    let mut weight_sum = 0.0;
+    for t in targets {
+        let weight = t.weight / max_weight;
+        if weight == 0.0 {
+            return Err(Error::InvalidInput);
+        }
+        let r = evaluate_reflection_sample(surface, t.uv, t.light_mm, t.camera_mm)?;
+        let residual = std::array::from_fn(|k| r.reflected[k] - r.view[k]);
+        let chord = r.residual;
+        let angle_rad = norm(cross(r.reflected, r.view)).atan2(dot(r.reflected, r.view));
+        report.samples.push(TargetSample {
+            residual,
+            chord,
+            angle_rad,
+        });
+        report.mean_squared_chord += weight * chord * chord;
+        weight_sum += weight;
+        report.max_chord = report.max_chord.max(chord);
+        report.max_angle_rad = report.max_angle_rad.max(angle_rad);
+    }
+    report.mean_squared_chord /= weight_sum;
+    report.rms_chord = report.mean_squared_chord.sqrt();
+    Ok(report)
+}
+
+/// Sparse pole Jacobian, columns indexed by the Cartesian pole coordinate.
+/// Each column gives the derivative of R-V in inverse millimetres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReflectionJacobian {
+    pub index: usize,
+    pub columns: [Point; 3],
+}
+
+fn unit_derivative(x: Point, dx: Point) -> Result<Point, Error> {
+    let n = unit(x)?;
+    let length = norm(x);
+    if !length.is_finite() || length == 0.0 {
+        return Err(Error::Singular);
+    }
+    let projection = dot(n, dx);
+    let result: Point = std::array::from_fn(|k| (dx[k] - n[k] * projection) / length);
+    if !result.iter().all(|x| x.is_finite()) {
+        return Err(Error::Singular);
+    }
+    Ok(result)
+}
+
+/// Analytic fixed-weight, fixed-knot derivative at one native UV pair.
+pub fn reflection_jacobian(
+    surface: &Surface,
+    target: &OpticalTarget,
+) -> Result<Vec<ReflectionJacobian>, Error> {
+    let t = target;
+    let sample = evaluate_reflection_sample(surface, t.uv, t.light_mm, t.camera_mm)?;
+    let jet = surface.jet_ordered(t.uv[0], t.uv[1], 1)?;
+    let su = unit(jet[1][0])?;
+    let sv = unit(jet[0][1])?;
+    let raw = cross(su, sv);
+    let incident_raw = std::array::from_fn(|k| sample.point_mm[k] - t.light_mm[k]);
+    let view_raw = std::array::from_fn(|k| t.camera_mm[k] - sample.point_mm[k]);
+    let i = sample.incident;
+    let n = sample.normal;
+    let projection = dot(i, n);
+    let reflected_raw = std::array::from_fn(|k| i[k] - 2.0 * projection * n[k]);
+    let sensitivities = surface.pole_sensitivities_ordered(t.uv[0], t.uv[1], 1)?;
+    let mut result = Vec::with_capacity(sensitivities.len());
+    for p in sensitivities {
+        let mut columns = [[0.0; 3]; 3];
+        for (axis, column) in columns.iter_mut().enumerate() {
+            let mut ds = [0.0; 3];
+            let mut du = [0.0; 3];
+            let mut dv = [0.0; 3];
+            ds[axis] = p.jet[0][0];
+            du[axis] = p.jet[1][0];
+            dv[axis] = p.jet[0][1];
+            let dsu = unit_derivative(jet[1][0], du)?;
+            let dsv = unit_derivative(jet[0][1], dv)?;
+            let left = cross(dsu, sv);
+            let right = cross(su, dsv);
+            let dn = unit_derivative(raw, std::array::from_fn(|k| left[k] + right[k]))?;
+            let di = unit_derivative(incident_raw, ds)?;
+            let dview = unit_derivative(view_raw, ds.map(|x| -x))?;
+            let dp = dot(di, n) + dot(i, dn);
+            let dr = std::array::from_fn(|k| di[k] - 2.0 * (dp * n[k] + projection * dn[k]));
+            let dr = unit_derivative(reflected_raw, dr)?;
+            *column = std::array::from_fn(|k| dr[k] - dview[k]);
+            if !column.iter().all(|x| x.is_finite()) {
+                return Err(Error::Singular);
+            }
+        }
+        result.push(ReflectionJacobian {
+            index: p.index,
+            columns,
+        });
+    }
+    Ok(result)
+}
