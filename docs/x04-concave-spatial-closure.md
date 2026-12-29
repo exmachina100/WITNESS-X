@@ -32,12 +32,45 @@ existing spatial closure; adjacent ear regions meet G0 and do not
 automatically satisfy arbitrary G1/G2 or Class-A fairness. No mesh,
 refit approximation, tolerance relaxation or collapsed apex is used.
 
-This admitted profile includes inward-curved projected non-star-shaped
-spatial boundaries; it still conservatively refuses outward-bulging
-control hulls beyond their incident triangles, concave arcs without a
-valid local radial center, arbitrary overhangs, self-crossing outlines,
-and unresolved or unsupported topology. Limits: 32 native Bezier source
+The original inside-ear proof is retained for its previously admitted
+inward-curved projected non-star-shaped spatial boundaries. Outward-bowed
+arcs may now extend beyond their incident triangle if the extended
+control-hull partition is separately certified (below). Unresolved hull
+overlap, concave arcs without a valid local radial center, arbitrary
+overhangs, self-crossing outlines, and unsupported topology still refuse. Limits: 32 native Bezier source
 arcs, maximum degree six, 256 output faces (including caps), and the
 existing child normal/subdivision limits. Structured failures report
 open endpoint gap, incompatible projected arc, unresolved region, budget
 exhaustion or observed external/internal residuals.
+
+## Outward-curved extension
+
+If an original arc control pole lies outside the original straight-ear
+triangle, construct the actual extended convex hull from that region's
+three endpoint vertices plus every intermediate projected source control
+pole. No reconstruction or tessellation is needed. The local radial map
+and trimmed cap are contained in this region hull: the triangle centroid
+is a convex combination of its endpoints, and every projected radial
+strip position is a convex combination of that centroid and its source
+curve. Positive rational weights bound the latter by its original poles.
+
+All pairs of extended hulls must be proved separate except for explicitly
+shared topology. Regions sharing an ear diagonal use the same exact
+endpoint line and every nonshared control point must be strictly on its
+own side. Regions sharing only one endpoint use a candidate angular
+separator through that endpoint, followed by independent signed-distance
+checks on every nonshared pole. Nonincident hulls require a positive
+separating-axis gap (enumerating normals to every pair of control points
+includes every possible convex hull edge). The normalized signed distance
+margin is strictly >1e-10. This is a conservative floating-point
+certificate, not a general curved-boundary intersection algorithm.
+An unresolved hull pair returns its indices, shared-vertex count and
+available normalized margin, without claiming actual intersection or
+returning partial surfaces. Existing inside-ear loops keep the original
+proof path.
+
+The prior implementation's outward U-loop regression failed explicitly
+with ArcOutsideTriangle (normalized side -0.004375), confirming that the
+new admission path extends real geometry rather than renaming an existing
+capability. The private hull tests verify shared-diagonal, shared-vertex
+and nonincident SAT separation and refusal independently.

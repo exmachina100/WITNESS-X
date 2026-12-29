@@ -73,9 +73,9 @@ flatness, tension and quality, preserving required boundary jets.
 Explicit flatness/tension and Natural, Normal, Next and Adjacent flow
 choices work on admitted single rectangular supports even without guides.
 Flow choices are deterministic reference-shaping controls, not commercial
-flow parity. Projected guides accept source_id and a polynomial curve on
+flow parity. Projected guides accept source_id and a single-span polynomial or rational curve on
 an admitted affine chart, including open, curved and closed floating
-paths, and return single-span unit-weight polynomial UV controls. Mixed
+paths, and return UV control poles, normalized positive weights, source domain and minimum composed denominator. Mixed
 isoparametric + projected constraints explicitly refuse until a joint solver
 is available. No unrestricted trim, arbitrary 3D loop or guide claim. Native unselected edges and neighbor
 surfaces stay protected; final neighbor derivatives independently evaluated.
@@ -93,3 +93,12 @@ For non-star concave spatial loops, method concave_spatial_loop takes a plane
 frame and optional inner scale; returns deterministic region caps, original
 source edge maps, and explicit G0 shared diagonal reports. Higher internal
 continuity is not implied.
+
+When closed_loop is requested with original grid neighbors, the bounded
+corner-fan solver takes independent per-edge continuity and optional
+spoke_continuity orders. Its original split source spans and fan_joins
+are returned explicitly; mixed trim sources and unproved map constraints
+remain unsupported. Two vertical retained planar neighbors may use exact
+Hermite construction with bridge_regularity containing a separate positive
+spatial normal bound even when the reference projection degenerates on
+VMin or VMax. This is not an arbitrary global injectivity certificate.

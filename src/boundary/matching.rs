@@ -65,6 +65,7 @@ pub struct MatchedBoundary {
     pub patch: BoundaryPatch,
     pub edges: Vec<EdgeMatchReport>,
     pub max_protected_edge_gap_mm: f64,
+    pub bridge_regularity: Option<BridgeRegularityCertificate>,
 }
 
 fn along(s: &Surface, e: Edge) -> [f64; 2] {
@@ -145,6 +146,20 @@ pub(super) fn match_boundary_neighbors_impl(
     if matches.is_empty() || matches.len() > 4 {
         return Err(NetworkError::InvalidInput);
     }
+    // Exact Hermite rows are preferred only for the separately certified
+    // two-real-vertical-neighbor profile. A failed admission continues
+    // with the same requested order through the existing network solver.
+    if lock_all_boundaries && free_generated_sides == [Edge::UMin, Edge::UMax] && matches.len() == 2
+    {
+        if let Ok(d) = bridge_opposite_vertical_neighbors(candidate, matches, normal_direction) {
+            return Ok(MatchedBoundary {
+                patch: d.patch,
+                edges: d.edges,
+                max_protected_edge_gap_mm: d.max_protected_edge_gap_mm,
+                bridge_regularity: Some(d.regularity),
+            });
+        }
+    }
     let mut selected = BTreeSet::new();
     let mut surfaces = Vec::with_capacity(matches.len() + 1);
     let mut refined = candidate.clone();
@@ -215,12 +230,20 @@ pub(super) fn match_boundary_neighbors_impl(
     let network = SplineNetwork::new_variable_shear(aligned, seams, maps, shears, true)?;
     let solved = network.propose(&locks)?;
     let surface = solved.surfaces[0].clone();
-    let cert = if lock_all_boundaries {
+    let strict = if lock_all_boundaries {
         crate::differential::certify_composed_trim_normal(&surface, normal_direction)
     } else {
         certify_rational_surface_normal(&surface, normal_direction)
-    }
-    .map_err(NetworkError::Geometry)?;
+    };
+    let (bound, bridge_regularity) = match strict {
+        Ok(cert) => (cert.lower_bound, None),
+        Err(e) if free_generated_sides == [Edge::UMin, Edge::UMax] => {
+            let certificate = certify_boundary_degenerate_bridge(&surface, normal_direction)
+                .map_err(|_| NetworkError::Geometry(e))?;
+            (certificate.projected_normal_lower_bound, Some(certificate))
+        }
+        Err(e) => return Err(NetworkError::Geometry(e)),
+    };
     const STATIONS: usize = 33;
     let mut reports = Vec::with_capacity(matches.len());
     for m in matches {
@@ -302,9 +325,10 @@ pub(super) fn match_boundary_neighbors_impl(
     Ok(MatchedBoundary {
         patch: BoundaryPatch {
             surface,
-            projected_normal_lower_bound: cert.lower_bound,
+            projected_normal_lower_bound: bound,
         },
         edges: reports,
         max_protected_edge_gap_mm: protected_gap,
+        bridge_regularity,
     })
 }

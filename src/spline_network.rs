@@ -912,6 +912,143 @@ impl SplineNetwork {
         self.validate_solution(solution, edits)
     }
 
+    /// Eliminate explicitly locked point variables from the canonical seam
+    /// rows before the minimum-displacement projection. This preserves the
+    /// exact same hard equations and objective on the remaining variables,
+    /// but avoids thousands of redundant source/outer-row lock equations.
+    /// Reconstruct fixed poles exactly and validate every original equation,
+    /// seam, normal and lock through the ordinary candidate validator.
+    pub(crate) fn propose_fixed_poles(
+        &self,
+        locks: &[Edit],
+    ) -> Result<SplineCandidate, NetworkError> {
+        use std::collections::BTreeMap;
+        if locks.len() > self.max_rows() - self.seam_rows.len() {
+            return Err(NetworkError::InvalidInput);
+        }
+        let reference = flatten(&self.surfaces);
+        let mut fixed = vec![None; reference.len()];
+        for &lock in locks {
+            if !matches!(lock, Edit::Pole { .. }) {
+                return Err(NetworkError::InvalidInput);
+            }
+            let row = self.edit_row(lock)?;
+            let i = row.terms[0].0;
+            if fixed[i].is_some_and(|p| p != row.target) {
+                return Err(NetworkError::Solve(SolveError::Infeasible));
+            }
+            fixed[i] = Some(row.target);
+        }
+        let mut free_indices = vec![None; reference.len()];
+        let mut free_reference = Vec::new();
+        for (i, &p) in reference.iter().enumerate() {
+            if fixed[i].is_none() {
+                free_indices[i] = Some(free_reference.len());
+                free_reference.push(p);
+            }
+        }
+        // Canonicalize duplicate terms exactly as the base solver does.
+        // Only identically zero free rows are dropped, and then their
+        // normalized original fixed residual must already satisfy TOL.
+        let canonical = |row: &Constraint| {
+            let mut out = BTreeMap::<usize, f64>::new();
+            for &(i, c) in &row.terms {
+                *out.entry(i).or_default() += c;
+            }
+            out
+        };
+        let mut rows = Vec::new();
+        for row in &self.seam_rows {
+            let terms = canonical(row);
+            let scale = terms.values().fold(0.0_f64, |a, b| a.hypot(*b));
+            if !scale.is_finite() || scale <= 0.0 {
+                return Err(NetworkError::InvalidInput);
+            }
+            let mut target = row.target;
+            let mut reduced = Vec::new();
+            for (i, c) in terms {
+                if c == 0.0 {
+                    continue;
+                }
+                if let Some(p) = fixed[i] {
+                    for (x, y) in target.iter_mut().zip(p) {
+                        *x -= c * y;
+                    }
+                } else {
+                    reduced.push((free_indices[i].ok_or(NetworkError::InvalidInput)?, c));
+                }
+            }
+            if !target.iter().all(|x| x.is_finite()) {
+                return Err(NetworkError::Validation);
+            }
+            if reduced.is_empty() {
+                if norm(target) / scale > TOL {
+                    return Err(NetworkError::Solve(SolveError::Infeasible));
+                }
+            } else {
+                rows.push(Constraint {
+                    terms: reduced,
+                    target,
+                });
+            }
+        }
+        let solution = if rows.is_empty() {
+            Solution {
+                points: free_reference,
+                rank: 0,
+                max_residual: 0.0,
+            }
+        } else {
+            let terms: Vec<_> = rows.iter().map(|r| r.terms.clone()).collect();
+            let targets: Vec<_> = rows.iter().map(|r| r.target).collect();
+            // After substitution the smaller system can use the robust
+            // pivoted rank decision without broadening the global budgets.
+            let result = match PivotedFactorization::new(free_reference.len(), &terms) {
+                Ok(factors) => factors.project(&free_reference, &targets),
+                Err(SolveError::InvalidInput) if self.sparse => {
+                    SparseFactorization::new_rank_aware(free_reference.len(), &terms)
+                        .and_then(|factors| factors.project(&free_reference, &targets))
+                }
+                Err(error) => Err(error),
+            };
+            result.map_err(NetworkError::Solve)?
+        };
+        let mut points = reference;
+        for i in 0..points.len() {
+            points[i] = match fixed[i] {
+                Some(p) => p,
+                None => solution.points[free_indices[i].ok_or(NetworkError::InvalidInput)?],
+            };
+        }
+        // Check the complete coefficient-space system, not only native
+        // seam stations. No tolerance is relaxed after elimination.
+        let mut max_residual = 0.0_f64;
+        for row in &self.seam_rows {
+            let terms = canonical(row);
+            let scale = terms.values().fold(0.0_f64, |a, b| a.hypot(*b));
+            let mut residual = row.target;
+            for (i, c) in terms {
+                for (x, y) in residual.iter_mut().zip(points[i]) {
+                    *x -= c * y;
+                }
+            }
+            let gap = norm(residual) / scale;
+            if !gap.is_finite() || gap > TOL {
+                return Err(NetworkError::Validation);
+            }
+            max_residual = max_residual.max(gap);
+        }
+        let rank = solution.rank + fixed.iter().filter(|x| x.is_some()).count();
+        self.validate_solution(
+            Solution {
+                points,
+                rank,
+                max_residual,
+            },
+            locks,
+        )
+    }
+
     fn validate_solution(
         &self,
         solution: Solution,
@@ -1490,5 +1627,103 @@ impl SplineDocument {
         self.network = previous;
         self.revision = revision;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod fixed_pole_elimination_tests {
+    use super::*;
+    use crate::nurbs::Axis;
+
+    fn sheet(x0: f64, x1: f64) -> Surface {
+        let a = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        Surface::new(
+            a.clone(),
+            a,
+            vec![[x0, 0., 0.], [x1, 0., 0.], [x0, 1., 0.], [x1, 1., 0.]],
+            vec![1.; 4],
+        )
+        .unwrap()
+    }
+    fn network(gap: f64) -> SplineNetwork {
+        SplineNetwork::new_sparse(
+            vec![sheet(0., 1.), sheet(1. + gap, 2. + gap)],
+            vec![Seam {
+                a: EdgeRef {
+                    patch: 0,
+                    edge: Edge::UMax,
+                },
+                b: EdgeRef {
+                    patch: 1,
+                    edge: Edge::UMin,
+                },
+                reverse: false,
+                order: 0,
+                widths: [1., 1.],
+            }],
+        )
+        .unwrap()
+    }
+    fn lock(n: &SplineNetwork, patch: usize, u: usize, v: usize) -> Edit {
+        Edit::Pole {
+            patch,
+            u,
+            v,
+            target: n.surfaces()[patch].poles()[v * 2 + u],
+        }
+    }
+    #[test]
+    fn reduced_projection_matches_ordinary_projection_and_locks_exactly() {
+        let n = network(0.2);
+        let locks = [
+            lock(&n, 0, 0, 0),
+            lock(&n, 0, 0, 1),
+            lock(&n, 1, 0, 0),
+            lock(&n, 1, 1, 0),
+            lock(&n, 1, 0, 1),
+            lock(&n, 1, 1, 1),
+        ];
+        let old = n.propose(&locks).unwrap();
+        let reduced = n.propose_fixed_poles(&locks).unwrap();
+        for (a, b) in old.surfaces.iter().zip(&reduced.surfaces) {
+            for (&p, &q) in a.poles().iter().zip(b.poles()) {
+                assert!(distance(p, q) <= TOL);
+            }
+        }
+        assert_eq!(reduced.surfaces[1], n.surfaces()[1]);
+        assert_eq!(reduced.surfaces[0].poles()[1], [1.2, 0., 0.]);
+    }
+    #[test]
+    fn fully_fixed_rows_and_conflicting_duplicate_locks() {
+        for gap in [0., 0.2] {
+            let n = network(gap);
+            let locks: Vec<_> = (0..2)
+                .flat_map(|p| (0..2).flat_map(move |v| (0..2).map(move |u| (p, u, v))))
+                .map(|(p, u, v)| lock(&n, p, u, v))
+                .collect();
+            if gap == 0. {
+                assert_eq!(
+                    n.propose_fixed_poles(&locks).unwrap().surfaces,
+                    n.surfaces()
+                );
+            } else {
+                assert_eq!(
+                    n.propose_fixed_poles(&locks),
+                    Err(NetworkError::Solve(SolveError::Infeasible))
+                );
+            }
+        }
+        let n = network(0.);
+        let a = lock(&n, 0, 0, 0);
+        let b = Edit::Pole {
+            patch: 0,
+            u: 0,
+            v: 0,
+            target: [0., 0., 0.1],
+        };
+        assert_eq!(
+            n.propose_fixed_poles(&[a, b]),
+            Err(NetworkError::Solve(SolveError::Infeasible))
+        );
     }
 }

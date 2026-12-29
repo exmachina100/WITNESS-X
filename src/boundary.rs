@@ -394,3 +394,15 @@ pub use concave_spatial::{
     ConcaveSpatialFillError, ConcaveSpatialRegion, SpatialDiagonalReport, SpatialRegionEdge,
 };
 pub use guides::{fit_projected_surface_guides, ProjectedGuideFit, ProjectedGuideReport};
+
+mod fan_matching;
+pub use fan_matching::{
+    match_corner_fan_neighbors, FanEdgeContinuityReport, FanEdgeMatch, FanMatchError,
+    FanSpokeReport, MatchedCornerFan,
+};
+
+mod bridge_regularity;
+pub use bridge_regularity::{certify_boundary_degenerate_bridge, BridgeRegularityCertificate};
+
+mod vertical_hermite;
+pub use vertical_hermite::{bridge_opposite_vertical_neighbors, DirectHermiteBridge};

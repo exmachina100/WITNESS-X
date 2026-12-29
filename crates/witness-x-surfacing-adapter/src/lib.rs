@@ -6,9 +6,10 @@ use std::collections::BTreeSet;
 use witness_x::{
     boundary::{
         bridge_two_curves, close_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
-        fill_planar_boundary_curves, fill_spatial_boundary_curves, fit_projected_surface_guides,
-        fit_surface_guides, match_mixed_neighbors, match_ruled_bridge_neighbors,
-        BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ConcaveSpatialFillError, EdgeMatch,
+        fill_n_sided, fill_planar_boundary_curves, fill_spatial_boundary_curves,
+        fit_projected_surface_guides, fit_surface_guides, match_corner_fan_neighbors,
+        match_mixed_neighbors, match_ruled_bridge_neighbors, BoundaryFlow as NativeBoundaryFlow,
+        BoundaryPatch, ConcaveSpatialFillError, EdgeMatch, FanEdgeMatch, FanMatchError,
         GuideFitError, GuideOptions, GuideQuality, GuideTolerances, PlaneFrame, QuadLayoutKind,
         SpatialFillError, SpatialRegionEdge, SurfaceGuide, TrimEdgeMatch, TrimMatchError,
     },
@@ -315,6 +316,8 @@ pub struct FillOptions {
     pub boundary_flow: BoundaryFlow,
     pub guides: Vec<GuideInput>,
     pub projected_guides: Vec<ProjectedGuideInput>,
+    /// Optional order for each internal spoke of a selected-neighbor corner fan.
+    pub spoke_continuity: Vec<Continuity>,
 }
 impl Default for FillOptions {
     fn default() -> Self {
@@ -334,6 +337,7 @@ impl Default for FillOptions {
             boundary_flow: BoundaryFlow::Natural,
             guides: vec![],
             projected_guides: vec![],
+            spoke_continuity: vec![],
         }
     }
 }
@@ -400,6 +404,10 @@ pub struct FillResult {
     pub spatial_join: Option<SpatialJoinEvidence>,
     #[serde(default)]
     pub concave_spatial_join: Option<ConcaveSpatialEvidence>,
+    #[serde(default)]
+    pub fan_joins: Vec<FanJoinEvidence>,
+    #[serde(default)]
+    pub bridge_regularity: Option<BridgeRegularityEvidence>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GuideEvidence {
@@ -416,8 +424,10 @@ pub struct GuideEvidence {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectedGuideEvidence {
     pub source_id: String,
-    /// Single-span polynomial UV path controls, unit weights, degree = len - 1 in source_domain.
+    /// Single-span rational UV path controls, degree = len - 1 in source_domain.
     pub uv_poles: Vec<[f64; 2]>,
+    pub uv_weights: Vec<f64>,
+    pub min_composed_denominator: f64,
     pub source_domain: [f64; 2],
     pub max_distance_bound_mm: f64,
     pub max_sample_distance_mm: f64,
@@ -440,6 +450,8 @@ pub struct ConcaveSpatialEvidence {
     pub diagonals: Vec<ConcaveSpatialDiagonalEvidence>,
     pub max_boundary_gap_mm: f64,
     pub max_diagonal_gap_mm: f64,
+    #[serde(default)]
+    pub minimum_hull_margin_normalized: Option<f64>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ConcaveSpatialRegionEvidence {
@@ -454,6 +466,25 @@ pub struct ConcaveSpatialDiagonalEvidence {
     pub sides: [[usize; 2]; 2],
     pub max_gap_mm: f64,
     pub stations: usize,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FanJoinEvidence {
+    pub spoke_index: usize,
+    pub sides: [(usize, GridSide); 2],
+    pub requested_order: usize,
+    pub max_gap_mm: f64,
+    pub max_normal_angle_deg: Option<f64>,
+    pub max_shape_operator_gap: Option<f64>,
+    pub stations: usize,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BridgeRegularityEvidence {
+    pub projected_normal_lower_bound: f64,
+    pub spatial_normal_lower_bound: f64,
+    pub zero_projected_normal_on_v_edges: [bool; 2],
+    pub projected_pairs: usize,
+    pub spatial_pairs: usize,
+    pub spatial_subcells: usize,
 }
 impl FillResult {
     /// The application must also validate persistent source identities and permission before commit.
@@ -523,7 +554,7 @@ impl Failure {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum FillResponse {
-    Success { result: FillResult },
+    Success { result: Box<FillResult> },
     Refused { error: Failure },
 }
 
@@ -694,14 +725,33 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
         })
         .collect();
     let has_neighbors = req.boundaries.iter().any(|b| b.neighbor.is_some());
-    if has_neighbors && !matches!(req.method, FillMethod::RuledTwo | FillMethod::CoonsFour) {
-        return Err(Failure::unsupported("neighbor matching on multi-patch or trimmed output not implemented by this preview profile"));
+    if has_neighbors
+        && !matches!(
+            req.method,
+            FillMethod::RuledTwo | FillMethod::CoonsFour | FillMethod::ClosedLoop
+        )
+    {
+        return Err(Failure::unsupported(
+            "neighbor matching on selected output profile not implemented",
+        ));
+    }
+    if !o.spoke_continuity.is_empty() && !(has_neighbors && req.method == FillMethod::ClosedLoop) {
+        return Err(Failure::unsupported(
+            "spoke continuity requires a selected-neighbor corner fan",
+        ));
+    }
+    if has_neighbors && req.method == FillMethod::ClosedLoop && o.quad_sided {
+        return Err(Failure::unsupported(
+            "mixed-neighbor fan does not yet support reduced quad alternative",
+        ));
     }
     let mut warnings=vec!["Disposable preview only. App transaction, source identity revalidation and undo are external.".into(),"Quality adjusts independent validation density; guided fitting also adjusts minimum solver degree. Not industrial certification.".into()];
     let mut guide_evidence = Vec::new();
     let mut projected_guide_evidence = Vec::new();
     let mut spatial_join = None;
     let mut concave_spatial_join = None;
+    let mut fan_joins = Vec::new();
+    let mut bridge_regularity = None;
     let patches = match req.method {
         FillMethod::RuledTwo | FillMethod::CoonsFour => {
             let (mut p, sides, rev) = if req.method == FillMethod::RuledTwo {
@@ -862,6 +912,17 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     }
                     Failure::kernel(e)
                 })?;
+                if let Some(c) = matched.bridge_regularity {
+                    bridge_regularity = Some(BridgeRegularityEvidence {
+                        projected_normal_lower_bound: c.projected_normal_lower_bound,
+                        spatial_normal_lower_bound: c.spatial_normal_lower_bound,
+                        zero_projected_normal_on_v_edges: c.zero_projected_normal_on_v_edges,
+                        projected_pairs: c.projected_pairs,
+                        spatial_pairs: c.spatial_pairs,
+                        spatial_subcells: c.spatial_subcells,
+                    });
+                    warnings.push("Bridge has certified spatial regularity with boundary-degenerate reference projection; no global arbitrary injectivity claim.".into());
+                }
                 p = matched.patch;
                 for (i, r) in native_indices.into_iter().zip(matched.native_edges) {
                     reports[i].max_neighbor_gap_mm = Some(r.max_gap_mm);
@@ -1006,6 +1067,8 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         projected_guide_evidence.push(ProjectedGuideEvidence {
                             source_id: g.source_id.clone(),
                             uv_poles: r.uv_poles,
+                            uv_weights: r.uv_weights,
+                            min_composed_denominator: r.min_composed_denominator,
                             source_domain: r.source_domain,
                             max_distance_bound_mm: r.max_distance_bound_mm,
                             max_sample_distance_mm: r.max_sample_distance_mm,
@@ -1028,6 +1091,151 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 ));
             }
             vec![native_patch(&p)]
+        }
+        FillMethod::ClosedLoop if has_neighbors => {
+            let n = curves.len();
+            let fill = fill_n_sided(&curves, o.normal_direction).map_err(Failure::kernel)?;
+            let surfaces = req
+                .boundaries
+                .iter()
+                .map(|b| match &b.neighbor {
+                    Some(NeighborData::Grid { surface, .. }) => surface.native().map(Some),
+                    Some(NeighborData::Trimmed { .. }) => Err(Failure::unsupported(
+                        "mixed N-sided source trim matching not yet admitted",
+                    )),
+                    None => Ok(None),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut matches = Vec::new();
+            for (i, b) in req.boundaries.iter().enumerate() {
+                if let Some(NeighborData::Grid {
+                    edge,
+                    native_span,
+                    reverse,
+                    mapping,
+                    ..
+                }) = &b.neighbor
+                {
+                    if mapping.shear != [0.; 2] {
+                        return Err(Failure::unsupported(
+                            "N-sided half-span shear requires explicit local map",
+                        ));
+                    }
+                    let mut m = FanEdgeMatch::from_single_neighbor(
+                        i,
+                        surfaces[i]
+                            .as_ref()
+                            .ok_or_else(|| Failure::kernel("missing fan neighbor"))?,
+                        (*edge).into(),
+                        *native_span,
+                        *reverse,
+                        b.continuity.order(),
+                    )
+                    .map_err(Failure::kernel)?;
+                    for half in &mut m.halves {
+                        half.widths = mapping.widths;
+                        half.map = mapping.transverse();
+                    }
+                    matches.push(m);
+                }
+            }
+            let spoke_orders = if o.spoke_continuity.is_empty() {
+                vec![1; n]
+            } else {
+                o.spoke_continuity.iter().map(|c| c.order()).collect()
+            };
+            let fit =
+                match_corner_fan_neighbors(&fill, &matches, &spoke_orders, o.normal_direction)
+                    .map_err(|e| match &e {
+                        FanMatchError::BoundaryGap {
+                            boundary, gap_mm, ..
+                        } => Failure::tolerance(
+                            reports
+                                .get(*boundary)
+                                .map(|r| r.source_id.as_str())
+                                .unwrap_or("fan-edge"),
+                            *gap_mm,
+                            1e-8,
+                            "mm",
+                        ),
+                        FanMatchError::Residual {
+                            boundary,
+                            gap_mm,
+                            normal_angle_deg,
+                            shape_operator_gap,
+                            ..
+                        } => {
+                            let id = boundary
+                                .and_then(|i| reports.get(i))
+                                .map(|r| r.source_id.as_str())
+                                .unwrap_or("fan-spoke");
+                            if *gap_mm > 1e-8 {
+                                Failure::tolerance(id, *gap_mm, 1e-8, "mm")
+                            } else if let Some(a) = normal_angle_deg.filter(|&a| a > 0.1) {
+                                Failure::tolerance(id, a, 0.1, "degree")
+                            } else if let Some(c) = shape_operator_gap.filter(|&c| c > 1e-7) {
+                                Failure::tolerance(id, c, 1e-7, "1/mm")
+                            } else {
+                                Failure::kernel(e)
+                            }
+                        }
+                        FanMatchError::Unsupported { .. } => Failure::unsupported(format!("{e:?}")),
+                        _ => Failure::kernel(e),
+                    })?;
+            for i in 0..n {
+                let span = curves[i].axis().domain();
+                let mid = fill.split_parameters[i];
+                reports[i].segments.push(grid(
+                    i,
+                    GridSide::VMin,
+                    &fit.patches[i].surface,
+                    [span[0], mid],
+                    false,
+                ));
+                let j = (i + 1) % n;
+                reports[i].segments.push(grid(
+                    j,
+                    GridSide::UMin,
+                    &fit.patches[j].surface,
+                    [mid, span[1]],
+                    true,
+                ));
+            }
+            for s in &fit.spokes {
+                if o.satisfy_tolerances && s.max_gap_mm > o.distance_tolerance_mm {
+                    return Err(Failure::tolerance(
+                        "fan-spoke",
+                        s.max_gap_mm,
+                        o.distance_tolerance_mm,
+                        "mm",
+                    ));
+                }
+                if o.satisfy_tolerances
+                    && s.max_normal_angle_deg
+                        .is_some_and(|x| x > o.angle_tolerance_deg)
+                {
+                    return Err(Failure::tolerance(
+                        "fan-spoke",
+                        s.max_normal_angle_deg.unwrap(),
+                        o.angle_tolerance_deg,
+                        "degree",
+                    ));
+                }
+                fan_joins.push(FanJoinEvidence {
+                    spoke_index: s.spoke_index,
+                    sides: [
+                        (s.spoke_index, GridSide::UMax),
+                        ((s.spoke_index + 1) % n, GridSide::VMax),
+                    ],
+                    requested_order: s.requested_order,
+                    max_gap_mm: s.max_gap_mm,
+                    max_normal_angle_deg: s.max_normal_angle_deg,
+                    max_shape_operator_gap: s.max_shape_operator_gap,
+                    stations: s.stations,
+                });
+            }
+            warnings.push("One joint corner-fan solve; original boundary segments and each requested spoke checked independently.".into());
+            fit.patches.iter().map(native_patch).collect()
         }
         FillMethod::ClosedLoop => {
             let count = curves.len();
@@ -1211,6 +1419,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         Failure::tolerance("region-diagonal", *gap_mm, 1e-8, "mm")
                     }
                     ConcaveSpatialFillError::ArcOutsideTriangle { .. }
+                    | ConcaveSpatialFillError::RegionHullUnresolved { .. }
                     | ConcaveSpatialFillError::EarUnresolved { .. }
                     | ConcaveSpatialFillError::ProjectionNotSimple { .. } => {
                         Failure::unsupported(format!("{e:?}"))
@@ -1312,6 +1521,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 diagonals: diag,
                 max_boundary_gap_mm: closure.max_boundary_gap_mm,
                 max_diagonal_gap_mm: closure.max_diagonal_gap_mm,
+                minimum_hull_margin_normalized: closure.minimum_hull_margin_normalized,
             });
             warnings.push("Concave spatial regions have checked G0 shared diagonals; higher internal continuity is not implied.".into());
             out
@@ -1449,51 +1659,68 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             let mut angle = 0.0_f64;
             let mut shape = 0.0_f64;
             let order = r.requested_continuity.order();
-            let segment = &r.segments[0];
-            let OutputLocation::Grid {
-                patch,
-                side,
-                native_span,
-            } = segment.output
-            else {
-                return Err(Failure::kernel("neighbor mapping requires grid output"));
-            };
-            for j in 0..o.quality.stations() {
-                let f = j as f64 / (o.quality.stations() - 1) as f64;
-                let [u, v] = uv(&native[patch], side, interp(native_span, f));
-                let t = interp(span, if reverse { 1. - f } else { f });
-                let [x, y] = match (edge, &trim) {
-                    (Some(e), None) => uv(&face, e, t),
-                    (None, Some(c)) => c.jet(t).map_err(Failure::kernel)?[0],
-                    _ => return Err(Failure::kernel("neighbor domain not mapped")),
+            let original_domain = curves[i].axis().domain();
+            for segment in &r.segments {
+                let OutputLocation::Grid {
+                    patch,
+                    side,
+                    native_span,
+                } = segment.output
+                else {
+                    return Err(Failure::kernel("neighbor mapping requires grid output"));
                 };
-                let a = native[patch]
-                    .jet_ordered(u, v, order)
-                    .map_err(Failure::kernel)?;
-                let b = face.jet_ordered(x, y, order).map_err(Failure::kernel)?;
-                let cross = |x: Point, y: Point| {
-                    [
-                        x[1] * y[2] - x[2] * y[1],
-                        x[2] * y[0] - x[0] * y[2],
-                        x[0] * y[1] - x[1] * y[0],
-                    ]
-                };
-                let alignment = if order > 0
-                    && cross(a[1][0], a[0][1])
-                        .into_iter()
-                        .zip(cross(b[1][0], b[0][1]))
-                        .map(|(x, y)| x * y)
-                        .sum::<f64>()
-                        < 0.
-                {
-                    NormalAlignment::Opposite
-                } else {
-                    NormalAlignment::Same
-                };
-                let q = compare_ordered(&a, &b, alignment, order).map_err(Failure::kernel)?;
-                ngap = ngap.max(q.position_gap_mm);
-                angle = angle.max(q.normal_angle_deg.unwrap_or(0.));
-                shape = shape.max(q.shape_operator_gap.unwrap_or(0.));
+                for j in 0..o.quality.stations() {
+                    let f = j as f64 / (o.quality.stations() - 1) as f64;
+                    let [u, v] = uv(&native[patch], side, interp(native_span, f));
+                    let source_t = interp(segment.source_span, f);
+                    let original_fraction = if source_t == original_domain[0] {
+                        0.
+                    } else if source_t == original_domain[1] {
+                        1.
+                    } else {
+                        (source_t - original_domain[0]) / (original_domain[1] - original_domain[0])
+                    };
+                    let t = interp(
+                        span,
+                        if reverse {
+                            1. - original_fraction
+                        } else {
+                            original_fraction
+                        },
+                    );
+                    let [x, y] = match (edge, &trim) {
+                        (Some(e), None) => uv(&face, e, t),
+                        (None, Some(c)) => c.jet(t).map_err(Failure::kernel)?[0],
+                        _ => return Err(Failure::kernel("neighbor domain not mapped")),
+                    };
+                    let a = native[patch]
+                        .jet_ordered(u, v, order)
+                        .map_err(Failure::kernel)?;
+                    let b = face.jet_ordered(x, y, order).map_err(Failure::kernel)?;
+                    let cross = |x: Point, y: Point| {
+                        [
+                            x[1] * y[2] - x[2] * y[1],
+                            x[2] * y[0] - x[0] * y[2],
+                            x[0] * y[1] - x[1] * y[0],
+                        ]
+                    };
+                    let alignment = if order > 0
+                        && cross(a[1][0], a[0][1])
+                            .into_iter()
+                            .zip(cross(b[1][0], b[0][1]))
+                            .map(|(x, y)| x * y)
+                            .sum::<f64>()
+                            < 0.
+                    {
+                        NormalAlignment::Opposite
+                    } else {
+                        NormalAlignment::Same
+                    };
+                    let q = compare_ordered(&a, &b, alignment, order).map_err(Failure::kernel)?;
+                    ngap = ngap.max(q.position_gap_mm);
+                    angle = angle.max(q.normal_angle_deg.unwrap_or(0.));
+                    shape = shape.max(q.shape_operator_gap.unwrap_or(0.));
+                }
             }
             r.max_neighbor_gap_mm = Some(ngap);
             r.max_neighbor_normal_angle_deg = (order > 0).then_some(angle);
@@ -1533,6 +1760,8 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
         projected_guides: projected_guide_evidence,
         spatial_join,
         concave_spatial_join,
+        fan_joins,
+        bridge_regularity,
     })
 }
 
@@ -1546,7 +1775,9 @@ pub fn fill_surface_json(input: &str) -> String {
             .and_then(|req| fill_surface(&req))
     };
     let response = match result {
-        Ok(result) => FillResponse::Success { result },
+        Ok(result) => FillResponse::Success {
+            result: Box::new(result),
+        },
         Err(error) => FillResponse::Refused { error },
     };
     serde_json::to_string(&response).unwrap_or_else(|_|String::from(r#"{"status":"refused","error":{"code":"kernel_refusal","message":"response serialization failed","source_id":null,"observed":null,"target":null,"unit":null}}"#))

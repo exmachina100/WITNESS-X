@@ -186,14 +186,14 @@ fn forty_nonstar_spatial_curved_loops_exact_boundaries_and_topology() {
     }
 }
 #[test]
-fn refuses_open_crossing_and_arc_outside_its_triangle() {
+fn refuses_open_and_unresolved_overlapping_region_hulls() {
     let (mut c, f) = fixture(0, false);
     let mut p = c[0].poles().to_vec();
-    p[1][1] -= 2.; // outside endpoint polygon
+    p[1][1] += 6.; // control hull reaches across other ear regions
     c[0] = IsoCurve::new(c[0].axis().clone(), p, c[0].weights().to_vec()).unwrap();
     assert!(matches!(
         fill_concave_spatial_boundary_curves(&c, f, 0.4),
-        Err(ConcaveSpatialFillError::ArcOutsideTriangle { .. })
+        Err(ConcaveSpatialFillError::RegionHullUnresolved { .. })
     ));
     let (mut c, f) = fixture(0, false);
     let mut p = c[0].poles().to_vec();
@@ -226,4 +226,67 @@ fn crossing_endpoint_polygon_is_refused_before_region_construction() {
         fill_concave_spatial_closed_curve(&c, f, 0.4),
         Err(ConcaveSpatialFillError::ProjectionNotSimple { .. })
     ));
+}
+
+// Flip the projected midpoint bow while keeping the actual spatial
+// height and source parameterization intact.
+fn outward(c: &IsoCurve, frame: PlaneFrame, mixed: bool) -> IsoCurve {
+    let mut poles = c.poles().to_vec();
+    for i in (1..poles.len() - 1).step_by(2) {
+        if mixed && (i / 2) % 2 == 1 {
+            continue;
+        }
+        let delta: [f64; 3] =
+            std::array::from_fn(|k| poles[i][k] - (poles[i - 1][k] + poles[i + 1][k]) * 0.5);
+        let du = delta
+            .into_iter()
+            .zip(frame.u_direction)
+            .map(|(a, b)| a * b)
+            .sum::<f64>();
+        let dv = delta
+            .into_iter()
+            .zip(frame.v_direction)
+            .map(|(a, b)| a * b)
+            .sum::<f64>();
+        for (k, p) in poles[i].iter_mut().enumerate() {
+            *p -= 2. * (du * frame.u_direction[k] + dv * frame.v_direction[k]);
+        }
+    }
+    IsoCurve::new(c.axis().clone(), poles, c.weights().to_vec()).unwrap()
+}
+
+#[test]
+fn outward_bowed_nonstar_spatial_outlines_preserve_exact_curves() {
+    let mut min_margin = f64::INFINITY;
+    let mut max_gap = 0.0_f64;
+    let mut max_diagonal = 0.0_f64;
+    for k in [0, 1, 2, 3] {
+        let closed = k % 2 == 0;
+        let (old, f) = fixture(k, closed);
+        let c: Vec<_> = old
+            .iter()
+            .enumerate()
+            .map(|(i, x)| {
+                if k == 3 && i % 2 == 1 {
+                    x.clone()
+                } else {
+                    outward(x, f, k >= 2)
+                }
+            })
+            .collect();
+        let fill = if closed {
+            fill_concave_spatial_closed_curve(&c[0], f, 0.4)
+        } else {
+            fill_concave_spatial_boundary_curves(&c, f, 0.4)
+        }
+        .unwrap_or_else(|e| panic!("outward case {k}: {e:?}"));
+        assert!(fill
+            .minimum_hull_margin_normalized
+            .is_some_and(|x| x > 1e-10));
+        min_margin = min_margin.min(fill.minimum_hull_margin_normalized.unwrap());
+        max_gap = max_gap.max(fill.max_boundary_gap_mm);
+        max_diagonal = max_diagonal.max(fill.max_diagonal_gap_mm);
+        check(&fill, &c);
+    }
+    println!("OUTWARD-CS native_loops=4 min_normalized_hull_margin={min_margin:.12e} max_boundary_gap_mm={max_gap:.12e} max_diagonal_gap_mm={max_diagonal:.12e}");
 }

@@ -58,28 +58,44 @@ out of scope.
 coordinates. It admits a single polynomial Bézier tensor support with a
 nondegenerate positively oriented affine projected chart in the supplied
 normal direction (all projected control-net coordinates independently
-checked; unit weights). Polynomial Bézier guides are mapped through the
-chart's two-dimensional Gram inverse; each reduced UV path control must
-stay within the native domain. Diagonal, curved floating and closed paths
-are supported if the constrained height field can represent them exactly.
+checked; seed weights must be exactly unit). Polynomial and positive-weight
+rational single-span Bézier guides are mapped through the chart's
+two-dimensional Gram inverse. Every UV path control must stay within the
+native domain. Diagonal, curved floating, conic and closed paths are
+supported if the constrained height field can represent them exactly.
 
-The kernel constructs the entire polynomial tensor-basis composition along
-each UV Bézier path in Bernstein form via binomial products. It uses all
-height coefficient equality rows with bounded rank-revealing factorization,
-rather than point samples, holding the in-plane chart and the protected
-boundary rows immutable. Optional degree reduction is checked by
-re-elevation and cannot bypass the final physical whole-curve check.
+For rational UV path (u=U/W, v=V/W), the kernel constructs the complete
+tensor-basis composition in Bernstein form by binomial products:
+`choose(p,i)*U^i*(W-U)^(p-i) * choose(q,j)*V^j*(W-V)^(q-j)`.
+The common positive denominator is `D=W^(p+q)`. The original rational
+guide numerator is multiplied by `W^(p+q-1)` to attain that same
+denominator without changing geometry. Every coefficient row is normalized
+by the corresponding positive coefficient of D before rank-revealing
+factorization; all hard height rows are retained. The independently expanded
+denominator is checked against the summed tensor-basis coefficients.
+The in-plane chart and protected boundary rows remain immutable. Optional
+polynomial UV degree reduction is checked by re-elevation; rational path
+controls and normalized weights are retained unmodified. Neither creates
+a sampled fitting fallback.
 
-The complete native 3D composed coefficients are independently checked
-against the original curve in a common elevated Bernstein basis: the maximum
-control-point discrepancy bounds the whole guide locus in floating-point
-arithmetic. A separate native station grid checks distance and derivatives
-along the path. The projected-normal certificate remains mandatory. Native
-UV control coordinates, original guide domain, and closed-path status remain
-available for downstream inspection.
+The complete native 3D composed numerator is independently checked against
+the original guide numerator in the shared elevated Bernstein basis. If
+`E_k` is the XYZ difference-numerator coefficient and `D_k>0`, then
+the whole-curve residual lies in the convex hull of `E_k/D_k`, using
+positive weights `D_k*B_k(t)/D(t)`. The maximum Euclidean norm of these
+normalized coefficients is the reported whole-locus bound (floating point,
+not interval arithmetic). Independent native station evaluations use
+rational UV quotient derivatives and the original source curve tangent.
+The projected-normal certificate remains mandatory. Native UV control
+coordinates **and their normalized weights**, original guide domain,
+minimum positive composed denominator coefficient and closed-path status
+are returned; consumers must not reinterpret a nonunit-weight UV path as
+polynomial.
 
-Admission rejects nonunit rational weights, multispan/non-affine projected
-seed charts, projected path controls outside the domain, singular directions,
-infeasible/ill-conditioned constraints, and composition degree above 72.
-It does not infer nearest points on arbitrary complex rational or folded
+Admission rejects rational or multispan seed supports, non-affine projected
+seed charts, multispan guides, projected path controls outside the domain,
+singular directions, infeasible/ill-conditioned constraints, composition
+degree above 72, nonpositive denominators or denominator coefficient ratio
+below 1e-12. This is a bounded single-span positive-weight rational guide
+profile, not nearest-point inference on arbitrary complex or folded
 supports. Closed paths do not imply a periodic G1/G2 curve certificate.

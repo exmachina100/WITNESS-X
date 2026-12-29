@@ -137,6 +137,7 @@ pub struct TrimMatchedBoundary {
     pub native_edges: Vec<EdgeMatchReport>,
     pub edges: Vec<TrimMatchReport>,
     pub max_protected_edge_gap_mm: f64,
+    pub bridge_regularity: Option<super::BridgeRegularityCertificate>,
 }
 
 /// Exact rational trim-arc strip. Output U is the selected original arc's
@@ -498,7 +499,17 @@ fn match_mixed_neighbors_impl(
             } else {
                 1.
             };
-            certify_composed_trim_normal(&strip, normal_direction.map(|x| sign * x))?;
+            let strict = certify_composed_trim_normal(&strip, normal_direction.map(|x| sign * x));
+            if let Err(e) = strict {
+                if free_generated_sides == [Edge::UMin, Edge::UMax] {
+                    // Independently prove original source strip regular in
+                    // its own actual local normal direction for vertical
+                    // neighbors; candidate still uses dedicated bridge proof.
+                    certify_composed_trim_normal(&strip, n).map_err(|_| e)?;
+                } else {
+                    return Err(e.into());
+                }
+            }
         }
         strips.push(strip);
         cells.push(cell);
@@ -586,6 +597,7 @@ fn match_mixed_neighbors_impl(
         native_edges: solved.edges[..native.len()].to_vec(),
         edges: reports,
         max_protected_edge_gap_mm: solved.max_protected_edge_gap_mm,
+        bridge_regularity: solved.bridge_regularity,
     })
 }
 pub fn match_trimmed_neighbors(

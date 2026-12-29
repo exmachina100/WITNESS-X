@@ -1,6 +1,7 @@
 //! Conservative non-star-shaped spatial closure by disjoint curved
-//! triangle regions. Exact boundary arcs lie inside their incident
-//! straight-endpoint ear triangle; no refit or overlap guessing.
+//! triangle regions. Exact boundary arcs use a disjoint convex-hull
+//! partition proof, including admitted outward-bowed curved boundaries.
+//! No refit or overlap guessing.
 use super::{fill_spatial_boundary_curves, PlaneFrame, SpatialClosure, SpatialFillError};
 use crate::{
     nurbs::{Axis, IsoCurve, Surface},
@@ -8,6 +9,9 @@ use crate::{
     Error, Point,
 };
 use std::collections::BTreeMap;
+
+mod hulls;
+use hulls::{HullPoint, HullRegion};
 
 const MAX_ARCS: usize = 32;
 const MAX_PATCHES: usize = 256;
@@ -37,6 +41,14 @@ pub enum ConcaveSpatialFillError {
         source_range: [f64; 2],
         triangle: [usize; 3],
         normalized_side: f64,
+    },
+    /// Pairwise convex hull separation could not be proved. This is
+    /// not a claim that actual curved surfaces necessarily intersect.
+    RegionHullUnresolved {
+        first_region: usize,
+        second_region: usize,
+        shared_vertices: usize,
+        best_normalized_margin: Option<f64>,
     },
     Geometry(Error),
     RegionUnresolved {
@@ -105,6 +117,10 @@ pub struct ConcaveSpatialClosure {
     pub diagonals: Vec<SpatialDiagonalReport>,
     pub max_boundary_gap_mm: f64,
     pub max_diagonal_gap_mm: f64,
+    /// Strict normalized projected margin when extended control-hull
+    /// separation was needed. None for the original inside-ear proof or
+    /// a single region, which has no other region to separate.
+    pub minimum_hull_margin_normalized: Option<f64>,
 }
 
 fn dot(a: Point, b: Point) -> f64 {
@@ -270,13 +286,13 @@ pub fn fill_concave_spatial_closed_curve(
     fill_concave_spatial_boundary_curves(std::slice::from_ref(curve), frame, inner_scale)
 }
 
-/// Ordered convex or concave spatial loop, whose curved projected arcs
-/// stay inside their incident triangulated endpoint polygon regions.
+/// Ordered convex or concave spatial loop, whose curved projected
+/// regions admit strict separation of their convex control hulls.
 /// Every accepted curved arc retains exact native coefficients/parameters.
 /// Each native region is individually radially admitted, and the
-/// separate triangle hulls prohibit projected overlap in real arithmetic.
+/// separate hulls prohibit projected overlap in real arithmetic.
 /// Internal straight 3D diagonals are G0 joins; higher continuity across
-/// regions is not guaranteed. Unresolved/outward bulging/overhanging loops
+/// regions is not guaranteed. Unproved overlapping/overhanging loops
 /// refuse rather than silently fitting or filling a different boundary.
 pub fn fill_concave_spatial_boundary_curves(
     curves: &[IsoCurve],
@@ -349,12 +365,22 @@ pub fn fill_concave_spatial_boundary_curves(
         return Err(ConcaveSpatialFillError::InvalidInput);
     }
     let (triangles, sign) = ears(&projected)?;
-    // Verify all curved boundary control points are strictly inside the
-    // appropriate triangle, or on the actual boundary chord. Positivity
-    // of rational weights then keeps each projected arc in that convex
-    // triangle; no other triangle's interior can overlap it.
+    // Preserve the original inside-ear profile as a fast path. If
+    // any projected arc bows outside its ear, prove separation of the
+    // extended convex control hulls instead. The local radial map and
+    // trimmed cap stay in the hull of those arc poles and the triangle
+    // centroid (itself a convex combination of its vertices).
     let mut uses = vec![0; n];
+    let mut contained = true;
+    let mut hull_regions = Vec::new();
     for &t in &triangles {
+        let mut points: Vec<_> = t
+            .iter()
+            .map(|&i| HullPoint {
+                p: projected[i],
+                vertex: Some(i),
+            })
+            .collect();
         for e in 0..3 {
             let a = t[e];
             let b = t[(e + 1) % 3];
@@ -365,23 +391,38 @@ pub fn fill_concave_spatial_boundary_curves(
             let arc = &arcs[a];
             for &p in &arc.curve.poles()[1..arc.curve.poles().len() - 1] {
                 let q = normalize(project(p, frame));
-                for s in 0..3 {
-                    let side = sign * cross(projected[t[s]], projected[t[(s + 1) % 3]], q);
-                    if !side.is_finite() || !(side > EPS || (s == e && side == 0.)) {
-                        return Err(ConcaveSpatialFillError::ArcOutsideTriangle {
-                            source_curve: arc.source,
-                            source_range: arc.curve.axis().domain(),
-                            triangle: t,
-                            normalized_side: side,
-                        });
+                if !q.iter().all(|x| x.is_finite()) {
+                    return Err(ConcaveSpatialFillError::InvalidInput);
+                }
+                points.push(HullPoint { p: q, vertex: None });
+                for side in 0..3 {
+                    let d = sign * cross(projected[t[side]], projected[t[(side + 1) % 3]], q);
+                    if !d.is_finite() || !(d > EPS || (side == e && d == 0.)) {
+                        contained = false;
                     }
                 }
             }
         }
+        hull_regions.push(HullRegion {
+            vertices: t,
+            points,
+        });
     }
     if uses.iter().any(|&count| count != 1) {
         return Err(ConcaveSpatialFillError::InvalidInput);
     }
+    let minimum_hull_margin_normalized = if contained {
+        None
+    } else {
+        hulls::certify(&hull_regions).map_err(|e| {
+            ConcaveSpatialFillError::RegionHullUnresolved {
+                first_region: e.first,
+                second_region: e.second,
+                shared_vertices: e.shared_vertices,
+                best_normalized_margin: e.best_margin,
+            }
+        })?
+    };
     let mut regions = Vec::new();
     let mut links: BTreeMap<[usize; 2], Vec<[usize; 2]>> = BTreeMap::new();
     let mut patches = 0;
@@ -501,5 +542,6 @@ pub fn fill_concave_spatial_boundary_curves(
         diagonals,
         max_boundary_gap_mm,
         max_diagonal_gap_mm,
+        minimum_hull_margin_normalized,
     })
 }

@@ -29,6 +29,7 @@ on:
       - experiment/x04-slab-partial-candidate
       - experiment/x04-slab-step-candidate
       - experiment/x04-surfacing-completion-candidate
+      - experiment/x04-next-surfacing-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -329,3 +330,5 @@ jobs:
         run: /usr/bin/time -v target/release/examples/wx_k100_concave_spatial
       - name: Verify multi-cell trim continuity and projected guide/flow acceptance
         run: cargo +stable test --release --test boundary_trim_multicell --test boundary_guide_flow_projected -- --nocapture
+      - name: Verify mixed fan, vertical bridge, outward closure and rational projected guide features
+        run: cargo +stable test --release --test boundary_fan_match --test boundary_bridge_regularity --test boundary_vertical_hermite --test boundary_concave_spatial --test boundary_projected_rational -- --nocapture

@@ -52,7 +52,7 @@ fn forty_native_constructs_preserve_source_and_serialized_surface() {
         let json = serde_json::to_string(&req).unwrap();
         let reply: FillResponse = serde_json::from_str(&fill_surface_json(&json)).unwrap();
         match reply {
-            FillResponse::Success { result } => assert_eq!(result, out),
+            FillResponse::Success { result } => assert_eq!(*result, out),
             _ => panic!("native json refusal"),
         }
     }
@@ -479,4 +479,165 @@ fn concave_spatial_loop_returns_all_original_boundary_maps_and_diagonals() {
         .iter()
         .all(|b| b.max_gap_mm <= 1e-8 && !b.segments.is_empty()));
     assert_eq!(out.patches.len(), 24);
+}
+
+#[test]
+fn vertical_wall_opposite_bridge_retains_tangent_edges_and_spatial_regularity() {
+    for order in [Continuity::G1, Continuity::G2] {
+        let mut req = request(
+            FillMethod::RuledTwo,
+            vec![
+                line("lower", [0., 0., 0.], [3., 0., 0.]),
+                line("upper", [0., 2., 0.], [3., 2., 0.]),
+            ],
+        );
+        let axis = || AxisData {
+            degree: 1,
+            knots: vec![0., 0., 1., 1.],
+        };
+        for (i, b) in req.boundaries.iter_mut().enumerate() {
+            b.continuity = order;
+            b.neighbor = Some(NeighborData::Grid {
+                face_id: format!("vertical-wall-{i}"),
+                surface: SurfaceData {
+                    u: axis(),
+                    v: axis(),
+                    poles_mm: if i == 0 {
+                        vec![[0., 0., -2.], [3., 0., -2.], [0., 0., 0.], [3., 0., 0.]]
+                    } else {
+                        vec![[0., 2., 0.], [3., 2., 0.], [0., 2., -2.], [3., 2., -2.]]
+                    },
+                    weights: vec![1.; 4],
+                },
+                edge: if i == 0 {
+                    GridSide::VMax
+                } else {
+                    GridSide::VMin
+                },
+                native_span: [0., 1.],
+                reverse: false,
+                mapping: NeighborMap::default(),
+            });
+        }
+        let out = fill_surface(&req).unwrap_or_else(|e| panic!("{order:?}: {e:?}"));
+        let cert = out.bridge_regularity.unwrap();
+        assert_eq!(cert.zero_projected_normal_on_v_edges, [true; 2]);
+        assert!(cert.spatial_normal_lower_bound > 0.);
+        assert!(out
+            .boundaries
+            .iter()
+            .all(|b| b.max_gap_mm <= 1e-8 && b.max_neighbor_normal_angle_deg.unwrap() <= 0.1));
+    }
+}
+
+#[test]
+fn picked_n_sided_fan_matches_each_half_and_returns_internal_spokes() {
+    let mut req = request(FillMethod::ClosedLoop, square());
+    req.options.spoke_continuity = vec![
+        Continuity::G1,
+        Continuity::G0,
+        Continuity::G1,
+        Continuity::G0,
+    ];
+    let axis = || AxisData {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+    };
+    let points: [[f64; 3]; 4] = [[0., 0., 0.], [3., 0., 0.], [3., 2., 0.], [0., 2., 0.]];
+    for (i, b) in req.boundaries.iter_mut().enumerate() {
+        b.continuity = [
+            Continuity::G0,
+            Continuity::G1,
+            Continuity::G2,
+            Continuity::G1,
+        ][i];
+        let a = points[i];
+        let z = points[(i + 1) % 4];
+        let d = [z[0] - a[0], z[1] - a[1], 0.];
+        let cross_half = if i % 2 == 0 { 1.0 } else { 1.5 };
+        let len = d[0].hypot(d[1]);
+        let off = [d[1] / len * cross_half, -d[0] / len * cross_half, 0.];
+        b.neighbor = Some(NeighborData::Grid {
+            face_id: format!("outer-{i}"),
+            surface: SurfaceData {
+                u: axis(),
+                v: axis(),
+                poles_mm: vec![
+                    a,
+                    z,
+                    std::array::from_fn(|k| a[k] + off[k]),
+                    std::array::from_fn(|k| z[k] + off[k]),
+                ],
+                weights: vec![1.; 4],
+            },
+            edge: GridSide::VMin,
+            native_span: [0., 1.],
+            reverse: false,
+            mapping: NeighborMap::default(),
+        });
+    }
+    let out = fill_surface(&req).unwrap();
+    assert_eq!(out.patches.len(), 4);
+    assert_eq!(out.fan_joins.len(), 4);
+    assert!(out.boundaries.iter().all(|b| b.segments.len() == 2
+        && b.max_gap_mm <= 1e-8
+        && b.max_neighbor_gap_mm.unwrap() <= 1e-8));
+    assert_eq!(
+        out.fan_joins
+            .iter()
+            .map(|j| j.requested_order)
+            .collect::<Vec<_>>(),
+        vec![1, 0, 1, 0]
+    );
+}
+
+#[test]
+fn rational_projected_guide_preserves_exact_weighted_uv_mapping() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    let choose = |n: usize, k: usize| (0..k).fold(1., |a, i| a * (n - i) as f64 / (i + 1) as f64);
+    let mul = |a: &[f64], b: &[f64]| {
+        let (p, q) = (a.len() - 1, b.len() - 1);
+        let mut out = vec![0.; p + q + 1];
+        for (i, &x) in a.iter().enumerate() {
+            for (j, &y) in b.iter().enumerate() {
+                out[i + j] += x * y * choose(p, i) * choose(q, j) / choose(p + q, i + j);
+            }
+        }
+        out
+    };
+    let w = [1., 0.7];
+    let u = [0.15, 0.85 * 0.7];
+    let v = [0.2, 0.75 * 0.7];
+    let w2 = mul(&w, &w);
+    let w3 = mul(&w2, &w);
+    let w4 = mul(&w3, &w);
+    let x = mul(&u, &w3);
+    let y = mul(&v, &w3);
+    let z = mul(
+        &mul(&u, &[w[0] - u[0], w[1] - u[1]]),
+        &mul(&v, &[w[0] - v[0], w[1] - v[1]]),
+    );
+    req.options.projected_guides = vec![ProjectedGuideInput {
+        source_id: "rational-floating".into(),
+        curve: CurveData {
+            axis: AxisData {
+                degree: 4,
+                knots: [vec![0.; 5], vec![1.; 5]].concat(),
+            },
+            poles_mm: (0..5)
+                .map(|i| [3. * x[i] / w4[i], 2. * y[i] / w4[i], z[i] / w4[i]])
+                .collect(),
+            weights: w4.clone(),
+        },
+    }];
+    let out = fill_surface(&req).unwrap();
+    let g = &out.projected_guides[0];
+    assert_eq!(g.uv_weights, w4);
+    assert_eq!(g.uv_poles.len(), 5);
+    assert!(g.min_composed_denominator > 0. && g.max_distance_bound_mm <= 1e-8);
+    assert!(out.patches[0]
+        .surface
+        .poles_mm
+        .iter()
+        .any(|p| p[2].abs() > 1e-3));
 }

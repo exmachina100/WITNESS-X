@@ -5,8 +5,12 @@ use crate::constraints::PivotedFactorization;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectedGuideReport {
-    /// Polynomial path controls in the surface's native UV domains.
+    /// Polynomial or rational path controls in the surface's native UV domains.
     pub uv_poles: Vec<[f64; 2]>,
+    /// Positive normalized native UV weights (one per path control).
+    pub uv_weights: Vec<f64>,
+    /// Minimum positive Bernstein coefficient of the common composed denominator.
+    pub min_composed_denominator: f64,
     pub source_domain: [f64; 2],
     /// Whole-path Bernstein convex-hull bound, floating point.
     pub max_distance_bound_mm: f64,
@@ -120,8 +124,10 @@ fn elevate_coefficients(a: &[f64], degree: usize) -> Vec<f64> {
 fn power(a: &[f64], n: usize) -> Vec<f64> {
     (0..n).fold(vec![1.], |p, _| multiply(&p, a))
 }
-fn compose_basis(a: &[f64], degree: usize) -> Vec<Vec<f64>> {
-    let complement: Vec<_> = a.iter().map(|x| 1. - x).collect();
+// Homogeneous Bernstein basis B_i^degree(A/W) * W^degree.
+// The coefficients of A and W-A are nonnegative in the admitted chart.
+fn compose_basis(a: &[f64], w: &[f64], degree: usize) -> Vec<Vec<f64>> {
+    let complement: Vec<_> = a.iter().zip(w).map(|(x, w)| w - x).collect();
     (0..=degree)
         .map(|i| {
             multiply(&power(a, i), &power(&complement, degree - i))
@@ -178,19 +184,30 @@ fn derivative(a: &[f64], t: f64) -> f64 {
 struct Path<'a> {
     source: &'a IsoCurve,
     uv: Vec<[f64; 2]>,
+    uv_weights: Vec<f64>,
+    /// All tensor homogeneous coefficients divided by the corresponding
+    /// positive common denominator coefficient, for normalized solve rows.
     basis: Vec<Vec<f64>>,
     target: Vec<f64>,
     degree: usize,
+    denominator: Vec<f64>,
+    source_multiplier: Option<Vec<f64>>,
 }
 impl<'a> Path<'a> {
     fn new(source: &'a IsoCurve, s: &Surface, chart: Chart) -> Result<Self, GuideFitError> {
-        if !unit_bezier(source.axis(), source.weights()) {
+        if source.axis().pole_count() != source.axis().degree() + 1 {
             return Err(unsupported(
-                "projected guide requires polynomial single span",
+                "projected guide requires single span",
                 source.axis().degree() as f64,
             ));
         }
-        let uv = reduce(source.poles().iter().map(|&p| chart.map(p)).collect());
+        let polynomial = source.weights().iter().all(|w| *w == 1.);
+        let source_uv: Vec<_> = source.poles().iter().map(|&p| chart.map(p)).collect();
+        let uv = if polynomial {
+            reduce(source_uv)
+        } else {
+            source_uv
+        };
         let outside = uv
             .iter()
             .flatten()
@@ -205,8 +222,15 @@ impl<'a> Path<'a> {
         // Tiny floating error at the exact chart border is clamped only in
         // the native path; the physical guide discrepancy is bounded later.
         let uv: Vec<_> = uv.into_iter().map(|p| p.map(|x| x.clamp(0., 1.))).collect();
-        let u: Vec<_> = uv.iter().map(|p| p[0]).collect();
-        let v: Vec<_> = uv.iter().map(|p| p[1]).collect();
+        // Retain every rational source control and its exact normalized
+        // weight. Degree reduction applies only to polynomial UV paths.
+        let uv_weights = if polynomial {
+            vec![1.; uv.len()]
+        } else {
+            source.weights().to_vec()
+        };
+        let u: Vec<_> = uv.iter().zip(&uv_weights).map(|(p, w)| p[0] * w).collect();
+        let v: Vec<_> = uv.iter().zip(&uv_weights).map(|(p, w)| p[1] * w).collect();
         let p = s.axes().0.degree();
         let q = s.axes().1.degree();
         let degree = ((uv.len() - 1) * (p + q)).max(source.axis().degree());
@@ -216,24 +240,84 @@ impl<'a> Path<'a> {
                 degree as f64,
             ));
         }
-        let bu = compose_basis(&u, p);
-        let bv = compose_basis(&v, q);
-        let basis = bv
+        let bu = compose_basis(&u, &uv_weights, p);
+        let bv = compose_basis(&v, &uv_weights, q);
+        let denominator = if polynomial {
+            vec![1.; degree + 1]
+        } else {
+            elevate_coefficients(&power(&uv_weights, p + q), degree)
+        };
+        let max = denominator.iter().copied().fold(0., f64::max);
+        let min = denominator.iter().copied().fold(f64::INFINITY, f64::min);
+        if !min.is_finite() || !max.is_finite() || max <= 0. || min <= 0. || min / max < 1e-12 {
+            return Err(unsupported(
+                "projected composed denominator ratio",
+                min / max,
+            ));
+        }
+        let mut basis: Vec<_> = bv
             .iter()
             .flat_map(|b| {
                 bu.iter()
                     .map(move |a| elevate_coefficients(&multiply(a, b), degree))
             })
             .collect();
+        // Every normalized coefficient is a nonnegative convex weight in
+        // the tensor control net. Verify the independently expanded W^(p+q)
+        // denominator against the actual sum before generating hard rows.
+        for row in &mut basis {
+            for (x, w) in row.iter_mut().zip(&denominator) {
+                *x /= w;
+                if !x.is_finite() || *x < 0. {
+                    return Err(unsupported(
+                        "projected negative composition coefficient",
+                        *x,
+                    ));
+                }
+            }
+        }
+        for k in 0..=degree {
+            let sum: f64 = basis.iter().map(|b| b[k]).sum();
+            if !sum.is_finite() || (sum - 1.).abs() > 1e-10 {
+                return Err(unsupported(
+                    "projected denominator partition residual",
+                    (sum - 1.).abs(),
+                ));
+            }
+        }
+        // Source rational XYZ numerator is N_source/W; lift it to the
+        // same denominator W^(p+q) without changing geometry. For
+        // polynomial source the existing degree-elevation route applies.
+        let source_multiplier = (!polynomial).then(|| power(source.weights(), p + q - 1));
         let height: Vec<_> = source.poles().iter().map(|&p| chart.height(p)).collect();
-        let target = elevate_coefficients(&height, degree);
-        Ok(Self {
+        let mut path = Self {
             source,
             uv,
+            uv_weights,
             basis,
-            target,
+            target: vec![],
             degree,
-        })
+            denominator,
+            source_multiplier,
+        };
+        path.target = path.source_coefficients(&height);
+        Ok(path)
+    }
+    fn source_coefficients(&self, coordinates: &[f64]) -> Vec<f64> {
+        if let Some(multiplier) = &self.source_multiplier {
+            let homogeneous: Vec<_> = coordinates
+                .iter()
+                .zip(self.source.weights())
+                .map(|(x, w)| x * w)
+                .collect();
+            elevate_coefficients(&multiply(&homogeneous, multiplier), self.degree)
+                .into_iter()
+                .zip(&self.denominator)
+                .map(|(x, w)| x / w)
+                .collect()
+        } else {
+            elevate_coefficients(coordinates, self.degree)
+        }
     }
 }
 
@@ -385,15 +469,16 @@ pub fn fit_projected_surface_guides(
         let mut bound = 0.0_f64;
         let source_coefficients: Vec<_> = (0..3)
             .map(|d| {
-                elevate_coefficients(
+                path.source_coefficients(
                     &path.source.poles().iter().map(|p| p[d]).collect::<Vec<_>>(),
-                    path.degree,
                 )
             })
             .collect();
         // Independently evaluate every native composition coefficient in
         // XYZ, not only the scalar rows used by the solve. A common
-        // Bernstein basis provides a whole-path convex-hull bound.
+        // Bernstein basis with positive common denominator gives a
+        // rational convex-hull bound: each normalized XYZ difference
+        // coefficient is weighted by D_k B_k / sum(D_k B_k).
         for k in 0..=path.degree {
             let actual: Point = std::array::from_fn(|d| {
                 surface
@@ -406,15 +491,33 @@ pub fn fit_projected_surface_guides(
             let target = std::array::from_fn(|d| source_coefficients[d][k]);
             bound = bound.max(gap(actual, target));
         }
-        let u: Vec<_> = path.uv.iter().map(|p| p[0]).collect();
-        let v: Vec<_> = path.uv.iter().map(|p| p[1]).collect();
+        let u: Vec<_> = path
+            .uv
+            .iter()
+            .zip(&path.uv_weights)
+            .map(|(p, w)| p[0] * w)
+            .collect();
+        let v: Vec<_> = path
+            .uv
+            .iter()
+            .zip(&path.uv_weights)
+            .map(|(p, w)| p[1] * w)
+            .collect();
         let [lo, hi] = path.source.axis().domain();
         let mut sample_gap = 0.0_f64;
         let mut angle = 0.0_f64;
         for k in 0..stations {
             let t = k as f64 / (stations - 1) as f64;
-            let a = eval(&u, t).clamp(0., 1.);
-            let b = eval(&v, t).clamp(0., 1.);
+            let w = eval(&path.uv_weights, t);
+            let dw = derivative(&path.uv_weights, t);
+            if !w.is_finite() || w <= 0. {
+                return Err(unsupported(
+                    "projected guide nonpositive evaluated denominator",
+                    w,
+                ));
+            }
+            let a = (eval(&u, t) / w).clamp(0., 1.);
+            let b = (eval(&v, t) / w).clamp(0., 1.);
             let jet = surface
                 .jet_ordered(mapped([ulo, uhi], a), mapped([vlo, vhi], b), 1)
                 .map_err(geo("projected guide verification"))?;
@@ -423,8 +526,10 @@ pub fn fit_projected_surface_guides(
                 .jet_ordered(mapped([lo, hi], t), 1)
                 .map_err(geo("projected source verification"))?;
             sample_gap = sample_gap.max(gap(jet[0][0], target[0]));
-            let du = derivative(&u, t) * (uhi - ulo);
-            let dv = derivative(&v, t) * (vhi - vlo);
+            // Native quotient derivatives, then chain into the original
+            // source-parameter tangent independently of coefficient solve.
+            let du = (derivative(&u, t) - a * dw) / w * (uhi - ulo);
+            let dv = (derivative(&v, t) - b * dw) / w * (vhi - vlo);
             let tangent = std::array::from_fn(|d| jet[1][0][d] * du + jet[0][1][d] * dv);
             angle = angle.max(tangent_angle(tangent, target[1].map(|x| x * (hi - lo))));
         }
@@ -456,6 +561,12 @@ pub fn fit_projected_surface_guides(
         ) <= 1e-8;
         reports.push(ProjectedGuideReport {
             uv_poles,
+            uv_weights: path.uv_weights.clone(),
+            min_composed_denominator: path
+                .denominator
+                .iter()
+                .copied()
+                .fold(f64::INFINITY, f64::min),
             source_domain: [lo, hi],
             max_distance_bound_mm: bound,
             max_sample_distance_mm: sample_gap,

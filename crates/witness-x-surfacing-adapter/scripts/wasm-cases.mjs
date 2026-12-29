@@ -85,6 +85,16 @@ for(const flow of ['natural','normal','next','adjacent']){
   assert.ok(q.result.projected_guides[0].max_distance_bound_mm<=1e-8);
   assert.ok(q.result.boundaries.every(b=>b.max_gap_mm<=1e-8));
 }
+// Rational path lifted from the same polynomial height field; weighted UV evidence retained.
+const choose=(n,k)=>{let a=1;for(let i=0;i<k;i++)a*= (n-i)/(i+1);return a;};
+const mul=(a,b)=>{const p=a.length-1,q=b.length-1,r=Array(p+q+1).fill(0);a.forEach((x,i)=>b.forEach((y,j)=>r[i+j]+=x*y*choose(p,i)*choose(q,j)/choose(p+q,i+j)));return r;};
+const rw=[1,.7],ru=[.15,.85*.7],rv=[.2,.75*.7],w2=mul(rw,rw),w3=mul(w2,rw),w4=mul(w3,rw);
+const rx=mul(ru,w3),ry=mul(rv,w3),rz=mul(mul(ru,rw.map((w,i)=>w-ru[i])),mul(rv,rw.map((w,i)=>w-rv[i])));
+const rational=fill('coons_four',lines,{projected_guides:[{source_id:'rational-projected',curve:{axis:{degree:4,knots:[0,0,0,0,0,1,1,1,1,1]},poles_mm:w4.map((w,i)=>[3*rx[i]/w,2*ry[i]/w,rz[i]/w]),weights:w4}}]});
+assert.equal(rational.status,'success',JSON.stringify(rational));
+assert.deepEqual(rational.result.projected_guides[0].uv_weights,w4);
+assert.ok(rational.result.projected_guides[0].min_composed_denominator>0);
+assert.ok(rational.result.projected_guides[0].max_distance_bound_mm<1e-8);
 // U-shaped non-star projection with inward curved source arcs.
 const uv=[[0,0],[8,0],[8,7],[5,7],[5,3],[3,3],[3,7],[0,7]];
 const vertices=uv.map((p,i)=>[p[0],p[1],.07*Math.sin(i)]);
@@ -105,6 +115,28 @@ assert.equal(refuse.status,'refused');
 assert.equal(refuse.error.code,'tolerance_exceeded');
 assert.ok(Math.abs(refuse.error.observed-45)<1e-10);
 assert.equal(refuse.error.target,.1);
+// Bounded joint N-sided mixed external orders; known compatible explicit retained face maps.
+const fan=lines.map((b,i)=>{
+  const p=b.curve.poles_mm[0],q=b.curve.poles_mm[1],dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy),crossHalf=i%2===0?1:1.5;
+  const off=[dy/l*crossHalf,-dx/l*crossHalf,0];
+  const move=x=>x.map((z,d)=>z+off[d]);
+  return {...b,continuity:['G0','G1','G2','G1'][i],neighbor:{kind:'grid',face_id:'fan-neighbor-'+i,surface:{u:axis(0,1),v:axis(0,1),poles_mm:[p,q,move(p),move(q)],weights:[1,1,1,1]},edge:'v_min',native_span:[0,1],reverse:false}};
+});
+const fanResult=fill('closed_loop',fan,{spoke_continuity:['G1','G0','G1','G0']});
+assert.equal(fanResult.status,'success',JSON.stringify(fanResult));
+assert.deepEqual(fanResult.result.fan_joins.map(j=>j.requested_order),[1,0,1,0]);
+assert.ok(fanResult.result.boundaries.every(b=>b.segments.length===2&&b.max_neighbor_gap_mm<=1e-8));
+// True vertical source walls: reference-projected normal can vanish
+// on both V edges while the spatial Jacobian is strictly positive.
+for(const [lo,hi] of [['G1','G1'],['G2','G2'],['G1','G2'],['G2','G1']]){
+  const lower={...line('vertical-lower',[0,0,0],[3,0,0]),continuity:lo,neighbor:{kind:'grid',face_id:'vertical-source-a',surface:{u:axis(0,1),v:axis(0,1),poles_mm:[[0,0,-2],[3,0,-2],[0,0,0],[3,0,0]],weights:[1,1,1,1]},edge:'v_max',native_span:[0,1],reverse:false}};
+  const upper={...line('vertical-upper',[0,2,0],[3,2,0]),continuity:hi,neighbor:{kind:'grid',face_id:'vertical-source-b',surface:{u:axis(0,1),v:axis(0,1),poles_mm:[[0,2,0],[3,2,0],[0,2,-2],[3,2,-2]],weights:[1,1,1,1]},edge:'v_min',native_span:[0,1],reverse:false}};
+  const vertical=fill('ruled_two',[lower,upper]);
+  assert.equal(vertical.status,'success',JSON.stringify(vertical));
+  assert.deepEqual(vertical.result.bridge_regularity.zero_projected_normal_on_v_edges,[true,true]);
+  assert.ok(vertical.result.bridge_regularity.spatial_normal_lower_bound>0);
+  assert.ok(vertical.result.boundaries.every(b=>b.max_gap_mm<=1e-8&&b.max_neighbor_normal_angle_deg<=0.1));
+}
 runOppositeNeighborCases(fillSurfaceJson);
-return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected guides and four flow modes; concave spatial loop; numerical corner refusal.';
+return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2.';
 }

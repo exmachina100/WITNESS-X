@@ -9,29 +9,29 @@ before the existing WX-K100/WX-D100 Parasolid capability gate.
 
 | # | Distinct implementation deliverable | Status at queue creation |
 |---:|---|---|
-| 01 | Free only generated rails in two-edge G1/G2 fill while locking selected curves | Local verified |
-| 02 | Endpoint corner tangent-plane incompatibility and numeric lower-bound refusal | Local verified |
-| 03 | Exact multi-knot-cell trimmed pcurve pullback and native strip assembly | Local verified |
-| 04 | Enforce actual requested continuity at source knot breaks | Local verified |
-| 05 | Bounded non-star concave curved spatial closure with exact source maps | Local verified |
-| 06 | Four boundary-flow reference shaping controls without inert options | Local verified |
-| 07 | World-space projected open/curved/closed guide constraints on admitted chart | Local verified |
-| 08 | Typed Rust/WASM access for projected guides, flow and concave region/diagonal results | Native local verified; browser pending |
-| 09 | N-sided mixed external per-edge continuity with joint internal fan solve | Implementing |
-| 10 | Exact regular vertical-tangent opposite-edge bridge admission without weakening normal guard | Implementing |
-| 11 | Expose region-aware N-sided mixed continuity and compiled bridge evidence through adapter | Pending 09/10 |
+| 01 | Free only generated rails in two-edge G1/G2 fill while locking selected curves | Integrated 908fe9f |
+| 02 | Endpoint corner tangent-plane incompatibility and numeric lower-bound refusal | Integrated 908fe9f |
+| 03 | Exact multi-knot-cell trimmed pcurve pullback and native strip assembly | Integrated 908fe9f |
+| 04 | Enforce actual requested continuity at source knot breaks | Integrated 908fe9f |
+| 05 | Bounded non-star concave curved spatial closure with exact source maps | Integrated 908fe9f |
+| 06 | Four boundary-flow reference shaping controls without inert options | Integrated 908fe9f |
+| 07 | World-space projected open/curved/closed guide constraints on admitted chart | Integrated 908fe9f |
+| 08 | Typed Rust/WASM access for projected guides, flow and concave region/diagonal results | Integrated 908fe9f incl real Chromium |
+| 09 | N-sided mixed external per-edge continuity with joint internal fan solve | Local verified |
+| 10 | Exact regular vertical-tangent opposite-edge bridge admission without weakening normal guard | Local verified |
+| 11 | Expose region-aware N-sided mixed continuity and compiled bridge evidence through adapter | Native local verified; WASM pending |
 | 12 | Explicit per-corner diagnostic for true incompatible tangent/curvature constraints without silent downgrade | Pending generalized |
 | 13 | Trim pcurve crossing both native knot directions with exact certified per-cell partition | Pending |
 | 14 | Exact bounded slanted knot preimages with local transverse map and original seam proof | Pending |
 | 15 | Variable transverse mapping/shear inference from actual original neighbor geometry | Pending |
 | 16 | Trimmed-edge continuity across multiple boundary segments/neighbor regions in one solve | Pending |
-| 17 | Curved concave loop with outward-bowed arcs using proven control-hull separation | Pending |
+| 17 | Curved concave loop with outward-bowed arcs using proven control-hull separation | Local verified |
 | 18 | Non-star closure internal diagonal G1 with fixed original boundary | Pending |
 | 19 | Non-star closure internal diagonal G2 where feasible | Pending |
 | 20 | Multi-loop spatial closure including interior holes and checked trim topology | Pending |
 | 21 | Single closed curve with smooth neighbor correspondence across original arc splits | Pending |
 | 22 | Arbitrary projected guide path on non-affine support, with conservative inverse map | Pending |
-| 23 | Rational world-space guide correspondence and composed constraint bound | Pending |
+| 23 | Rational world-space guide correspondence and composed constraint bound | Local verified |
 | 24 | Joint explicitly mapped and projected floating guides in one solve | Pending |
 | 25 | Guide constraints over a multi-patch N-sided surface network | Pending |
 | 26 | Native guide-based tension/flatness and boundary-flow alternatives on multi-patch closure | Pending |

@@ -60,7 +60,7 @@ fn side_frame(
     };
     Ok((j, inward, along))
 }
-fn seam_map(
+pub(super) fn seam_map(
     a: &Surface,
     b: &Surface,
     n: Point,

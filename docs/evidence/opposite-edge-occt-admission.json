@@ -1,0 +1,120 @@
+{
+  "kernel_candidate": "908fe9ff0cc281a168b7a97d55e00e762aea453a",
+  "reference": {
+    "ocp": "7.8.1.1",
+    "method": "BRepOffsetAPI_MakeFilling with exactly two native bound edges and immutable supports; no synthetic rails; independent endpoint-inclusive 65 station measurements if valid"
+  },
+  "reference_admitted": 0,
+  "reference_attempts": 8,
+  "native_admitted": 8,
+  "native_max_gap_mm": 1.776573666601473e-15,
+  "native_max_angle_deg": 2.0680553851230844e-14,
+  "native_max_shape_operator_gap_1_per_mm": 1.5023849922161381e-16,
+  "scope": "Same selected two edges, immutable planar supports, no synthetic side rails. Invalid OCCT output is unmeasured, not a valid comparison or general commercial parity.",
+  "cases": [
+    {
+      "revision": "opposite-regression:0:false",
+      "orders": [
+        "G1",
+        "G1"
+      ],
+      "added_constraints": 2,
+      "is_done": true,
+      "result_face_count": 1,
+      "valid_shape": false,
+      "status": "unmeasured_invalid_or_multiple_faces",
+      "elapsed_ms": 1758.0419979999533
+    },
+    {
+      "revision": "opposite-regression:0:true",
+      "orders": [
+        "G1",
+        "G1"
+      ],
+      "added_constraints": 2,
+      "is_done": true,
+      "result_face_count": 1,
+      "valid_shape": false,
+      "status": "unmeasured_invalid_or_multiple_faces",
+      "elapsed_ms": 1167.8023389999908
+    },
+    {
+      "revision": "opposite-regression:1:false",
+      "orders": [
+        "G2",
+        "G2"
+      ],
+      "added_constraints": 2,
+      "is_done": true,
+      "result_face_count": 1,
+      "valid_shape": false,
+      "status": "unmeasured_invalid_or_multiple_faces",
+      "elapsed_ms": 46096.54530900025
+    },
+    {
+      "revision": "opposite-regression:1:true",
+      "orders": [
+        "G2",
+        "G2"
+      ],
+      "added_constraints": 2,
+      "is_done": true,
+      "result_face_count": 1,
+      "valid_shape": false,
+      "status": "unmeasured_invalid_or_multiple_faces",
+      "elapsed_ms": 23320.716747000006
+    },
+    {
+      "revision": "opposite-regression:2:false",
+      "orders": [
+        "G1",
+        "G2"
+      ],
+      "added_constraints": 2,
+      "is_done": true,
+      "result_face_count": 1,
+      "valid_shape": false,
+      "status": "unmeasured_invalid_or_multiple_faces",
+      "elapsed_ms": 9310.98048900003
+    },
+    {
+      "revision": "opposite-regression:2:true",
+      "orders": [
+        "G1",
+        "G2"
+      ],
+      "added_constraints": 2,
+      "is_done": true,
+      "result_face_count": 1,
+      "valid_shape": false,
+      "status": "unmeasured_invalid_or_multiple_faces",
+      "elapsed_ms": 2376.836096000261
+    },
+    {
+      "revision": "opposite-regression:3:false",
+      "orders": [
+        "G2",
+        "G1"
+      ],
+      "added_constraints": 2,
+      "is_done": true,
+      "result_face_count": 1,
+      "valid_shape": false,
+      "status": "unmeasured_invalid_or_multiple_faces",
+      "elapsed_ms": 8138.561760000357
+    },
+    {
+      "revision": "opposite-regression:3:true",
+      "orders": [
+        "G2",
+        "G1"
+      ],
+      "added_constraints": 2,
+      "is_done": true,
+      "result_face_count": 1,
+      "valid_shape": false,
+      "status": "unmeasured_invalid_or_multiple_faces",
+      "elapsed_ms": 5504.366365999886
+    }
+  ]
+}
