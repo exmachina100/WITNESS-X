@@ -384,3 +384,9 @@ pub use variable_g2_blend::{
     blend_variable_width_g2_edge, VariableWidthG2Blend, VariableWidthG2BlendError,
     VariableWidthG2BlendSpec, VariableWidthG2Certificate, VariableWidthG2Evidence,
 };
+
+mod native_extrusion;
+pub use native_extrusion::{
+    extrude_native_planar_region, EmbeddedNativePlanarExtrusion, NativeExtrusionSideSource,
+    NativePlanarExtrusionError, NativePlanarExtrusionEvidence, NativePlanarExtrusionSpec,
+};
