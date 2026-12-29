@@ -323,3 +323,6 @@ mod slab_ridge_blend;
 pub use slab_ridge_blend::{
     blend_graph_slab_ridge, GraphSlabRidgeBlend, GraphSlabRidgeBlendError, RidgeBlendContinuity,
 };
+
+mod ellipse_crossing;
+pub use ellipse_crossing::{intersect_graph_ellipse, GraphEllipseSpec, GraphEllipseError, GraphEllipseIntersection};
