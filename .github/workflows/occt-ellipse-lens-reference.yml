@@ -1,0 +1,25 @@
+name: Independent OCCT rational ellipse lens readback
+on:
+  push:
+    branches:
+      - recovery/ellipse-lens-step-occt-reference
+  workflow_dispatch:
+jobs:
+  native-ellipse-lens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: cargo +stable run --release --example wx_k100_ellipse_lens_reference -- --emit /tmp/wx-ellipse-reference
+      - run: python tools/occt_ellipse_lens_reference.py /tmp/wx-ellipse-reference
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-occt-rational-ellipse-lens
+          path: /tmp/wx-ellipse-reference/
+          if-no-files-found: ignore
