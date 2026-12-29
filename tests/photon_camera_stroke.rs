@@ -4029,7 +4029,7 @@ fn oriented_curved_views() -> Vec<CameraStrokeView> {
     let frame = oriented_frame();
     [
         ("world curved through", 1., 0.),
-        ("world curved around", 0.3, -20.),
+        ("world curved around", 0.3125, -20.),
     ]
     .into_iter()
     .map(|(id, y, origin_x)| {
@@ -4231,7 +4231,25 @@ fn oriented_world_chart_jointly_edits_curved_nonplanar_three_panel_network() {
             }
         }
     }
-    for ((view, report), y) in views.iter().zip(&preview.views).zip([1., 0.3]) {
+    let mut world_trim=[[0.0_f64;2];3];
+    let gap=|a:[f64;3],b:[f64;3]|(a[0]-b[0]).hypot(a[1]-b[1]).hypot(a[2]-b[2]);
+    for (j,report) in world_trim.iter_mut().enumerate(){
+        for (r,ring) in panels[j].region.loops().iter().enumerate(){
+            for arc in ring{
+                let moving=r==0&&((j<2&&arc.poles().iter().all(|p|p[0]==1.))||(j>0&&arc.poles().iter().all(|p|p[0]==0.)));
+                if moving{continue;}
+                let [a,b]=arc.axis().domain();
+                for k in 0..=32{
+                    let uv=arc.jet(a+(b-a)*k as f64/32.).unwrap()[0];
+                    let x=old[j].jet_ordered(uv[0],uv[1],1).unwrap();let y=new[j].jet_ordered(uv[0],uv[1],1).unwrap();
+                    report[0]=report[0].max(gap(x[0][0],y[0][0]));report[1]=report[1].max(gap(x[1][0],y[1][0])).max(gap(x[0][1],y[0][1]));
+                }
+            }
+        }
+    }
+    assert!(world_trim.iter().flatten().all(|x|*x<1e-10));
+    eprintln!("PHOTON-017 independent 660 WORLD protected trim/perimeter actual position/first-jet gaps {:?}",world_trim);
+    for ((view, report), y) in views.iter().zip(&preview.views).zip([1., 0.3125]) {
         let a = report
             .original_hits
             .iter()
