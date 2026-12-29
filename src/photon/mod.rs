@@ -1092,3 +1092,6 @@ impl PhotonDocument {
 
 mod connected;
 pub use connected::{preview_connected_panels, ConnectedPhotonPreview, PhotonPanelEdit};
+
+mod projected;
+pub use projected::{preview_projected_optics, ProjectedPreview, ProjectedTarget};
