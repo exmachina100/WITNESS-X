@@ -2398,9 +2398,10 @@ pub fn fill_surface_wasm(input: &str) -> String {
 mod preview_session;
 #[cfg(not(target_arch = "wasm32"))]
 pub use preview_session::{
-    BoundaryPick, CommitReceipt, CommittedFill, MultiFaceBoundarySource, NativeCommittedPatch,
-    NativeLinkTarget, NativePatchId, NeighborFacePick, PreviewCommand, PreviewProposal,
-    PreviewSession, SessionError, SessionSource, SourceSegmentLink,
+    BatchCommitReceipt, BatchPreviewItem, BatchPreviewProposal, BoundaryPick, CommitReceipt,
+    CommittedFill, MultiFaceBoundarySource, NativeCommittedPatch, NativeLinkTarget, NativePatchId,
+    NeighborFacePick, PreviewCommand, PreviewProposal, PreviewSession, SessionError, SessionSource,
+    SourceSegmentLink,
 };
 
 mod approximation;

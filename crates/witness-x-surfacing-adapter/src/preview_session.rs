@@ -17,6 +17,7 @@ use witness_x::{
 
 const MAX_SOURCES: usize = 1024;
 const MAX_PENDING: usize = 16;
+const MAX_BATCH_COMMANDS: usize = 8;
 const MAX_ADJACENT_FACES: usize = 8;
 const MAX_COMMITTED: usize = 64;
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -116,6 +117,44 @@ impl PreviewProposal {
         &self.result
     }
 }
+/// One actual fill command in an ordered atomic preview batch. All
+/// members resolve their original source registry at the same revision;
+/// intermediate generated patches cannot be selected by another member.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchPreviewItem {
+    pub command: PreviewCommand,
+    #[serde(default)]
+    pub selected_faces: Vec<NeighborFacePick>,
+}
+
+/// Batch ticket: issued as a unit, never as individually committable
+/// children. The entire typed ticket, member order and geometry are replayed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchPreviewProposal {
+    session_id: String,
+    batch_id: String,
+    base_revision: String,
+    items: Vec<PreviewProposal>,
+}
+impl BatchPreviewProposal {
+    pub fn batch_id(&self) -> &str {
+        &self.batch_id
+    }
+    pub fn base_revision(&self) -> &str {
+        &self.base_revision
+    }
+    pub fn items(&self) -> &[PreviewProposal] {
+        &self.items
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchCommitReceipt {
+    pub fill_ids: Vec<u64>,
+    pub revision: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NativePatchId {
     pub fill_id: u64,
@@ -226,6 +265,9 @@ pub enum SessionError {
     InvalidResult(String),
     NoUndo,
     NoRedo,
+    /// A multi-fill top history item requires the transaction-aware API,
+    /// so the single-fill receipt cannot hide other fill IDs.
+    BatchHistoryRequired,
     RevisionExhausted,
     IdExhausted,
     Capacity,
@@ -247,10 +289,13 @@ pub struct PreviewSession {
     revision: u64,
     sources: BTreeMap<String, SessionSource>,
     issued: BTreeMap<String, PreviewProposal>,
+    issued_batches: BTreeMap<String, BatchPreviewProposal>,
     next_proposal: u64,
     next_fill: u64,
     committed: Vec<CommittedFill>,
-    redo: Vec<CommittedFill>,
+    /// Consecutive fill counts, one count per applied atomic transaction.
+    history: Vec<usize>,
+    redo: Vec<Vec<CommittedFill>>,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -585,9 +630,11 @@ impl PreviewSession {
             revision: 0,
             sources: registry,
             issued: BTreeMap::new(),
+            issued_batches: BTreeMap::new(),
             next_proposal: 1,
             next_fill: 1,
             committed: vec![],
+            history: vec![],
             redo: vec![],
         })
     }
@@ -602,6 +649,21 @@ impl PreviewSession {
     }
     pub fn committed(&self) -> &[CommittedFill] {
         &self.committed
+    }
+    pub fn transaction_count(&self) -> usize {
+        self.history.len()
+    }
+    fn pending_count(&self) -> usize {
+        self.issued.len()
+            + self
+                .issued_batches
+                .values()
+                .map(|b| b.items.len())
+                .sum::<usize>()
+    }
+    fn clear_issued(&mut self) {
+        self.issued.clear();
+        self.issued_batches.clear();
     }
     fn next_revision(&self) -> Result<u64, SessionError> {
         self.revision
@@ -733,7 +795,7 @@ impl PreviewSession {
         c: &PreviewCommand,
         selected_faces: &[NeighborFacePick],
     ) -> Result<PreviewProposal, SessionError> {
-        if self.issued.len() >= MAX_PENDING {
+        if self.pending_count() >= MAX_PENDING {
             return Err(SessionError::Capacity);
         }
         let next = self
@@ -756,6 +818,72 @@ impl PreviewSession {
         self.issued.insert(p.proposal_id.clone(), p.clone());
         self.next_proposal = next;
         Ok(p)
+    }
+    /// Preview all actual fill commands at the same immutable revision.
+    /// A refused member issues nothing and consumes no proposal ID.
+    pub fn preview_batch(
+        &mut self,
+        commands: &[BatchPreviewItem],
+    ) -> Result<BatchPreviewProposal, SessionError> {
+        if !(2..=MAX_BATCH_COMMANDS).contains(&commands.len()) {
+            return Err(SessionError::InvalidCommand(
+                "batch requires two to eight actual fill commands".into(),
+            ));
+        }
+        if self.pending_count().saturating_add(commands.len()) > MAX_PENDING {
+            return Err(SessionError::Capacity);
+        }
+        let next = self
+            .next_proposal
+            .checked_add(1)
+            .ok_or(SessionError::IdExhausted)?;
+        let batch_id = format!("b:{}", self.next_proposal);
+        let base_revision = self.revision_token();
+        let mut items = Vec::with_capacity(commands.len());
+        for (i, c) in commands.iter().enumerate() {
+            let request = self.request(&c.command, &c.selected_faces)?;
+            let result = fill_surface(&request).map_err(kernel_error)?;
+            native_fill(0, request.clone(), result.clone())?;
+            items.push(PreviewProposal {
+                session_id: self.session_id.clone(),
+                proposal_id: format!("{batch_id}:i:{i}"),
+                base_revision: base_revision.clone(),
+                command: c.command.clone(),
+                selected_faces: c.selected_faces.clone(),
+                request,
+                result,
+            });
+        }
+        let ticket = BatchPreviewProposal {
+            session_id: self.session_id.clone(),
+            batch_id: batch_id.clone(),
+            base_revision,
+            items,
+        };
+        self.issued_batches.insert(batch_id, ticket.clone());
+        self.next_proposal = next;
+        Ok(ticket)
+    }
+    fn verify_batch_ticket(&self, p: &BatchPreviewProposal) -> Result<(), SessionError> {
+        if p.session_id != self.session_id {
+            return Err(SessionError::ForeignProposal);
+        }
+        if p.base_revision != self.revision_token() {
+            return Err(SessionError::StaleProposal);
+        }
+        let original = self
+            .issued_batches
+            .get(&p.batch_id)
+            .ok_or(SessionError::UnknownProposal)?;
+        if !exact_typed_eq(original, p)? {
+            return Err(SessionError::TamperedProposal);
+        }
+        Ok(())
+    }
+    pub fn discard_batch(&mut self, p: &BatchPreviewProposal) -> Result<(), SessionError> {
+        self.verify_batch_ticket(p)?;
+        self.issued_batches.remove(&p.batch_id);
+        Ok(())
     }
     fn verify_ticket(&self, p: &PreviewProposal) -> Result<(), SessionError> {
         if p.session_id != self.session_id {
@@ -804,8 +932,9 @@ impl PreviewSession {
         // Everything fallible has finished. Applying this fill, however
         // many native patches it contains, is one atomic history operation.
         self.committed.push(fill);
+        self.history.push(1);
         self.redo.clear();
-        self.issued.clear();
+        self.clear_issued();
         self.revision = revision;
         self.next_fill = next_fill;
         Ok(CommitReceipt {
@@ -813,30 +942,104 @@ impl PreviewSession {
             revision,
         })
     }
-    pub fn undo(&mut self) -> Result<CommitReceipt, SessionError> {
+    /// Atomically apply an issued multi-fill batch. Every member is
+    /// reconstructed from immutable sources, re-solved, compared against
+    /// the exact issued native result, and converted before any mutation.
+    pub fn commit_batch(
+        &mut self,
+        p: BatchPreviewProposal,
+    ) -> Result<BatchCommitReceipt, SessionError> {
+        self.verify_batch_ticket(&p)?;
+        if self.committed.len().saturating_add(p.items.len()) > MAX_COMMITTED {
+            return Err(SessionError::Capacity);
+        }
         let revision = self.next_revision()?;
-        let fill = self.committed.pop().ok_or(SessionError::NoUndo)?;
-        let id = fill.id;
-        self.redo.push(fill);
-        self.issued.clear();
+        let count = p.items.len();
+        let next_fill = self
+            .next_fill
+            .checked_add(count as u64)
+            .ok_or(SessionError::IdExhausted)?;
+        let mut fills = Vec::with_capacity(count);
+        let mut fill_ids = Vec::with_capacity(count);
+        for (i, item) in p.items.into_iter().enumerate() {
+            let request = self.request(&item.command, &item.selected_faces)?;
+            if !exact_typed_eq(&request, &item.request)? {
+                return Err(SessionError::TamperedProposal);
+            }
+            let result = fill_surface(&request).map_err(kernel_error)?;
+            if !exact_typed_eq(&result, &item.result)? {
+                return Err(SessionError::ReplayMismatch);
+            }
+            let id = self
+                .next_fill
+                .checked_add(i as u64)
+                .ok_or(SessionError::IdExhausted)?;
+            fills.push(native_fill(id, request, result)?);
+            fill_ids.push(id);
+        }
+        // No fallible members remain. Apply one transaction containing all
+        // native patches and per-fill source identities in original order.
+        self.committed.extend(fills);
+        self.history.push(count);
+        self.redo.clear();
+        self.clear_issued();
         self.revision = revision;
+        self.next_fill = next_fill;
+        Ok(BatchCommitReceipt { fill_ids, revision })
+    }
+    /// Undo a complete transaction with every original fill ID in order.
+    pub fn undo_transaction(&mut self) -> Result<BatchCommitReceipt, SessionError> {
+        let revision = self.next_revision()?;
+        let count = *self.history.last().ok_or(SessionError::NoUndo)?;
+        let start = self
+            .committed
+            .len()
+            .checked_sub(count)
+            .ok_or_else(|| invalid_result("invalid transaction history"))?;
+        let fills = self.committed.split_off(start);
+        self.history.pop();
+        let fill_ids = fills.iter().map(CommittedFill::id).collect();
+        self.redo.push(fills);
+        self.clear_issued();
+        self.revision = revision;
+        Ok(BatchCommitReceipt { fill_ids, revision })
+    }
+    /// Restore the exact complete previously committed transaction,
+    /// including its original per-fill IDs, geometry and source links.
+    pub fn redo_transaction(&mut self) -> Result<BatchCommitReceipt, SessionError> {
+        let revision = self.next_revision()?;
+        let count = self.redo.last().ok_or(SessionError::NoRedo)?.len();
+        if self.committed.len().saturating_add(count) > MAX_COMMITTED {
+            return Err(SessionError::Capacity);
+        }
+        let fills = self.redo.pop().ok_or(SessionError::NoRedo)?;
+        let fill_ids = fills.iter().map(CommittedFill::id).collect();
+        self.committed.extend(fills);
+        self.history.push(count);
+        self.clear_issued();
+        self.revision = revision;
+        Ok(BatchCommitReceipt { fill_ids, revision })
+    }
+    /// Legacy single-fill receipt cannot represent multiple IDs: a batch
+    /// must use the transaction-aware API. Nothing changes on refusal.
+    pub fn undo(&mut self) -> Result<CommitReceipt, SessionError> {
+        if self.history.last().is_some_and(|n| *n > 1) {
+            return Err(SessionError::BatchHistoryRequired);
+        }
+        let r = self.undo_transaction()?;
         Ok(CommitReceipt {
-            fill_id: id,
-            revision,
+            fill_id: r.fill_ids[0],
+            revision: r.revision,
         })
     }
     pub fn redo(&mut self) -> Result<CommitReceipt, SessionError> {
-        let revision = self.next_revision()?;
-        let fill = self.redo.pop().ok_or(SessionError::NoRedo)?;
-        let id = fill.id;
-        // Redo restores the exact previously committed immutable geometry
-        // and IDs, never rebuilds or silently rebinds an old command.
-        self.committed.push(fill);
-        self.issued.clear();
-        self.revision = revision;
+        if self.redo.last().is_some_and(|f| f.len() > 1) {
+            return Err(SessionError::BatchHistoryRequired);
+        }
+        let r = self.redo_transaction()?;
         Ok(CommitReceipt {
-            fill_id: id,
-            revision,
+            fill_id: r.fill_ids[0],
+            revision: r.revision,
         })
     }
 }

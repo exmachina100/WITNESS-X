@@ -66,3 +66,30 @@ foreign/stale ticket, or inconsistent face identity cannot commit.
 Committed native source-segment links keep the canonical edge source ID
 and the selected retained face ID through undo/redo. This is a disposable
 native consumer contract, not production app wiring or topological sewing.
+
+## Atomic multi-command transaction
+
+`preview_batch(&[BatchPreviewItem])` issues an ordered ticket for two to
+eight actual fill commands at one immutable source revision. Each member
+uses the same typed command and explicit optional adjacent face picks.
+All must solve and verify actual native geometry before issuance. A refused
+member issues nothing and consumes no proposal token. Capacity counts
+individual members; intermediate generated geometry is not a source for
+another member. Batch children are not independently issued, and cannot
+be committed or discarded through the legacy single-fill API.
+
+`commit_batch(BatchPreviewProposal)` validates the complete ordered ticket,
+resolves each original command and selected face from the immutable
+registry, re-solves each exact native request and verifies every result
+and native source mapping before any mutation. A foreign, stale, unknown,
+tampered, reordered, duplicated or omitted member refuses the whole batch.
+Only after all members succeed are consecutive per-fill native IDs assigned
+to one atomic transaction, and the revision advances once.
+
+`undo_transaction` / `redo_transaction` return every fill ID and restore or
+remove the complete transaction in one revision step, preserving exact
+native geometry, selected face IDs and original source links. The legacy
+single-fill receipt is unchanged; its undo/redo functions explicitly refuse
+a multi-fill top transaction rather than conceal other fill IDs. Both
+single and multi-fill history entries can coexist. This bounded session
+does not claim model-wide B-rep collision avoidance or production UI wiring.
