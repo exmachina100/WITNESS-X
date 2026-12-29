@@ -384,3 +384,10 @@ pub use variable_g2_blend::{
     blend_variable_width_g2_edge, VariableWidthG2Blend, VariableWidthG2BlendError,
     VariableWidthG2BlendSpec, VariableWidthG2Certificate, VariableWidthG2Evidence,
 };
+
+mod rational_revolve;
+pub use rational_revolve::{
+    revolve_native_closed_rational_meridian, NativeRationalRevolve, NativeRationalRevolveError,
+    NativeRationalRevolveSpec, NativeRevolveCertificate, NativeRevolveEvidence,
+    NativeRevolveFaceSource,
+};
