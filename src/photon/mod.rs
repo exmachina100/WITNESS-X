@@ -533,6 +533,17 @@ pub fn preview_protected_pole(
     targets: &[OpticalTarget],
     edit: &ProtectedPoleEdit,
 ) -> Result<InversePreview, Error> {
+    validate_protected_pole(surface, edit)?;
+    preview_interior_pole(
+        surface,
+        targets,
+        edit.pole_index,
+        edit.axis,
+        edit.max_displacement_mm,
+    )
+}
+
+fn validate_protected_pole(surface: &Surface, edit: &ProtectedPoleEdit) -> Result<(), Error> {
     let (u, v) = surface.axes();
     let nu = u.pole_count();
     let nv = v.pole_count();
@@ -566,13 +577,7 @@ pub fn preview_protected_pole(
             return Err(Error::ConstraintViolation);
         }
     }
-    preview_interior_pole(
-        surface,
-        targets,
-        edit.pole_index,
-        edit.axis,
-        edit.max_displacement_mm,
-    )
+    Ok(())
 }
 
 /// Desired position along a finite studio light centerline at fixed UV.
@@ -679,4 +684,343 @@ pub fn evaluate_light_bar_targets(
     }
     result.rms_error = result.mean_squared_error.sqrt();
     Ok(result)
+}
+
+/// One editable Cartesian coordinate, with a hard displacement bound in mm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PoleVariable {
+    pub pole_index: usize,
+    pub axis: usize,
+    pub max_displacement_mm: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MultiPoleEdit {
+    pub variables: Vec<PoleVariable>,
+    pub boundary_order: usize,
+    pub hardpoints: Vec<[f64; 2]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MultiPolePreview {
+    pub surface: Surface,
+    pub displacements_mm: Vec<f64>,
+    pub before: TargetReport,
+    pub after: TargetReport,
+    pub accepted_steps: usize,
+}
+
+// Small dense optical normal system, diagonal damping and pivoted elimination.
+// Variables are scaled by their displacement bounds before assembly.
+fn optical_step(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Result<Vec<f64>, Error> {
+    let n = b.len();
+    let scale = a.iter().enumerate().map(|(i, row)| row[i]).fold(0.0_f64, f64::max);
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(Error::Singular);
+    }
+    for (i, row) in a.iter_mut().enumerate() {
+        for x in row.iter_mut() {
+            *x /= scale;
+        }
+        row[i] += 1e-10;
+        b[i] /= scale;
+    }
+    if !a.iter().flatten().chain(&b).all(|x| x.is_finite()) {
+        return Err(Error::Singular);
+    }
+    for i in 0..n {
+        let pivot = (i..n)
+            .max_by(|&j, &k| a[j][i].abs().total_cmp(&a[k][i].abs()))
+            .ok_or(Error::Singular)?;
+        a.swap(i, pivot);
+        b.swap(i, pivot);
+        let d = a[i][i];
+        if d.abs() < 1e-15 {
+            return Err(Error::Singular);
+        }
+        let row = a[i].clone();
+        let rhs = b[i];
+        for (j, (other, value)) in a.iter_mut().zip(&mut b).enumerate() {
+            if j == i {
+                continue;
+            }
+            let factor = other[i] / d;
+            for (x, y) in other.iter_mut().zip(&row) {
+                *x -= factor * y;
+            }
+            *value -= factor * rhs;
+        }
+    }
+    let answer: Vec<_> = b.iter().enumerate().map(|(i, v)| v / a[i][i]).collect();
+    if !answer.iter().all(|x| x.is_finite()) {
+        return Err(Error::Singular);
+    }
+    Ok(answer)
+}
+
+/// Simultaneous bounded optical fit of up to 16 protected pole coordinates.
+pub fn preview_multi_pole(
+    surface: &Surface,
+    targets: &[OpticalTarget],
+    edit: &MultiPoleEdit,
+) -> Result<MultiPolePreview, Error> {
+    let n = edit.variables.len();
+    if n == 0 || n > 16 || targets.is_empty() || targets.len() > 256 {
+        return Err(Error::InvalidInput);
+    }
+    for (i, v) in edit.variables.iter().enumerate() {
+        if edit.variables[..i].iter().any(|p| p.pole_index == v.pole_index && p.axis == v.axis) {
+            return Err(Error::InvalidInput);
+        }
+        validate_protected_pole(surface, &ProtectedPoleEdit {
+            pole_index: v.pole_index,
+            axis: v.axis,
+            max_displacement_mm: v.max_displacement_mm,
+            boundary_order: edit.boundary_order,
+            hardpoints: edit.hardpoints.clone(),
+        })?;
+    }
+    check_sampled_regularity(surface)?;
+    let before = evaluate_targets(surface, targets)?;
+    let mut after = before.clone();
+    let mut current = surface.clone();
+    let mut displacements_mm = vec![0.0; n];
+    let mut accepted_steps = 0;
+    let max_weight = targets.iter().map(|t| t.weight).fold(0.0_f64, f64::max);
+    let (u, v) = surface.axes();
+    for _ in 0..32 {
+        if after.rms_chord <= 1e-12 {
+            break;
+        }
+        let mut a = vec![vec![0.0; n]; n];
+        let mut b = vec![0.0; n];
+        for (target, sample) in targets.iter().zip(&after.samples) {
+            let derivatives = reflection_jacobian(&current, target)?;
+            let columns: Vec<Point> = edit.variables.iter().map(|p| {
+                derivatives.iter().find(|j| j.index == p.pole_index)
+                    .map_or([0.0; 3], |j| j.columns[p.axis].map(|x| x * p.max_displacement_mm))
+            }).collect();
+            let w = target.weight / max_weight;
+            for (i, row) in a.iter_mut().enumerate() {
+                b[i] -= w * dot(columns[i], sample.residual);
+                for (j, val) in row.iter_mut().enumerate() {
+                    *val += w * dot(columns[i], columns[j]);
+                }
+            }
+        }
+        let step = match optical_step(a, b) {
+            Ok(s) => s,
+            Err(Error::Singular) if accepted_steps > 0 => break,
+            Err(e) => return Err(e),
+        };
+        let mut improved = false;
+        for trial in 0..16 {
+            let alpha = 0.5_f64.powi(trial);
+            let mut poles = surface.poles().to_vec();
+            let mut actual = Vec::with_capacity(n);
+            for (i, p) in edit.variables.iter().enumerate() {
+                let bound = p.max_displacement_mm;
+                let base = surface.poles()[p.pole_index][p.axis];
+                let delta = (displacements_mm[i] + alpha * step[i].clamp(-1.0, 1.0) * bound)
+                    .clamp(-bound, bound);
+                let value = base + delta;
+                poles[p.pole_index][p.axis] = value;
+                actual.push(value - base);
+            }
+            if actual == displacements_mm || actual.iter().zip(&edit.variables)
+                .any(|(d, p)| !d.is_finite() || d.abs() > p.max_displacement_mm) {
+                continue;
+            }
+            let candidate = Surface::new(u.clone(), v.clone(), poles, surface.weights().to_vec())?;
+            let Ok(report) = evaluate_targets(&candidate, targets) else {
+                continue;
+            };
+            if report.mean_squared_chord < after.mean_squared_chord
+                && check_sampled_regularity(&candidate).is_ok()
+            {
+                current = candidate;
+                after = report;
+                displacements_mm = actual;
+                accepted_steps += 1;
+                improved = true;
+                break;
+            }
+        }
+        if !improved {
+            break;
+        }
+    }
+    if before.rms_chord > 1e-12 && accepted_steps == 0 {
+        return Err(Error::ConstraintViolation);
+    }
+    Ok(MultiPolePreview { surface: current, displacements_mm, before, after, accepted_steps })
+}
+
+/// Derivative columns for fraction error and the three scaled gap components.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightBarJacobian {
+    pub index: usize,
+    pub columns: [[f64; 4]; 3],
+}
+
+/// Interior closest-pair derivative. Endpoint/origin active sets and their
+/// switch neighborhoods are explicitly unsupported.
+pub fn light_bar_jacobian(
+    surface: &Surface,
+    target: &LightBarTarget,
+) -> Result<Vec<LightBarJacobian>, Error> {
+    let t = target;
+    let sample = evaluate_light_bar(surface, t.uv, t.camera_mm, &t.bar)?;
+    if sample.bar_fraction <= 1e-8 || sample.bar_fraction >= 1.0 - 1e-8
+        || sample.ray_distance_mm <= 1e-8 {
+        return Err(Error::Singular);
+    }
+    let jet = surface.jet_ordered(t.uv[0], t.uv[1], 1)?;
+    let su = unit(jet[1][0])?;
+    let sv = unit(jet[0][1])?;
+    let raw = cross(su, sv);
+    let n = sample.normal;
+    let incident_raw = std::array::from_fn(|k| sample.point_mm[k] - t.camera_mm[k]);
+    let i = unit(incident_raw)?;
+    let projection = dot(i, n);
+    let reflected_raw = std::array::from_fn(|k| i[k] - 2.0 * projection * n[k]);
+    let d = sample.mirror_direction;
+    let bar = t.bar.direction;
+    let w = std::array::from_fn(|k| t.bar.start[k] - sample.point_mm[k]);
+    let c = dot(d, bar);
+    let a = dot(w, d);
+    let sine = norm(cross(d, bar));
+    if sine <= 1e-8 {
+        return Err(Error::Singular);
+    }
+    let denom = sine * sine;
+    let along = sample.bar_fraction * t.bar.length;
+    let distance = sample.ray_distance_mm;
+    let sensitivities = surface.pole_sensitivities_ordered(t.uv[0], t.uv[1], 1)?;
+    let mut result = Vec::with_capacity(sensitivities.len());
+    for p in sensitivities {
+        let mut columns = [[0.0; 4]; 3];
+        for (axis, column) in columns.iter_mut().enumerate() {
+            let mut ds = [0.0; 3];
+            let mut du = [0.0; 3];
+            let mut dv = [0.0; 3];
+            ds[axis] = p.jet[0][0];
+            du[axis] = p.jet[1][0];
+            dv[axis] = p.jet[0][1];
+            let left = cross(unit_derivative(jet[1][0], du)?, sv);
+            let right = cross(su, unit_derivative(jet[0][1], dv)?);
+            let dn = unit_derivative(raw, std::array::from_fn(|k| left[k] + right[k]))?;
+            let di = unit_derivative(incident_raw, ds)?;
+            let dp = dot(di, n) + dot(i, dn);
+            let dr = std::array::from_fn(|k| di[k] - 2.0 * (dp * n[k] + projection * dn[k]));
+            let dd = unit_derivative(reflected_raw, dr)?;
+            let dc = dot(dd, bar);
+            let dw = ds.map(|x| -x);
+            let da = dot(dw, d) + dot(w, dd);
+            let db = dot(dw, bar);
+            let dl = (dc * a + c * da - db + 2.0 * c * dc * along) / denom;
+            let dt = da + dc * along + c * dl;
+            column[0] = dl / t.bar.length;
+            for k in 0..3 {
+                column[k + 1] = (ds[k] + dt * d[k] + distance * dd[k] - dl * bar[k]) / t.gap_scale_mm;
+            }
+            if !column.iter().all(|x| x.is_finite()) {
+                return Err(Error::Singular);
+            }
+        }
+        result.push(LightBarJacobian { index: p.index, columns });
+    }
+    Ok(result)
+}
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_PHOTON_DOCUMENT: AtomicU64 = AtomicU64::new(1);
+const HISTORY_LIMIT: usize = 32;
+
+/// Immutable and revision-bound. Only the originating document can commit it.
+#[derive(Debug)]
+pub struct PhotonProposal {
+    document_id: u64,
+    revision: u64,
+    preview: MultiPolePreview,
+}
+
+impl PhotonProposal {
+    pub fn preview(&self) -> &MultiPolePreview {
+        &self.preview
+    }
+}
+
+/// Isolated native surface research document with bounded snapshot history.
+#[derive(Debug)]
+pub struct PhotonDocument {
+    id: u64,
+    revision: u64,
+    surface: Surface,
+    undo: VecDeque<Surface>,
+    redo: VecDeque<Surface>,
+}
+
+fn push_history(history: &mut VecDeque<Surface>, surface: Surface) {
+    if history.len() == HISTORY_LIMIT {
+        history.pop_front();
+    }
+    history.push_back(surface);
+}
+
+impl PhotonDocument {
+    pub fn new(surface: Surface) -> Result<Self, Error> {
+        check_sampled_regularity(&surface)?;
+        let id = NEXT_PHOTON_DOCUMENT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .map_err(|_| Error::RevisionExhausted)?;
+        Ok(Self { id, revision: 0, surface, undo: VecDeque::new(), redo: VecDeque::new() })
+    }
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    pub fn surface(&self) -> &Surface {
+        &self.surface
+    }
+    pub fn preview(&self, targets: &[OpticalTarget], edit: &MultiPoleEdit) -> Result<PhotonProposal, Error> {
+        Ok(PhotonProposal {
+            document_id: self.id,
+            revision: self.revision,
+            preview: preview_multi_pole(&self.surface, targets, edit)?,
+        })
+    }
+    pub fn commit(&mut self, proposal: PhotonProposal) -> Result<(), Error> {
+        if proposal.document_id != self.id || proposal.revision != self.revision {
+            return Err(Error::StaleProposal);
+        }
+        if proposal.preview.surface == self.surface
+            || proposal.preview.after.mean_squared_chord >= proposal.preview.before.mean_squared_chord {
+            return Err(Error::ConstraintViolation);
+        }
+        check_sampled_regularity(&proposal.preview.surface)?;
+        let rev = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let old = std::mem::replace(&mut self.surface, proposal.preview.surface);
+        push_history(&mut self.undo, old);
+        self.redo.clear();
+        self.revision = rev;
+        Ok(())
+    }
+    pub fn undo(&mut self) -> Result<(), Error> {
+        let rev = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let next = self.undo.pop_back().ok_or(Error::InvalidInput)?;
+        let old = std::mem::replace(&mut self.surface, next);
+        push_history(&mut self.redo, old);
+        self.revision = rev;
+        Ok(())
+    }
+    pub fn redo(&mut self) -> Result<(), Error> {
+        let rev = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let next = self.redo.pop_back().ok_or(Error::InvalidInput)?;
+        let old = std::mem::replace(&mut self.surface, next);
+        push_history(&mut self.undo, old);
+        self.revision = rev;
+        Ok(())
+    }
 }
