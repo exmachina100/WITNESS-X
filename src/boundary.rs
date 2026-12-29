@@ -356,7 +356,9 @@ mod layout;
 pub use layout::{close_boundary_loop, HoleClosure, QuadLayout, QuadLayoutKind, QuadRegion};
 
 mod bridge;
-pub use bridge::{bridge_g1, bridge_g2, bridge_two_curves, G1Bridge, G2Bridge};
+pub use bridge::{
+    bridge_g1, bridge_g2, bridge_two_curves, bridge_two_curves_for_trim, G1Bridge, G2Bridge,
+};
 
 mod smooth;
 pub use smooth::{smooth_corner_fan, SmoothFan};

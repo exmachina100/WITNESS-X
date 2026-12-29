@@ -30,16 +30,36 @@ pub fn bridge_two_curves(
     reverse_b: bool,
     normal: Point,
 ) -> Result<BoundaryPatch, Error> {
+    guarded(ruled_surface(a, b, reverse_b)?, normal)
+}
+
+/// Higher-degree exact native boundary composition is admitted only by
+/// the explicitly selected-trim bridge workflow, with the identical
+/// coefficient-cone and aggregate pair budget used by trim matching.
+/// No public general bridge normal guard or tolerance is relaxed.
+pub fn bridge_two_curves_for_trim(
+    a: &IsoCurve,
+    b: &IsoCurve,
+    reverse_b: bool,
+    normal: Point,
+) -> Result<BoundaryPatch, Error> {
+    let surface = ruled_surface(a, b, reverse_b)?;
+    let q = crate::differential::certify_composed_trim_normal(&surface, normal)?;
+    Ok(BoundaryPatch {
+        surface,
+        projected_normal_lower_bound: q.lower_bound,
+    })
+}
+fn ruled_surface(a: &IsoCurve, b: &IsoCurve, reverse_b: bool) -> Result<Surface, Error> {
     let (a, b) = super::layout::align(a, false, b, reverse_b)?;
     let points = a.poles().iter().chain(b.poles()).copied().collect();
     let weights = a.weights().iter().chain(b.weights()).copied().collect();
-    let surface = Surface::new(
+    Surface::new(
         a.axis().clone(),
         Axis::new(1, vec![0., 0., 1., 1.])?,
         points,
         weights,
-    )?;
-    guarded(surface, normal)
+    )
 }
 
 struct EdgeFrame {
