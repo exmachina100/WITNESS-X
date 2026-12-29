@@ -2841,6 +2841,15 @@ fn moving_protected_shared_seam_and_both_interiors_jointly_edit_native_geometry(
         .iter()
         .map(|p| p.region.surface().clone())
         .collect::<Vec<_>>();
+    // Independent exact stored boundary/inward row deltas on BOTH
+    // original source surfaces, not just numerical seam sampling.
+    for j in 0..11 {
+        let delta = |panel: usize, k: usize| new[panel].poles()[k][2] - old[panel].poles()[k][2];
+        let z = delta(0, j * 11 + 10);
+        assert_eq!(z, delta(0, j * 11 + 9));
+        assert_eq!(z, delta(1, j * 11));
+        assert_eq!(z, delta(1, j * 11 + 1));
+    }
     let d = |x: [f64; 3], y: [f64; 3]| (x[0] - y[0]).hypot(x[1] - y[1]).hypot(x[2] - y[2]);
     let mut seam = [0.0_f64; 3];
     let mut transverse = 0.0_f64;
@@ -3022,6 +3031,51 @@ fn moving_shared_seam_refuses_occlusion_incompatible_view_and_locked_seam_point(
     let ceiling = (audits[0].screen_rms_before + audits[2].screen_rms_before) * 0.0001;
     assert!(ceiling < 0.015);
     eprintln!("PHOTON-014 incompatible moving-seam stroke ceilings {:.12e} vs .015; full occlusion and locked moving seam hardpoint refused",ceiling);
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}
+
+#[test]
+fn moving_shared_seam_cannot_sacrifice_one_original_source_for_view_total() {
+    let panels = moving_seam_panels(false);
+    let options = moving_seam_options();
+    let ids = options.clone().map(|o| o.source_id);
+    let mut views = cross_protected_views();
+    for v in &mut views {
+        v.stroke.min_screen_rms_reduction = 0.99999;
+    }
+    let mut conflict = views[0].clone();
+    conflict.view_id = "underweighted conflicting moving left".into();
+    for (i, sample) in conflict.stroke.samples.iter_mut().enumerate().take(10) {
+        sample.weight = 1e-8;
+        if [0, 1, 2, 6, 7, 8, 9].contains(&i) {
+            sample.desired_bar_fraction += 0.015;
+        }
+    }
+    views.push(conflict);
+    let doc =
+        PhotonProtectedMovingSeamModeDocument::new(panels.clone(), cross_protected_seams(), ids)
+            .unwrap();
+    let Err(ProtectedTrimModeError::ConflictingSourceViews { audits }) =
+        doc.preview(&views, &options, 8.)
+    else {
+        panic!("Expected per-source no-sacrifice refusal for moving seam");
+    };
+    assert_eq!(audits.len(), 6);
+    let bad = audits
+        .iter()
+        .find(|a| {
+            a.source_id == "native-left" && a.view_id == "underweighted conflicting moving left"
+        })
+        .unwrap();
+    let good = audits
+        .iter()
+        .find(|a| a.source_id == "native-left" && a.view_id == "through both connected panels")
+        .unwrap();
+    assert!(!bad.optical_accepted && bad.screen_rms_after > 0.014);
+    let ceilings = (good.screen_rms_before + bad.screen_rms_before) * 0.00001;
+    assert!(ceilings < 0.015);
+    eprintln!("PHOTON-014 moving seam per-source refusal residual {:.12e}, combined allowed ceilings {:.12e} vs .015",bad.screen_rms_after,ceilings);
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
