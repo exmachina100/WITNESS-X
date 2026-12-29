@@ -3514,6 +3514,47 @@ pub fn fit_mixed_routed_network_guides(
     normal_directions: &[Point],
     options: GuideOptions,
 ) -> Result<MultiRoutedNetworkGuideFit, NetworkGuideFitError> {
+    fit_mixed_routed_network_guides_impl(
+        seeds,
+        seams,
+        mapped,
+        sources,
+        normal_directions,
+        options,
+        None,
+    )
+}
+/// Joint shape objective over original mapped and automatically routed
+/// guides, preserving all the original hard constraints and proofs.
+pub fn fit_mixed_routed_network_guides_with_shape(
+    seeds: &[Surface],
+    seams: &[crate::network::Seam],
+    mapped: &[NetworkChartGuide<'_>],
+    sources: &[RoutedOriginalNetworkGuide<'_>],
+    normal_directions: &[Point],
+    options: GuideOptions,
+    shape: NetworkShapeControls,
+) -> Result<MultiRoutedNetworkGuideFit, NetworkGuideFitError> {
+    fit_mixed_routed_network_guides_impl(
+        seeds,
+        seams,
+        mapped,
+        sources,
+        normal_directions,
+        options,
+        Some(shape),
+    )
+}
+
+fn fit_mixed_routed_network_guides_impl(
+    seeds: &[Surface],
+    seams: &[crate::network::Seam],
+    mapped: &[NetworkChartGuide<'_>],
+    sources: &[RoutedOriginalNetworkGuide<'_>],
+    normal_directions: &[Point],
+    options: GuideOptions,
+    shape: Option<NetworkShapeControls>,
+) -> Result<MultiRoutedNetworkGuideFit, NetworkGuideFitError> {
     validate_options(options)?;
     if sources.is_empty() || sources.len() + mapped.len() > MAX_GUIDES {
         return Err(invalid("routed original count", sources.len() as f64).into());
@@ -3545,7 +3586,18 @@ pub fn fit_mixed_routed_network_guides(
                 guide: ChartGuide::Projected(c),
             }),
     );
-    let fit = fit_network_chart_guides(seeds, seams, &guides, normal_directions, options)?;
+    let fit = if let Some(shape) = shape {
+        fit_network_chart_guides_with_shape(
+            seeds,
+            seams,
+            &guides,
+            normal_directions,
+            options,
+            shape,
+        )?
+    } else {
+        fit_network_chart_guides(seeds, seams, &guides, normal_directions, options)?
+    };
     let mut originals = Vec::new();
     let mut offset = mapped.len();
     for (i, (p, input)) in prepared.into_iter().zip(sources.iter()).enumerate() {

@@ -3,8 +3,9 @@
 use super::*;
 use witness_x::{
     boundary::{
-        fit_mixed_routed_network_guides, NetworkChartGuide, NetworkGuideFitError,
-        ProjectedGuideSpanReport, RoutedOriginalNetworkGuide,
+        fit_mixed_routed_network_guides, fit_mixed_routed_network_guides_with_shape,
+        NetworkChartGuide, NetworkGuideFitError, NetworkShapeControls, ProjectedGuideSpanReport,
+        RoutedOriginalNetworkGuide,
     },
     network::{EdgeRef, Seam},
 };
@@ -52,6 +53,28 @@ pub struct NetworkGuideSourceInput {
     pub curve: CurveData,
     pub placement: NetworkGuidePlacementInput,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NetworkGuideShapeInput {
+    pub flatness: f64,
+    pub tension: f64,
+    pub fairness: f64,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NetworkGuideShapeData {
+    pub controls: NetworkGuideShapeInput,
+    pub objective_history: Vec<f64>,
+    pub flatness_before: f64,
+    pub flatness_after: f64,
+    pub tension_before: f64,
+    pub tension_after: f64,
+    pub fairness_before: f64,
+    pub fairness_after: f64,
+    pub bending_before: f64,
+    pub bending_after: f64,
+    pub curvature_variation_before: f64,
+    pub curvature_variation_after: f64,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NetworkGuidePreviewOptions {
@@ -59,6 +82,7 @@ pub struct NetworkGuidePreviewOptions {
     pub protected_continuity: [Continuity; 4],
     pub distance_tolerance_mm: f64,
     pub angle_tolerance_deg: f64,
+    pub shape: Option<NetworkGuideShapeInput>,
 }
 impl Default for NetworkGuidePreviewOptions {
     fn default() -> Self {
@@ -67,6 +91,7 @@ impl Default for NetworkGuidePreviewOptions {
             protected_continuity: [Continuity::G0; 4],
             distance_tolerance_mm: 0.01,
             angle_tolerance_deg: 0.1,
+            shape: None,
         }
     }
 }
@@ -151,6 +176,8 @@ pub struct MixedNetworkGuidePreviewResult {
     pub max_outer_jet_gap: f64,
     pub max_chart_pole_gap_mm: f64,
     pub rank: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<NetworkGuideShapeData>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -319,8 +346,24 @@ pub fn preview_mixed_network_guides(
         },
         ..GuideOptions::default()
     };
-    let solved = fit_mixed_routed_network_guides(&seeds, &seams, &mapped, &routed, &normals, opts)
-        .map_err(refuse)?;
+    let solved = if let Some(c) = o.shape {
+        fit_mixed_routed_network_guides_with_shape(
+            &seeds,
+            &seams,
+            &mapped,
+            &routed,
+            &normals,
+            opts,
+            NetworkShapeControls {
+                flatness: c.flatness,
+                tension: c.tension,
+                fairness: c.fairness,
+            },
+        )
+    } else {
+        fit_mixed_routed_network_guides(&seeds, &seams, &mapped, &routed, &normals, opts)
+    }
+    .map_err(refuse)?;
     let mut reports = vec![];
     for (i, &idx) in mids.iter().enumerate() {
         let rr = solved
@@ -428,6 +471,24 @@ pub fn preview_mixed_network_guides(
         max_outer_jet_gap: solved.fit.max_outer_jet_gap,
         max_chart_pole_gap_mm: solved.fit.max_projected_chart_pole_gap_mm,
         rank: solved.fit.rank,
+        shape: solved.fit.shape.map(|s| NetworkGuideShapeData {
+            controls: NetworkGuideShapeInput {
+                flatness: s.controls.flatness,
+                tension: s.controls.tension,
+                fairness: s.controls.fairness,
+            },
+            objective_history: s.objective_history,
+            flatness_before: s.flatness_before,
+            flatness_after: s.flatness_after,
+            tension_before: s.tension_before,
+            tension_after: s.tension_after,
+            fairness_before: s.fairness_before,
+            fairness_after: s.fairness_after,
+            bending_before: s.bending_before,
+            bending_after: s.bending_after,
+            curvature_variation_before: s.curvature_variation_before,
+            curvature_variation_after: s.curvature_variation_after,
+        }),
     })
 }
 pub fn preview_mixed_network_guides_json(input: &str) -> String {

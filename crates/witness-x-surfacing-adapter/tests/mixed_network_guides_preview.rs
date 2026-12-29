@@ -202,3 +202,37 @@ fn conflicting_explicit_original_mapping_refuses_without_mutation() {
     assert!(preview_mixed_network_guides(&req).is_err());
     assert_eq!(req, saved);
 }
+
+#[test]
+fn joint_network_flatness_tension_fairness_are_actual_geometry_controls() {
+    let mut req = request();
+    req.guides.remove(0);
+    req.options.shape = Some(NetworkGuideShapeInput {
+        flatness: 1.,
+        tension: 0.,
+        fairness: 0.,
+    });
+    let a = preview_mixed_network_guides(&req).unwrap();
+    req.options.shape = Some(NetworkGuideShapeInput {
+        flatness: 0.,
+        tension: 1.,
+        fairness: 0.6,
+    });
+    let b = preview_mixed_network_guides(&req).unwrap();
+    assert_ne!(a.patches[0].surface.poles_mm, b.patches[0].surface.poles_mm);
+    let am = a.shape.unwrap();
+    let bm = b.shape.unwrap();
+    assert!(am.flatness_after <= am.flatness_before + 1e-8);
+    assert!(bm.objective_history.len() >= 2);
+    assert!(bm.objective_history.last().unwrap() <= bm.objective_history.first().unwrap());
+    for r in [&a.guides, &b.guides] {
+        assert!(r
+            .iter()
+            .all(|g| g.original_gap_mm < 1e-8 && g.original_angle_deg <= 0.1));
+    }
+    assert!(a.max_outer_gap_mm < 1e-8 && b.max_outer_gap_mm < 1e-8);
+    assert!(
+        a.seams[0].max_shape_operator_gap.unwrap() < 1e-7
+            && b.seams[0].max_shape_operator_gap.unwrap() < 1e-7
+    );
+}
