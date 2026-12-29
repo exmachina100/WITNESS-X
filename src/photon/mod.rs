@@ -574,3 +574,109 @@ pub fn preview_protected_pole(
         edit.max_displacement_mm,
     )
 }
+
+/// Desired position along a finite studio light centerline at fixed UV.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightBarTarget {
+    uv: [f64; 2],
+    camera_mm: Point,
+    bar: LightBar,
+    desired_fraction: f64,
+    gap_scale_mm: f64,
+    weight: f64,
+}
+
+impl LightBarTarget {
+    pub fn new(
+        uv: [f64; 2],
+        camera_mm: Point,
+        bar: LightBar,
+        desired_fraction: f64,
+        gap_scale_mm: f64,
+        weight: f64,
+    ) -> Result<Self, Error> {
+        if !uv.iter().all(|x| x.is_finite())
+            || !bounded_position(camera_mm)
+            || !(0.0..=1.0).contains(&desired_fraction)
+            || !(1e-12..=1e100).contains(&gap_scale_mm)
+            || !weight.is_finite()
+            || weight <= 0.0
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self {
+            uv,
+            camera_mm,
+            bar,
+            desired_fraction,
+            gap_scale_mm,
+            weight,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BarTargetSample {
+    pub correspondence: LightBarSample,
+    pub fraction_error: f64,
+    pub normalized_gap: f64,
+    pub squared_error: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BarTargetReport {
+    pub samples: Vec<BarTargetSample>,
+    pub mean_squared_error: f64,
+    pub rms_error: f64,
+    pub max_gap_mm: f64,
+    pub max_fraction_error: f64,
+}
+
+/// Evaluate finite-bar target position and scaled geometric gap separately.
+/// This is not a visibility test or a differentiable inverse-bar solver.
+pub fn evaluate_light_bar_targets(
+    surface: &Surface,
+    targets: &[LightBarTarget],
+) -> Result<BarTargetReport, Error> {
+    if targets.is_empty() || targets.len() > MAX_GRID_SAMPLES {
+        return Err(Error::InvalidInput);
+    }
+    let max_weight = targets.iter().map(|t| t.weight).fold(0.0_f64, f64::max);
+    let mut result = BarTargetReport {
+        samples: Vec::with_capacity(targets.len()),
+        mean_squared_error: 0.0,
+        rms_error: 0.0,
+        max_gap_mm: 0.0,
+        max_fraction_error: 0.0,
+    };
+    let mut weight_sum = 0.0;
+    for t in targets {
+        let weight = t.weight / max_weight;
+        if weight == 0.0 {
+            return Err(Error::InvalidInput);
+        }
+        let correspondence = evaluate_light_bar(surface, t.uv, t.camera_mm, &t.bar)?;
+        let fraction_error = correspondence.bar_fraction - t.desired_fraction;
+        let normalized_gap = correspondence.gap_mm / t.gap_scale_mm;
+        let squared_error = fraction_error * fraction_error + normalized_gap * normalized_gap;
+        if !squared_error.is_finite() {
+            return Err(Error::Singular);
+        }
+        result.mean_squared_error += weight * squared_error;
+        weight_sum += weight;
+        result.max_gap_mm = result.max_gap_mm.max(correspondence.gap_mm);
+        result.max_fraction_error = result.max_fraction_error.max(fraction_error.abs());
+        result.samples.push(BarTargetSample {
+            correspondence,
+            fraction_error,
+            normalized_gap,
+            squared_error,
+        });
+    }
+    result.mean_squared_error /= weight_sum;
+    if !result.mean_squared_error.is_finite() {
+        return Err(Error::Singular);
+    }
+    result.rms_error = result.mean_squared_error.sqrt();
+    Ok(result)
+}
