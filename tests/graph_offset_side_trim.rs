@@ -60,7 +60,8 @@ fn actual_curved_directional_offset_and_original_side_are_trimmed() {
     let (a, b) = sources();
     let original = (a.clone(), b.clone());
     for (delta, reverse) in [(0.125, false), (-0.125, true)] {
-        let r = trim_offset_graph_against_side(&a, &b, spec(delta, reverse)).unwrap();
+        let r = trim_offset_graph_against_side(&a, &b, spec(delta, reverse))
+            .unwrap_or_else(|e| panic!("delta {delta}, reverse {reverse}: {e:?}"));
         let sheet = r.selected_offset_region();
         let side = r.selected_original_side_region();
         assert_eq!(side.surface(), &b);

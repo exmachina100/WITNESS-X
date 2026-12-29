@@ -350,7 +350,14 @@ pub fn trace_surface_pair(
             return Ok(report);
         }
         let distance = (target_fraction - state.p[fixed]).abs();
-        let mut attempt = step.min(distance);
+        // Land on the exact target when the remaining normalized step is
+        // equal within floating roundoff. Otherwise repeated decimal
+        // steps can leave a nonrepresentably short terminal pcurve span.
+        let mut attempt = if distance - step <= 64. * f64::EPSILON * step.max(distance) {
+            distance
+        } else {
+            step
+        };
         let (slopes, _) = match pair.solve(&state, scale(state.columns[fixed], -1.)) {
             Ok(x) => x,
             Err(e) => {
