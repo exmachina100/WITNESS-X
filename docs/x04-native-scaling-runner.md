@@ -12,7 +12,13 @@ not commercial kernel comparisons and not whole-car or large-model results.
 | step_roundtrip | number of bores in a closed native body | Same exact increasing-genus native orthogonal solid; native AP242 export, canonical StepFile parse and reconstruction. | Original compact native solid exactly equals rebuilt; canonical bytes exactly equal repeated export; original analytic volume/area, manifold topology and classification all rechecked. |
 
 The STEP sample measures actual bounded orthogonal roundtrip, not arbitrary
-curved STEP or other CAD exchange. The rational sample exercises shape-preserving
+curved STEP or other CAD exchange. The actual 8-bore native source exceeds
+the existing 128-face-per-shell exporter cap: the unmodified exporter returns
+`StepError::Limit`. The runner verifies the original compact manifold topology
+and analytic volume, area and classifications, emits a separate `unsupported`
+row with the observed face count and no timing/memory credit, and does not
+substitute a smaller body. Unexpected refusals or failed geometry terminate
+nonzero. The rational sample exercises shape-preserving
 native refinement, not general curved Boolean or arbitrary surface reconstruction.
 
 ## Reproduce
@@ -34,10 +40,10 @@ ceil(0.95*n); with 10 trials p95 equals max. A failure exits nonzero and
 does not issue a passing row for the failed case. Nothing is skipped or
 substituted. The numbers are wall-clock elapsed, not realtime frame rate.
 
-Each successful child emits one JSON line with schema `wx-k100-c39-v1`,
+Each correctly validated child emits one JSON line with schema `wx-k100-c39-v1`,
 operation, tier, trial counts, OS/architecture/profile, setup and timing
 statistics in milliseconds, native input/output poles or manifold topology,
-STEP bytes (where applicable), and measured geometry residuals. Nonapplicable
+STEP bytes (where applicable), and measured geometry residuals. The unsupported row records a typed reason and null measurements. Nonapplicable
 geometry counters are zero; compare only the appropriate fields for each
 operation. Linux `/proc/self/status` VmHWM provides the whole child's process
 peak RSS in KiB, including fixtures, allocator/runtime and validation (not

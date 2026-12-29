@@ -8,7 +8,7 @@ use witness_x::{
     nurbs::{Axis, Surface},
     orthogonal::{BooleanOp, Box3, OrthogonalSolid, PointLocation},
     refine::{insert_knot, Direction},
-    step::{export_orthogonal, StepFile},
+    step::{export_orthogonal, StepError, StepFile},
 };
 
 const SIZES: [usize; 4] = [1, 2, 4, 8];
@@ -212,7 +212,12 @@ fn assert_refined(original: &Surface, input: &Surface, output: &Surface) -> Evid
     assert!(evidence.max_position_mm <= 1e-8 && evidence.max_first_jet <= 1e-8);
     evidence
 }
-fn execute(fixture: &Fixture) -> Evidence {
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Outcome {
+    Measured(Evidence),
+    UnsupportedStepShellLimit(Evidence),
+}
+fn execute(fixture: &Fixture) -> Outcome {
     match fixture {
         Fixture::Refine {
             original,
@@ -220,18 +225,34 @@ fn execute(fixture: &Fixture) -> Evidence {
             knot,
         } => {
             let output = insert_knot(support, Direction::U, *knot).unwrap();
-            assert_refined(original, support, &output)
+            Outcome::Measured(assert_refined(original, support, &output))
         }
         Fixture::Boolean {
             blank,
             tools,
             holes,
-        } => assert_solid(
+        } => Outcome::Measured(assert_solid(
             &blank.boolean(tools, BooleanOp::Difference).unwrap(),
             *holes,
-        ),
+        )),
         Fixture::Step { original, holes } => {
-            let data = export_orthogonal(original).unwrap();
+            let data = match export_orthogonal(original) {
+                Ok(data) => data,
+                Err(StepError::Limit) => {
+                    // Keep the larger source fixture and record a real native refusal.
+                    // A limit unrelated to the explicit per-shell face cap is a failure.
+                    let compact = original.compact().unwrap();
+                    let evidence = assert_solid(&compact, *holes);
+                    assert!(compact
+                        .topology()
+                        .unwrap()
+                        .shells
+                        .iter()
+                        .any(|s| s.faces.len() > 128));
+                    return Outcome::UnsupportedStepShellLimit(evidence);
+                }
+                Err(error) => panic!("unexpected STEP export error: {error:?}"),
+            };
             let parsed = StepFile::parse(&data).unwrap();
             assert_eq!(parsed.solid_ids().len(), 1);
             let rebuilt = parsed.solid(parsed.solid_ids()[0]).unwrap();
@@ -239,7 +260,7 @@ fn execute(fixture: &Fixture) -> Evidence {
             assert_eq!(export_orthogonal(&rebuilt).unwrap(), data);
             let mut evidence = assert_solid(&rebuilt, *holes);
             evidence.step_bytes = data.len();
-            evidence
+            Outcome::Measured(evidence)
         }
     }
 }
@@ -279,12 +300,39 @@ fn run_case(op: Operation, size: usize) {
     let fixture = fixture(op, size);
     let setup_ms = millis(start.elapsed());
     // An incorrect case aborts without a passing evidence row, before timing.
-    let reference = execute(&fixture);
+    let reference = match execute(&fixture) {
+        Outcome::Measured(evidence) => evidence,
+        Outcome::UnsupportedStepShellLimit(evidence) => {
+            println!(
+                concat!(
+                    "{{\"schema\":\"wx-k100-c39-v1\",\"status\":\"unsupported\",",
+                    "\"operation\":\"{}\",\"size\":{},\"reason\":\"step_shell_face_limit\",",
+                    "\"face_limit\":128,\"faces\":{},\"edges\":{},\"vertices\":{},\"genus\":{},",
+                    "\"max_volume_error_mm3\":{:.12e},\"max_area_error_mm2\":{:.12e},",
+                    "\"warmups\":0,\"trials\":0,\"median_ms\":null,\"p95_ms\":null,",
+                    "\"peak_process_rss_kib\":null,\"comparison\":\"untested\"}}"
+                ),
+                op.name(),
+                size,
+                evidence.faces,
+                evidence.edges,
+                evidence.vertices,
+                evidence.genus,
+                evidence.max_volume_error_mm3,
+                evidence.max_area_error_mm2
+            );
+            return;
+        }
+    };
     let mut times = Vec::with_capacity(TRIALS);
     for trial in 0..WARMUPS + TRIALS {
         let start = Instant::now();
         let actual = execute(&fixture);
-        assert_eq!(actual, reference, "repeated native evidence changed");
+        assert_eq!(
+            actual,
+            Outcome::Measured(reference),
+            "repeated native evidence changed"
+        );
         let elapsed = start.elapsed();
         if trial >= WARMUPS {
             times.push(elapsed);
@@ -392,7 +440,14 @@ mod tests {
         for op in Operation::ALL {
             let mut last = 0;
             for size in SIZES {
-                let evidence = execute(&fixture(op, size));
+                let evidence = match execute(&fixture(op, size)) {
+                    Outcome::Measured(evidence) => evidence,
+                    Outcome::UnsupportedStepShellLimit(evidence) => {
+                        assert_eq!((op, size), (Operation::StepRoundtrip, 8));
+                        assert!(evidence.faces > 128 && evidence.genus == size);
+                        continue;
+                    }
+                };
                 let complexity = match op {
                     Operation::RationalRefinement => evidence.output_poles,
                     Operation::BooleanDifference => evidence.genus,

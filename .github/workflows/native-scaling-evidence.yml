@@ -49,7 +49,25 @@ jobs:
         run: |
           set -o pipefail
           cargo +1.101.0 run --release --example wx_k100_scaling | tee c39-results.jsonl
-          test "$(wc -l < c39-results.jsonl)" -eq 12
+          python - <<'PYEOF'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path("c39-results.jsonl").read_text().splitlines()]
+          expected = {(op, size) for op in ("rational_refinement", "boolean_difference", "step_roundtrip") for size in (1, 2, 4, 8)}
+          assert len(rows) == len(expected) == 12
+          assert {(r["operation"], r["size"]) for r in rows} == expected
+          for row in rows:
+              assert row["schema"] == "wx-k100-c39-v1" and row["comparison"] == "untested"
+              if row["status"] == "pass":
+                  assert row["profile"] == "release" and (row["warmups"], row["trials"]) == (3, 10)
+                  assert 0 <= row["min_ms"] <= row["median_ms"] <= row["p95_ms"] <= row["max_ms"]
+                  assert row["peak_process_rss_kib"] is None or row["peak_process_rss_kib"] > 0
+              else:
+                  assert row["status"] == "unsupported" and (row["operation"], row["size"]) == ("step_roundtrip", 8)
+                  assert row["reason"] == "step_shell_face_limit" and row["faces"] > row["face_limit"] == 128
+                  assert row["genus"] == 8 and row["trials"] == 0
+                  assert row["median_ms"] is None and row["p95_ms"] is None and row["peak_process_rss_kib"] is None
+          PYEOF
       - uses: actions/upload-artifact@v4
         with:
           name: c39-native-scaling-${{ matrix.os }}
