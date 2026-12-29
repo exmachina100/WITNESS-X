@@ -523,6 +523,23 @@ pub fn sew_closed_native_rectangular_hole_shell(
     }
     sew_impl(faces, tolerance_mm, false, false, false, true).map(NativeHoledTrimShell)
 }
+/// Native offset-hole topology for blind cavities: exactly one identity
+/// XY holed cap, with one or two strictly nested separated exact circles.
+/// This certifies paired orientation/incidence only; the caller must
+/// independently prove geometric enclosure and cavity depth.
+pub fn sew_closed_native_offset_blind_holes_shell(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    let holes = faces
+        .iter()
+        .filter(|f| f.region.loops().len() > 1)
+        .collect::<Vec<_>>();
+    if holes.len() != 1 || !admitted_offset_circle_holes(holes[0]) {
+        return Err(NativeSewError::InvalidInput);
+    }
+    sew_impl(faces, tolerance_mm, false, false, true, false).map(NativeHoledTrimShell)
+}
 fn sew_impl(
     faces: &[NativeSewFace],
     tolerance_mm: f64,

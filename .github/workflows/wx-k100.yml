@@ -51,6 +51,7 @@ on:
       - experiment/x04-twentyfirst-capability-candidate
       - experiment/x04-twentysecond-capability-candidate
       - experiment/x04-twentythird-capability-candidate
+      - experiment/x04-twentyfourth-capability-candidate
     paths:
       - 'src/step.rs'
       - 'examples/wx_k100.rs'
@@ -406,3 +407,5 @@ jobs:
         run: cargo +stable test --release --test native_cylinder_box_boolean --test native_cylinder_box_union --test native_curved_mass --test native_extraordinary_subd --test native_subd_conversion -- --nocapture
       - name: Verify native original two-hole trimmed IGES exchange
         run: cargo +stable test --release --test iges_two_circle_trim -- --nocapture
+      - name: Verify six native broader geometry profiles and blind cavities
+        run: cargo +stable test --release --test native_multispan_extrusion --test native_mixed_rational_loft --test native_transported_sweep --test native_variable_curved_rim --test native_four_valence_corner --test native_variable_thickness --test native_blind_cylinder_boolean --test native_extraordinary_subd -- --nocapture

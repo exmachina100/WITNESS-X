@@ -492,3 +492,35 @@ pub use profile_revolve::{
     revolve_native_capped_profile, ProfileRevolveError, ProfileRevolveFaceSource,
     ProfileRevolveResult, ProfileRevolveSpec,
 };
+
+mod multispan_extrusion;
+pub use multispan_extrusion::{
+    extrude_native_multispan_sketch, MultiSpanExtrusionSideSource, NativeMultiSpanSketchExtrusion,
+};
+
+mod mixed_rational_loft;
+pub use mixed_rational_loft::{loft_native_mixed_rational_sections, NativeMixedLoftResult};
+
+mod transported_sweep;
+pub use transported_sweep::{
+    sweep_native_rotation_minimizing_quarter, NativeTransportedSweep, TransportedSweepError,
+    TransportedSweepSpec,
+};
+
+mod variable_curved_rim;
+pub use variable_curved_rim::{
+    blend_native_variable_curved_rim, NativeVariableCurvedRimBlend, VariableCurvedRimError,
+    VariableCurvedRimSpec,
+};
+
+mod four_valence_corner;
+pub use four_valence_corner::{
+    blend_native_four_valence_corner, native_four_valence_source_planes, FourValenceCornerError,
+    FourValenceCornerSpec, NativeFourValenceCorner,
+};
+
+mod variable_thickness;
+pub use variable_thickness::{
+    thicken_native_cylinder_variable_normal, NativeVariableThicknessError,
+    NativeVariableThicknessLayer, NativeVariableThicknessSpec,
+};

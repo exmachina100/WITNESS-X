@@ -4,7 +4,9 @@ on:
     branches:
       - recovery/native-open-trim-mesh-next
       - experiment/x04-*-capability-candidate
+      - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-twentythird-capability-candidate
+      - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-integration
     paths:
       - src/open_trim_mesh.rs

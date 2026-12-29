@@ -119,36 +119,7 @@ pub fn offset_cylinder_through_difference(
         return Err(UnsupportedToolCount);
     }
     validate(target.spec, tolerance_mm).map_err(Native)?;
-    for (i, s) in tools.iter().enumerate() {
-        validate(s.spec, tolerance_mm).map_err(Native)?;
-        if s.spec.z_mm != target.spec.z_mm {
-            return Err(HeightMismatch);
-        }
-        let dx = add(s.spec.center_mm[0], -target.spec.center_mm[0])
-            .map_err(Native)?
-            .abs();
-        let dy = add(s.spec.center_mm[1], -target.spec.center_mm[1])
-            .map_err(Native)?
-            .abs();
-        let extent = add(add(dx, dy).map_err(Native)?, s.spec.radius_mm).map_err(Native)?;
-        if (target.spec.radius_mm - extent).next_down() <= 8. * tolerance_mm {
-            return Err(ContainmentUnproved { tool: i });
-        }
-    }
-    for i in 0..tools.len() {
-        for j in 0..i {
-            let [a, b] = [tools[i].spec, tools[j].spec];
-            let dx = add(a.center_mm[0], -b.center_mm[0]).map_err(Native)?.abs();
-            let dy = add(a.center_mm[1], -b.center_mm[1]).map_err(Native)?.abs();
-            let sum = add(a.radius_mm, b.radius_mm).map_err(Native)?;
-            if (dx.max(dy) - sum).next_down() <= 8. * tolerance_mm {
-                return Err(SeparationUnproved {
-                    first: j,
-                    second: i,
-                });
-            }
-        }
-    }
+    validate_xy_placement(target, tools, tolerance_mm, true)?;
     let mut faces = vec![];
     let mut sources = BTreeMap::new();
     let mut edges = BTreeMap::new();
@@ -235,3 +206,49 @@ pub fn offset_cylinder_through_difference(
         vertices,
     })
 }
+
+fn validate_xy_placement(
+    target: &EmbeddedNativeCylinder,
+    tools: &[EmbeddedNativeCylinder],
+    tolerance_mm: f64,
+    require_full_height: bool,
+) -> MR<()> {
+    use MultiCylinderDifferenceError::*;
+    for (i, s) in tools.iter().enumerate() {
+        validate(s.spec, tolerance_mm).map_err(Native)?;
+        if require_full_height && s.spec.z_mm != target.spec.z_mm {
+            return Err(HeightMismatch);
+        }
+        let dx = add(s.spec.center_mm[0], -target.spec.center_mm[0])
+            .map_err(Native)?
+            .abs();
+        let dy = add(s.spec.center_mm[1], -target.spec.center_mm[1])
+            .map_err(Native)?
+            .abs();
+        let extent = add(add(dx, dy).map_err(Native)?, s.spec.radius_mm).map_err(Native)?;
+        if (target.spec.radius_mm - extent).next_down() <= 8. * tolerance_mm {
+            return Err(ContainmentUnproved { tool: i });
+        }
+    }
+    for i in 0..tools.len() {
+        for j in 0..i {
+            let [a, b] = [tools[i].spec, tools[j].spec];
+            let dx = add(a.center_mm[0], -b.center_mm[0]).map_err(Native)?.abs();
+            let dy = add(a.center_mm[1], -b.center_mm[1]).map_err(Native)?.abs();
+            let sum = add(a.radius_mm, b.radius_mm).map_err(Native)?;
+            if (dx.max(dy) - sum).next_down() <= 8. * tolerance_mm {
+                return Err(SeparationUnproved {
+                    first: j,
+                    second: i,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+mod blind;
+pub use blind::{
+    offset_cylinder_blind_difference, BlindCylinderEdgeSource, BlindCylinderVertexSource,
+    EmbeddedBlindCylinderDifference,
+};

@@ -1,0 +1,31 @@
+name: Independent original native prism and cylindrical Difference
+on:
+  push:
+    branches:
+      - recovery/g46-original-prism-cylinder-difference
+      - experiment/x04-*-capability-candidate
+      - experiment/x04-integration
+      - experiment/x04-*-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+jobs:
+  actual-prism-and-difference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --example occt_prism_cylinder_difference_native -- -D warnings
+      - run: cargo +stable test --release --test native_planar_extrusion --test native_cylinder_boolean
+      - run: python tools/wx_k100_frozen_operation_suite_v2.py --output /tmp/wx-frozen-operations-v2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-original-and-prism-difference-actual-operations
+          path: /tmp/wx-frozen-operations-v2/
+          if-no-files-found: ignore
