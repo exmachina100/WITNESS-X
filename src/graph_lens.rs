@@ -384,3 +384,10 @@ pub use variable_g2_blend::{
     blend_variable_width_g2_edge, VariableWidthG2Blend, VariableWidthG2BlendError,
     VariableWidthG2BlendSpec, VariableWidthG2Certificate, VariableWidthG2Evidence,
 };
+
+mod native_corner_blend;
+pub use native_corner_blend::{
+    blend_native_spherical_corner, NativeCornerBlend, NativeCornerBlendError,
+    NativeCornerBlendSpec, NativeCornerCertificate, NativeCornerEvidence, NativeCornerFace,
+    NativeCornerSeam,
+};
