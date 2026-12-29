@@ -1,0 +1,58 @@
+name: C39 native scaling evidence
+on:
+  push:
+    branches:
+      - recovery/native-scaling-runner-next
+      - experiment/x04-*-capability-candidate
+      - experiment/x04-integration
+    paths:
+      - examples/wx_k100_scaling.rs
+      - .github/workflows/native-scaling-evidence.yml
+      - src/nurbs.rs
+      - src/refine.rs
+      - src/orthogonal.rs
+      - src/step.rs
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scaling:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - name: Record exact source and toolchain
+        shell: bash
+        run: |
+          git rev-parse HEAD | tee c39-environment.txt
+          rustc +1.101.0 -vV | tee -a c39-environment.txt
+      - name: Record Linux CPU
+        if: runner.os == 'Linux'
+        shell: bash
+        run: lscpu | tee -a c39-environment.txt
+      - name: Record Windows CPU
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List | Out-String | Tee-Object -FilePath c39-environment.txt -Append
+      - name: Focused native correctness and strict checks
+        shell: bash
+        run: |
+          cargo +1.101.0 test --example wx_k100_scaling
+          cargo +1.101.0 clippy --example wx_k100_scaling -- -D warnings
+          cargo +1.101.0 fmt --check
+      - name: Run isolated release-mode matrix
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo +1.101.0 run --release --example wx_k100_scaling | tee c39-results.jsonl
+          test "$(wc -l < c39-results.jsonl)" -eq 12
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c39-native-scaling-${{ matrix.os }}
+          path: |
+            c39-results.jsonl
+            c39-environment.txt
