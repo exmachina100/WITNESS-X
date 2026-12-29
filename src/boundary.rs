@@ -400,6 +400,7 @@ pub use guides::{
 };
 
 mod fan_matching;
+mod fan_spaces;
 pub use fan_matching::{
     match_corner_fan_neighbors, FanEdgeContinuityReport, FanEdgeMatch, FanMatchError,
     FanSpokeReport, MatchedCornerFan,

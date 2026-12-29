@@ -168,20 +168,24 @@ fn prepare_half(
     half: usize,
 ) -> Result<Prepared, FanTrimMatchError> {
     let err = |cause| trim_error(boundary, half, cause);
-    let (strip, cell, auxiliary) = prepare_match_strip(m).map_err(err)?;
-    validate_trim_inward(m).map_err(err)?;
-    // The canonical joint fan solver requires polynomial single-span
-    // Bezier source patches of degree <=6. Refuse explicitly rather
-    // than refitting or dropping any source knot or rational weight.
-    if strip.weights().iter().any(|w| *w != 1.)
-        || [strip.axes().0, strip.axes().1]
-            .into_iter()
-            .any(|a| a.degree() > 6 || a.pole_count() != a.degree() + 1)
+    let (mut strip, cell, auxiliary) = prepare_match_strip(m).map_err(err)?;
+    if m.neighbor.surface().weights().iter().all(|&w| w == 1.)
+        && m.neighbor.loops()[m.ring][m.arc]
+            .weights()
+            .iter()
+            .all(|&w| w == 1.)
     {
+        strip = super::fan_spaces::canonical_unit(strip).map_err(|e| err(e.into()))?;
+    }
+    validate_trim_inward(m).map_err(err)?;
+    // Bounded multi-span unit polynomial strips only; exact seam-space
+    // propagation will preserve all original native knots/domains.
+    if !super::fan_spaces::admitted_polynomial(&strip) {
         return Err(FanTrimMatchError::Unsupported {
             boundary,
             half,
-            reason: "trim half strip needs single-span polynomial degree <=6",
+            reason:
+                "bounded polynomial trim half degree <=6 with at most four spans per axis required",
         });
     }
     if m.order > 0 {
@@ -336,8 +340,15 @@ pub fn match_corner_fan_mixed_neighbors(
             let mut angle = 0.0_f64;
             let mut shape = 0.0_f64;
             let err = |cause| trim_error(m.boundary_index, h, cause);
-            for k in 0..STATIONS {
-                let f = k as f64 / (STATIONS - 1) as f64;
+            let fractions = super::fan_spaces::audit_fractions(
+                &[
+                    (super::fan_matching::along_axis(s, x.candidate_edge), false),
+                    (parts[h].strip.axes().0, x.reverse),
+                ],
+                STATIONS,
+            );
+            let stations = fractions.len();
+            for f in fractions {
                 let a =
                     candidate_jet(s, x.candidate_edge, f, x.order).map_err(|e| err(e.into()))?;
                 let b = actual_jet(x, &parts[h], f).map_err(|e| err(e.into()))?;
@@ -367,7 +378,7 @@ pub fn match_corner_fan_mixed_neighbors(
                 max_gap_mm: gap,
                 max_normal_angle_deg: angle,
                 max_shape_operator_gap: shape,
-                stations: STATIONS,
+                stations,
                 used_auxiliary_jet_strip: parts[h].auxiliary,
             });
         }

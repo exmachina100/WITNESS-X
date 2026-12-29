@@ -1,6 +1,10 @@
 //! One joint hard-constraint solve for selected original corner-fan edges
 //! and the fan's own internal spokes. No sequential patch drift.
-use super::{smooth::seam_map, BoundaryPatch, EdgeMatch, EdgeMatchReport, NSidedFill};
+use super::{
+    fan_spaces::{admitted_polynomial, align_fan_spaces, audit_fractions, canonical_unit},
+    smooth::seam_map,
+    BoundaryPatch, EdgeMatch, EdgeMatchReport, NSidedFill,
+};
 use crate::{
     differential::{
         certify_rational_surface_normal, compare_ordered, NormalAlignment, OrderedSeamReport,
@@ -155,6 +159,13 @@ fn parameter([a, b]: [f64; 2], f: f64) -> f64 {
         a + (b - a) * f
     }
 }
+pub(super) fn along_axis(s: &Surface, e: Edge) -> &crate::nurbs::Axis {
+    if matches!(e, Edge::UMin | Edge::UMax) {
+        s.axes().1
+    } else {
+        s.axes().0
+    }
+}
 fn along(s: &Surface, e: Edge) -> [f64; 2] {
     if matches!(e, Edge::UMin | Edge::UMax) {
         s.axes().1.domain()
@@ -219,12 +230,6 @@ impl Audit {
         Ok(())
     }
 }
-fn polynomial_bezier(s: &Surface) -> bool {
-    s.weights().iter().all(|&w| w == 1.)
-        && [s.axes().0, s.axes().1]
-            .into_iter()
-            .all(|a| a.degree() <= 6 && a.pole_count() == a.degree() + 1)
-}
 fn elevate(mut s: Surface, dir: Direction, target: usize) -> Result<Surface, Error> {
     loop {
         let d = if dir == Direction::U {
@@ -235,13 +240,18 @@ fn elevate(mut s: Surface, dir: Direction, target: usize) -> Result<Surface, Err
         if d >= target {
             return Ok(s);
         }
-        s = elevate_degree(&s, dir)?;
+        s = canonical_unit(elevate_degree(&s, dir)?)?;
     }
 }
 fn restricted_neighbor(m: EdgeMatch<'_>) -> Result<Surface, Error> {
     let mut bounds = [m.neighbor.axes().0.domain(), m.neighbor.axes().1.domain()];
     bounds[usize::from(matches!(m.neighbor_edge, Edge::UMin | Edge::UMax))] = m.neighbor_span;
-    restrict_surface(m.neighbor, bounds)
+    let s = restrict_surface(m.neighbor, bounds)?;
+    if m.neighbor.weights().iter().all(|&w| w == 1.) {
+        canonical_unit(s)
+    } else {
+        Ok(s)
+    }
 }
 fn map_identity() -> TransverseMap {
     TransverseMap {
@@ -251,12 +261,12 @@ fn map_identity() -> TransverseMap {
     }
 }
 
-/// Solve a compatible polynomial, single-span, projected-straight
+/// Solve a compatible polynomial, bounded multi-span, projected-straight
 /// corner fan with 3–8 patches, per-original-boundary G0/G1/G2 choices,
 /// and per-spoke G0/G1/G2 choices. All external source poles and all
 /// candidate outer rows and original center are hard locked. Exact
-/// degree elevation aligns the Bezier seams before one canonical
-/// SplineNetwork solve. General rational/multi-span or infeasible
+/// degree elevation and exact knot insertion align connected seams before one canonical
+/// SplineNetwork solve. General rational, excessive multispan or infeasible
 /// extraordinary junctions reject; no continuity downgrade.
 pub fn match_corner_fan_neighbors(
     fill: &NSidedFill,
@@ -298,10 +308,10 @@ pub fn match_corner_fan_neighbors(
         }
         for (h, m) in m.halves.iter().copied().enumerate() {
             let s = restricted_neighbor(m)?;
-            if !polynomial_bezier(&s) {
+            if !admitted_polynomial(&s) {
                 return Err(unsupported(
                     Some(i),
-                    "source interval needs single-span polynomial support degree <=6",
+                    "bounded source interval polynomial degree <=6 and at most four spans per axis required",
                 ));
             }
             let a = if matches!(m.neighbor_edge, Edge::UMin | Edge::UMax) {
@@ -313,8 +323,13 @@ pub fn match_corner_fan_neighbors(
             let patch = &fill.patches[(i + h) % n].surface;
             let ar = along(patch, m.candidate_edge);
             let mut gap = 0.0_f64;
-            for k in 0..STATIONS {
-                let f = k as f64 / (STATIONS - 1) as f64;
+            for f in audit_fractions(
+                &[
+                    (along_axis(patch, m.candidate_edge), false),
+                    (along_axis(&s, m.neighbor_edge), m.reverse),
+                ],
+                STATIONS,
+            ) {
                 let x = sample(patch, m.candidate_edge, parameter(ar, f), 0)?[0][0];
                 let y = sample(
                     m.neighbor,
@@ -378,10 +393,10 @@ pub fn match_corner_fan_neighbors(
         }
     }
     for b in &fill.patches {
-        if !polynomial_bezier(&b.surface) {
+        if !admitted_polynomial(&b.surface) {
             return Err(unsupported(
                 None,
-                "fan needs single-span polynomial patches degree <=6",
+                "bounded fan polynomial degree <=6 and at most four spans per axis required",
             ));
         }
         degree = degree
@@ -464,9 +479,8 @@ pub fn match_corner_fan_neighbors(
             shears.push(x.shear);
         }
     }
-    // Single-span polynomial bases have common normalized knots after
-    // exact degree elevation, so the canonical sparse network directly
-    // validates them. No oversized knot-union/alignment pass is needed.
+    // Refine only actual connected seam axes; preserve every native domain.
+    let surfaces = align_fan_spaces(surfaces, &seams).map_err(fail)?;
     let mut locks = Vec::new();
     for (i, s) in surfaces.iter().enumerate() {
         let (nu, nv) = (s.axes().0.pole_count(), s.axes().1.pole_count());
@@ -501,8 +515,10 @@ pub fn match_corner_fan_neighbors(
             let old = &fill.patches[i].surface;
             let a = along(old, e);
             let b = along(s, e);
-            for k in 0..STATIONS {
-                let f = k as f64 / (STATIONS - 1) as f64;
+            for f in audit_fractions(
+                &[(along_axis(old, e), false), (along_axis(s, e), false)],
+                STATIONS,
+            ) {
                 max_boundary_gap_mm = max_boundary_gap_mm.max(crate::distance(
                     sample(old, e, parameter(a, f), 0)?[0][0],
                     sample(s, e, parameter(b, f), 0)?[0][0],
@@ -536,8 +552,15 @@ pub fn match_corner_fan_neighbors(
         let ar = along(a, Edge::UMax);
         let br = along(b, Edge::VMax);
         let mut v = Audit::default();
-        for k in 0..STATIONS {
-            let f = k as f64 / (STATIONS - 1) as f64;
+        let fractions = audit_fractions(
+            &[
+                (along_axis(a, Edge::UMax), false),
+                (along_axis(b, Edge::VMax), false),
+            ],
+            STATIONS,
+        );
+        let stations = fractions.len();
+        for f in fractions {
             v.add(audit(
                 &sample(a, Edge::UMax, parameter(ar, f), order)?,
                 &sample(b, Edge::VMax, parameter(br, f), order)?,
@@ -551,7 +574,7 @@ pub fn match_corner_fan_neighbors(
             max_gap_mm: v.gap,
             max_normal_angle_deg: (order > 0).then_some(v.angle),
             max_shape_operator_gap: (order > 1).then_some(v.shape),
-            stations: STATIONS,
+            stations,
         });
     }
     let mut edges = Vec::new();
@@ -560,8 +583,9 @@ pub fn match_corner_fan_neighbors(
         for (h, x) in m.halves.iter().copied().enumerate() {
             let s = &patches[(m.boundary_index + h) % n].surface;
             let mut v = Audit::default();
-            for k in 0..STATIONS {
-                let f = k as f64 / (STATIONS - 1) as f64;
+            let fractions = audit_fractions(&[(along_axis(s, x.candidate_edge), false)], STATIONS);
+            let stations = fractions.len();
+            for f in fractions {
                 let a = sample(
                     s,
                     x.candidate_edge,
@@ -586,7 +610,7 @@ pub fn match_corner_fan_neighbors(
                 max_gap_mm: v.gap,
                 max_normal_angle_deg: (x.order > 0).then_some(v.angle),
                 max_shape_operator_gap: (x.order > 1).then_some(v.shape),
-                stations: STATIONS,
+                stations,
             });
         }
         edges.push(FanEdgeContinuityReport {
