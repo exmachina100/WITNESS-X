@@ -70,7 +70,7 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
         .unwrap();
         assert!(result.certificate.exact_g1_all_nine_seams);
         assert_eq!(result.certificate.exact_sphere_gauge_coefficients, 15);
-        assert_eq!(result.seams.len(), 9);
+        assert_eq!(result.seams.len(), 10);
         assert_eq!(result.cap.surface().axes().0.degree(), 4);
         assert_eq!(result.cap.surface().axes().1.degree(), 2);
         for (i, original) in originals.iter().enumerate() {
@@ -88,11 +88,11 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
             );
         }
         assert_eq!(
-            result.cap.classify([0.2, 0.3]).unwrap(),
+            result.cap.classify([3., 4.5]).unwrap(),
             TrimLocation::Inside
         );
         assert_eq!(
-            result.cap.classify([0.9, 0.9]).unwrap(),
+            result.cap.classify([13.5, 13.5]).unwrap(),
             TrimLocation::Outside
         );
         let mut gap = 0.0_f64;
@@ -100,15 +100,24 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
         let mut shape_error = 0.0_f64;
         for seam in &result.seams {
             for (i, c) in [&seam.paired.a, &seam.paired.b].into_iter().enumerate() {
-                let ring = &result.face(seam.faces[i]).loops()[0][seam.ring_arcs[i]];
+                let ring = &result.face(seam.faces[i]).unwrap().loops()[0][seam.ring_arcs[i]];
                 let mut p = ring.poles().to_vec();
                 let mut w = ring.weights().to_vec();
                 if !seam.ring_forward[i] {
                     p.reverse();
                     w.reverse();
                 }
-                assert_eq!(c.poles(), p.as_slice());
-                assert_eq!(c.weights(), w.as_slice());
+                if seam.ring_spans[i] == [0., 1.] {
+                    assert_eq!(c.poles(), p.as_slice());
+                    assert_eq!(c.weights(), w.as_slice());
+                } else {
+                    assert_eq!(ring.axis().degree(), 1);
+                    let [lo, hi] = ring.axis().domain();
+                    for (j, f) in seam.ring_spans[i].into_iter().enumerate() {
+                        let endpoint = ring.jet(lo + (hi - lo) * f).unwrap()[0];
+                        assert_eq!(c.poles()[j], endpoint);
+                    }
+                }
             }
             for j in 0..29 {
                 let f = (j as f64 + 0.683) / 29.;
@@ -118,6 +127,7 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
                     let uv = c.jet(lo + (hi - lo) * f).unwrap()[0];
                     result
                         .face(seam.faces[i])
+                        .unwrap()
                         .surface()
                         .jet_ordered(uv[0], uv[1], 2)
                         .unwrap()
@@ -150,7 +160,11 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
                 if u * u + v * v >= 1. {
                     continue;
                 }
-                let q = result.cap.surface().jet_ordered(u, v, 1).unwrap();
+                let q = result
+                    .cap
+                    .surface()
+                    .jet_ordered(u * 15., v * 15., 1)
+                    .unwrap();
                 let local = std::array::from_fn(|k| {
                     (q[0][0][world[k]] - origin[world[k]]) * f64::from(signs[k])
                 });
@@ -164,14 +178,14 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
         }
         assert!(gap < 1e-10 && angle < 1e-8 && shape_error < 1e-8 && cap_error < 1e-10);
         assert!(result.seams.iter().all(|s| s.max_shape_gap_per_mm > 0.1));
-        eprintln!("native exact sphere r={r}: {n} independent cap positions max gap {cap_error:.6e} mm, 261 original/cylinder-cap seam comparisons gap {gap:.6e} mm, normal {angle:.6e} deg, nonzero shape-gap error {shape_error:.6e}/mm, max full paired lift {:.6e} mm",result.evidence.max_paired_lift_bound_mm);
+        eprintln!("native exact sphere r={r}: {n} independent cap positions max gap {cap_error:.6e} mm, 290 original/cylinder-cap seam comparisons gap {gap:.6e} mm, normal {angle:.6e} deg, nonzero shape-gap error {shape_error:.6e}/mm, max full paired lift {:.6e} mm",result.evidence.max_paired_lift_bound_mm);
         assert_eq!(
             result
                 .seams
                 .iter()
                 .filter(|s| s.faces[1] == NativeCornerFace::Cap)
                 .count(),
-            3
+            4
         );
     }
 }
