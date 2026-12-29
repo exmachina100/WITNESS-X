@@ -9,6 +9,9 @@ use crate::{
     SpatialHoleSourceMap, SpatialHolesPreviewRequest, SpatialHolesPreviewResult,
 };
 
+mod graph_wedge;
+pub use graph_wedge::*;
+
 const MAX_OPS_PER_TRANSACTION: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,12 +44,14 @@ pub enum Native3dxCommand {
     Fill(BatchPreviewItem),
     SpatialHoles(Native3dxSpatialHolesCommand),
     RankedQuads(Native3dxRankedQuadCommand),
+    GraphWedge(Native3dxGraphWedgeCommand),
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 pub enum Native3dxRequest {
     Fill(Box<FillRequest>),
     SpatialHoles(Box<SpatialHolesPreviewRequest>),
+    GraphWedge(Box<Native3dxGraphWedgeRequest>),
     RankedQuads {
         request: Box<RankedQuadPreviewRequest>,
         selected_rank: usize,
@@ -58,6 +63,7 @@ pub enum Native3dxResult {
     Fill(Box<FillResult>),
     SpatialHoles(Box<SpatialHolesPreviewResult>),
     RankedQuads(Box<RankedQuadPreviewResult>),
+    GraphWedge(Box<Native3dxGraphWedgeResult>),
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -149,6 +155,7 @@ pub enum Native3dxOperation {
     Fill(Box<CommittedFill>),
     SpatialHoles(Box<Native3dxMultiLoopCommit>),
     RankedQuads(Box<Native3dxQuadCommit>),
+    GraphWedge(Box<Native3dxGraphWedgeCommit>),
 }
 impl Native3dxOperation {
     pub fn id(&self) -> u64 {
@@ -156,6 +163,7 @@ impl Native3dxOperation {
             Self::Fill(f) => f.id(),
             Self::SpatialHoles(h) => h.id.fill_id,
             Self::RankedQuads(q) => q.id(),
+            Self::GraphWedge(w) => w.id(),
         }
     }
 }
@@ -223,6 +231,9 @@ impl Native3dxSession {
     fn resolve(&self, c: &Native3dxCommand) -> Result<Native3dxRequest, SessionError> {
         let revision = self.revision_token();
         match c {
+            Native3dxCommand::GraphWedge(w) => Ok(Native3dxRequest::GraphWedge(Box::new(
+                self.resolve_wedge(w)?,
+            ))),
             Native3dxCommand::Fill(c) => {
                 let mut req = self.registry.request(&c.command, &c.selected_faces)?;
                 req.base_revision = revision;
@@ -455,6 +466,9 @@ impl Native3dxSession {
 }
 fn solve(req: &Native3dxRequest) -> Result<Native3dxResult, SessionError> {
     match req {
+        Native3dxRequest::GraphWedge(r) => {
+            Ok(Native3dxResult::GraphWedge(Box::new(solve_wedge(r)?.1)))
+        }
         Native3dxRequest::Fill(r) => Ok(Native3dxResult::Fill(Box::new(
             fill_surface(r).map_err(kernel_error)?,
         ))),
@@ -485,6 +499,9 @@ fn reconstruct(
     result: &Native3dxResult,
 ) -> Result<Native3dxOperation, SessionError> {
     match (req, result) {
+        (Native3dxRequest::GraphWedge(req), Native3dxResult::GraphWedge(r)) => Ok(
+            Native3dxOperation::GraphWedge(Box::new(native_wedge(id, req, r)?)),
+        ),
         (Native3dxRequest::Fill(req), Native3dxResult::Fill(r)) => Ok(Native3dxOperation::Fill(
             Box::new(native_fill(id, (**req).clone(), (**r).clone())?),
         )),

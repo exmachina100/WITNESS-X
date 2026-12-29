@@ -227,3 +227,157 @@ fn no_partial_preview_or_commit_on_infeasible_rank_higher_orders_or_tampered_mix
     let receipt = d.commit(p).unwrap();
     assert_eq!(receipt.operation_ids, vec![1, 2, 3]);
 }
+
+fn graph_face(id: &str, upper: bool) -> NativeFaceSource {
+    let axis = AxisData {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+    };
+    let c = [0., 0., 4.];
+    NativeFaceSource {
+        source_id: id.into(),
+        surface: SurfaceData {
+            u: axis.clone(),
+            v: axis,
+            poles_mm: (0..3)
+                .flat_map(|j| {
+                    (0..3).map(move |i| {
+                        [
+                            i as f64,
+                            j as f64,
+                            c[i] / 8. + c[j] / 16. + if upper { i as f64 / 2. } else { 0. },
+                        ]
+                    })
+                })
+                .collect(),
+            weights: vec![1.; 9],
+        },
+    }
+}
+#[test]
+fn graph_wedge_preserves_exact_source_surfaces_and_atomic_mixed_history() {
+    let (mut sources, mut commands) = fixtures();
+    let lower = graph_face("body-lower", false);
+    let upper = graph_face("body-upper", true);
+    sources.extend([
+        SessionSource::native_face(lower.clone()),
+        SessionSource::native_face(upper.clone()),
+    ]);
+    let mut session = Native3dxSession::new(sources).unwrap();
+    let original = session.sources().clone();
+    commands.truncate(1);
+    commands.push(Native3dxCommand::GraphWedge(Native3dxGraphWedgeCommand {
+        lower_source_id: lower.source_id.clone(),
+        upper_source_id: upper.source_id.clone(),
+        projection_axes: [0, 1, 2],
+        tolerance_mm: 1e-8,
+    }));
+    let p = session.preview(&commands).unwrap();
+    let stale = session.preview(&commands).unwrap();
+    let Native3dxResult::GraphWedge(w) = &p.results()[1] else {
+        panic!("actual wedge");
+    };
+    assert!(w.enclosure_verified);
+    assert_eq!(
+        (
+            w.faces.len(),
+            w.edges,
+            w.vertices,
+            w.euler_characteristic,
+            w.genus
+        ),
+        (5, 9, 6, 2, 0)
+    );
+    assert_eq!(w.collapsed_side, 3);
+    assert_eq!(
+        w.faces.iter().filter(|f| f.outer_ring.len() == 3).count(),
+        2
+    );
+    assert!(w.volume_bounds_mm3[0] <= 2. && w.volume_bounds_mm3[1] >= 2.);
+    assert!(w.volume_bounds_mm3[1] - w.volume_bounds_mm3[0] < 1e-8);
+    assert_eq!(w.source_links[0].source_id, lower.source_id);
+    assert_eq!(w.source_links[1].source_id, upper.source_id);
+    let mut incidences = std::collections::BTreeMap::<u64, usize>::new();
+    for f in &w.faces {
+        for a in &f.outer_ring {
+            *incidences.entry(a.edge_id).or_default() += 1;
+        }
+    }
+    assert_eq!(incidences.len(), 9);
+    assert!(incidences.values().all(|n| *n == 2));
+    let wire = serde_json::to_string(&p).unwrap();
+    let receipt = session
+        .commit(serde_json::from_str(&wire).unwrap())
+        .unwrap();
+    assert_eq!(receipt.operation_ids, vec![1, 2]);
+    let Native3dxOperation::GraphWedge(w) = &session.committed()[1] else {
+        panic!("actual committed wedge");
+    };
+    for (link, face) in w.links().iter().zip([lower, upper]) {
+        let src = face.surface.native().unwrap();
+        let dst = w
+            .solid()
+            .shell()
+            .faces()
+            .iter()
+            .find(|f| f.id == link.native_face_id)
+            .unwrap()
+            .region
+            .surface();
+        assert_eq!(dst, &src);
+        for u in [0., 0.2, 0.7, 1.] {
+            for v in [0., 0.4, 0.9, 1.] {
+                assert_eq!(
+                    src.jet_ordered(u, v, 1).unwrap(),
+                    dst.jet_ordered(u, v, 1).unwrap()
+                );
+            }
+        }
+    }
+    let committed = session.committed().to_vec();
+    assert_eq!(session.commit(stale), Err(SessionError::StaleProposal));
+    assert_eq!(session.undo().unwrap().operation_ids, vec![1, 2]);
+    assert_eq!(session.redo().unwrap().operation_ids, vec![1, 2]);
+    assert_eq!(session.committed(), committed);
+    assert_eq!(session.sources(), &original);
+}
+#[test]
+fn graph_wedge_refuses_wrong_order_and_tampered_or_foreign_ticket_without_partial_action() {
+    let (mut sources, mut commands) = fixtures();
+    sources.extend([
+        SessionSource::native_face(graph_face("body-lower", false)),
+        SessionSource::native_face(graph_face("body-upper", true)),
+    ]);
+    let mut session = Native3dxSession::new(sources.clone()).unwrap();
+    let mut foreign = Native3dxSession::new(sources).unwrap();
+    commands.truncate(1);
+    let wedge = Native3dxGraphWedgeCommand {
+        lower_source_id: "body-lower".into(),
+        upper_source_id: "body-upper".into(),
+        projection_axes: [0, 1, 2],
+        tolerance_mm: 1e-8,
+    };
+    let mut reversed = wedge.clone();
+    std::mem::swap(&mut reversed.lower_source_id, &mut reversed.upper_source_id);
+    commands.push(Native3dxCommand::GraphWedge(reversed));
+    assert!(matches!(
+        session.preview(&commands),
+        Err(SessionError::Kernel(_))
+    ));
+    assert_eq!(session.revision(), 0);
+    assert!(session.committed().is_empty());
+    commands[1] = Native3dxCommand::GraphWedge(wedge);
+    let p = session.preview(&commands).unwrap();
+    let mut wire = serde_json::to_value(&p).unwrap();
+    wire["results"][1]["data"]["source_links"][0]["source_id"] = serde_json::json!("body-upper");
+    assert_eq!(
+        session.commit(serde_json::from_value(wire).unwrap()),
+        Err(SessionError::TamperedProposal)
+    );
+    assert_eq!(
+        foreign.commit(p.clone()),
+        Err(SessionError::ForeignProposal)
+    );
+    assert!(session.committed().is_empty());
+    assert_eq!(session.commit(p).unwrap().operation_ids, vec![1, 2]);
+}
