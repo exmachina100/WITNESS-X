@@ -76,7 +76,9 @@ fn exact_native_sphere_octant_joins_three_cylinders_and_original_planes() {
         assert!(result.evidence.max_edge_radius_gap_mm < 1e-10);
         assert!(
             result.evidence.minimum_edge_jacobian_area_mm2_per_native_uv
-                >= result.certificate.edge_jacobian_area_lower_mm2_per_native_uv
+                >= result
+                    .certificate
+                    .edge_jacobian_area_lower_mm2_per_native_uv
         );
         assert_eq!(result.cap.surface().axes().0.degree(), 4);
         assert_eq!(result.cap.surface().axes().1.degree(), 2);
