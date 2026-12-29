@@ -7,7 +7,7 @@ use crate::sewing::sew_closed_native_offset_circular_holes_shell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MultiCylinderSourceIdentity {
-    /// 0 = target; 1..=2 = original tool input index + 1.
+    /// 0 = target; positive indices = original tool input index + 1.
     pub operand_index: usize,
     pub original_id: u64,
 }
@@ -255,3 +255,8 @@ pub use blind::{
 
 mod mixed;
 pub use mixed::{offset_cylinder_mixed_difference, EmbeddedMixedCylinderDifference};
+
+mod multi_mixed;
+pub use multi_mixed::{
+    offset_cylinder_multi_mixed_difference, EmbeddedMultiMixedCylinderDifference,
+};

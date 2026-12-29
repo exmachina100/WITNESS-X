@@ -37,6 +37,9 @@ def run(directory, profile=None):
     elif profile == "mixed-cavity":
         expected_euler = 0
         analytic_volume = math.pi * (5.**2 * 4. - 1.**2 * 4. - .75**2 * 1.)
+    elif profile == "multi-mixed-cavity":
+        expected_euler = -2
+        analytic_volume = math.pi * (8.**2 * 4. - 1.**2 * 4. - .75**2 * 4. - 1.25**2 * 3. - .5**2 * 1.)
     else:
         assert profile is None
     src=json.loads((directory/"native-reference.json").read_text())
@@ -63,13 +66,19 @@ def run(directory, profile=None):
         if items[0]=="l":lines.append([int(group.removeprefix("native_edge_")),[int(v)-1 for v in items[1:]]])
     assert vertices==p and faces==src["triangles"] and lines==src["edges"]
     assert len(normals)==3*len(triangles) and all(abs(math.hypot(*n)-1.)<1e-10 for n in normals)
-    if profile == "mixed-cavity":
+    if profile in ("mixed-cavity", "multi-mixed-cavity"):
         # Independent known analytic supports from the actual emitted OBJ,
         # not just topology/reference JSON equality. Original IDs distinguish
         # target, through side, recessed blind side/floor and section rings.
-        expected_faces = set(range(1,7)) | set(range(1001,1005)) | set(range(2001,2006))
+        if profile == "mixed-cavity":
+            expected_faces = set(range(1,7)) | set(range(1001,1005)) | set(range(2001,2006))
+            supports = {0:(0.,0.,5.,0.,4.), 1000:(1.5,0.,1.,0.,4.), 2000:(-2.,1.,.75,3.,4.)}
+        else:
+            expected_faces = (set(range(1,7)) | set(range(1001,1005)) | set(range(2001,2005))
+                              | set(range(3001,3006)) | set(range(4001,4006)))
+            supports = {0:(0.,0.,8.,0.,4.), 1000:(-3.,-2.,1.,0.,4.), 2000:(3.,-2.,.75,0.,4.),
+                        3000:(-3.,2.,1.25,1.,4.), 4000:(3.,2.,.5,3.,4.)}
         assert {face for face,_ in faces} == expected_faces
-        supports = {0:(0.,0.,5.,0.,4.), 1000:(1.5,0.,1.,0.,4.), 2000:(-2.,1.,.75,3.,4.)}
         max_radius_gap = 0.
         max_plane_gap = 0.
         for face,tri in faces:
@@ -100,7 +109,7 @@ def run(directory, profile=None):
                 else:
                     assert lo-1e-10 <= z <= hi+1e-10
         assert max_radius_gap<1e-10 and max_plane_gap<1e-10
-        print(f"Independent original analytic OBJ mixed sources: 15 faces/36 edges, radius_gap_mm={max_radius_gap:.12e} plane_gap_mm={max_plane_gap:.12e}")
+        print(f"Independent original analytic OBJ mixed sources: {len(expected_faces)} faces/{len(lines)} edges, radius_gap_mm={max_radius_gap:.12e} plane_gap_mm={max_plane_gap:.12e}")
     # 3MF: standard ZIP independently verifies CRC and XML relationship.
     with zipfile.ZipFile(directory/"native.3mf") as z:
         assert z.testzip() is None

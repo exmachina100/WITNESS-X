@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use witness_x::{
     cylinder_boolean::{
         build_native_cylinder, offset_cylinder_blind_difference, offset_cylinder_mixed_difference,
-        offset_cylinder_through_difference, BlindCylinderEdgeSource, BlindCylinderVertexSource,
-        EmbeddedNativeCylinder, MultiCylinderDifferenceError, MultiCylinderFaceSource,
-        NativeCylinderSpec,
+        offset_cylinder_multi_mixed_difference, offset_cylinder_through_difference,
+        BlindCylinderEdgeSource, BlindCylinderVertexSource, EmbeddedNativeCylinder,
+        MultiCylinderDifferenceError, MultiCylinderFaceSource, NativeCylinderSpec,
     },
     display_mesh::{
         mesh_native_holed_shell, DisplayMeshError, DisplayMeshOptions, DisplayVertexSource,
@@ -12,8 +12,10 @@ use witness_x::{
     },
     mesh_export::{export_native_display_mesh, MeshExportError, MeshExportOptions, MeshFormat},
     sewing::{
-        sew_closed_native_mixed_offset_holes_shell, sew_closed_native_offset_blind_holes_shell,
-        sew_closed_native_offset_circular_holes_shell, NativeHoledTrimShell,
+        sew_closed_native_mixed_offset_holes_shell,
+        sew_closed_native_multi_mixed_offset_holes_shell,
+        sew_closed_native_offset_blind_holes_shell, sew_closed_native_offset_circular_holes_shell,
+        NativeHoledTrimShell,
     },
     trim::TrimLocation,
 };
@@ -380,4 +382,182 @@ fn mixed_through_and_blind_cavity_native_genus_one_supports_exact_source_mesh() 
         offset_cylinder_mixed_difference(&target, &blind, &through, 1e-7),
         Err(MultiCylinderDifferenceError::HeightMismatch)
     ));
+}
+
+#[test]
+fn four_original_mixed_tools_unequal_radii_and_depths_preserve_closed_native_mesh() {
+    let target = cyl([0., 0.], 8., [0., 4.]);
+    let through = [
+        cyl([-3., -2.], 1., [0., 4.]),
+        cyl([3., -2.], 0.75, [0., 4.]),
+    ];
+    let blind = [cyl([-3., 2.], 1.25, [1., 7.]), cyl([3., 2.], 0.5, [3., 7.])];
+    let d = offset_cylinder_multi_mixed_difference(&target, &through, &blind, 1e-7).unwrap();
+    assert!(d.enclosure_verified() && !d.shell().enclosure_verified());
+    assert_eq!(d.native_blind_cut_parameters(), [0.5, 0.25]);
+    let shell = d.shell();
+    assert_eq!(
+        (
+            shell.faces().len(),
+            shell.edges().len(),
+            shell.vertex_count(),
+            shell.euler_characteristic(),
+            shell.genus()
+        ),
+        (24, 60, 40, -2, 2)
+    );
+    let face = |id| shell.faces().iter().find(|f| f.id == id).unwrap();
+    assert_eq!(face(5).region.loops().len(), 3);
+    assert_eq!(face(6).region.loops().len(), 5);
+    for (tool, c) in through.iter().enumerate() {
+        let off = 1000 * (tool + 1) as u64;
+        assert_eq!(
+            face(5).region.classify(c.spec().center_mm).unwrap(),
+            TrimLocation::Outside
+        );
+        assert_eq!(
+            face(6).region.classify(c.spec().center_mm).unwrap(),
+            TrimLocation::Outside
+        );
+        for i in 1..=4 {
+            let src = d.original_face(off + i).unwrap();
+            assert_eq!(
+                (src.original.operand_index, src.original.original_id),
+                (tool + 1, i)
+            );
+            assert!(!src.retrimmed && src.reversed_from_source);
+            assert_eq!(
+                face(off + i).region.classify([0.37, 0.73]).unwrap(),
+                TrimLocation::Inside
+            );
+        }
+        for j in 0..4 {
+            assert!(
+                matches!(d.edge_source(off+20+j), Some(BlindCylinderEdgeSource::Original { original, retained_height_fraction: None }) if original.operand_index==tool+1 && original.original_id==20+j)
+            );
+        }
+        assert!(!shell
+            .faces()
+            .iter()
+            .any(|f| [off + 5, off + 6].contains(&f.id)));
+    }
+    for (i, c) in blind.iter().enumerate() {
+        let operand = 3 + i;
+        let off = 1000 * operand as u64;
+        let q = d.native_blind_cut_parameters()[i];
+        assert_eq!(
+            face(5).region.classify(c.spec().center_mm).unwrap(),
+            TrimLocation::Inside
+        );
+        assert_eq!(
+            face(6).region.classify(c.spec().center_mm).unwrap(),
+            TrimLocation::Outside
+        );
+        assert_eq!(
+            d.original_face(off + 5).unwrap().original.operand_index,
+            operand
+        );
+        assert!(!face(off + 5).reversed);
+        assert!(face(off + 5)
+            .region
+            .surface()
+            .poles()
+            .iter()
+            .all(|p| p[2] == c.spec().z_mm[0]));
+        assert!(!shell.faces().iter().any(|f| f.id == off + 6));
+        for j in 1..=4 {
+            let src = d.original_face(off + j).unwrap();
+            assert_eq!(
+                (src.original.operand_index, src.original.original_id),
+                (operand, j)
+            );
+            assert!(src.retrimmed && src.reversed_from_source);
+            assert_eq!(
+                face(off + j).region.classify([0.37, q * 0.5]).unwrap(),
+                TrimLocation::Inside
+            );
+            assert_eq!(
+                face(off + j)
+                    .region
+                    .classify([0.37, (1. + q) / 2.])
+                    .unwrap(),
+                TrimLocation::Outside
+            );
+            let section = face(off + j)
+                .region
+                .surface()
+                .jet_ordered(0.37, q, 0)
+                .unwrap()[0][0];
+            assert!((section[2] - 4.).abs() < 1e-12);
+        }
+        for j in 0..4 {
+            assert!(
+                matches!(d.edge_source(off+20+j), Some(BlindCylinderEdgeSource::Section { original_side,native_v }) if original_side.operand_index==operand && original_side.original_id==1+j && native_v==q)
+            );
+            assert!(
+                matches!(d.edge_source(off+30+j), Some(BlindCylinderEdgeSource::Original { original, retained_height_fraction: Some([0.,end]) }) if original.operand_index==operand && original.original_id==30+j && end==q)
+            );
+            assert!(
+                matches!(d.vertex_source(off+200+j), Some(BlindCylinderVertexSource::Section { original_vertical_edge, native_v }) if original_vertical_edge.operand_index==operand && original_vertical_edge.original_id==30+j && native_v==q)
+            );
+        }
+    }
+    let volume = std::f64::consts::PI * (256. - 4. - 2.25 - 4.6875 - 0.25);
+    assert!(d.volume_bounds_mm3()[0] <= volume && d.volume_bounds_mm3()[1] >= volume);
+    let operands = [
+        target.clone(),
+        through[0].clone(),
+        through[1].clone(),
+        blind[0].clone(),
+        blind[1].clone(),
+    ];
+    audit(
+        shell,
+        &operands,
+        |id| d.original_face(id).unwrap(),
+        2,
+        volume,
+    );
+
+    // Unchanged old cap-count restrictions and strict joint separation.
+    assert!(sew_closed_native_mixed_offset_holes_shell(shell.faces(), 1e-7).is_err());
+    assert!(sew_closed_native_offset_circular_holes_shell(shell.faces(), 1e-7).is_err());
+    assert!(sew_closed_native_offset_blind_holes_shell(shell.faces(), 1e-7).is_err());
+    let mut damaged = shell.faces().to_vec();
+    damaged.iter_mut().find(|f| f.id == 5).unwrap().reversed = false;
+    assert!(sew_closed_native_multi_mixed_offset_holes_shell(&damaged, 1e-7).is_err());
+    let overlapping = [cyl([-3., -2.], 0.5, [1., 7.]), blind[1].clone()];
+    assert!(matches!(
+        offset_cylinder_multi_mixed_difference(&target, &through, &overlapping, 1e-7),
+        Err(MultiCylinderDifferenceError::SeparationUnproved { .. })
+    ));
+    assert!(matches!(
+        offset_cylinder_multi_mixed_difference(&target, &through[..1], &blind[..1], 1e-7),
+        Err(MultiCylinderDifferenceError::UnsupportedToolCount)
+    ));
+
+    // Distinct allowed three-tool arrangements retain the correct lower
+    // through sets and upper-all cap topology.
+    let d = offset_cylinder_multi_mixed_difference(&target, &through, &blind[..1], 1e-7).unwrap();
+    assert_eq!(
+        (
+            d.shell().faces().len(),
+            d.shell().edges().len(),
+            d.shell().vertex_count(),
+            d.shell().genus(),
+            d.shell().euler_characteristic()
+        ),
+        (19, 48, 32, 2, -2)
+    );
+    let d = offset_cylinder_multi_mixed_difference(&target, &through[..1], &blind, 1e-7).unwrap();
+    assert_eq!(
+        (
+            d.shell().faces().len(),
+            d.shell().edges().len(),
+            d.shell().vertex_count(),
+            d.shell().genus(),
+            d.shell().euler_characteristic()
+        ),
+        (20, 48, 32, 1, 0)
+    );
 }

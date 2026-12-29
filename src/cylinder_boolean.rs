@@ -516,8 +516,9 @@ pub use history::{
 mod eccentric;
 pub use eccentric::{
     offset_cylinder_blind_difference, offset_cylinder_mixed_difference,
-    offset_cylinder_through_difference, BlindCylinderEdgeSource, BlindCylinderVertexSource,
-    EmbeddedBlindCylinderDifference, EmbeddedMixedCylinderDifference,
+    offset_cylinder_multi_mixed_difference, offset_cylinder_through_difference,
+    BlindCylinderEdgeSource, BlindCylinderVertexSource, EmbeddedBlindCylinderDifference,
+    EmbeddedMixedCylinderDifference, EmbeddedMultiMixedCylinderDifference,
     EmbeddedOffsetCylinderDifference, MultiCylinderDifferenceError, MultiCylinderFaceSource,
     MultiCylinderSourceIdentity,
 };
