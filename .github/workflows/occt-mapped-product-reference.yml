@@ -13,6 +13,7 @@ on:
       - experiment/x04-twentythird-capability-candidate
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-photon-merged-capability-candidate
+      - experiment/x04-post24-gaps-capability-candidate
   workflow_dispatch:
 jobs:
   actual-mapped-product-readback:

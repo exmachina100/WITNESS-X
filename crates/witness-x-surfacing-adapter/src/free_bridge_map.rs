@@ -1,9 +1,13 @@
-//! Derive a positive transverse map for a genuinely free two-edge G1 bridge.
+//! Derive a positive transverse map for genuinely free two-edge bridges.
 //! Unlike corner-map inference there are no locked synthetic rails.
 use super::{along, uv, BoundaryFlow, Failure, FillOptions, GridSide};
 use serde::{Deserialize, Serialize};
 use witness_x::{
-    boundary::EdgeMatch, network::Edge, nurbs::Surface, spline_network::TransverseMap, Point,
+    boundary::{EdgeMatch, TrimEdgeMatch},
+    network::Edge,
+    nurbs::Surface,
+    spline_network::TransverseMap,
+    Point,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -17,6 +21,17 @@ pub struct FreeBridgeMapEvidence {
     pub boundary_flow: BoundaryFlow,
     pub full_original_native_span: [f64; 2],
     pub original_reverse: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_trim: Option<OriginalTrimBridgeEvidence>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OriginalTrimBridgeEvidence {
+    pub ring: usize,
+    pub arc: usize,
+    pub midpoint_uv: [f64; 2],
+    pub inward_uv_offset: [f64; 2],
+    pub requested_order: usize,
 }
 
 fn dot(a: Point, b: Point) -> f64 {
@@ -64,11 +79,6 @@ pub(super) fn infer(
             "free bridge inference requires G1 and an entire original native grid edge",
         ));
     }
-    if m.widths.iter().any(|w| !w.is_finite() || *w <= 0.) {
-        return Err(Failure::invalid(
-            "free bridge widths must be finite positive",
-        ));
-    }
     let [u, v] = uv(m.neighbor, src, mid(m.neighbor_span));
     let j = m.neighbor.jet_ordered(u, v, 1).map_err(Failure::kernel)?;
     let cross_u = matches!(src, GridSide::UMin | GridSide::UMax);
@@ -81,13 +91,110 @@ pub(super) fn infer(
     };
     let outward = if cross_u { j[1][0] } else { j[0][1] }.map(|x| x * (range[1] - range[0]) * sign);
     let tangent = if cross_u { j[0][1] } else { j[1][0] };
+    let (map, evidence) = infer_from_source(
+        seed,
+        m.candidate_edge,
+        m.neighbor_span,
+        m.reverse,
+        m.widths,
+        j[0][0],
+        tangent,
+        outward,
+        source_id,
+        shape,
+    )?;
+    m.map = map;
+    m.shear = [0.; 2];
+    Ok(evidence)
+}
+
+/// Exact selected original rational trim point and tangent/cross-leg from
+/// its immutable source support. The requested transverse UV offset
+/// defines the auxiliary strip's normalized V parameter, so no grid-span
+/// factor is applied. The kernel subsequently certifies the actual original
+/// pcurve, retained side, G1/G2 seam and candidate regularity.
+pub(super) fn infer_trimmed(
+    seed: &Surface,
+    m: &mut TrimEdgeMatch<'_>,
+    source_id: &str,
+    shape: Option<&FillOptions>,
+) -> Result<FreeBridgeMapEvidence, Failure> {
+    let curve = m
+        .neighbor
+        .loops()
+        .get(m.ring)
+        .and_then(|ring| ring.get(m.arc))
+        .ok_or_else(|| Failure::invalid("missing original bridge trim arc"))?;
+    if !matches!(m.order, 1 | 2)
+        || m.span != curve.axis().domain()
+        || !matches!(m.candidate_edge, Edge::VMin | Edge::VMax)
+    {
+        return Err(Failure::unsupported(
+            "free trimmed bridge inference requires G1 or G2 and an entire original trim arc",
+        ));
+    }
+    let c = curve.jet(mid(m.span)).map_err(Failure::kernel)?;
+    let [u, v] = c[0];
+    let j = m
+        .neighbor
+        .surface()
+        .jet_ordered(u, v, m.order)
+        .map_err(Failure::kernel)?;
+    let tangent = std::array::from_fn(|i| j[1][0][i] * c[1][0] + j[0][1][i] * c[1][1]);
+    let outward =
+        std::array::from_fn(|i| -(j[1][0][i] * m.uv_offset[0] + j[0][1][i] * m.uv_offset[1]));
+    let (map, mut evidence) = infer_from_source(
+        seed,
+        m.candidate_edge,
+        m.span,
+        m.reverse,
+        m.widths,
+        j[0][0],
+        tangent,
+        outward,
+        source_id,
+        shape,
+    )?;
+    evidence.original_trim = Some(OriginalTrimBridgeEvidence {
+        ring: m.ring,
+        arc: m.arc,
+        midpoint_uv: c[0],
+        inward_uv_offset: m.uv_offset,
+        requested_order: m.order,
+    });
+    m.map = map;
+    m.shear = [0.; 2];
+    Ok(evidence)
+}
+
+// Shared geometric handle law. A positive linear transverse parameter map
+// has zero acceleration and jerk; the native G2 solver separately preserves
+// its source second jet (scaled by the square of the handle scale).
+#[allow(clippy::too_many_arguments)]
+fn infer_from_source(
+    seed: &Surface,
+    candidate_edge: Edge,
+    original_span: [f64; 2],
+    reverse: bool,
+    widths: [f64; 2],
+    position: Point,
+    tangent: Point,
+    outward: Point,
+    source_id: &str,
+    shape: Option<&FillOptions>,
+) -> Result<(TransverseMap, FreeBridgeMapEvidence), Failure> {
+    if widths.iter().any(|w| !w.is_finite() || *w <= 0.) {
+        return Err(Failure::invalid(
+            "free bridge widths must be finite positive",
+        ));
+    }
     let t_len = norm(tangent);
     if !t_len.is_finite() || t_len <= 1e-12 {
         return Err(Failure::unsupported("singular original bridge tangent"));
     }
     let t = tangent.map(|x| x / t_len);
     let dist = norm(transverse(outward, t));
-    let s = side(m.candidate_edge);
+    let s = side(candidate_edge);
     let param = mid(along(seed, s));
     let [u, v] = uv(seed, s, param);
     let opposite = if s == GridSide::VMin {
@@ -99,7 +206,7 @@ pub(super) fn infer(
     let from = seed.jet_ordered(u, v, 0).map_err(Failure::kernel)?[0][0];
     let target = seed.jet_ordered(x, y, 0).map_err(Failure::kernel)?[0][0];
     let gap = norm(transverse(sub(target, from), t));
-    let source_gap = norm(sub(from, j[0][0]));
+    let source_gap = norm(sub(from, position));
     if !source_gap.is_finite() || source_gap > 1e-8 {
         return Err(Failure::tolerance(source_id, source_gap, 1e-8, "mm"));
     }
@@ -123,7 +230,7 @@ pub(super) fn infer(
     // geometry while preserving selected tangent planes. Flatness and
     // tension increase toward a shorter handle, closer to the ruled seed.
     let shape_handle_factor = (1. + 0.5 * (0.95 - flatness)) * (1. + 0.5 * (0.5 - tension));
-    let scale = gap / dist * m.widths[1] / m.widths[0] * shape_handle_factor;
+    let scale = gap / dist * widths[1] / widths[0] * shape_handle_factor;
     if !(1e-3..=1e3).contains(&scale) {
         let mut f = Failure::tolerance(
             source_id,
@@ -134,21 +241,24 @@ pub(super) fn infer(
         f.message = "physical bridge map scale outside admitted positive native range".into();
         return Err(f);
     }
-    m.map = TransverseMap {
+    let map = TransverseMap {
         scale,
         acceleration: 0.,
         jerk: 0.,
     };
-    m.shear = [0.; 2];
-    Ok(FreeBridgeMapEvidence {
-        midpoint_original_gap_mm: gap,
-        midpoint_source_transverse_mm: dist,
-        chosen_scale: scale,
-        shape_handle_factor,
-        flatness,
-        tension,
-        boundary_flow: flow,
-        full_original_native_span: m.neighbor_span,
-        original_reverse: m.reverse,
-    })
+    Ok((
+        map,
+        FreeBridgeMapEvidence {
+            midpoint_original_gap_mm: gap,
+            midpoint_source_transverse_mm: dist,
+            chosen_scale: scale,
+            shape_handle_factor,
+            flatness,
+            tension,
+            boundary_flow: flow,
+            full_original_native_span: original_span,
+            original_reverse: reverse,
+            original_trim: None,
+        },
+    ))
 }

@@ -24,13 +24,26 @@ def signed_volume(vertices,tris):
     def sub(p):return tuple(a-b for a,b in zip(p,o))
     def cross(a,b):return(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
     return math.fsum(sum(x*y for x,y in zip(sub(vertices[a]),cross(sub(vertices[b]),sub(vertices[c]))))/6 for a,b,c in tris)
-def run(directory):
+def run(directory, profile=None):
+    # The new exact fixture's analytic topology and volume are derived
+    # independently of the native reference JSON and export evidence.
+    expected_euler = 2
+    analytic_volume = None
+    if profile == "blind-two":
+        analytic_volume = math.pi * (5.**2 * 4. - 1.**2 * 3. - .75**2 * 1.)
+    elif profile == "through-two":
+        expected_euler = -2
+        analytic_volume = math.pi * (5.**2 - 1.**2 - .75**2) * 4.
+    else:
+        assert profile is None
     src=json.loads((directory/"native-reference.json").read_text())
     p=[tuple(v) for v in src["vertices"]]
     triangles=[t[1] for t in src["triangles"]]
-    assert orient_edges(triangles,len(p))==2
+    assert orient_edges(triangles,len(p))==expected_euler
     volume=signed_volume(p,triangles)
     assert volume>0
+    if analytic_volume is not None:
+        assert abs(volume/analytic_volume-1.) < .005
     # OBJ: independently parse indices, original face groups and edge polylines.
     obj=(directory/"native.obj").read_text().splitlines()
     vertices=[];normals=[];faces=[];lines=[];group=None
@@ -62,7 +75,7 @@ def run(directory):
         assert model.find("m:resources/m:object",ns).get("type")=="model"
         vertices=[tuple(float(v.get(d)) for d in "xyz") for v in model.findall(".//m:vertices/m:vertex",ns)]
         tris=[[int(t.get(d)) for d in ("v1","v2","v3")] for t in model.findall(".//m:triangles/m:triangle",ns)]
-        assert vertices==p and tris==triangles and orient_edges(tris,len(vertices))==2
+        assert vertices==p and tris==triangles and orient_edges(tris,len(vertices))==expected_euler
     # STL: explicitly recover exact binary32 vertex coincidences without tolerance welding.
     data=(directory/"native.stl").read_bytes()
     n=struct.unpack_from("<I",data,80)[0]
@@ -77,10 +90,10 @@ def run(directory):
         row=struct.unpack_from("<12fH",data,84+k*50)
         assert row[-1]==0 and abs(math.hypot(*row[:3])-1)<1e-6
         decoded.append([mapping[tuple(row[3+3*j:6+3*j])] for j in range(3)])
-    assert decoded==triangles and orient_edges(decoded,len(rounded))==2
+    assert decoded==triangles and orient_edges(decoded,len(rounded))==expected_euler
     stl_volume=signed_volume(rounded,decoded)
     assert abs(stl_volume-volume)<1e-4
-    print(f"Independent OBJ, 3MF and STL: vertices={len(p)} triangles={n} Euler=2 native_volume={volume:.12e} STL_volume={stl_volume:.12e} max_STL_quantization_mm={max_gap:.12e} source_edges={len(lines)}")
+    print(f"Independent OBJ, 3MF and STL: vertices={len(p)} triangles={n} Euler={expected_euler} native_volume={volume:.12e} STL_volume={stl_volume:.12e} max_STL_quantization_mm={max_gap:.12e} source_edges={len(lines)}")
 
 if __name__=="__main__":
-    run(Path(sys.argv[1]))
+    run(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) == 3 else None)

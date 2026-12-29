@@ -297,3 +297,125 @@ pub fn intersect_parallel_native_cylinder_sides(
         branches,
     })
 }
+
+/// Complete side-side intersection for certified world-Z cylinders
+/// with any XY center offset, on the admitted exact-root arithmetic
+/// profile. The existing X-only entry point retains its original
+/// contract. World Cartesian roots must be representable even when
+/// their normalized center-line projections are not. Every extracted
+/// line retains the original face owner(s) and whole-span paired UV
+/// evidence; neither nonparallel cylinder axes nor a solid Boolean
+/// result are implied.
+pub fn intersect_xy_offset_native_cylinder_sides(
+    a: &EmbeddedNativeCylinder,
+    b: &EmbeddedNativeCylinder,
+    tolerance_mm: f64,
+) -> IR<NativeCylinderIntersection> {
+    use CylinderIntersectionKind as K;
+    validate(a.spec, tolerance_mm).map_err(CylinderIntersectionError::Geometry)?;
+    validate(b.spec, tolerance_mm).map_err(CylinderIntersectionError::Geometry)?;
+    let z = [
+        a.spec.z_mm[0].max(b.spec.z_mm[0]),
+        a.spec.z_mm[1].min(b.spec.z_mm[1]),
+    ];
+    let empty = |kind| NativeCylinderIntersection {
+        kind,
+        common_height_mm: Some(z),
+        branches: vec![],
+    };
+    if z[1] <= z[0] {
+        return Ok(NativeCylinderIntersection {
+            kind: K::NoPositiveHeightOverlap,
+            common_height_mm: None,
+            branches: vec![],
+        });
+    }
+    if (z[1] - z[0]).next_down() <= tolerance_mm {
+        return Ok(empty(K::InsufficientHeightOverlap));
+    }
+    let dx = sum(b.spec.center_mm[0], -a.spec.center_mm[0])?;
+    let dy = sum(b.spec.center_mm[1], -a.spec.center_mm[1])?;
+    let d2 = sum(mul(dx, dx)?, mul(dy, dy)?)?;
+    let [r, s] = [a.spec.radius_mm, b.spec.radius_mm];
+    if d2 == 0. {
+        return Ok(empty(if r == s {
+            K::CoincidentSurfaces
+        } else {
+            K::NestedNoContact
+        }));
+    }
+    // Compare squared exact distances; no rounded sqrt or normalized
+    // direction is needed to classify the complete circle relation.
+    let outer = sum(r, s)?;
+    let inner = sum(r, -s)?;
+    let outer2 = mul(outer, outer)?;
+    let inner2 = mul(inner, inner)?;
+    if d2 > outer2 {
+        return Ok(empty(K::Disjoint));
+    }
+    if d2 < inner2 {
+        return Ok(empty(K::NestedNoContact));
+    }
+    let tangent = d2 == outer2 || d2 == inner2;
+    // d dot p = A/2 and |d cross p| = H/2. Form the Cartesian
+    // numerator before division so nonbinary A/(2*d²) does not
+    // eliminate an otherwise exactly representable world root.
+    let r2 = mul(r, r)?;
+    let s2 = mul(s, s)?;
+    let projection = sum(sum(r2, -s2)?, d2)?;
+    let discriminant = sum(mul(mul(4., d2)?, r2)?, -mul(projection, projection)?)?;
+    if discriminant < 0. || tangent != (discriminant == 0.) {
+        return Err(CylinderIntersectionError::InexactAnalyticRoot);
+    }
+    let h = discriminant.sqrt();
+    if mul(h, h)? != discriminant {
+        return Err(CylinderIntersectionError::InexactAnalyticRoot);
+    }
+    let denominator = mul(2., d2)?;
+    let root = |signed_h: f64| -> IR<[f64; 2]> {
+        let x = div(sum(mul(projection, dx)?, -mul(signed_h, dy)?)?, denominator)?;
+        let y = div(sum(mul(projection, dy)?, mul(signed_h, dx)?)?, denominator)?;
+        // Confirm both exact original radial equations in their
+        // own centers before attempting native source chart lifts.
+        let bx = sum(x, -dx)?;
+        let by = sum(y, -dy)?;
+        if sum(mul(x, x)?, mul(y, y)?)? != r2 || sum(mul(bx, bx)?, mul(by, by)?)? != s2 {
+            return Err(CylinderIntersectionError::InexactAnalyticRoot);
+        }
+        Ok([sum(a.spec.center_mm[0], x)?, sum(a.spec.center_mm[1], y)?])
+    };
+    if tangent {
+        // A tangent at a noncardinal parameter has one owner on
+        // each cylinder; a cardinal seam may have two. make_branch
+        // retains every incident original chart and pair.
+        let branch = make_branch(a, b, root(0.)?, z, 0., tolerance_mm)?;
+        return Ok(NativeCylinderIntersection {
+            kind: K::TangentContact,
+            common_height_mm: Some(z),
+            branches: vec![branch],
+        });
+    }
+    let sine = (mul(0.5, h)? / mul(r, s)?).next_down();
+    if !sine.is_finite() || sine <= 0. {
+        return Err(CylinderIntersectionError::InexactAnalyticRoot);
+    }
+    let mut points = [root(-h)?, root(h)?];
+    // Stable world-coordinate ordering, independent of input order.
+    points.sort_by(|a, b| {
+        a[0].partial_cmp(&b[0])
+            .unwrap()
+            .then_with(|| a[1].partial_cmp(&b[1]).unwrap())
+    });
+    if points[0] == points[1] {
+        return Err(CylinderIntersectionError::InexactAnalyticRoot);
+    }
+    let branches = points
+        .into_iter()
+        .map(|xy| make_branch(a, b, xy, z, sine, tolerance_mm))
+        .collect::<IR<Vec<_>>>()?;
+    Ok(NativeCylinderIntersection {
+        kind: K::TwoTransverseBranches,
+        common_height_mm: Some(z),
+        branches,
+    })
+}

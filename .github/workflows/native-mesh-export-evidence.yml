@@ -36,3 +36,15 @@ jobs:
         with:
           name: g42-native-mesh-exchange
           path: exported/
+      - name: Generate and decode native multi-hole blind and through solids
+        run: |
+          cargo +1.101.0 run --release --example wx_native_mesh_export -- --out exported-blind --profile blind-two
+          python3 tools/native_mesh_export_reference.py exported-blind blind-two
+          cargo +1.101.0 run --release --example wx_native_mesh_export -- --out exported-through --profile through-two
+          python3 tools/native_mesh_export_reference.py exported-through through-two
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g42-native-multi-hole-mesh-exchange
+          path: |
+            exported-blind/
+            exported-through/

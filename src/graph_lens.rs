@@ -467,6 +467,11 @@ pub use torus_normal_offset::{
     TorusNormalOffsetSpec,
 };
 
+mod native_angled_fillet;
+pub use native_angled_fillet::{
+    fillet_native_angled_lines, AngledCurveFilletSpec, NativeAngledCurveFillet,
+};
+
 mod native_curve_tools;
 pub use native_curve_tools::{
     fillet_native_orthogonal_lines, intersect_native_rational_curve_line,
