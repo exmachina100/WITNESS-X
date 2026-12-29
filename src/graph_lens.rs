@@ -290,3 +290,8 @@ pub use height::{
 
 mod slab;
 pub use slab::{build_graph_slab, EmbeddedGraphSlab, GraphSlabError};
+
+mod slab_boolean;
+pub use slab_boolean::{
+    graph_slab_boolean, GraphSlabBooleanComponent, GraphSlabBooleanError, GraphSlabBooleanResult,
+};

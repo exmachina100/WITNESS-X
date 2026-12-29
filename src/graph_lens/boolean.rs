@@ -46,7 +46,7 @@ pub enum GraphLensBooleanError {
     OutputProof(GraphLensError),
     NumericRange,
 }
-fn source(i: usize, f: &NativeSewFace) -> GraphLensSourceFace {
+pub(super) fn source(i: usize, f: &NativeSewFace) -> GraphLensSourceFace {
     GraphLensSourceFace {
         operand: i / 2,
         face_id: f.id,
@@ -145,7 +145,44 @@ pub fn graph_lens_boolean(
         face(b, false)?,
         face(b, true)?,
     ];
-    let [x, y, z] = a.projection_axes();
+    let (spans, boundary_contact_possible) = ordered_graph_spans(faces, a.projection_axes(), op)?;
+    let mut components = Vec::new();
+    let mut total = Positive::exact(0.);
+    for &[lo, hi] in &spans {
+        let lower = new_face(faces[lo], lo % 2 == 1, false)?;
+        let upper = new_face(faces[hi], hi % 2 == 1, true)?;
+        let shell = sew_closed_native_trim_shell(&[lower, upper], tolerance_mm)
+            .map_err(GraphLensBooleanError::OutputSewing)?;
+        let solid = certify_graph_lens(&shell, a.projection_axes())
+            .map_err(GraphLensBooleanError::OutputProof)?;
+        let [l, h] = solid.volume_bounds_mm3();
+        total = total.add(Positive { lo: l, hi: h });
+        components.push(GraphLensBooleanComponent {
+            solid,
+            lower: source(lo, faces[lo]),
+            upper: source(hi, faces[hi]),
+        });
+    }
+    if !total.lo.is_finite() || !total.hi.is_finite() || (!components.is_empty() && total.lo <= 0.)
+    {
+        return Err(GraphLensBooleanError::NumericRange);
+    }
+    Ok(GraphLensBooleanResult {
+        components,
+        boundary_contact_possible,
+        volume_bounds_mm3: [total.lo, total.hi],
+    })
+}
+
+/// Coefficient-proven interval order and regularization on one exact
+/// common projection. Shared by lens and six-face slab constructors;
+/// geometry-specific enclosure proof remains in the calling solid type.
+pub(super) fn ordered_graph_spans(
+    faces: [&NativeSewFace; 4],
+    axes: [usize; 3],
+    op: GraphLensBooleanOp,
+) -> Result<(Vec<[usize; 2]>, bool), GraphLensBooleanError> {
+    let [x, y, z] = axes;
     let base = faces[0].region.surface();
     let [p, q] = degree(base).map_err(|_| GraphLensBooleanError::IncompatibleProjection)?;
     for f in &faces[1..] {
@@ -209,27 +246,6 @@ pub fn graph_lens_boolean(
             }
         }
     }
-    let mut components = Vec::new();
-    let mut total = Positive::exact(0.);
-    for &[lo, hi] in &spans {
-        let lower = new_face(faces[lo], lo % 2 == 1, false)?;
-        let upper = new_face(faces[hi], hi % 2 == 1, true)?;
-        let shell = sew_closed_native_trim_shell(&[lower, upper], tolerance_mm)
-            .map_err(GraphLensBooleanError::OutputSewing)?;
-        let solid = certify_graph_lens(&shell, a.projection_axes())
-            .map_err(GraphLensBooleanError::OutputProof)?;
-        let [l, h] = solid.volume_bounds_mm3();
-        total = total.add(Positive { lo: l, hi: h });
-        components.push(GraphLensBooleanComponent {
-            solid,
-            lower: source(lo, faces[lo]),
-            upper: source(hi, faces[hi]),
-        });
-    }
-    if !total.lo.is_finite() || !total.hi.is_finite() || (!components.is_empty() && total.lo <= 0.)
-    {
-        return Err(GraphLensBooleanError::NumericRange);
-    }
     let boundary_contact_possible = spans.windows(2).any(|w| {
         let low = faces[w[0][1]].region.surface();
         let high = faces[w[1][0]].region.surface();
@@ -245,9 +261,5 @@ pub fn graph_lens_boolean(
         }
         false
     });
-    Ok(GraphLensBooleanResult {
-        components,
-        boundary_contact_possible,
-        volume_bounds_mm3: [total.lo, total.hi],
-    })
+    Ok((spans, boundary_contact_possible))
 }
