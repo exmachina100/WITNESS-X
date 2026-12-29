@@ -81,6 +81,9 @@ fn genuine_rational_section_sweeps_nonlinear_polynomial_and_rational_3d_rail() {
         let mut mixed = 0.0_f64;
         let mut boundary = 0.0_f64;
         let mut curved = 0.0_f64;
+        let mut torsion_numerator = 0.0_f64;
+        let mut min_section_projection = f64::INFINITY;
+        let mut min_rail_projection = f64::INFINITY;
         let mut area = f64::INFINITY;
         let r0 = r.jet_ordered(4., 0).unwrap()[0];
         for i in 0..23 {
@@ -90,13 +93,25 @@ fn genuine_rational_section_sweeps_nonlinear_polynomial_and_rational_3d_rail() {
                 _ => -3. + 10. * (i as f64 - 0.423) / 22.,
             };
             let a = c.jet_ordered(u, 2).unwrap();
+            min_section_projection = min_section_projection.min(a[1][1] - a[1][0]);
             for j in 0..21 {
                 let v = match j {
                     0 => 4.,
                     20 => 9.,
                     _ => 4. + 5. * (j as f64 - 0.217) / 20.,
                 };
-                let b = r.jet_ordered(v, 2).unwrap();
+                let b = r.jet_ordered(v, 3).unwrap();
+                min_rail_projection =
+                    min_rail_projection.min(if reverse { -b[1][2] } else { b[1][2] });
+                let tangent_cross = cross(b[1], b[2]);
+                torsion_numerator = torsion_numerator.max(
+                    tangent_cross
+                        .iter()
+                        .zip(b[3])
+                        .map(|(a, b)| a * b)
+                        .sum::<f64>()
+                        .abs(),
+                );
                 let x = s.jet_ordered(u, v, 2).unwrap();
                 let expected = std::array::from_fn(|k| a[0][k] + b[0][k] - r0[k]);
                 pmax = pmax.max(distance(expected, x[0][0]));
@@ -146,8 +161,23 @@ fn genuine_rational_section_sweeps_nonlinear_polynomial_and_rational_3d_rail() {
                 && mixed < 1e-11
                 && boundary < 1e-11
                 && curved > 0.1
+                && torsion_numerator > 0.1
         );
         assert!(area >= q.certificate.jacobian_area_lower_mm2_per_native_uv);
+        assert!(
+            min_section_projection
+                >= q.certificate
+                    .section
+                    .projected_derivative_lower_mm_per_native_parameter
+        );
+        assert!(
+            min_rail_projection
+                >= q.certificate
+                    .rail
+                    .projected_derivative_lower_mm_per_native_parameter
+        );
+        assert_eq!(q.boundaries.ring_forward, [true, true, false, false]);
+        eprintln!("actual native nonplanar rail torsion numerator {torsion_numerator:.6e}; observed section/rail projection minima {min_section_projection:.6e}/{min_rail_projection:.6e}, certified lower {:.6e}/{:.6e}",q.certificate.section.projected_derivative_lower_mm_per_native_parameter,q.certificate.rail.projected_derivative_lower_mm_per_native_parameter);
         eprintln!("native rational sweep rational rail={rational}, reversed={reverse}: 483 independent positions, gap {pmax:.6e} mm, first {first:.6e}, second {second:.6e}, mixed {mixed:.6e}, boundaries {boundary:.6e} mm, actual rail curvature numerator {curved:.6e}, Jacobian min {area:.6e}, bound {:.6e}",q.certificate.jacobian_area_lower_mm2_per_native_uv);
     }
 }
@@ -155,6 +185,20 @@ fn genuine_rational_section_sweeps_nonlinear_polynomial_and_rational_3d_rail() {
 fn folds_nonplanar_straight_and_unsupported_transport_fail_closed() {
     let c = section();
     let r = rail(true, false);
+    assert!(matches!(
+        sweep_native_rational_section(&c, &r, spec(-1)),
+        Err(NativeRationalSweepError::UnprovedRailMonotonicity)
+    ));
+    let multispan = IsoCurve::new(
+        Axis::new(2, vec![4., 4., 4., 6.5, 9., 9., 9.]).unwrap(),
+        r.poles().to_vec(),
+        r.weights().to_vec(),
+    )
+    .unwrap();
+    assert!(matches!(
+        sweep_native_rational_section(&c, &multispan, spec(1)),
+        Err(NativeRationalSweepError::UnsupportedNativeCurve { section: false })
+    ));
     let mut follow = spec(1);
     follow.orientation = SweepOrientation::RotationMinimizingFrame;
     assert!(matches!(

@@ -119,9 +119,7 @@ pub struct NativeRationalSweep {
 
 fn admitted(c: &IsoCurve, min: usize) -> bool {
     let a = c.axis();
-    (min..=6).contains(&a.degree())
-        && a.pole_count() == a.degree() + 1
-        && c.weights().iter().any(|&w| w == 1.)
+    (min..=6).contains(&a.degree()) && a.pole_count() == a.degree() + 1 && c.weights().contains(&1.)
 }
 fn point_sub(a: Point, b: Point) -> R<Point> {
     let mut p = [0.; 3];
@@ -159,7 +157,7 @@ fn choose(n: usize, k: usize) -> f64 {
 /// numerator P'W-PW' = sum_{i>j} (i-j) wi wj (pi-pj)
 ///   C(n,i)C(n,j) t^(i+j-1)(1-t)^(2n-i-j-1).
 /// With increasing projected controls all coefficients positive, and
-/// every degree-(2n-2) basis coefficient has an contributing pair.
+/// every degree-(2n-2) basis coefficient has a contributing pair.
 /// W<=1 under native normalized positive weights, so the numerator
 /// lower bound divided by the actual native span is a derivative bound.
 fn monotone(c: &IsoCurve, dir: [i8; 3], section: bool) -> R<SweepMonotonicCertificate> {
