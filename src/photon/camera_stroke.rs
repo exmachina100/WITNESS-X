@@ -1,0 +1,611 @@
+//! PHOTON-007: calibrated camera stroke -> visible native UV -> coupled optics.
+//! First bounded chart family: exact affine world XY polynomial graph panels.
+//! No arbitrary NURBS ray tracing, image-space substitute, or production UI.
+use super::{
+    connected::polynomial_cell,
+    coupled::{preview_coupled_panels, CoupledEdit, CoupledOptions, CoupledPreview},
+    dot, projected, unit, LightBar, LightBarTarget, PoleVariable, ProjectedTarget,
+};
+use crate::{cross, network::Seam, norm, nurbs::Surface, Error, Point};
+use std::collections::BTreeSet;
+const MAX_STROKE: usize = 128;
+const WORLD_LIMIT: f64 = 1e6;
+const RAY_GAP_MM: f64 = 1e-7;
+const DEPTH_TIE_MM: f64 = 4e-7;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CameraStrokeError {
+    InvalidCalibration,
+    InvalidStroke,
+    UnsupportedPanel {
+        panel: usize,
+    },
+    UnresolvedRay {
+        sample: usize,
+        panel: usize,
+    },
+    Miss {
+        sample: usize,
+    },
+    Ambiguous {
+        sample: usize,
+        nearest: usize,
+        other: usize,
+        gap_mm: f64,
+    },
+    PanelChanged {
+        sample: usize,
+        before: usize,
+        after: usize,
+    },
+    Drift {
+        sample: usize,
+        gap_px: f64,
+        limit_px: f64,
+    },
+    InsufficientImprovement {
+        before: f64,
+        after: f64,
+        required_reduction: f64,
+    },
+    Kernel(Error),
+    ReplayMismatch,
+}
+impl From<Error> for CameraStrokeError {
+    fn from(e: Error) -> Self {
+        Self::Kernel(e)
+    }
+}
+impl std::fmt::Display for CameraStrokeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PHOTON camera stroke: {self:?}")
+    }
+}
+impl std::error::Error for CameraStrokeError {}
+type R<T> = Result<T, CameraStrokeError>;
+
+/// Camera axes are right/up/forward, with right×up = -forward.
+/// Pixels are x-right, y-down; intrinsics are in pixels; depths are
+/// measured parallel to forward, in world millimetres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PinholeCalibration {
+    pub origin_mm: Point,
+    pub right: Point,
+    pub up: Point,
+    pub forward: Point,
+    pub focal_px: [f64; 2],
+    pub principal_px: [f64; 2],
+    pub viewport_px: [usize; 2],
+    pub depth_range_mm: [f64; 2],
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PinholeCamera {
+    calibration: PinholeCalibration,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraProjection {
+    pub pixel: [f64; 2],
+    pub depth_mm: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraRay {
+    pub origin_mm: Point,
+    pub direction: Point,
+    pub distance_range_mm: [f64; 2],
+}
+fn bounded(p: Point) -> bool {
+    p.iter().all(|v| v.is_finite() && v.abs() <= WORLD_LIMIT)
+}
+fn pixel_gap(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+impl PinholeCamera {
+    pub fn new(c: PinholeCalibration) -> R<Self> {
+        let axes = [c.right, c.up, c.forward];
+        if !bounded(c.origin_mm)
+            || axes
+                .iter()
+                .any(|a| !bounded(*a) || (norm(*a) - 1.).abs() > 1e-12)
+            || dot(c.right, c.up).abs() > 1e-12
+            || dot(c.right, c.forward).abs() > 1e-12
+            || dot(c.up, c.forward).abs() > 1e-12
+            || norm(std::array::from_fn(|i| {
+                cross(c.right, c.up)[i] + c.forward[i]
+            })) > 1e-12
+            || c.viewport_px.iter().any(|n| !(2..=16384).contains(n))
+            || c.focal_px.iter().any(|x| !(1. ..=1e6).contains(x))
+            || c.principal_px
+                .iter()
+                .zip(c.viewport_px)
+                .any(|(x, n)| !x.is_finite() || *x < 0. || *x > n as f64)
+            || !(1e-5..=1e6).contains(&c.depth_range_mm[0])
+            || !(c.depth_range_mm[0]..=1e6).contains(&c.depth_range_mm[1])
+            || c.depth_range_mm[0] == c.depth_range_mm[1]
+        {
+            return Err(CameraStrokeError::InvalidCalibration);
+        }
+        Ok(Self { calibration: c })
+    }
+    pub fn calibration(&self) -> PinholeCalibration {
+        self.calibration
+    }
+    pub fn project(&self, p: Point) -> R<CameraProjection> {
+        let c = self.calibration;
+        if !bounded(p) {
+            return Err(CameraStrokeError::InvalidStroke);
+        }
+        let q = std::array::from_fn(|k| p[k] - c.origin_mm[k]);
+        let z = dot(q, c.forward);
+        if !(c.depth_range_mm[0]..=c.depth_range_mm[1]).contains(&z) {
+            return Err(CameraStrokeError::InvalidStroke);
+        }
+        let pixel = [
+            c.principal_px[0] + c.focal_px[0] * dot(q, c.right) / z,
+            c.principal_px[1] - c.focal_px[1] * dot(q, c.up) / z,
+        ];
+        if pixel.iter().any(|x| !x.is_finite()) {
+            return Err(CameraStrokeError::InvalidStroke);
+        }
+        Ok(CameraProjection { pixel, depth_mm: z })
+    }
+    pub fn ray(&self, pixel: [f64; 2]) -> R<CameraRay> {
+        let c = self.calibration;
+        if pixel
+            .iter()
+            .zip(c.viewport_px)
+            .any(|(x, n)| !x.is_finite() || *x < 0. || *x >= n as f64)
+        {
+            return Err(CameraStrokeError::InvalidStroke);
+        }
+        let xy = [
+            (pixel[0] - c.principal_px[0]) / c.focal_px[0],
+            (c.principal_px[1] - pixel[1]) / c.focal_px[1],
+        ];
+        let direction = unit(std::array::from_fn(|k| {
+            c.forward[k] + xy[0] * c.right[k] + xy[1] * c.up[k]
+        }))?;
+        let projection = dot(direction, c.forward);
+        if !projection.is_finite() || projection < 1e-3 {
+            return Err(CameraStrokeError::InvalidStroke);
+        }
+        Ok(CameraRay {
+            origin_mm: c.origin_mm,
+            direction,
+            distance_range_mm: c.depth_range_mm.map(|d| d / projection),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraPanelHit {
+    pub panel: usize,
+    pub native_uv: [f64; 2],
+    pub point_mm: Point,
+    pub ray_distance_mm: f64,
+    pub camera_depth_mm: f64,
+    pub ray_gap_mm: f64,
+    pub projection_gap_px: f64,
+    /// Gap to the next actual admitted hit along this ray, if any.
+    pub next_hit_clearance_mm: Option<f64>,
+}
+// Error-free binary64 subtraction for exact affine coefficient admission.
+// Coordinates are bounded and subnormal operands not admitted in this proof.
+fn exact_difference(a: f64, b: f64) -> Option<f64> {
+    let q = a - b;
+    let bp = q - a;
+    let e = (a - (q - bp)) + (-b - bp);
+    (e == 0. && q.is_finite() && [a, b, q].iter().all(|v| *v == 0. || v.abs() >= 1e-200))
+        .then_some(q)
+}
+#[derive(Clone, Copy)]
+struct Chart {
+    xy: [[f64; 2]; 2],
+    domain: [[f64; 2]; 2],
+    slope: [f64; 2],
+}
+fn chart(surface: &Surface) -> Option<Chart> {
+    let (u, v) = surface.axes();
+    if !polynomial_cell(surface)
+        || [u, v].iter().any(|a| {
+            let [lo, hi] = a.domain();
+            let d = a.degree();
+            d == 0
+                || !(1e-6..=WORLD_LIMIT).contains(&(hi - lo))
+                || a.knots()[..=d].iter().any(|t| *t != lo)
+                || a.knots()[d + 1..].iter().any(|t| *t != hi)
+        })
+        || surface.poles().iter().any(|p| !bounded(*p))
+    {
+        return None;
+    }
+    let (nu, nv) = (u.pole_count(), v.pole_count());
+    let p = surface.poles();
+    let xs = (0..nu).map(|i| p[i][0]).collect::<Vec<_>>();
+    let ys = (0..nv).map(|j| p[j * nu][1]).collect::<Vec<_>>();
+    let grid = |axis: &[f64]| -> Option<[f64; 2]> {
+        let first = exact_difference(axis[1], axis[0])?;
+        if first == 0.
+            || axis
+                .windows(2)
+                .any(|w| exact_difference(w[1], w[0]) != Some(first))
+        {
+            return None;
+        }
+        let end = *axis.last()?;
+        let extent = exact_difference(end, axis[0])?;
+        if !(1e-6..=WORLD_LIMIT).contains(&extent.abs()) {
+            return None;
+        }
+        // Exact equal adjacent differences prove an affine Bernstein coordinate.
+        Some([axis[0], end])
+    };
+    let xy = [grid(&xs)?, grid(&ys)?];
+    let mut du = 0.0_f64;
+    let mut dv = 0.0_f64;
+    for (j, &y) in ys.iter().enumerate() {
+        for (i, &x) in xs.iter().enumerate() {
+            let k = j * nu + i;
+            if p[k][0] != x || p[k][1] != y {
+                return None;
+            }
+            if i + 1 < nu {
+                du = du.max((p[k + 1][2] - p[k][2]).abs().next_up());
+            }
+            if j + 1 < nv {
+                dv = dv.max((p[k + nu][2] - p[k][2]).abs().next_up());
+            }
+        }
+    }
+    let slope = [
+        ((du * u.degree() as f64).next_up() / (xy[0][1] - xy[0][0]).abs()).next_up(),
+        ((dv * v.degree() as f64).next_up() / (xy[1][1] - xy[1][0]).abs()).next_up(),
+    ];
+    slope.iter().all(|x| x.is_finite()).then_some(Chart {
+        xy,
+        domain: [u.domain(), v.domain()],
+        slope,
+    })
+}
+fn ray_point(ray: &CameraRay, t: f64) -> Point {
+    std::array::from_fn(|k| ray.origin_mm[k] + ray.direction[k] * t)
+}
+fn chart_eval(
+    surface: &Surface,
+    c: &Chart,
+    ray: &CameraRay,
+    t: f64,
+) -> Option<([f64; 2], Point, f64)> {
+    let q = ray_point(ray, t);
+    let mut uv = [0.; 2];
+    for k in 0..2 {
+        let f = (q[k] - c.xy[k][0]) / (c.xy[k][1] - c.xy[k][0]);
+        if !(-1e-8..=1. + 1e-8).contains(&f) {
+            return None;
+        }
+        let f = f.clamp(0., 1.);
+        uv[k] = if f == 0. {
+            c.domain[k][0]
+        } else if f == 1. {
+            c.domain[k][1]
+        } else {
+            c.domain[k][0] + (c.domain[k][1] - c.domain[k][0]) * f
+        };
+    }
+    let p = surface.jet_ordered(uv[0], uv[1], 0).ok()?[0][0];
+    let f = p[2] - q[2];
+    (bounded(p) && f.is_finite()).then_some((uv, p, f))
+}
+/// Each eligible chart admits at most one ray root: Bernstein derivative
+/// bounds globally dominate the two in-plane height rate terms, and
+/// strict ray-Z dominance proves a nonzero sign of d(height-ray_z)/dt.
+/// Conservative finite precision margins and actual lift checks are
+/// applied; unresolved/grazing charts fail closed, not skipped.
+fn hit_chart(
+    surface: &Surface,
+    c: &Chart,
+    ray: &CameraRay,
+    camera: &PinholeCamera,
+    pixel: [f64; 2],
+    panel: usize,
+) -> Result<Option<CameraPanelHit>, ()> {
+    let mut interval = ray.distance_range_mm;
+    for k in 0..2 {
+        let [a, b] = c.xy[k];
+        let (lo, hi) = (a.min(b), a.max(b));
+        let d = ray.direction[k];
+        let o = ray.origin_mm[k];
+        if d == 0. {
+            if o < lo || o > hi {
+                if (o - lo).abs().min((o - hi).abs()) < RAY_GAP_MM {
+                    return Err(());
+                }
+                return Ok(None);
+            }
+        } else {
+            // Bound subtraction and division separately; never clip an
+            // exact candidate solely from a rounded intersection endpoint.
+            let quotient = |x: f64| {
+                let n = x - o;
+                let a = n.next_down() / d;
+                let b = n.next_up() / d;
+                [a.min(b).next_down(), a.max(b).next_up()]
+            };
+            let a = quotient(lo);
+            let b = quotient(hi);
+            interval[0] = interval[0].max(a[0].min(b[0]));
+            interval[1] = interval[1].min(a[1].max(b[1]));
+        }
+    }
+    if interval[0] > interval[1] {
+        return Ok(None);
+    }
+    let rate = ((c.slope[0] * ray.direction[0].abs()).next_up()
+        + (c.slope[1] * ray.direction[1].abs()).next_up())
+    .next_up();
+    if !rate.is_finite() || ray.direction[2].abs() <= rate * (1. + 1e-12) + 1e-12 {
+        return Err(());
+    }
+    let (mut lo, mut hi) = (interval[0], interval[1]);
+    let (_, _, mut a) = chart_eval(surface, c, ray, lo).ok_or(())?;
+    let (_, _, b) = chart_eval(surface, c, ray, hi).ok_or(())?;
+    let t = if a.abs() <= 1e-11 {
+        lo
+    } else if b.abs() <= 1e-11 {
+        hi
+    } else if a.is_sign_positive() == b.is_sign_positive() {
+        // A near-zero endpoint is not safely distinguishable from
+        // a clipped/boundary hit, so it must never be discarded.
+        if a.abs().min(b.abs()) <= RAY_GAP_MM {
+            return Err(());
+        }
+        return Ok(None);
+    } else {
+        for _ in 0..96 {
+            let m = lo + (hi - lo) * 0.5;
+            let (_, _, f) = chart_eval(surface, c, ray, m).ok_or(())?;
+            if f.abs() <= 1e-11 || m == lo || m == hi {
+                lo = m;
+                hi = m;
+                break;
+            }
+            if f.is_sign_positive() == a.is_sign_positive() {
+                lo = m;
+                a = f;
+            } else {
+                hi = m;
+            }
+        }
+        lo + (hi - lo) * 0.5
+    };
+    let (native_uv, point_mm, _) = chart_eval(surface, c, ray, t).ok_or(())?;
+    let q = ray_point(ray, t);
+    let ray_gap_mm = norm(std::array::from_fn(|k| point_mm[k] - q[k]));
+    let projection = camera.project(point_mm).map_err(|_| ())?;
+    let projection_gap_px = pixel_gap(pixel, projection.pixel);
+    if !ray_gap_mm.is_finite()
+        || ray_gap_mm > RAY_GAP_MM
+        || !projection_gap_px.is_finite()
+        || projection_gap_px > 1e-5
+    {
+        return Err(());
+    }
+    Ok(Some(CameraPanelHit {
+        panel,
+        native_uv,
+        point_mm,
+        ray_distance_mm: t,
+        camera_depth_mm: projection.depth_mm,
+        ray_gap_mm,
+        projection_gap_px,
+        next_hit_clearance_mm: None,
+    }))
+}
+/// Intersect all supplied graph panels, select front-most unique native hit.
+/// Unsupported panel or unresolved potentially visible chart refuses the
+/// complete pixel sequence. No visibility claim for omitted geometry.
+pub fn map_camera_stroke(
+    camera: &PinholeCamera,
+    surfaces: &[Surface],
+    pixels: &[[f64; 2]],
+) -> R<Vec<CameraPanelHit>> {
+    if surfaces.is_empty() || surfaces.len() > 8 || pixels.is_empty() || pixels.len() > MAX_STROKE {
+        return Err(CameraStrokeError::InvalidStroke);
+    }
+    let charts = surfaces
+        .iter()
+        .enumerate()
+        .map(|(panel, s)| chart(s).ok_or(CameraStrokeError::UnsupportedPanel { panel }))
+        .collect::<R<Vec<_>>>()?;
+    let mut out = Vec::with_capacity(pixels.len());
+    for (sample, &pixel) in pixels.iter().enumerate() {
+        let ray = camera.ray(pixel)?;
+        let mut hits = Vec::new();
+        for (panel, (s, c)) in surfaces.iter().zip(&charts).enumerate() {
+            if let Some(h) = hit_chart(s, c, &ray, camera, pixel, panel)
+                .map_err(|()| CameraStrokeError::UnresolvedRay { sample, panel })?
+            {
+                hits.push(h);
+            }
+        }
+        hits.sort_by(|a, b| a.ray_distance_mm.total_cmp(&b.ray_distance_mm));
+        let mut nearest = *hits.first().ok_or(CameraStrokeError::Miss { sample })?;
+        if let Some(other) = hits.get(1) {
+            let gap = other.ray_distance_mm - nearest.ray_distance_mm;
+            if gap <= DEPTH_TIE_MM {
+                return Err(CameraStrokeError::Ambiguous {
+                    sample,
+                    nearest: nearest.panel,
+                    other: other.panel,
+                    gap_mm: gap,
+                });
+            }
+            nearest.next_hit_clearance_mm = Some(gap);
+        }
+        out.push(nearest);
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraStrokeSample {
+    pub pixel: [f64; 2],
+    pub desired_bar_fraction: f64,
+    pub weight: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct CameraStrokeRequest {
+    pub camera: PinholeCamera,
+    pub bar: LightBar,
+    pub gap_scale_mm: f64,
+    pub samples: Vec<CameraStrokeSample>,
+    /// Hard bound on reprojection drift of the original mapped material point.
+    pub max_material_drift_px: f64,
+    /// Required fractional RMS improvement when the actual candidate
+    /// is intersected anew with the original camera rays.
+    pub min_screen_rms_reduction: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct CameraStrokeControls {
+    /// Only world-Z coordinate edits are admitted, preserving exact XY charts.
+    pub variables: Vec<PoleVariable>,
+    pub hardpoints: Vec<[f64; 2]>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct CameraStrokePreview {
+    pub original_hits: Vec<CameraPanelHit>,
+    pub candidate_hits: Vec<CameraPanelHit>,
+    pub coupled: CoupledPreview,
+    /// Re-raycast at the same actual pixel, not a fixed UV loss proxy.
+    pub screen_rms_before: f64,
+    pub screen_rms_after: f64,
+    pub max_material_drift_px: f64,
+}
+fn target(req: &CameraStrokeRequest, idx: usize, hit: &CameraPanelHit) -> R<ProjectedTarget> {
+    let s = req.samples[idx];
+    Ok(ProjectedTarget::Bar(LightBarTarget::new(
+        hit.native_uv,
+        req.camera.calibration.origin_mm,
+        req.bar,
+        s.desired_bar_fraction,
+        req.gap_scale_mm,
+        s.weight,
+    )?))
+}
+fn screen_rms(surfaces: &[Surface], req: &CameraStrokeRequest, hits: &[CameraPanelHit]) -> R<f64> {
+    let max = req.samples.iter().map(|s| s.weight).fold(0., f64::max);
+    let mut sum = 0.;
+    let mut weights = 0.;
+    for (i, h) in hits.iter().enumerate() {
+        let t = target(req, i, h)?;
+        let w = req.samples[i].weight / max;
+        if w == 0. || !w.is_finite() {
+            return Err(CameraStrokeError::InvalidStroke);
+        }
+        let r = projected::residual(&surfaces[h.panel], &t)?;
+        sum += w * projected::dot4(r, r);
+        weights += w;
+    }
+    let rms = (sum / weights).sqrt();
+    if !rms.is_finite() {
+        return Err(CameraStrokeError::InvalidStroke);
+    }
+    Ok(rms)
+}
+/// A complete bounded two/multi-panel inverse stroke. The stroke provides
+/// pixels and desired fractions along one actual finite studio bar,
+/// never UVs. Freeze original correspondences for one coupled solve,
+/// then re-raycast candidate pixels and reject panel swaps, material drift,
+/// ambiguous visibility or insufficient actual screen-space improvement.
+/// It is not a general dynamic-correspondence/global optical solve.
+pub fn preview_camera_stroke(
+    surfaces: &[Surface],
+    seams: &[Seam],
+    req: &CameraStrokeRequest,
+    controls: &[CameraStrokeControls],
+    options: CoupledOptions,
+) -> R<CameraStrokePreview> {
+    if !(2..=8).contains(&surfaces.len())
+        || controls.len() != surfaces.len()
+        || !(2..=MAX_STROKE).contains(&req.samples.len())
+        || !(1e-6..=8.).contains(&req.max_material_drift_px)
+        || !(0. ..1.).contains(&req.min_screen_rms_reduction)
+        || controls
+            .iter()
+            .flat_map(|c| &c.variables)
+            .any(|v| v.axis != 2)
+        || req.samples.iter().any(|s| {
+            !(1e-8..=1. - 1e-8).contains(&s.desired_bar_fraction)
+                || !s.weight.is_finite()
+                || s.weight <= 0.
+        })
+        || req
+            .samples
+            .windows(2)
+            .any(|s| pixel_gap(s[0].pixel, s[1].pixel) < 1e-8)
+    {
+        return Err(CameraStrokeError::InvalidStroke);
+    }
+    let pixels = req.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
+    let original_hits = map_camera_stroke(&req.camera, surfaces, &pixels)?;
+    if original_hits
+        .iter()
+        .map(|h| h.panel)
+        .collect::<BTreeSet<_>>()
+        .len()
+        < 2
+    {
+        return Err(CameraStrokeError::InvalidStroke);
+    }
+    let mut edits = controls
+        .iter()
+        .map(|c| CoupledEdit {
+            variables: c.variables.clone(),
+            targets: vec![],
+            hardpoints: c.hardpoints.clone(),
+        })
+        .collect::<Vec<_>>();
+    for (i, h) in original_hits.iter().enumerate() {
+        edits[h.panel].targets.push(target(req, i, h)?);
+    }
+    let screen_rms_before = screen_rms(surfaces, req, &original_hits)?;
+    let coupled = preview_coupled_panels(surfaces, seams, &edits, options)?;
+    let candidate_hits = map_camera_stroke(&req.camera, &coupled.surfaces, &pixels)?;
+    let mut max_material_drift_px = 0.0_f64;
+    for (i, (a, b)) in original_hits.iter().zip(&candidate_hits).enumerate() {
+        if a.panel != b.panel {
+            return Err(CameraStrokeError::PanelChanged {
+                sample: i,
+                before: a.panel,
+                after: b.panel,
+            });
+        }
+        let p = coupled.surfaces[a.panel].jet_ordered(a.native_uv[0], a.native_uv[1], 0)?[0][0];
+        let drift = pixel_gap(req.samples[i].pixel, req.camera.project(p)?.pixel);
+        if !drift.is_finite() || drift > req.max_material_drift_px {
+            return Err(CameraStrokeError::Drift {
+                sample: i,
+                gap_px: drift,
+                limit_px: req.max_material_drift_px,
+            });
+        }
+        max_material_drift_px = max_material_drift_px.max(drift);
+    }
+    let screen_rms_after = screen_rms(&coupled.surfaces, req, &candidate_hits)?;
+    if screen_rms_after >= screen_rms_before
+        || screen_rms_after > screen_rms_before * (1. - req.min_screen_rms_reduction)
+    {
+        return Err(CameraStrokeError::InsufficientImprovement {
+            before: screen_rms_before,
+            after: screen_rms_after,
+            required_reduction: req.min_screen_rms_reduction,
+        });
+    }
+    Ok(CameraStrokePreview {
+        original_hits,
+        candidate_hits,
+        coupled,
+        screen_rms_before,
+        screen_rms_after,
+        max_material_drift_px,
+    })
+}

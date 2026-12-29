@@ -1,7 +1,7 @@
 name: PHOTON-001 optical evidence
 on:
   push:
-    branches: [research/photon, research/photon-connected-candidate]
+    branches: [research/photon, research/photon-connected-candidate, research/photon-highlight-candidate]
   workflow_dispatch:
 permissions:
   contents: read

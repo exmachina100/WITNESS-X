@@ -1100,4 +1100,13 @@ mod coupled;
 pub use coupled::{preview_coupled_panels, CoupledEdit, CoupledOptions, CoupledPreview};
 
 mod network_document;
-pub use network_document::{PhotonNetworkDocument, PhotonNetworkProposal};
+pub use network_document::{
+    PhotonCameraStrokeProposal, PhotonNetworkDocument, PhotonNetworkProposal,
+};
+
+mod camera_stroke;
+pub use camera_stroke::{
+    map_camera_stroke, preview_camera_stroke, CameraPanelHit, CameraProjection, CameraRay,
+    CameraStrokeControls, CameraStrokeError, CameraStrokePreview, CameraStrokeRequest,
+    CameraStrokeSample, PinholeCalibration, PinholeCamera,
+};

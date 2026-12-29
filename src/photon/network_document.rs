@@ -2,7 +2,10 @@
 use super::coupled::{
     preview_coupled_panels, validate_graph, CoupledEdit, CoupledOptions, CoupledPreview,
 };
-use super::{check_sampled_regularity, HISTORY_LIMIT, NEXT_PHOTON_DOCUMENT};
+use super::{
+    check_sampled_regularity, preview_camera_stroke, CameraStrokeControls, CameraStrokeError,
+    CameraStrokePreview, CameraStrokeRequest, HISTORY_LIMIT, NEXT_PHOTON_DOCUMENT,
+};
 use crate::{network::Seam, nurbs::Surface, Error};
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
@@ -15,6 +18,23 @@ pub struct PhotonNetworkProposal {
 }
 impl PhotonNetworkProposal {
     pub fn preview(&self) -> &CoupledPreview {
+        &self.preview
+    }
+}
+
+/// Immutable calibrated stroke proposal tied to one original revision.
+/// All inputs and actual geometry are replayed before mutation.
+#[derive(Debug)]
+pub struct PhotonCameraStrokeProposal {
+    id: u64,
+    revision: u64,
+    request: CameraStrokeRequest,
+    controls: Vec<CameraStrokeControls>,
+    options: CoupledOptions,
+    preview: CameraStrokePreview,
+}
+impl PhotonCameraStrokeProposal {
+    pub fn preview(&self) -> &CameraStrokePreview {
         &self.preview
     }
 }
@@ -80,6 +100,51 @@ impl PhotonNetworkDocument {
             revision: self.revision,
             preview: preview_coupled_panels(&self.surfaces, &self.seams, edits, options)?,
         })
+    }
+    pub fn preview_camera_stroke(
+        &self,
+        request: &CameraStrokeRequest,
+        controls: &[CameraStrokeControls],
+        options: CoupledOptions,
+    ) -> Result<PhotonCameraStrokeProposal, CameraStrokeError> {
+        Ok(PhotonCameraStrokeProposal {
+            id: self.id,
+            revision: self.revision,
+            request: request.clone(),
+            controls: controls.to_vec(),
+            options,
+            preview: preview_camera_stroke(
+                &self.surfaces,
+                &self.seams,
+                request,
+                controls,
+                options,
+            )?,
+        })
+    }
+    pub fn commit_camera_stroke(
+        &mut self,
+        proposal: PhotonCameraStrokeProposal,
+    ) -> Result<(), CameraStrokeError> {
+        if proposal.id != self.id || proposal.revision != self.revision {
+            return Err(Error::StaleProposal.into());
+        }
+        let replay = preview_camera_stroke(
+            &self.surfaces,
+            &self.seams,
+            &proposal.request,
+            &proposal.controls,
+            proposal.options,
+        )?;
+        if replay != proposal.preview {
+            return Err(CameraStrokeError::ReplayMismatch);
+        }
+        self.commit(PhotonNetworkProposal {
+            id: self.id,
+            revision: self.revision,
+            preview: replay.coupled,
+        })?;
+        Ok(())
     }
     pub fn commit(&mut self, proposal: PhotonNetworkProposal) -> Result<(), Error> {
         if proposal.id != self.id || proposal.revision != self.revision {

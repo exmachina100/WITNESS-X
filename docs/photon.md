@@ -101,3 +101,54 @@ Base 98f176c2bffec7832e45bb5001bf05e6743b777c passed geometry 52488776591 and op
 
 ## PHOTON-006 — compatible rational and multispan moving seams
 Base 86fab367c5c8caa2218f7d76884a9fb76841ef9d passed geometry 52490592060 and release 52490592007. Extend the existing coupled solver and network document, not the older fixed-seam API. Admit open-clamped NURBS axes with degree <=12 and <=32 poles per axis. Along each seam require equal along degree, identical normalized along knots after orientation reversal, and exactly matching normalized edge weights. In the first order+1 transverse control layers, each weight must equal its corresponding edge weight. Thus the transverse denominator derivatives vanish through the requested order and the along rational basis is shared; matching Cartesian coefficients is sufficient for whole-edge C0–C3 affine transverse derivative equality. Native endpoint B-spline derivatives scaled by knot-domain extent / declared width replace single-span finite differences for this path. Reject incompatible weights, knots, degrees and unsupported near seam weight variation rather than infer continuity from samples. Retain original polynomial solver path and 1e-8 coefficient tolerance; additionally sample actual oriented rational seam jets on 21 stations and all along knot breakpoints (same parameter mapping) with position <=1e-8 mm, derivative <=1e-7. This is a restricted fixed-weight compatibility proof, not arbitrary rational G3. Original protected exterior, hardpoints, edit bounds and atomic proposals remain. Test independent feasible optical recovery across orders, rational weights, multi-span axes and orientation, plus rejection and transaction cases. No score credit or production change.
+
+## PHOTON-007 — calibrated camera highlight stroke to connected physical panels
+
+Major research milestone: let a designer select a finite studio light bar,
+draw a calibrated camera-space highlight stroke across connected surfaces,
+and specify positions along that bar. The first bounded pure Rust slice
+takes actual x-right/y-down pixels, calibrated focal lengths/principal point,
+right/up/forward camera axes, finite visible depth interval, desired bar
+fractions and weights — **no client UV guesses**. It proves each admitted
+surface has an exact affine world XY polynomial Bezier chart (nonunit native
+domains and reversed directions permitted), bounds actual height derivatives
+using Bernstein control differences, and only intersects a camera ray when
+its vertical direction dominates every possible in-plane height rate.
+Bounded root bisection, original native evaluation and reprojection check
+produce actual ray/UV hits. Every provided panel is tested; unique frontmost
+positive hit is selected, overlapping near-equal depths, shared seam ties,
+potentially visible grazing/unsupported charts and misses explicitly refuse.
+Visibility is only against this supplied graph family; no general trimmed
+rational/multispan visibility, image-space trick, raster picking or arbitrary
+occluder claim.
+
+The actual original native UVs drive one finite bar coupled moving-seam
+optimization. Only world-Z pole coordinates may move so exact XY charts
+survive. Existing exterior, same-parameter seam derivative and protected
+hardpoint constraints remain unchanged. The fixed correspondence inverse
+is then audited by re-intersecting the **same actual camera pixels** on the
+candidate, requiring the same uniquely visible panel, a requested minimum
+real re-raycast optical RMS reduction, and maximum material-point projection
+drift in pixels. Finite bar interior active-set restrictions remain.
+Immutable PhotonNetworkDocument proposal stores original request, controls,
+options, revision and actual coupled candidate; commit repeats the complete
+intersection/optimization/audit and rejects stale, foreign or unequal
+replay before atomic native edit. Existing undo/redo preserve actual surfaces.
+
+The first acceptance fixture is a genuinely connected two-panel curved
+polynomial graph with nonunit native domains, C1 moving seam, fixed exterior
+and interior protected hardpoints inside edited support. Independent flat
+mirror geometry generates one physical finite bar target and eight actual
+camera pixels spanning both panels. Independently evaluate original/candidate
+ray gap, actual re-raycast bar match, geometry preservation and endpoint-
+inclusive seam derivatives. Require >=95% real screen-ray RMS reduction on
+this admitted synthetic fixture, hardpoint and seam tolerances <=1e-8 mm,
+strict positive visibility clearance where multiple hits exist, explicit
+refusal of grazing/ambiguous/unresolved/outside hits and drift violations.
+Record actual measured evidence and exact SHA; not general dynamic
+correspondence nor production UI. Next major sub-slices: actual target
+creation from multiple bars/pixel resampling; rational and trimmed
+multispan certified intersection including arbitrary occluders; iterative
+coupled correspondence refresh with global bounds, physical multi-view
+stroke conflicts and quantified Class-A fairness; original industrial
+vehicle panel data, independent optical oracle and measured preview latency.
