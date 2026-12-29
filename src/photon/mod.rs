@@ -973,9 +973,19 @@ fn push_history(history: &mut VecDeque<Surface>, surface: Surface) {
 impl PhotonDocument {
     pub fn new(surface: Surface) -> Result<Self, Error> {
         check_sampled_regularity(&surface)?;
-        let id = NEXT_PHOTON_DOCUMENT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
-            .map_err(|_| Error::RevisionExhausted)?;
+        let mut id = NEXT_PHOTON_DOCUMENT.load(Ordering::Relaxed);
+        loop {
+            let next = id.checked_add(1).ok_or(Error::RevisionExhausted)?;
+            match NEXT_PHOTON_DOCUMENT.compare_exchange_weak(
+                id,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(actual) => id = actual,
+            }
+        }
         Ok(Self { id, revision: 0, surface, undo: VecDeque::new(), redo: VecDeque::new() })
     }
     pub fn revision(&self) -> u64 {
