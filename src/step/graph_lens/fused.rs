@@ -1,14 +1,15 @@
 //! Native AP242 interchange of a bounded conformal fused graph slab.
 //! The original STEP shell is matched against an independent cell
 //! reconstruction; a repaired substitute shell is never accepted.
-use super::super::{invalid, list, name, reference, Schema};
+use super::super::{invalid, list, name, reference, Schema, TopologicalStepShell};
 use super::{
-    edge_poles, full_rectangle, write_graph_shell, GraphLensStepExport, StepError, StepFile,
-    StepShellFace,
+    edge_poles, full_rectangle, native_ring_ccw, write_graph_shell, GraphLensStepExport, StepError,
+    StepFile, StepShellFace,
 };
 use crate::{
     graph_lens::{build_graph_slab, fuse_graph_slabs, FusedGraphSlab, GraphSlabFootprint},
     nurbs::Surface,
+    sewing::NativeTrimShell,
     Error,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -135,165 +136,198 @@ impl StepFile {
             );
         }
         let solid = fuse_graph_slabs(&cells, 1e-8).map_err(|_| invalid(id))?;
-        let native = solid.shell();
-        if (
-            native.faces().len(),
-            native.edges().len(),
-            native.vertex_count(),
-        ) != (
-            shell.faces().len(),
-            shell.edges().len(),
-            shell.vertices().len(),
-        ) {
-            return Err(invalid(id));
-        }
-        let mut faces = BTreeMap::new();
-        let mut edges = BTreeMap::new();
-        let mut vertices = BTreeMap::new();
-        for f in native.faces() {
-            let matched = fs
-                .iter()
-                .filter(|n| n.surface() == f.region.surface())
-                .collect::<Vec<_>>();
-            let [target] = matched.as_slice() else {
-                return Err(invalid(id));
-            };
-            if target.same_sense() == f.reversed {
-                return Err(invalid(target.id()));
-            }
-            insert(&mut faces, f.id, target.id())?;
-            for (arc, c) in f.arcs.iter().zip(&f.region.loops()[0]) {
-                let expected = if f.reversed {
-                    c.reversed_bezier()?
-                } else {
-                    c.clone()
-                };
-                let candidates = target
-                    .domain()
-                    .outer()
-                    .curves()
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, c)| **c == expected)
-                    .map(|(i, _)| i)
-                    .collect::<Vec<_>>();
-                let [i] = candidates.as_slice() else {
-                    return Err(invalid(target.id()));
-                };
-                let step_edge = target.trim_arc_edge(0, *i)?;
-                insert(&mut edges, arc.edge_id, step_edge)?;
-                let use_ = shell
-                    .edge(step_edge)
-                    .and_then(|e| e.uses().iter().find(|u| u.face_id() == target.id()))
-                    .ok_or(invalid(step_edge))?;
-                let step_v = if f.reversed {
-                    [use_.vertices()[1], use_.vertices()[0]]
-                } else {
-                    use_.vertices()
-                };
-                let pts = edge_poles(f.region.surface(), c)?;
-                for ((original, step), p) in arc
-                    .vertices
-                    .into_iter()
-                    .zip(step_v)
-                    .zip([pts[0], *pts.last().ok_or(invalid(step_edge))?])
-                {
-                    if shell.vertex(step).map(|v| v.point()) != Some(p) {
-                        return Err(invalid(step));
-                    }
-                    insert(&mut vertices, original, step)?;
-                }
-            }
-        }
-        if !bijective(&faces, shell.faces().len())
-            || !bijective(&edges, shell.edges().len())
-            || !bijective(&vertices, shell.vertices().len())
-        {
-            return Err(invalid(id));
-        }
-        let mut pcurves = BTreeMap::new();
-        for e in native.edges() {
-            let step_edge = edges[&e.id];
-            let edge = self.edge(step_edge)?;
-            let wrapper = self.entity(edge.curve_id())?.simple("SURFACE_CURVE", 4)?;
-            let curve = self.curve(reference(&wrapper[1], edge.curve_id())?)?;
-            let ids = list(&wrapper[2], edge.curve_id())?;
-            if ids.len() != 2
-                || curve.axis().domain() != [0., 1.]
-                || curve.weights().iter().any(|w| *w != 1.)
-            {
-                return Err(invalid(step_edge));
-            }
-            let mut xyz = None;
-            for u in e.uses {
-                let f = native
-                    .faces()
-                    .iter()
-                    .find(|f| f.id == u.face_id)
-                    .ok_or(invalid(step_edge))?;
-                let arc = f.arcs[u.arc_index];
-                let c = &f.region.loops()[0][u.arc_index];
-                let p = edge_poles(f.region.surface(), c)?;
-                let v = arc.vertices.map(|v| vertices[&v]);
-                let reverse = if v == edge.vertices() {
-                    false
-                } else if [v[1], v[0]] == edge.vertices() {
-                    true
-                } else {
-                    return Err(invalid(step_edge));
-                };
-                let expected = if reverse {
-                    c.reversed_bezier()?
-                } else {
-                    c.clone()
-                };
-                let step_face = faces[&f.id];
-                let target = fs
-                    .iter()
-                    .find(|n| n.id() == step_face)
-                    .ok_or(invalid(step_face))?;
-                let mut matched = None;
-                for pc in ids {
-                    let pc = reference(pc, edge.curve_id())?;
-                    let parsed = self.nurbs_pcurve(pc, step_edge)?;
-                    if parsed.surface_id() == target.surface_id()
-                        && (parsed.curve() != &expected || matched.replace(pc).is_some())
-                    {
-                        return Err(invalid(pc));
-                    }
-                }
-                pcurves.insert((f.id, e.id), matched.ok_or(invalid(step_edge))?);
-                let p = if reverse {
-                    p.into_iter().rev().collect::<Vec<_>>()
-                } else {
-                    p
-                };
-                if xyz.as_ref().is_some_and(|q| q != &p) {
-                    return Err(invalid(step_edge));
-                }
-                xyz = Some(p);
-            }
-            let p = xyz.ok_or(invalid(step_edge))?;
-            let params = edge.parameters();
-            let same = if params == [0., 1.] {
-                curve.poles() == p
-            } else if params == [1., 0.] {
-                curve.poles().iter().eq(p.iter().rev())
-            } else {
-                false
-            };
-            if !same || curve.axis().degree() + 1 != p.len() {
-                return Err(invalid(step_edge));
-            }
-        }
+        let maps = match_native_shell(self, id, &shell, solid.shell())?;
         Ok(FusedGraphSlabStepImport {
             solid,
-            faces,
-            edges,
-            vertices,
-            pcurves,
+            faces: maps.faces,
+            edges: maps.edges,
+            vertices: maps.vertices,
+            pcurves: maps.pcurves,
         })
     }
+}
+
+pub(super) struct NativeShellMaps {
+    pub(super) faces: BTreeMap<u64, u64>,
+    pub(super) edges: BTreeMap<u64, u64>,
+    pub(super) vertices: BTreeMap<u64, u64>,
+    pub(super) pcurves: BTreeMap<(u64, u64), u64>,
+}
+/// Match every original imported support, oriented native trim arc,
+/// exact 3D edge coefficient and vertex against an independently proved
+/// native shell. The existing fused-rectangle importer and new trimmed
+/// wedge importer share this exact identity check.
+pub(super) fn match_native_shell(
+    file: &StepFile,
+    id: u64,
+    shell: &TopologicalStepShell,
+    native: &NativeTrimShell,
+) -> Result<NativeShellMaps, StepError> {
+    let fs = shell
+        .faces()
+        .iter()
+        .map(|f| match f {
+            StepShellFace::Nurbs(n) if native_profile(n.surface()) => Ok(n),
+            _ => Err(invalid(f.id())),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if (
+        native.faces().len(),
+        native.edges().len(),
+        native.vertex_count(),
+    ) != (
+        shell.faces().len(),
+        shell.edges().len(),
+        shell.vertices().len(),
+    ) {
+        return Err(invalid(id));
+    }
+    let mut faces = BTreeMap::new();
+    let mut edges = BTreeMap::new();
+    let mut vertices = BTreeMap::new();
+    for f in native.faces() {
+        let matched = fs
+            .iter()
+            .filter(|n| n.surface() == f.region.surface())
+            .collect::<Vec<_>>();
+        let [target] = matched.as_slice() else {
+            return Err(invalid(id));
+        };
+        if target.same_sense() != (native_ring_ccw(f)? != f.reversed) {
+            return Err(invalid(target.id()));
+        }
+        insert(&mut faces, f.id, target.id())?;
+        for (arc, c) in f.arcs.iter().zip(&f.region.loops()[0]) {
+            let expected = if f.reversed {
+                c.reversed_bezier()?
+            } else {
+                c.clone()
+            };
+            let candidates = target
+                .domain()
+                .outer()
+                .curves()
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| **c == expected)
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>();
+            let [i] = candidates.as_slice() else {
+                return Err(invalid(target.id()));
+            };
+            let step_edge = target.trim_arc_edge(0, *i)?;
+            insert(&mut edges, arc.edge_id, step_edge)?;
+            let use_ = shell
+                .edge(step_edge)
+                .and_then(|e| e.uses().iter().find(|u| u.face_id() == target.id()))
+                .ok_or(invalid(step_edge))?;
+            let step_v = if f.reversed {
+                [use_.vertices()[1], use_.vertices()[0]]
+            } else {
+                use_.vertices()
+            };
+            let pts = edge_poles(f.region.surface(), c)?;
+            for ((original, step), p) in arc
+                .vertices
+                .into_iter()
+                .zip(step_v)
+                .zip([pts[0], *pts.last().ok_or(invalid(step_edge))?])
+            {
+                if shell.vertex(step).map(|v| v.point()) != Some(p) {
+                    return Err(invalid(step));
+                }
+                insert(&mut vertices, original, step)?;
+            }
+        }
+    }
+    if !bijective(&faces, shell.faces().len())
+        || !bijective(&edges, shell.edges().len())
+        || !bijective(&vertices, shell.vertices().len())
+    {
+        return Err(invalid(id));
+    }
+    let mut pcurves = BTreeMap::new();
+    for e in native.edges() {
+        let step_edge = edges[&e.id];
+        let edge = file.edge(step_edge)?;
+        let wrapper = file.entity(edge.curve_id())?.simple("SURFACE_CURVE", 4)?;
+        let curve = file.curve(reference(&wrapper[1], edge.curve_id())?)?;
+        let ids = list(&wrapper[2], edge.curve_id())?;
+        if ids.len() != 2
+            || curve.axis().domain() != [0., 1.]
+            || curve.weights().iter().any(|w| *w != 1.)
+        {
+            return Err(invalid(step_edge));
+        }
+        let mut xyz = None;
+        for u in e.uses {
+            let f = native
+                .faces()
+                .iter()
+                .find(|f| f.id == u.face_id)
+                .ok_or(invalid(step_edge))?;
+            let arc = f.arcs[u.arc_index];
+            let c = &f.region.loops()[0][u.arc_index];
+            let p = edge_poles(f.region.surface(), c)?;
+            let v = arc.vertices.map(|v| vertices[&v]);
+            let reverse = if v == edge.vertices() {
+                false
+            } else if [v[1], v[0]] == edge.vertices() {
+                true
+            } else {
+                return Err(invalid(step_edge));
+            };
+            let expected = if reverse {
+                c.reversed_bezier()?
+            } else {
+                c.clone()
+            };
+            let step_face = faces[&f.id];
+            let target = fs
+                .iter()
+                .find(|n| n.id() == step_face)
+                .ok_or(invalid(step_face))?;
+            let mut matched = None;
+            for pc in ids {
+                let pc = reference(pc, edge.curve_id())?;
+                let parsed = file.nurbs_pcurve(pc, step_edge)?;
+                if parsed.surface_id() == target.surface_id()
+                    && (parsed.curve() != &expected || matched.replace(pc).is_some())
+                {
+                    return Err(invalid(pc));
+                }
+            }
+            pcurves.insert((f.id, e.id), matched.ok_or(invalid(step_edge))?);
+            let p = if reverse {
+                p.into_iter().rev().collect::<Vec<_>>()
+            } else {
+                p
+            };
+            if xyz.as_ref().is_some_and(|q| q != &p) {
+                return Err(invalid(step_edge));
+            }
+            xyz = Some(p);
+        }
+        let p = xyz.ok_or(invalid(step_edge))?;
+        let params = edge.parameters();
+        let same = if params == [0., 1.] {
+            curve.poles() == p
+        } else if params == [1., 0.] {
+            curve.poles().iter().eq(p.iter().rev())
+        } else {
+            false
+        };
+        if !same || curve.axis().degree() + 1 != p.len() {
+            return Err(invalid(step_edge));
+        }
+    }
+    Ok(NativeShellMaps {
+        faces,
+        edges,
+        vertices,
+        pcurves,
+    })
 }
 
 /// Generate a standard AP242 closed manifold shell with native surface,

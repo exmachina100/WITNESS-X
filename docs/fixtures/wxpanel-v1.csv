@@ -1,0 +1,6 @@
+fixture_id,operation,geometry_mm,expected,primary_tolerance,independent_proof
+WXPANEL-V1-P001,four-boundary crowned hood fill,1500x1050,accept,1e-7mm,289 analytical surface and edge observations
+WXPANEL-V1-P002,joint rational character-line and C2 neighboring panels,2200x900,accept,1e-7mm,66 original source guide evaluations plus native whole-guide and seam proofs
+WXPANEL-V1-P003,elliptical wheel-aperture on rolled fender,1200x700,accept,1e-7mm,100 rational ellipse boundary observations plus region classification
+WXPANEL-V1-P004,body-side rational trim ribbon native pullback,1500x650,accept,1e-7mm,153 analytic positions and first and second derivative observations
+WXPANEL-V1-N001,wheel opening crosses retained outer trim,1200x700,refuse,0 invalid geometry accepted,typed native admission refusal

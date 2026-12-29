@@ -18,6 +18,12 @@ pub use fused::{
     export_fused_graph_slab, FusedGraphSlabStepExport, FusedGraphSlabStepImport, SlabSourceStepId,
 };
 
+mod wedge;
+pub use wedge::{
+    export_crossing_difference_wedge, export_graph_wedge, CrossingDifferenceWedgeStepExport,
+    GraphWedgeStepImport,
+};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraphLensStepExport {
     pub text: String,
@@ -79,14 +85,79 @@ impl Writer {
     }
     fn pcurve(&mut self, support: u64, uv: &UvCurve) -> u64 {
         let points = uv.poles().iter().map(|&p| self.point(p)).collect();
-        let spline = self.curve(1, points, uv.axis().domain());
+        let spline = self.curve(uv.axis().degree(), points, uv.axis().domain());
         let rep = self.add(format!("DEFINITIONAL_REPRESENTATION('',(#{spline}),#5)"));
         self.add(format!("PCURVE('',#{support},#{rep})"))
     }
 }
 
-// Exact polynomial isocurve control row/column, in original UV traversal.
+// Exact identity parameterization of a regular axis-aligned affine
+// plane: native U and V are the two actual world coordinate components.
+// The generated wedge walls have this form, so their polynomial trim
+// control points lift to exact stored XYZ coefficients without fitting.
+fn identity_plane(s: &Surface) -> Option<[usize; 2]> {
+    if s.axes().0.degree() != 1
+        || s.axes().1.degree() != 1
+        || s.poles().len() != 4
+        || s.weights().iter().any(|w| *w != 1.)
+    {
+        return None;
+    }
+    let [u0, u1] = s.axes().0.domain();
+    let [v0, v1] = s.axes().1.domain();
+    let p = s.poles();
+    let u = (0..3).find(|&k| [p[0][k], p[1][k], p[2][k], p[3][k]] == [u0, u1, u0, u1])?;
+    let v = (0..3).find(|&k| k != u && [p[0][k], p[1][k], p[2][k], p[3][k]] == [v0, v0, v1, v1])?;
+    let fixed = 3 - u - v;
+    p.iter().all(|q| q[fixed] == p[0][fixed]).then_some([u, v])
+}
+/// Exact native loop winding for the admitted graph rectangle or the
+/// wedge's planar trim wall (first arc is its lower graph boundary).
+fn native_ring_ccw(f: &NativeSewFace) -> Result<bool, StepError> {
+    let s = f.region.surface();
+    let c = &f.region.loops()[0][0];
+    if identity_plane(s).is_some()
+        && c.poles()[0][0] != c.poles().last().ok_or(Error::InvalidInput)?[0]
+    {
+        return Ok(c.poles()[0][0] < c.poles().last().unwrap()[0]);
+    }
+    let [u0, u1] = s.axes().0.domain();
+    let [v0, v1] = s.axes().1.domain();
+    let corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+    let a = corners
+        .iter()
+        .position(|p| p == &c.poles()[0])
+        .ok_or(Error::InvalidInput)?;
+    let b = corners
+        .iter()
+        .position(|p| p == c.poles().last().unwrap())
+        .ok_or(Error::InvalidInput)?;
+    if (a + 1) % 4 != b && (b + 1) % 4 != a {
+        return Err(Error::InvalidInput.into());
+    }
+    Ok((a + 1) % 4 == b)
+}
+// Exact polynomial isocurve row/column, or admitted identity-plane
+// polynomial trim control points, in original UV traversal.
 fn edge_poles(s: &Surface, c: &UvCurve) -> Result<Vec<Point>, StepError> {
+    if let Some([u, v]) = identity_plane(s) {
+        if c.axis().degree() > 3
+            || c.poles().len() != c.axis().degree() + 1
+            || c.weights().iter().any(|w| *w != 1.)
+        {
+            return Err(Error::InvalidInput.into());
+        }
+        return Ok(c
+            .poles()
+            .iter()
+            .map(|q| {
+                let mut p = s.poles()[0];
+                p[u] = q[0];
+                p[v] = q[1];
+                p
+            })
+            .collect());
+    }
     let (u, v) = s.axes();
     let nu = u.pole_count();
     let nv = v.pole_count();
@@ -223,6 +294,12 @@ fn write_graph_shell(
         let support = w.surface(s);
         supports.insert(f.id, support);
         for (arc, c) in f.arcs.iter().zip(&f.region.loops()[0]) {
+            if c.axis().degree() > 3
+                || c.poles().len() != c.axis().degree() + 1
+                || c.weights().iter().any(|w| *w != 1.)
+            {
+                return Err(Error::InvalidInput.into());
+            }
             pcurves.insert((f.id, arc.edge_id), w.pcurve(support, c));
             let points = edge_poles(s, c)?;
             for (vertex, p) in arc
@@ -264,20 +341,7 @@ fn write_graph_shell(
     }
     let mut faces = BTreeMap::new();
     for f in native.faces() {
-        let s = f.region.surface();
-        let [u0, u1] = s.axes().0.domain();
-        let [v0, v1] = s.axes().1.domain();
-        let corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-        let c = &f.region.loops()[0][0];
-        let a = corners
-            .iter()
-            .position(|p| p == &c.poles()[0])
-            .ok_or(Error::InvalidInput)?;
-        let b = corners
-            .iter()
-            .position(|p| p == &c.poles()[1])
-            .ok_or(Error::InvalidInput)?;
-        let same = ((a + 1) % 4 == b) != f.reversed;
+        let same = native_ring_ccw(f)? != f.reversed;
         let mut oriented = Vec::new();
         for arc in &f.arcs {
             let v = if f.reversed {

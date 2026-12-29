@@ -370,3 +370,19 @@ tolerance, treating roundoff-equivalent values as equal), then geometric
 objective (bending + 1 mm² * curvature variation), total controls, then
 degree. No previous modified solution seeds a later trial and an exhausted
 budget returns typed refusal with all attempts, not a relaxed surface.
+### Automatic cross-support guide routing (B25a)
+
+`fit_routed_network_guide` accepts one original positive-weight polynomial
+or rational Bézier world-space guide without patch ownership. It certifies a
+unique strict-interior start chart, parallel affine support projections,
+one Bernstein numerator sign variation for each traversed exit, and the
+explicit reversed seam correspondence. Homogeneous de Casteljau subdivision
+preserves original native intervals and positive weights. Each routed
+segment's control hull must lie within its owning chart. All segments go
+into one exact joint network guide solve; the original unsplit source
+curve and tangent are evaluated independently over every segment, including
+both sides of crossings. The report preserves original domain, assigned
+patches, native UV maps and numerical crossing evidence. Ambiguous roots,
+corners, retraces, exterior exits, repeated charts, degenerate/overlapping
+start charts and non-affine support projections refuse. The current scope
+is one original source span across 2–8 connected supports, no approximation.

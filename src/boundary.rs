@@ -463,3 +463,8 @@ pub use guides::{
     fit_adaptive_network_chart_guides, NetworkAdaptiveQualityError, NetworkAdaptiveQualityFit,
     NetworkQualityAttempt, NetworkQualityBudget, NetworkQualityMetrics, NetworkQualityOutcome,
 };
+
+pub use guides::{
+    fit_routed_network_guide, RoutedNetworkGuideCrossing, RoutedNetworkGuideFit,
+    RoutedNetworkGuideSegment,
+};

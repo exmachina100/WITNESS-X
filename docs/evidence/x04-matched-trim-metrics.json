@@ -1,0 +1,1587 @@
+{
+  "ocp_version": "7.8.1.1",
+  "fixture_sha256": "dd26e23d26e6c46ed74a9e794ce13948dbc68bcedfc6ae10f5803d0e28292de7",
+  "targets": {
+    "distance_mm": 1e-08,
+    "normal_angle_deg": 0.1,
+    "shape_operator_gap_per_mm": 1e-07
+  },
+  "stations_per_arc": 65,
+  "occt_resolution": "default MakeFilling; SetConstrParam(1e-8,1e-8,radians(.1),1e-7)",
+  "cases": [
+    {
+      "source_id": "closed-loop-forward",
+      "input": {
+        "status": "admitted",
+        "max_source_curve_lift_gap_mm": 2.5219419200973697e-15,
+        "arc_gaps_mm": [
+          2.220446049250313e-15,
+          1.7763568394002505e-15,
+          2.2232198742534223e-15,
+          2.5219419200973697e-15
+        ],
+        "stations": 260,
+        "retained_brep_valid": true,
+        "actual_retained_edge_gap_mm": 1.0175362097255202e-15,
+        "retained_edges": 4
+      },
+      "native": {
+        "status": "success",
+        "patches": 9,
+        "measured": {
+          "gap_mm": 1.9984014443252818e-15,
+          "normal_angle_deg": 1.7586242602918207e-13,
+          "shape_operator_gap_per_mm": 2.1797868415052048e-14,
+          "stations": 520
+        },
+        "boundary": [
+          {
+            "source_arc": 0,
+            "ring_patch": 0,
+            "gap_mm": 1.2560739669470201e-15,
+            "normal_angle_deg": 1.7586242602918207e-13,
+            "shape_operator_gap_per_mm": 1.4750712700822225e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.484410743747553e-14,
+                "shape_operator_gap_per_mm": 4.129972377094753e-15
+              },
+              {
+                "gap_mm": 8.881784197001252e-16,
+                "normal_angle_deg": 2.1571571379059448e-14,
+                "shape_operator_gap_per_mm": 3.918810709201249e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 0,
+            "ring_patch": 1,
+            "gap_mm": 1.831026719408895e-15,
+            "normal_angle_deg": 7.396559514565895e-14,
+            "shape_operator_gap_per_mm": 1.0346721809415225e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 8.881784197001252e-16,
+                "normal_angle_deg": 2.1571571379059448e-14,
+                "shape_operator_gap_per_mm": 3.978359113558823e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.5266970091842638e-15,
+                "shape_operator_gap_per_mm": 1.8847409488436874e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 1,
+            "ring_patch": 2,
+            "gap_mm": 9.992007221626409e-16,
+            "normal_angle_deg": 5.6569716735206215e-14,
+            "shape_operator_gap_per_mm": 7.0444860817950594e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.5266970091842638e-15,
+                "shape_operator_gap_per_mm": 9.24790282415224e-16
+              },
+              {
+                "gap_mm": 2.220446049250313e-16,
+                "normal_angle_deg": 9.574866471660636e-15,
+                "shape_operator_gap_per_mm": 1.9248177466811103e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 1,
+            "ring_patch": 3,
+            "gap_mm": 1.2609709600486848e-15,
+            "normal_angle_deg": 2.8718881250034824e-14,
+            "shape_operator_gap_per_mm": 5.15982194379334e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.220446049250313e-16,
+                "normal_angle_deg": 9.574866471660636e-15,
+                "shape_operator_gap_per_mm": 1.924830644711354e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.403979839798419e-15,
+                "shape_operator_gap_per_mm": 9.24380812467041e-16
+              }
+            ]
+          },
+          {
+            "source_arc": 2,
+            "ring_patch": 4,
+            "gap_mm": 1.0175362097255202e-15,
+            "normal_angle_deg": 7.172573927879714e-14,
+            "shape_operator_gap_per_mm": 9.429954440414006e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.403979839798419e-15,
+                "shape_operator_gap_per_mm": 1.8888922962549765e-15
+              },
+              {
+                "gap_mm": 2.220446049250313e-16,
+                "normal_angle_deg": 2.3062662682587844e-14,
+                "shape_operator_gap_per_mm": 3.5203698863900554e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 2,
+            "ring_patch": 5,
+            "gap_mm": 1.9984014443252818e-15,
+            "normal_angle_deg": 1.1783257751793035e-13,
+            "shape_operator_gap_per_mm": 1.3541644895322792e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.220446049250313e-16,
+                "normal_angle_deg": 2.1644720355953155e-14,
+                "shape_operator_gap_per_mm": 3.3644984430311484e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.5619518805582605e-14,
+                "shape_operator_gap_per_mm": 4.130054506312295e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 3,
+            "ring_patch": 6,
+            "gap_mm": 1.3322676295501878e-15,
+            "normal_angle_deg": 1.6549692117835488e-13,
+            "shape_operator_gap_per_mm": 2.1619478698630073e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.068133643208005e-14,
+                "shape_operator_gap_per_mm": 4.5528700288429605e-15
+              },
+              {
+                "gap_mm": 9.155133597044475e-16,
+                "normal_angle_deg": 1.4662980156908202e-14,
+                "shape_operator_gap_per_mm": 2.3280126390250804e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 3,
+            "ring_patch": 7,
+            "gap_mm": 1.9984014443252818e-15,
+            "normal_angle_deg": 1.6700231071108671e-13,
+            "shape_operator_gap_per_mm": 2.1797868415052048e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 9.155133597044475e-16,
+                "normal_angle_deg": 1.4662980156908202e-14,
+                "shape_operator_gap_per_mm": 3.136843376717876e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.002898852217429e-14,
+                "shape_operator_gap_per_mm": 4.552779898550509e-15
+              }
+            ]
+          }
+        ],
+        "cap_summary": {
+          "gap_mm": 7.993605777301127e-15,
+          "normal_angle_deg": 1.590843322429201e-12,
+          "shape_operator_gap_per_mm": 7.652455875383804e-14,
+          "stations": 520
+        },
+        "cap_links": [
+          {
+            "ring_patch": 0,
+            "cap_arc": 7,
+            "gap_mm": 7.993605777301127e-15,
+            "normal_angle_deg": 1.590843322429201e-12,
+            "shape_operator_gap_per_mm": 7.652455875383804e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.6645352591003757e-15,
+                "normal_angle_deg": 6.361109362927e-13,
+                "shape_operator_gap_per_mm": 3.765233633235797e-14
+              },
+              {
+                "gap_mm": 4.440892098500626e-16,
+                "normal_angle_deg": 2.9986557109299646e-14,
+                "shape_operator_gap_per_mm": 2.254545541971695e-15
+              }
+            ]
+          },
+          {
+            "ring_patch": 1,
+            "cap_arc": 6,
+            "gap_mm": 5.6217203786222585e-15,
+            "normal_angle_deg": 1.1395536259215454e-12,
+            "shape_operator_gap_per_mm": 6.745311858995566e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 4.440892098500626e-16,
+                "normal_angle_deg": 2.9986557109299646e-14,
+                "shape_operator_gap_per_mm": 2.254545541971707e-15
+              },
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.088887490341611e-13,
+                "shape_operator_gap_per_mm": 1.931844778389368e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 2,
+            "cap_arc": 5,
+            "gap_mm": 4.965068306494546e-15,
+            "normal_angle_deg": 1.021094004776316e-12,
+            "shape_operator_gap_per_mm": 5.693431045363032e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.088887490341611e-13,
+                "shape_operator_gap_per_mm": 1.931844778389368e-14
+              },
+              {
+                "gap_mm": 1.9984014443252818e-15,
+                "normal_angle_deg": 3.898252424208943e-13,
+                "shape_operator_gap_per_mm": 2.206912512343718e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 3,
+            "cap_arc": 4,
+            "gap_mm": 4.965068306494546e-15,
+            "normal_angle_deg": 9.730733921150417e-13,
+            "shape_operator_gap_per_mm": 5.340220073833687e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 1.9984014443252818e-15,
+                "normal_angle_deg": 3.898252424208943e-13,
+                "shape_operator_gap_per_mm": 2.206912512343718e-14
+              },
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.088887490341611e-13,
+                "shape_operator_gap_per_mm": 1.931844778389368e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 4,
+            "cap_arc": 3,
+            "gap_mm": 5.183683495748049e-15,
+            "normal_angle_deg": 1.0089368267688754e-12,
+            "shape_operator_gap_per_mm": 5.369329637565293e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.088887490341611e-13,
+                "shape_operator_gap_per_mm": 1.931844778389368e-14
+              },
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.098024762357251e-13,
+                "shape_operator_gap_per_mm": 2.428557795156579e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 5,
+            "cap_arc": 2,
+            "gap_mm": 5.183683495748049e-15,
+            "normal_angle_deg": 1.0805425889526978e-12,
+            "shape_operator_gap_per_mm": 5.71349267063373e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.09771470858091e-13,
+                "shape_operator_gap_per_mm": 2.4285027226967787e-14
+              },
+              {
+                "gap_mm": 2.6645352591003757e-15,
+                "normal_angle_deg": 6.361109362927e-13,
+                "shape_operator_gap_per_mm": 3.765233633235797e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 6,
+            "cap_arc": 1,
+            "gap_mm": 5.4025784115714076e-15,
+            "normal_angle_deg": 1.0041701604906741e-12,
+            "shape_operator_gap_per_mm": 5.735150478329076e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.6645352591003757e-15,
+                "normal_angle_deg": 6.3690557862163e-13,
+                "shape_operator_gap_per_mm": 3.792151192031502e-14
+              },
+              {
+                "gap_mm": 6.661338147750939e-16,
+                "normal_angle_deg": 1.1994622843719826e-13,
+                "shape_operator_gap_per_mm": 5.5320456228562354e-15
+              }
+            ]
+          },
+          {
+            "ring_patch": 7,
+            "cap_arc": 0,
+            "gap_mm": 6.0402662910232525e-15,
+            "normal_angle_deg": 1.0399256034731818e-12,
+            "shape_operator_gap_per_mm": 5.0282251453461457e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 6.661338147750939e-16,
+                "normal_angle_deg": 1.1994622843719823e-13,
+                "shape_operator_gap_per_mm": 5.532045622856279e-15
+              },
+              {
+                "gap_mm": 2.6645352591003757e-15,
+                "normal_angle_deg": 6.3690557862163e-13,
+                "shape_operator_gap_per_mm": 3.792151192031502e-14
+              }
+            ]
+          }
+        ],
+        "spoke_summary": {
+          "gap_mm": 0.0,
+          "normal_angle_deg": 2.2604325413749515e-13,
+          "shape_operator_gap_per_mm": 3.5350798200132955e-14,
+          "stations": 520
+        },
+        "spokes": [
+          {
+            "patches": [
+              0,
+              1
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 9.129909495381814e-14,
+            "shape_operator_gap_per_mm": 3.0188587579680133e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 6.521196133649534e-16
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 1.3396699352168245e-28,
+                "shape_operator_gap_per_mm": 3.028233217506652e-29
+              }
+            ]
+          },
+          {
+            "patches": [
+              1,
+              2
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 1.0889699148848093e-14,
+            "shape_operator_gap_per_mm": 1.9770682725534145e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 1.4902737806642246e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 0.0
+              }
+            ]
+          },
+          {
+            "patches": [
+              2,
+              3
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 2.2604325413749515e-13,
+            "shape_operator_gap_per_mm": 1.777293343212636e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 1.1630937120265492e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.451690312563855e-27,
+                "shape_operator_gap_per_mm": 7.340909178056346e-28
+              }
+            ]
+          },
+          {
+            "patches": [
+              3,
+              4
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 1.0889699148848093e-14,
+            "shape_operator_gap_per_mm": 1.9879276339879514e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 1.5092454610270784e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 0.0
+              }
+            ]
+          },
+          {
+            "patches": [
+              4,
+              5
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 1.4425139189699495e-13,
+            "shape_operator_gap_per_mm": 1.2602865264914685e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 1.6928530769906676e-14,
+                "shape_operator_gap_per_mm": 1.8034680605335173e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 5.622479457989143e-15,
+                "shape_operator_gap_per_mm": 1.6355129777840948e-16
+              }
+            ]
+          },
+          {
+            "patches": [
+              5,
+              6
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 9.359332906249973e-14,
+            "shape_operator_gap_per_mm": 1.194774906769995e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.2380937877139556e-14,
+                "shape_operator_gap_per_mm": 7.908139876944708e-16
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.180554681463514e-14,
+                "shape_operator_gap_per_mm": 3.940534250152112e-15
+              }
+            ]
+          },
+          {
+            "patches": [
+              6,
+              7
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 1.7080496651986458e-13,
+            "shape_operator_gap_per_mm": 3.5350798200132955e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 2.100828088566083e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 5.283091755654099e-28,
+                "shape_operator_gap_per_mm": 1.2087846042205016e-28
+              }
+            ]
+          },
+          {
+            "patches": [
+              7,
+              0
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 9.359332906249973e-14,
+            "shape_operator_gap_per_mm": 1.194774906769995e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.2380937877139556e-14,
+                "shape_operator_gap_per_mm": 7.908139876944708e-16
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.180554681463514e-14,
+                "shape_operator_gap_per_mm": 3.940534250152112e-15
+              }
+            ]
+          }
+        ],
+        "brep_face_validity": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "brep_all_faces_valid": true,
+        "sewn_valid": true,
+        "sewn_faces": 9,
+        "sewn_shells": 1,
+        "free_edges": 8,
+        "passes_G1": true,
+        "passes_G2": true
+      },
+      "occt": [
+        {
+          "order": "G1",
+          "is_done": true,
+          "brep_valid": true,
+          "faces": 1,
+          "occt_self_report": {
+            "g0": 3.1193874954983553e-09,
+            "g1": 3.4822081178186113e-07,
+            "g2": 0.0
+          },
+          "output_edges": 4,
+          "measured": {
+            "gap_mm": 1.2039883966677856e-08,
+            "normal_angle_deg": 2.398213587062664e-05,
+            "shape_operator_gap_per_mm": 0.00012743816366889184,
+            "stations": 260,
+            "assignment_gap_mm": 4.440892098500626e-16,
+            "arcs": [
+              {
+                "source_arc": 0,
+                "gap_mm": 7.576772226704557e-09,
+                "normal_angle_deg": 1.0763917399317618e-05,
+                "shape_operator_gap_per_mm": 5.224802162523285e-05,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 2.4513573887379328e-09,
+                    "normal_angle_deg": 2.640375118141295e-06,
+                    "shape_operator_gap_per_mm": 1.985561742032438e-05
+                  },
+                  {
+                    "gap_mm": 2.6572123690136903e-09,
+                    "normal_angle_deg": 2.9611039000927066e-06,
+                    "shape_operator_gap_per_mm": 1.7400860969761244e-05
+                  }
+                ]
+              },
+              {
+                "source_arc": 1,
+                "gap_mm": 1.2039883966677856e-08,
+                "normal_angle_deg": 2.398213587062664e-05,
+                "shape_operator_gap_per_mm": 0.00012743816366889184,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 2.6572124349707893e-09,
+                    "normal_angle_deg": 2.9611039039052357e-06,
+                    "shape_operator_gap_per_mm": 1.7400860969853106e-05
+                  },
+                  {
+                    "gap_mm": 2.6572128307147843e-09,
+                    "normal_angle_deg": 2.961103941680162e-06,
+                    "shape_operator_gap_per_mm": 1.7400860965666476e-05
+                  }
+                ]
+              },
+              {
+                "source_arc": 2,
+                "gap_mm": 7.57677215133545e-09,
+                "normal_angle_deg": 1.0763916953332808e-05,
+                "shape_operator_gap_per_mm": 5.2248021468264976e-05,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 2.6572129186580102e-09,
+                    "normal_angle_deg": 2.9611039370340856e-06,
+                    "shape_operator_gap_per_mm": 1.7400860965952987e-05
+                  },
+                  {
+                    "gap_mm": 2.4513579163989845e-09,
+                    "normal_angle_deg": 2.6403751077621405e-06,
+                    "shape_operator_gap_per_mm": 1.985561744013511e-05
+                  }
+                ]
+              },
+              {
+                "source_arc": 3,
+                "gap_mm": 1.1754810028027557e-08,
+                "normal_angle_deg": 2.3805651689747288e-05,
+                "shape_operator_gap_per_mm": 0.00012117786617066808,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 2.4513578284548e-09,
+                    "normal_angle_deg": 2.640375106972077e-06,
+                    "shape_operator_gap_per_mm": 1.985561744013515e-05
+                  },
+                  {
+                    "gap_mm": 2.4513574766814896e-09,
+                    "normal_angle_deg": 2.64037510782915e-06,
+                    "shape_operator_gap_per_mm": 1.9855617420589124e-05
+                  }
+                ]
+              }
+            ]
+          },
+          "outcome": "returned geometry fails matched acceptance",
+          "elapsed_ms": 781.777567000006
+        },
+        {
+          "order": "G2",
+          "is_done": true,
+          "brep_valid": true,
+          "faces": 1,
+          "occt_self_report": {
+            "g0": 2.2235918692634183e-05,
+            "g1": 4.716986457790293e-05,
+            "g2": 0.017545618935246338
+          },
+          "output_edges": 4,
+          "measured": {
+            "gap_mm": 0.0002063757555488972,
+            "normal_angle_deg": 0.05179586339289758,
+            "shape_operator_gap_per_mm": 0.029872089180514965,
+            "stations": 260,
+            "assignment_gap_mm": 4.440892098500626e-16,
+            "arcs": [
+              {
+                "source_arc": 0,
+                "gap_mm": 0.00020495025395426248,
+                "normal_angle_deg": 0.05179586339289758,
+                "shape_operator_gap_per_mm": 0.029863824302056623,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 0.00015725858602538828,
+                    "normal_angle_deg": 0.03242024213954114,
+                    "shape_operator_gap_per_mm": 0.00409405664866428
+                  },
+                  {
+                    "gap_mm": 0.00015018696862677597,
+                    "normal_angle_deg": 0.03555782660732866,
+                    "shape_operator_gap_per_mm": 0.015071213748888704
+                  }
+                ]
+              },
+              {
+                "source_arc": 1,
+                "gap_mm": 0.00019389249843810663,
+                "normal_angle_deg": 0.04762500047573877,
+                "shape_operator_gap_per_mm": 0.018509955699672228,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 0.00015018696862684192,
+                    "normal_angle_deg": 0.03555782660732469,
+                    "shape_operator_gap_per_mm": 0.015071213748888704
+                  },
+                  {
+                    "gap_mm": 0.0001522501731970944,
+                    "normal_angle_deg": 0.03116642034221536,
+                    "shape_operator_gap_per_mm": 0.004305521158949263
+                  }
+                ]
+              },
+              {
+                "source_arc": 2,
+                "gap_mm": 0.0002063757555488972,
+                "normal_angle_deg": 0.051405330736906285,
+                "shape_operator_gap_per_mm": 0.029872089180514965,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 0.00015225017319792986,
+                    "normal_angle_deg": 0.031166420342198492,
+                    "shape_operator_gap_per_mm": 0.0043055211589501175
+                  },
+                  {
+                    "gap_mm": 0.00014437400518800555,
+                    "normal_angle_deg": 0.03447176403392462,
+                    "shape_operator_gap_per_mm": 0.015296022296309164
+                  }
+                ]
+              },
+              {
+                "source_arc": 3,
+                "gap_mm": 0.0002006136907330076,
+                "normal_angle_deg": 0.04976573045107438,
+                "shape_operator_gap_per_mm": 0.01799472003244255,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 0.00014437400518800555,
+                    "normal_angle_deg": 0.03447176403392462,
+                    "shape_operator_gap_per_mm": 0.015296022296309175
+                  },
+                  {
+                    "gap_mm": 0.00015725858602530035,
+                    "normal_angle_deg": 0.03242024213954045,
+                    "shape_operator_gap_per_mm": 0.0040940566486642755
+                  }
+                ]
+              }
+            ]
+          },
+          "outcome": "returned geometry fails matched acceptance",
+          "elapsed_ms": 1575.0152869999852
+        }
+      ]
+    },
+    {
+      "source_id": "closed-loop-reverse",
+      "input": {
+        "status": "admitted",
+        "max_source_curve_lift_gap_mm": 2.5219419200973697e-15,
+        "arc_gaps_mm": [
+          2.220446049250313e-15,
+          1.7763568394002505e-15,
+          2.2232198742534223e-15,
+          2.5219419200973697e-15
+        ],
+        "stations": 260,
+        "retained_brep_valid": true,
+        "actual_retained_edge_gap_mm": 1.2560739669470201e-15,
+        "retained_edges": 4
+      },
+      "native": {
+        "status": "success",
+        "patches": 9,
+        "measured": {
+          "gap_mm": 1.9984014443252818e-15,
+          "normal_angle_deg": 1.6780628804262207e-13,
+          "shape_operator_gap_per_mm": 2.179923960126545e-14,
+          "stations": 520
+        },
+        "boundary": [
+          {
+            "source_arc": 3,
+            "ring_patch": 0,
+            "gap_mm": 1.3322676295501878e-15,
+            "normal_angle_deg": 1.6478037966906943e-13,
+            "shape_operator_gap_per_mm": 2.1623184673286842e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.002898852217429e-14,
+                "shape_operator_gap_per_mm": 4.552779898550509e-15
+              },
+              {
+                "gap_mm": 9.155133597044475e-16,
+                "normal_angle_deg": 1.4662980156908202e-14,
+                "shape_operator_gap_per_mm": 2.3280126390250804e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 3,
+            "ring_patch": 1,
+            "gap_mm": 1.9984014443252818e-15,
+            "normal_angle_deg": 1.6780628804262207e-13,
+            "shape_operator_gap_per_mm": 2.179923960126545e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 9.155133597044475e-16,
+                "normal_angle_deg": 1.4662980156908202e-14,
+                "shape_operator_gap_per_mm": 3.136681965422257e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.068133643208005e-14,
+                "shape_operator_gap_per_mm": 4.5528700288429605e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 2,
+            "ring_patch": 2,
+            "gap_mm": 1.2609709600486848e-15,
+            "normal_angle_deg": 1.28084135949656e-13,
+            "shape_operator_gap_per_mm": 1.4406922657337797e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.5619518805582605e-14,
+                "shape_operator_gap_per_mm": 4.130054506312295e-15
+              },
+              {
+                "gap_mm": 9.155133597044475e-16,
+                "normal_angle_deg": 2.1644720355953155e-14,
+                "shape_operator_gap_per_mm": 4.182910251289439e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 2,
+            "ring_patch": 3,
+            "gap_mm": 1.831026719408895e-15,
+            "normal_angle_deg": 7.571849938999508e-14,
+            "shape_operator_gap_per_mm": 1.1206717383562901e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 9.155133597044475e-16,
+                "normal_angle_deg": 2.3062662682587844e-14,
+                "shape_operator_gap_per_mm": 3.950474559524524e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.403979839798419e-15,
+                "shape_operator_gap_per_mm": 1.8888922962549765e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 1,
+            "ring_patch": 4,
+            "gap_mm": 9.992007221626409e-16,
+            "normal_angle_deg": 5.6719004035360097e-14,
+            "shape_operator_gap_per_mm": 7.045389799791062e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.403979839798419e-15,
+                "shape_operator_gap_per_mm": 9.24380812467041e-16
+              },
+              {
+                "gap_mm": 2.220446049250313e-16,
+                "normal_angle_deg": 9.574866471660636e-15,
+                "shape_operator_gap_per_mm": 1.924830644711354e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 1,
+            "ring_patch": 5,
+            "gap_mm": 1.2609709600486848e-15,
+            "normal_angle_deg": 2.8770990550828575e-14,
+            "shape_operator_gap_per_mm": 5.161024899477444e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.220446049250313e-16,
+                "normal_angle_deg": 9.574866471660636e-15,
+                "shape_operator_gap_per_mm": 1.9248177466811103e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.5266970091842638e-15,
+                "shape_operator_gap_per_mm": 9.24790282415224e-16
+              }
+            ]
+          },
+          {
+            "source_arc": 0,
+            "ring_patch": 6,
+            "gap_mm": 1.047382306668854e-15,
+            "normal_angle_deg": 8.639481014571792e-14,
+            "shape_operator_gap_per_mm": 1.0695193101014449e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.5266970091842638e-15,
+                "shape_operator_gap_per_mm": 1.8847409488436874e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.1571571379059448e-14,
+                "shape_operator_gap_per_mm": 3.5635573807777336e-15
+              }
+            ]
+          },
+          {
+            "source_arc": 0,
+            "ring_patch": 7,
+            "gap_mm": 1.9891280697202825e-15,
+            "normal_angle_deg": 1.0776274323936994e-13,
+            "shape_operator_gap_per_mm": 1.156140132090191e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.1571571379059448e-14,
+                "shape_operator_gap_per_mm": 2.8779742601878342e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.484410743747553e-14,
+                "shape_operator_gap_per_mm": 4.129972377094753e-15
+              }
+            ]
+          }
+        ],
+        "cap_summary": {
+          "gap_mm": 7.993605777301127e-15,
+          "normal_angle_deg": 1.590843322429201e-12,
+          "shape_operator_gap_per_mm": 7.652455875383804e-14,
+          "stations": 520
+        },
+        "cap_links": [
+          {
+            "ring_patch": 0,
+            "cap_arc": 0,
+            "gap_mm": 5.4025784115714076e-15,
+            "normal_angle_deg": 1.0041701604906741e-12,
+            "shape_operator_gap_per_mm": 5.735150478329077e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.6645352591003757e-15,
+                "normal_angle_deg": 6.3690557862163e-13,
+                "shape_operator_gap_per_mm": 3.792151192031502e-14
+              },
+              {
+                "gap_mm": 6.661338147750939e-16,
+                "normal_angle_deg": 1.1994622843719826e-13,
+                "shape_operator_gap_per_mm": 5.532045622856236e-15
+              }
+            ]
+          },
+          {
+            "ring_patch": 1,
+            "cap_arc": 1,
+            "gap_mm": 6.0402662910232525e-15,
+            "normal_angle_deg": 1.0399256034731818e-12,
+            "shape_operator_gap_per_mm": 5.0282251453461457e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 6.661338147750939e-16,
+                "normal_angle_deg": 1.1994622843719823e-13,
+                "shape_operator_gap_per_mm": 5.532045622856279e-15
+              },
+              {
+                "gap_mm": 2.6645352591003757e-15,
+                "normal_angle_deg": 6.3690557862163e-13,
+                "shape_operator_gap_per_mm": 3.792151192031502e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 2,
+            "cap_arc": 2,
+            "gap_mm": 7.993605777301127e-15,
+            "normal_angle_deg": 1.590843322429201e-12,
+            "shape_operator_gap_per_mm": 7.652455875383804e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.6645352591003757e-15,
+                "normal_angle_deg": 6.361109362927e-13,
+                "shape_operator_gap_per_mm": 3.765233633235797e-14
+              },
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.097714708580939e-13,
+                "shape_operator_gap_per_mm": 2.4285027226968067e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 3,
+            "cap_arc": 3,
+            "gap_mm": 5.10702591327572e-15,
+            "normal_angle_deg": 1.0023406318679822e-12,
+            "shape_operator_gap_per_mm": 5.372592019143281e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.098024762357281e-13,
+                "shape_operator_gap_per_mm": 2.4285577951566257e-14
+              },
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.088887490341611e-13,
+                "shape_operator_gap_per_mm": 1.931844778389368e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 4,
+            "cap_arc": 4,
+            "gap_mm": 4.965068306494546e-15,
+            "normal_angle_deg": 1.021094004776316e-12,
+            "shape_operator_gap_per_mm": 5.693431045363031e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.088887490341611e-13,
+                "shape_operator_gap_per_mm": 1.931844778389368e-14
+              },
+              {
+                "gap_mm": 1.9984014443252818e-15,
+                "normal_angle_deg": 3.898252424208943e-13,
+                "shape_operator_gap_per_mm": 2.206912512343718e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 5,
+            "cap_arc": 5,
+            "gap_mm": 4.965068306494546e-15,
+            "normal_angle_deg": 9.730733921150417e-13,
+            "shape_operator_gap_per_mm": 5.340220073833687e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 1.9984014443252818e-15,
+                "normal_angle_deg": 3.898252424208943e-13,
+                "shape_operator_gap_per_mm": 2.206912512343718e-14
+              },
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.088887490341611e-13,
+                "shape_operator_gap_per_mm": 1.931844778389368e-14
+              }
+            ]
+          },
+          {
+            "ring_patch": 6,
+            "cap_arc": 6,
+            "gap_mm": 5.183683495748049e-15,
+            "normal_angle_deg": 1.0609712516814938e-12,
+            "shape_operator_gap_per_mm": 6.203152088320691e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 2.886579864025407e-15,
+                "normal_angle_deg": 5.088887490341611e-13,
+                "shape_operator_gap_per_mm": 1.931844778389368e-14
+              },
+              {
+                "gap_mm": 4.440892098500626e-16,
+                "normal_angle_deg": 2.998655710929947e-14,
+                "shape_operator_gap_per_mm": 2.2545455419716986e-15
+              }
+            ]
+          },
+          {
+            "ring_patch": 7,
+            "cap_arc": 7,
+            "gap_mm": 6.466036496704424e-15,
+            "normal_angle_deg": 1.1340403745714394e-12,
+            "shape_operator_gap_per_mm": 6.243337449528117e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 4.440892098500626e-16,
+                "normal_angle_deg": 2.9986557109299476e-14,
+                "shape_operator_gap_per_mm": 2.254545541971694e-15
+              },
+              {
+                "gap_mm": 2.6645352591003757e-15,
+                "normal_angle_deg": 6.361109362927e-13,
+                "shape_operator_gap_per_mm": 3.765233633235797e-14
+              }
+            ]
+          }
+        ],
+        "spoke_summary": {
+          "gap_mm": 0.0,
+          "normal_angle_deg": 2.2604325413749515e-13,
+          "shape_operator_gap_per_mm": 3.545077024717708e-14,
+          "stations": 520
+        },
+        "spokes": [
+          {
+            "patches": [
+              0,
+              1
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 1.7080496651986458e-13,
+            "shape_operator_gap_per_mm": 3.545077024717708e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 2.100828088566083e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 5.283091755654099e-28,
+                "shape_operator_gap_per_mm": 1.21484024134653e-28
+              }
+            ]
+          },
+          {
+            "patches": [
+              1,
+              2
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 9.359332906249973e-14,
+            "shape_operator_gap_per_mm": 1.194774906769995e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.2380937877139556e-14,
+                "shape_operator_gap_per_mm": 7.908139876944708e-16
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.180554681463514e-14,
+                "shape_operator_gap_per_mm": 3.940534250152112e-15
+              }
+            ]
+          },
+          {
+            "patches": [
+              2,
+              3
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 8.071342939477912e-14,
+            "shape_operator_gap_per_mm": 2.891812651525651e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 1.6928530769906676e-14,
+                "shape_operator_gap_per_mm": 1.3101139957014251e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 5.622479457991412e-15,
+                "shape_operator_gap_per_mm": 1.6355129777937517e-16
+              }
+            ]
+          },
+          {
+            "patches": [
+              3,
+              4
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 1.0889699148848093e-14,
+            "shape_operator_gap_per_mm": 1.9879276339879514e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 1.5092454610270784e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 0.0
+              }
+            ]
+          },
+          {
+            "patches": [
+              4,
+              5
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 2.2604325413749515e-13,
+            "shape_operator_gap_per_mm": 1.777293343212636e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 1.1630937120265492e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.451690312563855e-27,
+                "shape_operator_gap_per_mm": 7.340909178056346e-28
+              }
+            ]
+          },
+          {
+            "patches": [
+              5,
+              6
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 1.0889699148848093e-14,
+            "shape_operator_gap_per_mm": 1.9770682725534145e-15,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 1.4902737806642246e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 0.0
+              }
+            ]
+          },
+          {
+            "patches": [
+              6,
+              7
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 1.286847864740546e-13,
+            "shape_operator_gap_per_mm": 1.1475780969208313e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 0.0,
+                "shape_operator_gap_per_mm": 1.2526239676090572e-15
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.6573586992715867e-28,
+                "shape_operator_gap_per_mm": 3.08181527090681e-29
+              }
+            ]
+          },
+          {
+            "patches": [
+              7,
+              0
+            ],
+            "gap_mm": 0.0,
+            "normal_angle_deg": 9.359332906249973e-14,
+            "shape_operator_gap_per_mm": 1.194774906769995e-14,
+            "stations": 65,
+            "endpoints": [
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 2.2380937877139556e-14,
+                "shape_operator_gap_per_mm": 7.908139876944708e-16
+              },
+              {
+                "gap_mm": 0.0,
+                "normal_angle_deg": 3.180554681463514e-14,
+                "shape_operator_gap_per_mm": 3.940534250152112e-15
+              }
+            ]
+          }
+        ],
+        "brep_face_validity": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "brep_all_faces_valid": true,
+        "sewn_valid": true,
+        "sewn_faces": 9,
+        "sewn_shells": 1,
+        "free_edges": 8,
+        "passes_G1": true,
+        "passes_G2": true
+      },
+      "occt": [
+        {
+          "order": "G1",
+          "is_done": true,
+          "brep_valid": true,
+          "faces": 1,
+          "occt_self_report": {
+            "g0": 3.1193874954983553e-09,
+            "g1": 3.4822081178186113e-07,
+            "g2": 0.0
+          },
+          "output_edges": 4,
+          "measured": {
+            "gap_mm": 1.2039883966677856e-08,
+            "normal_angle_deg": 2.398213587062664e-05,
+            "shape_operator_gap_per_mm": 0.00012743816366889184,
+            "stations": 260,
+            "assignment_gap_mm": 4.440892098500626e-16,
+            "arcs": [
+              {
+                "source_arc": 0,
+                "gap_mm": 7.576772133649437e-09,
+                "normal_angle_deg": 1.0763917409321338e-05,
+                "shape_operator_gap_per_mm": 5.224802162490896e-05,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 2.4513573887379328e-09,
+                    "normal_angle_deg": 2.6403751094337935e-06,
+                    "shape_operator_gap_per_mm": 1.985561742042178e-05
+                  },
+                  {
+                    "gap_mm": 2.6572123690136903e-09,
+                    "normal_angle_deg": 2.9611039000927066e-06,
+                    "shape_operator_gap_per_mm": 1.7400860969761244e-05
+                  }
+                ]
+              },
+              {
+                "source_arc": 1,
+                "gap_mm": 1.2039883966677856e-08,
+                "normal_angle_deg": 2.398213587062664e-05,
+                "shape_operator_gap_per_mm": 0.00012743816366889184,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 2.6572124349707893e-09,
+                    "normal_angle_deg": 2.9611039039052357e-06,
+                    "shape_operator_gap_per_mm": 1.7400860969853106e-05
+                  },
+                  {
+                    "gap_mm": 2.6572128307147843e-09,
+                    "normal_angle_deg": 2.961103941680162e-06,
+                    "shape_operator_gap_per_mm": 1.7400860965666476e-05
+                  }
+                ]
+              },
+              {
+                "source_arc": 2,
+                "gap_mm": 7.576772590654726e-09,
+                "normal_angle_deg": 1.0763916956211089e-05,
+                "shape_operator_gap_per_mm": 5.224802146900186e-05,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 2.6572128527014423e-09,
+                    "normal_angle_deg": 2.9611039370340856e-06,
+                    "shape_operator_gap_per_mm": 1.740086096595303e-05
+                  },
+                  {
+                    "gap_mm": 2.4513578284548e-09,
+                    "normal_angle_deg": 2.6403751077621405e-06,
+                    "shape_operator_gap_per_mm": 1.985561744013511e-05
+                  }
+                ]
+              },
+              {
+                "source_arc": 3,
+                "gap_mm": 1.1754810028027557e-08,
+                "normal_angle_deg": 2.3805651689747288e-05,
+                "shape_operator_gap_per_mm": 0.00012117786617066808,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 2.4513578284548e-09,
+                    "normal_angle_deg": 2.640375106972077e-06,
+                    "shape_operator_gap_per_mm": 1.985561744013515e-05
+                  },
+                  {
+                    "gap_mm": 2.4513574766814896e-09,
+                    "normal_angle_deg": 2.64037510782915e-06,
+                    "shape_operator_gap_per_mm": 1.9855617420589124e-05
+                  }
+                ]
+              }
+            ]
+          },
+          "outcome": "returned geometry fails matched acceptance",
+          "elapsed_ms": 1498.21479000002
+        },
+        {
+          "order": "G2",
+          "is_done": true,
+          "brep_valid": true,
+          "faces": 1,
+          "occt_self_report": {
+            "g0": 2.2235918692634183e-05,
+            "g1": 4.716986457790293e-05,
+            "g2": 0.017545618935246338
+          },
+          "output_edges": 4,
+          "measured": {
+            "gap_mm": 0.0002063757555488972,
+            "normal_angle_deg": 0.051795863392902104,
+            "shape_operator_gap_per_mm": 0.029872089180514965,
+            "stations": 260,
+            "assignment_gap_mm": 4.440892098500626e-16,
+            "arcs": [
+              {
+                "source_arc": 0,
+                "gap_mm": 0.00020495025395426248,
+                "normal_angle_deg": 0.051795863392902104,
+                "shape_operator_gap_per_mm": 0.029863824302056623,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 0.00015725858602530035,
+                    "normal_angle_deg": 0.03242024213955302,
+                    "shape_operator_gap_per_mm": 0.0040940566486644386
+                  },
+                  {
+                    "gap_mm": 0.00015018696862666603,
+                    "normal_angle_deg": 0.03555782660732866,
+                    "shape_operator_gap_per_mm": 0.015071213748888704
+                  }
+                ]
+              },
+              {
+                "source_arc": 1,
+                "gap_mm": 0.00019389249843810663,
+                "normal_angle_deg": 0.04762500047573877,
+                "shape_operator_gap_per_mm": 0.018509955699672228,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 0.00015018696862684192,
+                    "normal_angle_deg": 0.03555782660732469,
+                    "shape_operator_gap_per_mm": 0.015071213748888704
+                  },
+                  {
+                    "gap_mm": 0.0001522501731970944,
+                    "normal_angle_deg": 0.03116642034221536,
+                    "shape_operator_gap_per_mm": 0.004305521158949263
+                  }
+                ]
+              },
+              {
+                "source_arc": 2,
+                "gap_mm": 0.0002063757555488972,
+                "normal_angle_deg": 0.051405330736906285,
+                "shape_operator_gap_per_mm": 0.029872089180514965,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 0.00015225017319792986,
+                    "normal_angle_deg": 0.031166420342198492,
+                    "shape_operator_gap_per_mm": 0.0043055211589501175
+                  },
+                  {
+                    "gap_mm": 0.00014437400518800555,
+                    "normal_angle_deg": 0.034471764033910605,
+                    "shape_operator_gap_per_mm": 0.015296022296309279
+                  }
+                ]
+              },
+              {
+                "source_arc": 3,
+                "gap_mm": 0.0002006136907330076,
+                "normal_angle_deg": 0.04976573045108102,
+                "shape_operator_gap_per_mm": 0.017994720032442575,
+                "stations": 65,
+                "endpoints": [
+                  {
+                    "gap_mm": 0.00014437400518800555,
+                    "normal_angle_deg": 0.03447176403392462,
+                    "shape_operator_gap_per_mm": 0.015296022296309175
+                  },
+                  {
+                    "gap_mm": 0.00015725858602530035,
+                    "normal_angle_deg": 0.03242024213954045,
+                    "shape_operator_gap_per_mm": 0.0040940566486642755
+                  }
+                ]
+              }
+            ]
+          },
+          "outcome": "returned geometry fails matched acceptance",
+          "elapsed_ms": 3237.2464649999984
+        }
+      ]
+    },
+    {
+      "source_id": "negative-displaced-closed-curve",
+      "input": {
+        "status": "refused mismatched original curve/pcurve",
+        "max_source_curve_lift_gap_mm": 0.001000000000000556,
+        "arc_gaps_mm": [
+          0.001000000000000334,
+          0.001000000000000223,
+          0.001000000000000556,
+          0.001000000000000334
+        ],
+        "stations": 260
+      },
+      "native": {
+        "status": "refused",
+        "error": {
+          "code": "tolerance_exceeded",
+          "message": "closed/native original trim correspondence mismatch at patch 0",
+          "source_id": "negative-displaced-closed-curve",
+          "observed": 0.001000000000000112,
+          "target": 1e-08,
+          "unit": "mm"
+        }
+      },
+      "occt": {
+        "outcome": "input correspondence refused by independent preflight; OCCT solver not called"
+      }
+    },
+    {
+      "source_id": "negative-reversed-first-correspondence",
+      "input": {
+        "status": "refused mismatched original curve/pcurve",
+        "max_source_curve_lift_gap_mm": 2.85657137141714,
+        "arc_gaps_mm": [
+          2.85657137141714,
+          1.7763568394002505e-15,
+          2.2232198742534223e-15,
+          2.5219419200973697e-15
+        ],
+        "stations": 260
+      },
+      "native": {
+        "status": "refused",
+        "error": {
+          "code": "tolerance_exceeded",
+          "message": "closed/native original trim correspondence mismatch at patch 0",
+          "source_id": "negative-reversed-first-correspondence",
+          "observed": 2.8565713714171403,
+          "target": 1e-08,
+          "unit": "mm"
+        }
+      },
+      "occt": {
+        "outcome": "input correspondence refused by independent preflight; OCCT solver not called"
+      }
+    }
+  ]
+}

@@ -2415,3 +2415,431 @@ pub fn fit_adaptive_network_chart_guides(
         None => Err(NetworkAdaptiveQualityError::NoFeasible { attempts }),
     }
 }
+/// One exact original-world-guide segment, automatically assigned to a chart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoutedNetworkGuideSegment {
+    pub patch: usize,
+    pub source_domain: [f64; 2],
+    /// Native output inverse-path certificate, in the original source interval.
+    pub path: ProjectedGuideSpanReport,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoutedNetworkGuideCrossing {
+    pub source_parameter: f64,
+    pub from: crate::network::EdgeRef,
+    pub to: crate::network::EdgeRef,
+    pub from_normalized_along: f64,
+    pub to_normalized_along: f64,
+    pub max_normalized_projection_error: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoutedNetworkGuideFit {
+    pub fit: NetworkChartGuideFit,
+    pub original_source_domain: [f64; 2],
+    pub segments: Vec<RoutedNetworkGuideSegment>,
+    pub crossings: Vec<RoutedNetworkGuideCrossing>,
+    pub max_original_sample_gap_mm: f64,
+    pub max_original_sample_tangent_angle_deg: f64,
+    /// Both-sided checks at chart crossings included.
+    pub original_stations: usize,
+}
+
+const ROUTE_TOL: f64 = 1e-12;
+
+fn routed_bezier_split(c: &IsoCurve, t: f64) -> Result<(IsoCurve, IsoCurve), GuideFitError> {
+    let [lo, hi] = c.axis().domain();
+    if !(lo < t && t < hi) {
+        return Err(unsupported("routed split native parameter", t));
+    }
+    let f = (t - lo) / (hi - lo);
+    let degree = c.axis().degree();
+    let mut level: Vec<[f64; 4]> = c
+        .poles()
+        .iter()
+        .zip(c.weights())
+        .map(|(p, &w)| [p[0] * w, p[1] * w, p[2] * w, w])
+        .collect();
+    let mut left = vec![level[0]];
+    let mut right = vec![level[degree]];
+    for _ in 0..degree {
+        level = level
+            .windows(2)
+            .map(|w| std::array::from_fn(|d| (1. - f) * w[0][d] + f * w[1][d]))
+            .collect();
+        left.push(level[0]);
+        right.push(*level.last().ok_or(invalid("routed split level", 0.))?);
+    }
+    right.reverse();
+    let build = |h: Vec<[f64; 4]>, domain: [f64; 2]| {
+        if h.iter().any(|p| !p[3].is_finite() || p[3] <= 0.) {
+            return Err(unsupported("routed split denominator", 0.));
+        }
+        let axis = Axis::new(
+            degree,
+            vec![domain[0]; degree + 1]
+                .into_iter()
+                .chain(vec![domain[1]; degree + 1])
+                .collect(),
+        )
+        .map_err(geo("routed split axis"))?;
+        let poles = h
+            .iter()
+            .map(|p| [p[0] / p[3], p[1] / p[3], p[2] / p[3]])
+            .collect();
+        let weights = h.iter().map(|p| p[3]).collect();
+        IsoCurve::new(axis, poles, weights).map_err(geo("routed split homogeneous curve"))
+    };
+    Ok((build(left, [lo, t])?, build(right, [t, hi])?))
+}
+
+fn route_signed(e: crate::network::Edge, uv: [f64; 2]) -> f64 {
+    use crate::network::Edge;
+    match e {
+        Edge::UMin => uv[0],
+        Edge::UMax => 1. - uv[0],
+        Edge::VMin => uv[1],
+        Edge::VMax => 1. - uv[1],
+    }
+}
+fn route_along(e: crate::network::Edge, uv: [f64; 2]) -> f64 {
+    use crate::network::Edge;
+    match e {
+        Edge::UMin | Edge::UMax => uv[1],
+        Edge::VMin | Edge::VMax => uv[0],
+    }
+}
+fn chart_outside(chart: Chart, c: &IsoCurve) -> f64 {
+    c.poles()
+        .iter()
+        .flat_map(|&p| chart.map(p))
+        .map(|v| (-v).max(v - 1.).max(0.))
+        .fold(0., f64::max)
+}
+
+/// Positive rational denominator means the numerator's Bernstein sign
+/// variation bounds the number of edge roots. Exactly one sign change and
+/// opposite endpoint signs certify one crossing; do not approximate a
+/// possible tangential, retraced, or multi-crossing path.
+fn route_exit(
+    chart: Chart,
+    c: &IsoCurve,
+    e: crate::network::Edge,
+) -> Result<Option<f64>, GuideFitError> {
+    let signed: Vec<_> = c
+        .poles()
+        .iter()
+        .map(|&p| route_signed(e, chart.map(p)))
+        .collect();
+    if signed.iter().all(|&x| x >= -ROUTE_TOL) {
+        return Ok(None);
+    }
+    if signed[0] < -ROUTE_TOL || *signed.last().unwrap() >= -ROUTE_TOL {
+        return Err(unsupported(
+            "ambiguous projected guide crossing or outside hull",
+            signed.iter().copied().fold(0., f64::min),
+        ));
+    }
+    let numer: Vec<_> = signed
+        .iter()
+        .zip(c.weights())
+        .map(|(&x, &w)| x * w)
+        .collect();
+    // Ignore exact zero coefficients; numerically tiny negative values are
+    // treated as negative, so near ambiguity refuses rather than hiding roots.
+    let signs: Vec<_> = numer
+        .iter()
+        .filter(|&&x| x != 0.)
+        .map(|&x| x.is_sign_positive())
+        .collect();
+    let changes = signs.windows(2).filter(|w| w[0] != w[1]).count();
+    if changes != 1 || numer[0] <= 0. {
+        return Err(unsupported(
+            "projected guide seam crossing sign variations",
+            changes as f64,
+        ));
+    }
+    let mut a = 0.;
+    let mut b = 1.;
+    for _ in 0..80 {
+        let m = 0.5 * (a + b);
+        if m == a || m == b {
+            break;
+        }
+        if eval(&numer, m) > 0. {
+            a = m;
+        } else {
+            b = m;
+        }
+    }
+    let f = 0.5 * (a + b);
+    let domain = c.axis().domain();
+    let t = mapped(domain, f);
+    let p = c.jet_ordered(t, 0).map_err(geo("routed seam root"))?[0];
+    let residual = route_signed(e, chart.map(p)).abs();
+    if !residual.is_finite() || residual > ROUTE_TOL || !(domain[0] < t && t < domain[1]) {
+        return Err(unsupported("routed seam root residual", residual));
+    }
+    Ok(Some(t))
+}
+
+/// Automatically route one original positive-weight rational or polynomial
+/// Bezier world guide across a connected affine support graph. The unique
+/// initial chart must contain its start strictly; each exit is certified by
+/// one Bernstein numerator sign change and a shared seam. Exact rational
+/// subdivision keeps original native domains. All segments are submitted
+/// together to the existing one-shot network hard coefficient solve.
+/// Ambiguous intersecting charts, retraced crossings, corners, trimmed or
+/// non-affine charts and unsupported paths refuse quantitatively.
+pub fn fit_routed_network_guide(
+    seeds: &[Surface],
+    seams: &[crate::network::Seam],
+    source: &IsoCurve,
+    normal_directions: &[Point],
+    options: GuideOptions,
+) -> Result<RoutedNetworkGuideFit, NetworkGuideFitError> {
+    use super::network_guides::{validate_graph, EDGES};
+    use crate::network::EdgeRef;
+    validate_options(options)?;
+    let used = validate_graph(seeds.len(), seams)?;
+    if normal_directions.len() != seeds.len()
+        || source.axis().pole_count() != source.axis().degree() + 1
+    {
+        return Err(unsupported(
+            "routed guide requires one source Bezier span and matching normals",
+            source.axis().pole_count() as f64,
+        )
+        .into());
+    }
+    let mut charts = Vec::new();
+    let mut normals = Vec::new();
+    for (i, (s, &n)) in seeds.iter().zip(normal_directions).enumerate() {
+        if !unit_bezier(s.axes().0, s.weights()) || !unit_bezier(s.axes().1, s.weights()) {
+            return Err(unsupported(
+                "routed guide requires polynomial single-span charts",
+                i as f64,
+            )
+            .into());
+        }
+        let len = crate::norm(n);
+        if !len.is_finite() || len <= 0. {
+            return Err(invalid("routed projection normal length", len).into());
+        }
+        let n = n.map(|x| x / len);
+        let chart = Chart::new(s, n)?;
+        if chart.shear != 0. {
+            return Err(unsupported("routed guide requires affine chart", i as f64).into());
+        }
+        charts.push(chart);
+        normals.push(n);
+    }
+    if normals
+        .iter()
+        .any(|&n| (1. - dot(normals[0], n).abs()).abs() > ROUTE_TOL)
+    {
+        return Err(unsupported("routed guide requires parallel projection frames", 1.).into());
+    }
+    let original = source.axis().domain();
+    let begin = source
+        .jet_ordered(original[0], 0)
+        .map_err(geo("routed original start"))?[0];
+    let starts: Vec<_> = charts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, chart)| {
+            let uv = chart.map(begin);
+            uv.iter()
+                .all(|&x| x > ROUTE_TOL && x < 1. - ROUTE_TOL)
+                .then_some(i)
+        })
+        .collect();
+    if starts.len() != 1 {
+        return Err(unsupported("routed guide unique start chart", starts.len() as f64).into());
+    }
+    let mut current = starts[0];
+    let mut remaining = source.clone();
+    let mut parts = Vec::new();
+    let mut crossings = Vec::new();
+    let mut visited = std::collections::BTreeSet::new();
+    loop {
+        if !visited.insert(current) || parts.len() >= MAX_GUIDES {
+            return Err(unsupported(
+                "routed guide repeated chart or segment budget",
+                parts.len() as f64,
+            )
+            .into());
+        }
+        let chart = charts[current];
+        let outside = chart_outside(chart, &remaining);
+        if outside <= ROUTE_TOL {
+            parts.push((current, remaining));
+            break;
+        }
+        let mut exits = Vec::new();
+        for edge in EDGES {
+            if let Some(t) = route_exit(chart, &remaining, edge)? {
+                exits.push((edge, t));
+            }
+        }
+        exits.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let Some(&(edge, t)) = exits.first() else {
+            return Err(
+                unsupported("routed guide outside chart without certified exit", outside).into(),
+            );
+        };
+        let [lo, hi] = remaining.axis().domain();
+        if exits
+            .get(1)
+            .is_some_and(|x| (x.1 - t).abs() <= ROUTE_TOL * (hi - lo))
+        {
+            return Err(unsupported("routed guide ambiguous corner crossing", t).into());
+        }
+        let from = EdgeRef {
+            patch: current,
+            edge,
+        };
+        if !used.contains(&from) {
+            return Err(unsupported("routed guide exits graph exterior", current as f64).into());
+        }
+        let (to, reverse) = seams
+            .iter()
+            .find_map(|s| {
+                if s.a == from {
+                    Some((s.b, s.reverse))
+                } else if s.b == from {
+                    Some((s.a, s.reverse))
+                } else {
+                    None
+                }
+            })
+            .ok_or(unsupported("routed guide missing seam", current as f64))?;
+        let (left, right) = routed_bezier_split(&remaining, t)?;
+        let left_outside = chart_outside(chart, &left);
+        if left_outside > ROUTE_TOL {
+            return Err(unsupported("routed split outside source chart hull", left_outside).into());
+        }
+        let point = left
+            .jet_ordered(t, 0)
+            .map_err(geo("routed split endpoint"))?[0];
+        let a = chart.map(point);
+        let b = charts[to.patch].map(point);
+        let fa = route_along(from.edge, a);
+        let fb = route_along(to.edge, b);
+        let expected = if reverse { 1. - fa } else { fa };
+        let projection_error = (fb - expected)
+            .abs()
+            .max(route_signed(from.edge, a).abs())
+            .max(route_signed(to.edge, b).abs());
+        if projection_error > ROUTE_TOL || !(ROUTE_TOL < fa && fa < 1. - ROUTE_TOL) {
+            return Err(unsupported("routed seam correspondence error", projection_error).into());
+        }
+        // The first non-seam control of the remainder must enter the
+        // neighboring chart; an exterior tangent/retrace is refused.
+        let direction = right
+            .poles()
+            .iter()
+            .map(|&p| route_signed(to.edge, charts[to.patch].map(p)))
+            .find(|x| x.abs() > ROUTE_TOL)
+            .unwrap_or(0.);
+        if direction <= ROUTE_TOL {
+            return Err(
+                unsupported("routed guide does not enter adjacent chart", direction).into(),
+            );
+        }
+        crossings.push(RoutedNetworkGuideCrossing {
+            source_parameter: t,
+            from,
+            to,
+            from_normalized_along: fa,
+            to_normalized_along: fb,
+            max_normalized_projection_error: projection_error,
+        });
+        parts.push((current, left));
+        current = to.patch;
+        remaining = right;
+    }
+    if crossings.is_empty() {
+        return Err(unsupported("routed guide has no cross-support path", 0.).into());
+    }
+    let guides: Vec<_> = parts
+        .iter()
+        .map(|(patch, c)| NetworkChartGuide {
+            patch: *patch,
+            guide: ChartGuide::Projected(c),
+        })
+        .collect();
+    let fit = fit_network_chart_guides(seeds, seams, &guides, normal_directions, options)?;
+    let stations = match options.quality {
+        GuideQuality::Auto => 17,
+        GuideQuality::High => 33,
+        GuideQuality::Max => 65,
+    };
+    let mut segments = Vec::new();
+    let mut max_gap = 0.0_f64;
+    let mut angle = 0.0_f64;
+    let mut count = 0;
+    for ((patch, curve), report) in parts.iter().zip(&fit.guides) {
+        let d = report.path.uv_degree;
+        let interval = curve.axis().domain();
+        let uv = IsoCurve::new(
+            Axis::new(
+                d,
+                vec![interval[0]; d + 1]
+                    .into_iter()
+                    .chain(vec![interval[1]; d + 1])
+                    .collect(),
+            )
+            .map_err(geo("routed original UV axis"))?,
+            report
+                .path
+                .uv_poles
+                .iter()
+                .map(|p| [p[0], p[1], 0.])
+                .collect(),
+            report.path.uv_weights.clone(),
+        )
+        .map_err(geo("routed original UV curve"))?;
+        let (g, a, n) = original_proof(
+            &fit.patches[*patch].surface,
+            source,
+            &uv,
+            &[interval],
+            stations,
+        )?;
+        max_gap = max_gap.max(g);
+        angle = angle.max(a);
+        count += n;
+        segments.push(RoutedNetworkGuideSegment {
+            patch: *patch,
+            source_domain: interval,
+            path: report.path.clone(),
+        });
+    }
+    let tolerance = if options.satisfy_tolerances {
+        options.tolerances
+    } else {
+        GuideTolerances::default()
+    };
+    if !max_gap.is_finite()
+        || !angle.is_finite()
+        || max_gap > tolerance.distance_mm
+        || angle > tolerance.angle_deg
+    {
+        return Err(GuideFitError::Tolerance {
+            guide: 0,
+            distance_bound_mm: max_gap,
+            tangent_angle_deg: angle,
+            distance_target_mm: tolerance.distance_mm,
+            angle_target_deg: tolerance.angle_deg,
+        }
+        .into());
+    }
+    Ok(RoutedNetworkGuideFit {
+        fit,
+        original_source_domain: original,
+        segments,
+        crossings,
+        max_original_sample_gap_mm: max_gap,
+        max_original_sample_tangent_angle_deg: angle,
+        original_stations: count,
+    })
+}

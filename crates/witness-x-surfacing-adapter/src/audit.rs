@@ -194,65 +194,12 @@ pub(super) fn stations_with_cuts(
     }
     Ok(out)
 }
-/// Additional samples around intersections of a pcurve and its support's
-/// internal knot lines. Single rational linear spans are solved directly;
-/// admitted single-span Beziers use the native bounded root isolation.
-/// Other/tangent/unresolved crossings are explicitly marked incomplete.
+/// Exact support knot events now live in audit_support: the event audit
+/// carries typed classifications and verified original-source brackets.
+#[cfg(test)]
 pub(super) fn trim_support_cuts(c: &UvCurve, s: &Surface, map: SpanMap<'_>) -> (Vec<f64>, bool) {
-    let mut extra = vec![];
-    let mut complete = true;
-    let [lo, hi] = c.axis().domain();
-    for (d, axis) in [s.axes().0, s.axes().1].into_iter().enumerate() {
-        let dom = axis.domain();
-        let mut knots = axis
-            .knots()
-            .iter()
-            .copied()
-            .filter(|k| *k > dom[0] && *k < dom[1])
-            .collect::<Vec<_>>();
-        knots.dedup();
-        let min = c.poles().iter().map(|p| p[d]).fold(f64::INFINITY, f64::min);
-        let max = c
-            .poles()
-            .iter()
-            .map(|p| p[d])
-            .fold(f64::NEG_INFINITY, f64::max);
-        if min != max && knots.iter().any(|k| *k == min || *k == max) && c.poles().len() > 2 {
-            complete = false;
-        }
-        for k in knots.into_iter().filter(|k| *k > min && *k < max) {
-            if c.poles().len() == 2 && c.axis().degree() == 1 {
-                let a = c.weights()[0] * (c.poles()[0][d] - k);
-                let b = c.weights()[1] * (c.poles()[1][d] - k);
-                let f = a / (a - b);
-                let t = interp([lo, hi], f);
-                let q = map.fraction(t);
-                if q > 0. && q < 1. {
-                    extra.push(q);
-                }
-            } else {
-                let (a, b) = if d == 0 {
-                    ([k, 0.], [k, 1.])
-                } else {
-                    ([0., k], [1., k])
-                };
-                match c.isolate_bezier_line_crossings(a, b) {
-                    Ok(brackets) => {
-                        for bracket in brackets {
-                            for f in [bracket[0], interp(bracket, 0.5), bracket[1]] {
-                                let q = map.fraction(interp([lo, hi], f));
-                                if q > 0. && q < 1. {
-                                    extra.push(q);
-                                }
-                            }
-                        }
-                    }
-                    Err(_) => complete = false,
-                }
-            }
-        }
-    }
-    (extra, complete)
+    let a = super::audit_support::analyze(c, s, map);
+    (a.cuts, a.complete)
 }
 
 #[derive(Default)]
@@ -457,9 +404,25 @@ mod tests {
         };
         let (cuts, complete) = trim_support_cuts(&trim, &support, map);
         assert!(complete);
-        assert_eq!(cuts.len(), 1);
+        assert!(!cuts.is_empty());
+        let cut = *cuts
+            .iter()
+            .min_by(|a, b| {
+                let gap = |f: f64| {
+                    (trim
+                        .jet(map.parameter(Station {
+                            fraction: f,
+                            side: Side::Exact,
+                        }))
+                        .unwrap()[0][0]
+                        - 0.6)
+                        .abs()
+                };
+                gap(**a).total_cmp(&gap(**b))
+            })
+            .unwrap();
         let t = map.parameter(Station {
-            fraction: cuts[0],
+            fraction: cut,
             side: Side::Exact,
         });
         assert!((trim.jet(t).unwrap()[0][0] - 0.6).abs() < 1e-12);

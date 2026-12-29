@@ -346,3 +346,9 @@ pub use ellipse_lens::{
     build_ellipse_graph_lens, graph_slab_ellipse_difference, EmbeddedEllipseGraphLens,
     GraphEllipseLensError,
 };
+
+mod offset_side_trim;
+pub use offset_side_trim::{
+    trim_offset_graph_against_side, OffsetSideTrim, OffsetSideTrimError, OffsetSideTrimSpec,
+    OffsetTrimKeep,
+};

@@ -37,6 +37,7 @@ on:
       - experiment/x04-seventh-capability-candidate
       - experiment/x04-eighth-capability-candidate
       - experiment/x04-ninth-capability-candidate
+      - experiment/x04-tenth-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -351,3 +352,7 @@ jobs:
         run: cargo +stable test --release --test boundary_fan_trim_multispan --test boundary_network_flow --test graph_ellipse_intersection -- --nocapture
       - name: Verify adaptive guide quality and exact closed curved lens manifold
         run: cargo +stable test --release --test boundary_network_quality --test graph_ellipse_lens -- --nocapture
+      - name: Verify automatically routed guide, actual cross-cell intersections and exact wedge STEP
+        run: cargo +stable test --release --test boundary_network_routing --test intersection_cross_cell --test graph_offset_side_trim --test step_graph_wedge -- --nocapture
+      - name: Execute frozen synthetic automotive panel matrix
+        run: cargo +stable run --release --example wx_k100_panel_fixture_matrix
