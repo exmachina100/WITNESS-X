@@ -257,7 +257,10 @@ fn sample_inward(s: &Surface, edge: Edge, t: f64, k: usize, width: f64) -> Resul
     Ok(p.map(|x| x * scale.powi(k as i32)))
 }
 
-fn coupled_seam_report(surfaces: &[Surface], seams: &[Seam]) -> Result<Vec<[f64; 4]>, Error> {
+pub(super) fn coupled_seam_report(
+    surfaces: &[Surface],
+    seams: &[Seam],
+) -> Result<Vec<[f64; 4]>, Error> {
     let mut reports = Vec::new();
     for seam in seams {
         let a = &surfaces[seam.a.patch];

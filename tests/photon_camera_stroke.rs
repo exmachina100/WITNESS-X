@@ -3,12 +3,13 @@ use witness_x::{
     nurbs::{Axis, Surface},
     photon::{
         map_camera_stroke, map_trimmed_camera_stroke, preview_camera_stroke,
-        preview_multi_view_stroke, preview_trimmed_camera_stroke, stroke_samples_along_bar,
-        CameraGraphChartKind, CameraStrokeControls, CameraStrokeError, CameraStrokeRequest,
-        CameraStrokeSample, CameraStrokeView, CoupledOptions, LightBar, MultiViewAuditPhase,
-        MultiViewStrokeError, NativeTrimmedPhotonPanel, PhotonNetworkDocument,
+        preview_multi_view_stroke, preview_protected_trim_mode, preview_trimmed_camera_stroke,
+        protected_trim_mode_coefficients, stroke_samples_along_bar, CameraGraphChartKind,
+        CameraStrokeControls, CameraStrokeError, CameraStrokeRequest, CameraStrokeSample,
+        CameraStrokeView, CoupledOptions, LightBar, MultiViewAuditPhase, MultiViewStrokeError,
+        NativeTrimmedPhotonPanel, PhotonNetworkDocument, PhotonProtectedTrimNetworkDocument,
         PhotonTrimmedNetworkDocument, PinholeCalibration, PinholeCamera, PoleVariable,
-        TrimmedStrokeError,
+        ProtectedTrimModeError, ProtectedTrimModeOptions, TrimmedStrokeError,
     },
     trim::{FreeTrimRegion, TrimLocation, UvCurve},
     Error,
@@ -1397,4 +1398,353 @@ fn native_trimmed_aperture_inverse_preserves_original_loops_physical_aperture_an
     doc.redo().unwrap();
     assert_eq!(doc.panels().unwrap(), expected);
     assert_eq!(other.panels().unwrap(), panels);
+}
+
+fn exact_rational_circle(approximate: bool) -> Vec<UvCurve> {
+    // Quarter circle rational parametrization x=(1-t²)/(1+t²),
+    // y=2t/(1+t²), exact homogeneous t-Bernstein weights [.5,.5,1].
+    // Cartesian quarter control positions are exact dyadic. The
+    // conventional sqrt(2)/2 alternative is intentionally not exact
+    // binary64 and must not earn a whole-curve polynomial certificate.
+    let p = [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]];
+    let axis = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+    let q = |p: [f64; 2]| [0.5 + 0.25 * p[0], 0.5 + 0.25 * p[1]];
+    (0..4)
+        .map(|i| {
+            let a = p[i];
+            let b = p[(i + 1) % 4];
+            UvCurve::new(
+                axis.clone(),
+                vec![q(a), q([a[0] + b[0], a[1] + b[1]]), q(b)],
+                if approximate {
+                    vec![1., std::f64::consts::FRAC_1_SQRT_2, 1.]
+                } else {
+                    vec![0.5, 0.5, 1.]
+                },
+            )
+            .unwrap()
+        })
+        .collect()
+}
+fn conic_mode_panels(initial_amp: f64, approximate: bool) -> Vec<NativeTrimmedPhotonPanel> {
+    let u = Axis::new(10, [vec![0.; 11], vec![1.; 11]].concat()).unwrap();
+    let v = Axis::new(8, [vec![0.; 9], vec![1.; 9]].concat()).unwrap();
+    let mode = protected_trim_mode_coefficients();
+    assert_eq!(mode.len(), 99);
+    let make = |front: bool| {
+        let poles = (0..9)
+            .flat_map(|j| {
+                let mode = &mode;
+                (0..11).map(move |i| {
+                    [
+                        i as f64,
+                        j as f64 * 0.25,
+                        if front {
+                            i as f64 / 8. + initial_amp * mode[j * 11 + i]
+                        } else {
+                            0.
+                        },
+                    ]
+                })
+            })
+            .collect();
+        Surface::new(u.clone(), v.clone(), poles, vec![1.; 99]).unwrap()
+    };
+    vec![
+        NativeTrimmedPhotonPanel {
+            source_id: "editable-conic-front".into(),
+            region: FreeTrimRegion::new(
+                make(true),
+                trim_rectangle(),
+                vec![exact_rational_circle(approximate)],
+            )
+            .unwrap(),
+        },
+        NativeTrimmedPhotonPanel {
+            source_id: "fixed-rear".into(),
+            region: FreeTrimRegion::new(make(false), trim_rectangle(), vec![]).unwrap(),
+        },
+    ]
+}
+fn conic_mode_request() -> CameraStrokeRequest {
+    // Independent physically feasible desired front plane z=x/8 and
+    // flat rear. The initial mode changes actual source geometry, but
+    // the desired calibrated camera pixels/fractions do not use UVs.
+    let samples = [
+        (0.9, true),
+        (1.5, true),
+        (2.1, true),
+        (3.7, false),
+        (5., false),
+        (6.4, false),
+        (7.9, true),
+        (8.4, true),
+        (9., true),
+        (9.4, true),
+    ]
+    .into_iter()
+    .map(|(x, front)| {
+        let p = [x, 1., if front { x / 8. } else { 0. }];
+        let n = if front {
+            unit([-0.125, 0., 1.])
+        } else {
+            [0., 0., 1.]
+        };
+        let i = unit([p[0], 0., p[2] - 80.]);
+        let dot = i.iter().zip(n).map(|(a, b)| a * b).sum::<f64>();
+        let d: [f64; 3] = std::array::from_fn(|k| i[k] - 2. * dot * n[k]);
+        let t = (80. - p[2]) / d[2];
+        CameraStrokeSample {
+            pixel: [500. + 800. * p[0] / (80. - p[2]), 400.],
+            desired_bar_fraction: (p[0] + t * d[0] + 60.) / 100.,
+            weight: 1.,
+        }
+    })
+    .collect();
+    CameraStrokeRequest {
+        camera: camera(),
+        bar: LightBar::new([-60., 1., 80.], [40., 1., 80.]).unwrap(),
+        gap_scale_mm: 4.,
+        samples,
+        max_material_drift_px: 0.2,
+        min_screen_rms_reduction: 0.95,
+    }
+}
+fn conic_mode_seams() -> Vec<Seam> {
+    vec![Seam {
+        a: EdgeRef {
+            patch: 0,
+            edge: Edge::UMin,
+        },
+        b: EdgeRef {
+            patch: 1,
+            edge: Edge::UMin,
+        },
+        reverse: false,
+        order: 0,
+        widths: [10., 10.],
+    }]
+}
+fn mode_options() -> ProtectedTrimModeOptions {
+    ProtectedTrimModeOptions {
+        source_id: "editable-conic-front".into(),
+        max_amplitude_mm: 32.,
+        hardpoints: vec![[0.125, 0.5]],
+    }
+}
+fn analytic_mode(u: f64, v: f64) -> f64 {
+    (705600. / 4194304.)
+        * u.powi(2)
+        * (1. - u).powi(2)
+        * v.powi(2)
+        * (1. - v).powi(2)
+        * ((4. * u - 2.).powi(2) + (4. * v - 2.).powi(2) - 1.).powi(2)
+        * (8. * u - 1.).powi(2)
+}
+#[test]
+fn exact_conic_protected_mode_edits_actual_visible_holed_panel_with_whole_trim_first_jet() {
+    let panels = conic_mode_panels(16., false);
+    let source = panels[0].region.surface();
+    let req = conic_mode_request();
+    // Independent mode polynomial vs actual native input, not test-only
+    // pole snapshots. Visible regions physically move by real mm.
+    for u in [0.09, 0.125, 0.19, 0.4, 0.81, 0.875, 0.94] {
+        for v in [0.35, 0.5, 0.7] {
+            let p = source.jet_ordered(u, v, 0).unwrap()[0][0];
+            assert!(((p[2] - p[0] / 8.) - 16. * analytic_mode(u, v)).abs() < 1e-11);
+        }
+    }
+    let options = mode_options();
+    let preview =
+        preview_protected_trim_mode(&panels, &conic_mode_seams(), &req, &options).unwrap();
+    assert_eq!(preview.proof.conic_zero_homogeneous_coefficients, 20);
+    assert_eq!(preview.proof.protected_derivative_order, 1);
+    assert_eq!(preview.proof.protected_iso_u, 0.125);
+    assert_eq!(preview.proof.protected_hardpoint_count, 1);
+    assert!(preview.proof.changed_poles > 0 && preview.proof.max_pole_displacement_mm > 1.);
+    assert!(preview.screen_rms_after <= 0.05 * preview.screen_rms_before);
+    assert!(preview.max_material_drift_px <= req.max_material_drift_px);
+    assert!(preview.seams_after.iter().flatten().all(|x| *x <= 1e-8));
+    assert!(preview.max_hardpoint_gap_mm <= 1e-8);
+    let edited = preview.candidate_panels[0].region.surface();
+    assert_ne!(source, edited);
+    assert_eq!(preview.candidate_panels[1], panels[1]);
+    assert_eq!(
+        preview.candidate_panels[0].region.loops(),
+        panels[0].region.loops()
+    );
+    assert_eq!(preview.candidate_panels[0].source_id, panels[0].source_id);
+    let original = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let candidate = preview
+        .candidate_panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let old_hits = preview
+        .original_hits
+        .iter()
+        .map(|h| h.selected.hit)
+        .collect::<Vec<_>>();
+    let new_hits = preview
+        .candidate_hits
+        .iter()
+        .map(|h| h.selected.hit)
+        .collect::<Vec<_>>();
+    assert!(preview
+        .original_hits
+        .iter()
+        .any(|h| h.selected.source_id == "editable-conic-front"));
+    assert!(preview
+        .original_hits
+        .iter()
+        .any(|h| h.selected.source_id == "fixed-rear" && !h.skipped_foreground.is_empty()));
+    assert!(
+        (oracle_multi_rms(
+            &original,
+            &old_hits,
+            &req,
+            [0., 1., 80.],
+            [-60., 1., 80.],
+            100.
+        ) - preview.screen_rms_before)
+            .abs()
+            < 1e-12
+    );
+    assert!(
+        (oracle_multi_rms(
+            &candidate,
+            &new_hits,
+            &req,
+            [0., 1., 80.],
+            [-60., 1., 80.],
+            100.
+        ) - preview.screen_rms_after)
+            .abs()
+            < 1e-12
+    );
+    // The candidate is an actual changed stored control net. Independently
+    // sample full first surface jets along every exact original trim arc,
+    // in addition to the whole-curve coefficient proof in the result.
+    let mut max_position = 0.0_f64;
+    let mut max_jet = 0.0_f64;
+    let mut count = 0;
+    for ring in panels[0].region.loops() {
+        for arc in ring {
+            let [a, b] = arc.axis().domain();
+            for k in 0..=32 {
+                let t = a + (b - a) * k as f64 / 32.;
+                let uv = arc.jet(t).unwrap()[0];
+                let x = source.jet_ordered(uv[0], uv[1], 1).unwrap();
+                let y = edited.jet_ordered(uv[0], uv[1], 1).unwrap();
+                let gap =
+                    |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]);
+                max_position = max_position.max(gap(x[0][0], y[0][0]));
+                max_jet = max_jet
+                    .max(gap(x[1][0], y[1][0]))
+                    .max(gap(x[0][1], y[0][1]));
+                count += 1;
+            }
+        }
+    }
+    assert!(max_position < 1e-10 && max_jet < 1e-10);
+    let visible = [0.875, 0.5];
+    assert_eq!(
+        panels[0].region.classify(visible).unwrap(),
+        TrimLocation::Inside
+    );
+    let a = source.jet_ordered(visible[0], visible[1], 0).unwrap()[0][0];
+    let b = edited.jet_ordered(visible[0], visible[1], 0).unwrap()[0][0];
+    assert!((a[2] - b[2]).abs() > 0.05);
+    assert!(
+        ((b[2] - a[2]) - preview.proof.amplitude_mm * analytic_mode(visible[0], visible[1])).abs()
+            < 1e-11
+    );
+    let gap = preview
+        .candidate_hits
+        .iter()
+        .map(|h| h.selected.hit.ray_gap_mm)
+        .fold(0., f64::max);
+    eprintln!("PHOTON-010 protected conic mode actual ray RMS {:.12e}->{:.12e}, scalar amplitude {:.12e}mm, changed poles {}, actual visible point change {:.12e}mm, drift {:.12e}px, lift {:.12e}mm, {} trim jet stations position {:.12e}mm and first derivative {:.12e}mm, 20 exact conic zero coefficients, {} steps",preview.screen_rms_before,preview.screen_rms_after,preview.proof.amplitude_mm,preview.proof.changed_poles,(a[2]-b[2]).abs(),preview.max_material_drift_px,gap,count,max_position,max_jet,preview.accepted_steps);
+}
+#[test]
+fn protected_trim_mode_refuses_nonexact_conic_unprotected_hardpoint_and_replays_atomically() {
+    let panels = conic_mode_panels(16., false);
+    let req = conic_mode_request();
+    let opt = mode_options();
+    let mut doc = PhotonProtectedTrimNetworkDocument::new(
+        panels.clone(),
+        conic_mode_seams(),
+        opt.source_id.clone(),
+    )
+    .unwrap();
+    let mut foreign = PhotonProtectedTrimNetworkDocument::new(
+        panels.clone(),
+        conic_mode_seams(),
+        opt.source_id.clone(),
+    )
+    .unwrap();
+    let approximate = conic_mode_panels(16., true);
+    assert!(matches!(
+        preview_protected_trim_mode(&approximate, &conic_mode_seams(), &req, &opt),
+        Err(ProtectedTrimModeError::UnsupportedConic { .. })
+    ));
+    let mut bad = opt.clone();
+    bad.hardpoints = vec![[0.9, 0.5]];
+    assert!(matches!(
+        doc.preview(&req, &bad),
+        Err(ProtectedTrimModeError::UnprotectedHardpoint { .. })
+    ));
+    let mut tiny = req.clone();
+    tiny.max_material_drift_px = 1e-6;
+    assert!(matches!(
+        doc.preview(&tiny, &opt),
+        Err(ProtectedTrimModeError::Camera(
+            CameraStrokeError::Drift { .. }
+        ))
+    ));
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+    // The original locked-support API is preserved, not silently relaxed.
+    let mut old_doc =
+        PhotonTrimmedNetworkDocument::new(panels.clone(), conic_mode_seams()).unwrap();
+    let mut old_controls = vec![
+        CameraStrokeControls {
+            variables: vec![],
+            hardpoints: vec![]
+        };
+        2
+    ];
+    old_controls[0].variables.push(PoleVariable {
+        pole_index: 38,
+        axis: 2,
+        max_displacement_mm: 1.,
+    });
+    assert!(matches!(
+        old_doc.preview(&req, &old_controls, options()),
+        Err(TrimmedStrokeError::ProtectedTrim { .. })
+    ));
+    assert!(old_doc.undo().is_err());
+    let p = doc.preview(&req, &opt).unwrap();
+    let stale = doc.preview(&req, &opt).unwrap();
+    let cross = doc.preview(&req, &opt).unwrap();
+    assert_eq!(
+        foreign.commit(cross),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    let expected = p.preview().candidate_panels.clone();
+    doc.commit(p).unwrap();
+    assert_eq!(doc.revision(), 1);
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(
+        doc.commit(stale),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(foreign.panels().unwrap(), panels);
 }

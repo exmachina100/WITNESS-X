@@ -423,3 +423,70 @@ foreground identities after re-raycast. Boundary/grazing/tied retained
 depth and locked hole-bearing support/boundary-control edit refusals,
 foreign/stale proposal and exact replay/undo/redo passed. No industrial
 Class-A, generalized NURBS visibility or score claim.
+
+## PHOTON-010 — exact protected rational conic shape mode
+
+Previous trimmed inverse deliberately locked every hole-bearing support.
+This independent new bounded mode admits one original positive
+constant-weight polynomial graph (native unit UV, single-span degree
+10×8), exact four original rectangular outer arcs and one actual closed
+rational conic hole comprised of four original quadratic rational Bézier
+arcs. Do not approximate the hole as a polygon or assume a conventional
+rounded sqrt(2)/2 circle is exact. For every original arc use homogeneous
+Bernstein product algebra and **all five exact numerator coefficients**
+of [(4u−2)w]²+[(4v−2)w]²−w². Require all twenty coefficients exactly zero
+in stored binary64 arithmetic; otherwise refuse. The admitted circle has
+native center (1/2,1/2), radius 1/4, and exact rational quarter-arc
+parameterization derived from (1−t²)/(1+t²), 2t/(1+t²) with dyadic
+normalized weights [1/2,1/2,1]. Original native FreeTrimRegion certifies
+the actual closed region, topology and positive UV curve weights.
+
+Exact mode height delta, with scalar amplitude a:
+Δz = a · (705600 / 4194304) ·
+u²(1−u)² v²(1−v)² [(4u−2)²+(4v−2)²−1]² (8u−1)².
+
+Use exact integer monomial-to-tensor-Bernstein conversion with binomial
+LCMs 2520 and 280, then dyadic scaling. All stored mode coefficients
+are exactly representable, bounded by 1; each candidate scalar amplitude
+quantized to 1/1024 mm, ≤1000 mm cumulative bound, and actual Cartesian
+stored coefficient additions/multiplications/differences verified exact
+or refused. Squared factors prove whole original aperture/perimeter
+**positions and both first surface derivatives** unchanged, plus a
+protected original interior iso-line u=1/8. These are algebraic whole-locus
+identities, not sampled tolerances; arbitrary unprotected hardpoints,
+nonexact conic arithmetic and incident seam orders above 1 are refused.
+Preserve original native weights/knots/XY, other panels, boundary and
+first jets. Independently recheck actual native seam and hardpoint
+geometry. This mode deliberately does not permit arbitrary trim deformation,
+general conic centers/radii or Class-A certification.
+
+Calibrated camera pixels map to actual original native trimmed surfaces
+using PHOTON-009 visibility proof. One bounded scalar Gauss–Newton solve
+uses actual analytic native optical pole Jacobian columns contracted with
+the exact mode coefficients, monotonic backtracking and quantized actual
+stored candidates, not a fabricated shape or image-space adjustment.
+Rebuild original native rational UV loops on actual changed surface;
+repeat same camera ray/trim classification, preserve source IDs and
+foreground aperture paths, screen loss improvement and material drift.
+Separate protected-trim native document verifies exact cumulative stored
+mode relative to immutable original template before reading/committing,
+repeats full preview at original revision then commits one actual
+candidate with native graph validation, exact undo/redo. Previous
+locked-support API remains unchanged. No production UI or unverified
+benchmark score credit.
+
+Acceptance: exact rational conic aperture over actual curved positive
+degree 10×8 polynomial graph, linked original rear panel with physical
+G0 seam. Original visible front is intentionally perturbed by this
+nontrivial native mode, desired front plane/rear and calibrated light
+bar targets built from independent reciprocal mirror geometry, actual
+front pixels alongside rear rays through the aperture. Require genuine
+edit of front native poles, independent physical re-raycast optical
+improvement >=95%, actual visible-point displacement, exact pcurve/source
+identity, twenty zero exact homogeneous coefficients and first derivative
+identity proved by mode factor, independent original trim value/first
+jet measurements at endpoint-inclusive stations <=1e-10 mm, protected
+original interior iso-line/hardpoint/seam. Refuse approximate circle with
+rounded sqrt(2)/2 weight, unsupported interior hardpoint, material drift
+violation, stale/foreign revision and use of legacy unconstrained
+hole-bearing controls. Record measured native evidence and exact CI.

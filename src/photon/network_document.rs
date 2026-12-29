@@ -217,15 +217,21 @@ impl PhotonNetworkDocument {
         {
             return Err(Error::ConstraintViolation);
         }
-        validate_graph(&proposal.preview.surfaces, &self.seams)?;
-        for s in &proposal.preview.surfaces {
+        self.apply_verified_surfaces(proposal.preview.surfaces)
+    }
+    fn apply_verified_surfaces(&mut self, surfaces: Vec<Surface>) -> Result<(), Error> {
+        if surfaces == self.surfaces {
+            return Err(Error::ConstraintViolation);
+        }
+        validate_graph(&surfaces, &self.seams)?;
+        for s in &surfaces {
             check_sampled_regularity(s)?;
         }
         let revision = self
             .revision
             .checked_add(1)
             .ok_or(Error::RevisionExhausted)?;
-        let old = std::mem::replace(&mut self.surfaces, proposal.preview.surfaces);
+        let old = std::mem::replace(&mut self.surfaces, surfaces);
         record(&mut self.undo, old);
         self.redo.clear();
         self.revision = revision;
@@ -351,6 +357,119 @@ impl PhotonTrimmedNetworkDocument {
         Ok(())
     }
     pub fn redo(&mut self) -> Result<(), super::TrimmedStrokeError> {
+        self.inner.redo()?;
+        Ok(())
+    }
+}
+
+/// Separate protected-conic document. The original locked-region API is
+/// unchanged. Cumulative stored net differences are re-proved against
+/// immutable source templates on every read/commit/undo/redo.
+#[derive(Debug)]
+pub struct PhotonProtectedTrimNetworkDocument {
+    inner: PhotonNetworkDocument,
+    original_panels: Vec<super::NativeTrimmedPhotonPanel>,
+    source_id: String,
+}
+#[derive(Debug)]
+pub struct PhotonProtectedTrimProposal {
+    id: u64,
+    revision: u64,
+    request: super::CameraStrokeRequest,
+    options: super::ProtectedTrimModeOptions,
+    preview: super::ProtectedTrimModePreview,
+}
+impl PhotonProtectedTrimProposal {
+    pub fn preview(&self) -> &super::ProtectedTrimModePreview {
+        &self.preview
+    }
+}
+impl PhotonProtectedTrimNetworkDocument {
+    pub fn new(
+        panels: Vec<super::NativeTrimmedPhotonPanel>,
+        seams: Vec<Seam>,
+        source_id: String,
+    ) -> Result<Self, super::ProtectedTrimModeError> {
+        super::protected_trim_mode::validate_mode_source(&panels, &source_id)?;
+        let inner = PhotonNetworkDocument::new(
+            panels.iter().map(|p| p.region.surface().clone()).collect(),
+            seams,
+        )?;
+        Ok(Self {
+            inner,
+            original_panels: panels,
+            source_id,
+        })
+    }
+    pub fn revision(&self) -> u64 {
+        self.inner.revision()
+    }
+    pub fn panels(
+        &self,
+    ) -> Result<Vec<super::NativeTrimmedPhotonPanel>, super::ProtectedTrimModeError> {
+        super::protected_trim_mode::rebuild_protected_trim_panels(
+            &self.original_panels,
+            &self.inner.surfaces,
+            &self.source_id,
+        )
+    }
+    pub fn preview(
+        &self,
+        request: &super::CameraStrokeRequest,
+        options: &super::ProtectedTrimModeOptions,
+    ) -> Result<PhotonProtectedTrimProposal, super::ProtectedTrimModeError> {
+        if options.source_id != self.source_id {
+            return Err(super::ProtectedTrimModeError::InvalidRequest);
+        }
+        let preview = super::preview_protected_trim_mode(
+            &self.panels()?,
+            &self.inner.seams,
+            request,
+            options,
+        )?;
+        let surfaces = preview
+            .candidate_panels
+            .iter()
+            .map(|p| p.region.surface().clone())
+            .collect::<Vec<_>>();
+        super::protected_trim_mode::rebuild_protected_trim_panels(
+            &self.original_panels,
+            &surfaces,
+            &self.source_id,
+        )?;
+        Ok(PhotonProtectedTrimProposal {
+            id: self.inner.id,
+            revision: self.inner.revision,
+            request: request.clone(),
+            options: options.clone(),
+            preview,
+        })
+    }
+    pub fn commit(
+        &mut self,
+        p: PhotonProtectedTrimProposal,
+    ) -> Result<(), super::ProtectedTrimModeError> {
+        if p.id != self.inner.id || p.revision != self.inner.revision {
+            return Err(super::ProtectedTrimModeError::StaleProposal);
+        }
+        let replay = self.preview(&p.request, &p.options)?;
+        if replay.preview != p.preview {
+            return Err(super::ProtectedTrimModeError::ReplayMismatch);
+        }
+        let surfaces = replay
+            .preview
+            .candidate_panels
+            .into_iter()
+            .map(|p| p.region.surface().clone())
+            .collect::<Vec<_>>();
+        self.inner.apply_verified_surfaces(surfaces)?;
+        Ok(())
+    }
+    pub fn undo(&mut self) -> Result<(), super::ProtectedTrimModeError> {
+        self.inner.undo()?;
+        Ok(())
+    }
+    pub fn redo(&mut self) -> Result<(), super::ProtectedTrimModeError> {
         self.inner.redo()?;
         Ok(())
     }
