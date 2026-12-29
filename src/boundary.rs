@@ -448,3 +448,6 @@ pub use layout::{
     QuadEdgeSegment, QuadSourceLink, QuadSpokeLink, RankedQuadAlternatives,
     VerifiedQuadAlternative,
 };
+
+mod spatial_holes;
+pub use spatial_holes::{fill_spatial_holes, SpatialHoleArcReport, SpatialHoleProjection, SpatialHolesClosure, SpatialHolesError};
