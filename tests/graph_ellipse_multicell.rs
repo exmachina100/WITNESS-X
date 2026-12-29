@@ -5,9 +5,7 @@ use witness_x::{
 fn pair(multiplicity: usize, replacement: Option<f64>, perturb: f64) -> (Surface, Surface) {
     let mut x = vec![-24.; 4];
     x.extend([-9., 0., replacement.unwrap_or(9.)]);
-    for _ in 1..multiplicity {
-        x.push(9.);
-    }
+    x.extend(std::iter::repeat_n(9., multiplicity - 1));
     x.extend([24.; 4]);
     let y = [vec![-24.; 4], vec![-12., 0., 12.], vec![24.; 4]].concat();
     let nu = x.len() - 4;
