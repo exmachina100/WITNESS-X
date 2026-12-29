@@ -453,3 +453,9 @@ pub use native_extrusion::{
     extrude_native_planar_region, EmbeddedNativePlanarExtrusion, NativeExtrusionSideSource,
     NativePlanarExtrusionError, NativePlanarExtrusionEvidence, NativePlanarExtrusionSpec,
 };
+
+mod circular_rim_edit;
+pub use circular_rim_edit::{
+    edit_native_circular_terminal_rim, CircularRimCertificate, CircularRimEditError,
+    CircularRimEditSpec, CircularRimEvidence, CircularRimOperation, EmbeddedCircularRimEdit,
+};

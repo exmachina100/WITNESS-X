@@ -48,6 +48,7 @@ on:
       - experiment/x04-eighteenth-capability-candidate
       - experiment/x04-nineteenth-capability-candidate
       - experiment/x04-twentieth-capability-candidate
+      - experiment/x04-twentyfirst-capability-candidate
     paths:
       - 'src/step.rs'
       - 'examples/wx_k100.rs'
@@ -391,3 +392,7 @@ jobs:
         run: cargo +stable test --release --test graph_closed_imprint --test graph_imprint_shell --test graph_imprint_classify --test native_rational_sweep --test native_rational_loft --test native_rational_revolve --test directional_projection -- --nocapture
       - name: Verify actual native planar extrusion and curved through-cylinder Boolean
         run: cargo +stable test --release --test native_planar_extrusion --test native_cylinder_boolean -- --nocapture
+      - name: Verify actual curved stepped Boolean, selected rim edit, native mass and regular SubD
+        run: cargo +stable test --release --test native_stepped_cylinder_boolean --test native_circular_rim_edit --test native_mass_properties --test native_subd_conversion -- --nocapture
+      - name: Verify actual native open curved STEP products and native IGES geometry
+        run: cargo +stable test --release --test step_rational_sweep_products --test iges_geometry -- --nocapture

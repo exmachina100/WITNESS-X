@@ -311,14 +311,14 @@ pub fn sew_closed_native_holed_trim_shell(
     }
     sew_impl(faces, tolerance_mm, true, false).map(NativeHoledTrimShell)
 }
-/// Ring-aware native sewing of two certified circular annular cap faces
+/// Ring-aware native sewing of one or two certified circular annular cap faces
 /// on original identity-XY planar supports. All other faces are disks.
 /// This intentionally preserves the older single rectangle-hole gate.
 pub fn sew_closed_native_circular_annulus_shell(
     faces: &[NativeSewFace],
     tolerance_mm: f64,
 ) -> Result<NativeHoledTrimShell, NativeSewError> {
-    if faces.iter().filter(|f| f.region.loops().len() > 1).count() != 2
+    if !(1..=2).contains(&faces.iter().filter(|f| f.region.loops().len() > 1).count())
         || faces
             .iter()
             .any(|f| f.region.loops().len() > 1 && !admitted_circle_annulus(f))

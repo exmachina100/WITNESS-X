@@ -1,0 +1,24 @@
+name: G44 native SubD conversion evidence
+on:
+  push:
+    branches:
+      - recovery/native-subd-conversion-next
+      - experiment/x04-*-capability-candidate
+      - experiment/x04-integration
+    paths:
+      - src/subd_conversion.rs
+      - tests/native_subd_conversion.rs
+      - .github/workflows/native-subd-conversion-evidence.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conversion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.101.0 test --release --test native_subd_conversion -- --nocapture
+      - run: cargo +1.101.0 clippy --all-targets -- -D warnings
+      - run: cargo +1.101.0 fmt --check

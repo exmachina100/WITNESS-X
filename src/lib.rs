@@ -14,7 +14,10 @@ pub mod enclosure;
 pub mod energy;
 pub mod exchange;
 pub mod graph_lens;
+pub mod iges;
 pub mod intersection;
+pub mod mass_properties;
+pub mod mesh_export;
 pub mod network;
 pub mod nurbs;
 pub mod optimize;
@@ -28,6 +31,7 @@ pub mod step;
 /// Legacy strict geometry facade. Parsing and record storage now use `step::StepFile`.
 /// New callers should use the canonical STEP interface.
 pub mod step_compat;
+pub mod subd_conversion;
 pub mod trim;
 
 pub type Point = [f64; 3];

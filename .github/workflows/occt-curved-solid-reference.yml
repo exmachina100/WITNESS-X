@@ -14,6 +14,7 @@ on:
       - experiment/x04-eighteenth-capability-candidate
       - experiment/x04-nineteenth-capability-candidate
       - experiment/x04-twentieth-capability-candidate
+      - experiment/x04-twentyfirst-capability-candidate
   workflow_dispatch:
 jobs:
   actual-occt-readback:

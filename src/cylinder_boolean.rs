@@ -477,3 +477,9 @@ pub fn cylinder_boolean(
         vertices,
     })
 }
+
+mod stepped;
+pub use stepped::{
+    stepped_cylinder_boolean, EmbeddedSteppedCylinderBoolean, SteppedCylinderEdgeSource,
+    SteppedCylinderShell,
+};

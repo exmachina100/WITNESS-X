@@ -1,0 +1,24 @@
+name: G43 native mass property evidence
+on:
+  push:
+    branches:
+      - recovery/native-mass-properties-next
+      - experiment/x04-*-capability-candidate
+      - experiment/x04-integration
+    paths:
+      - src/mass_properties.rs
+      - tests/native_mass_properties.rs
+      - .github/workflows/native-mass-properties-evidence.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.101.0 test --release --test native_mass_properties -- --nocapture
+      - run: cargo +1.101.0 clippy --all-targets -- -D warnings
+      - run: cargo +1.101.0 fmt --check
