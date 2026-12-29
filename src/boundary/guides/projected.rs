@@ -3499,12 +3499,27 @@ pub fn fit_multiple_routed_network_guides(
     normal_directions: &[Point],
     options: GuideOptions,
 ) -> Result<MultiRoutedNetworkGuideFit, NetworkGuideFitError> {
+    fit_mixed_routed_network_guides(seeds, seams, &[], sources, normal_directions, options)
+}
+
+/// One canonical solve for original automatically routed open/closed
+/// curves and caller-authored chart placements; the mapped prefix is
+/// retained by index and the routed originals retain their own domain
+/// and independently measured crossing/periodic source proof.
+pub fn fit_mixed_routed_network_guides(
+    seeds: &[Surface],
+    seams: &[crate::network::Seam],
+    mapped: &[NetworkChartGuide<'_>],
+    sources: &[RoutedOriginalNetworkGuide<'_>],
+    normal_directions: &[Point],
+    options: GuideOptions,
+) -> Result<MultiRoutedNetworkGuideFit, NetworkGuideFitError> {
     validate_options(options)?;
-    if sources.is_empty() || sources.len() > MAX_GUIDES {
+    if sources.is_empty() || sources.len() + mapped.len() > MAX_GUIDES {
         return Err(invalid("routed original count", sources.len() as f64).into());
     }
     let mut prepared = Vec::new();
-    let mut part_count = 0;
+    let mut part_count = mapped.len();
     for (i, input) in sources.iter().enumerate() {
         let p = prepare_routed_original(
             seeds,
@@ -3520,17 +3535,19 @@ pub fn fit_multiple_routed_network_guides(
         }
         prepared.push(p);
     }
-    let guides: Vec<_> = prepared
-        .iter()
-        .flat_map(|p| p.parts.iter())
-        .map(|(_, patch, c)| NetworkChartGuide {
-            patch: *patch,
-            guide: ChartGuide::Projected(c),
-        })
-        .collect();
+    let mut guides = mapped.to_vec();
+    guides.extend(
+        prepared
+            .iter()
+            .flat_map(|p| p.parts.iter())
+            .map(|(_, patch, c)| NetworkChartGuide {
+                patch: *patch,
+                guide: ChartGuide::Projected(c),
+            }),
+    );
     let fit = fit_network_chart_guides(seeds, seams, &guides, normal_directions, options)?;
     let mut originals = Vec::new();
-    let mut offset = 0;
+    let mut offset = mapped.len();
     for (i, (p, input)) in prepared.into_iter().zip(sources.iter()).enumerate() {
         let n = p.parts.len();
         originals.push(prove_routed_original(p, *input, i, &fit, offset, options)?);
@@ -3538,6 +3555,7 @@ pub fn fit_multiple_routed_network_guides(
     }
     Ok(MultiRoutedNetworkGuideFit { fit, originals })
 }
+
 /// Smooth original closed multi-span floating guide on the admitted
 /// chart graph, using the same simultaneous routing and proof engine.
 pub fn fit_routed_closed_network_guide(
