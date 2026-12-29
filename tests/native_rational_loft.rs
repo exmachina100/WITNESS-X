@@ -213,3 +213,48 @@ fn incompatible_weights_gauge_folds_translation_and_inexact_station_refuse() {
         Err(NativeRationalLoftError::InexactArithmetic)
     ));
 }
+
+#[test]
+fn four_distinct_sections_form_three_native_cells_and_two_c2_interior_joins() {
+    let mut input = sections();
+    input.push(NativeLoftSection {
+        station: 18.,
+        curve: curve(vec![[3., -2., 21.], [4., 2., 21.], [-2., 4., 21.]]),
+    });
+    let q = loft_native_rational_sections(&input, spec(1)).unwrap();
+    assert_eq!(q.certificate.section_count, 4);
+    assert_eq!(q.certificate.native_v_cells, 3);
+    assert_eq!(q.certificate.exact_interior_c2_joins, 2);
+    assert_eq!(q.region.surface().axes().1.pole_count(), 16);
+    let mut station_gap = 0.0_f64;
+    let mut station_jet = 0.0_f64;
+    let mut mid_gap = 0.0_f64;
+    for i in 0..17 {
+        let u = -3. + 10. * (i as f64 + 0.319) / 17.;
+        for sec in &input {
+            let c = sec.curve.jet_ordered(u, 2).unwrap();
+            let s = q.region.surface().jet_ordered(u, sec.station, 2).unwrap();
+            station_gap = station_gap.max(diff(c[0], s[0][0]));
+            station_jet = station_jet
+                .max(diff(c[1], s[1][0]))
+                .max(diff(c[2], s[2][0]))
+                .max(diff([0., 0., 1.], s[0][1]))
+                .max(norm(s[0][2]))
+                .max(norm(s[1][1]));
+        }
+        for pair in input.windows(2) {
+            let c0 = pair[0].curve.jet_ordered(u, 0).unwrap()[0];
+            let c1 = pair[1].curve.jet_ordered(u, 0).unwrap()[0];
+            let expected = std::array::from_fn(|k| (c0[k] + c1[k]) * 0.5);
+            let v = (pair[0].station + pair[1].station) * 0.5;
+            let actual = q.region.surface().jet_ordered(u, v, 1).unwrap();
+            mid_gap = mid_gap.max(diff(expected, actual[0][0]));
+            assert!(
+                norm(cross(actual[1][0], actual[0][1]))
+                    >= q.certificate.jacobian_area_lower_mm2_per_native_uv
+            );
+        }
+    }
+    assert!(station_gap < 1e-11 && station_jet < 1e-11 && mid_gap < 1e-11);
+    eprintln!("4-source 3-cell native C2 loft: 68 original station comparisons gap {station_gap:.6e} mm, through-order-2 jet gap {station_jet:.6e}, 51 genuine interior midpoint positions gap {mid_gap:.6e} mm; actual two C2 interior joins");
+}

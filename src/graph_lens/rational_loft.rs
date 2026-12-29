@@ -169,7 +169,7 @@ fn station_parameter([lo, hi]: [f64; 2], i: usize, last: usize, shift: f64) -> f
 /// is exact and all monotone projection control differences stay ≥ min_d.
 /// For each positive rational Bézier section degree n, its projected
 /// derivative numerator Bernstein terms pair i>j: (i-j) wi wj Δp_ij
-/// * C(n,i)C(n,j)/C(2n-2,i+j-1). Every coefficient has a positive pair;
+/// times C(n,i)C(n,j)/C(2n-2,i+j-1). Every coefficient has a positive pair;
 /// all Δp_ij≥min_d, wi,wj≥min_w, denominator ≤2^(2n-2).
 /// Thus positive whole derivative bound min_d*min_w²/(2^(2n-2)*Uspan).
 /// Axial gauge uniquely recovers V and section projection recovers U;
