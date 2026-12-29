@@ -307,7 +307,7 @@ fn cap_equator(part: usize) -> R<UvCurve> {
     };
     Ok(UvCurve::new(axis(2, [0., 1.])?, p, w)?)
 }
-pub(super) fn cap_region(s: Surface) -> R<FreeTrimRegion> {
+fn cap_region(s: Surface) -> R<FreeTrimRegion> {
     Ok(FreeTrimRegion::new(
         s,
         vec![

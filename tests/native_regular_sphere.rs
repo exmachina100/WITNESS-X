@@ -33,8 +33,8 @@ fn eight_exact_regular_octants_close_actual_native_sphere_with_true_poles() {
         let q = build_native_regular_sphere(spec).unwrap();
         assert!(q.enclosure_verified());
         assert_eq!(q.shell().faces().len(), 8);
-        assert_eq!(q.shell().edges().len(), 16);
-        assert_eq!(q.shell().vertex_count(), 10);
+        assert_eq!(q.shell().edges().len(), 20);
+        assert_eq!(q.shell().vertex_count(), 14);
         assert_eq!(q.shell().euler_characteristic(), 2);
         assert_eq!(q.shell().genus(), 0);
         let r = spec.radius_mm;
@@ -57,10 +57,10 @@ fn eight_exact_regular_octants_close_actual_native_sphere_with_true_poles() {
             }
             pole_area = pole_area.min(norm(cross(pole[1][0], pole[0][1])));
             for i in 0..19 {
-                let u = 15. * (i as f64 + 0.37) / 19.;
+                let u = 525. * (i as f64 + 0.37) / 19.;
                 for j in 0..17 {
-                    let v = 15. * (j as f64 + 0.57) / 17.;
-                    if u * u + v * v >= 225. {
+                    let v = 525. * (j as f64 + 0.57) / 17.;
+                    if u * u + v * v >= 525.*525. {
                         continue;
                     }
                     let p = s.jet_ordered(u, v, 1).unwrap();
@@ -113,7 +113,7 @@ fn eight_exact_regular_octants_close_actual_native_sphere_with_true_poles() {
                 && pole_area >= q.jacobian_area_lower_mm2_per_native_uv
         );
         assert_eq!(q.evidence.regular_pole_face_stations, 8);
-        eprintln!("native exact sphere r={r}: {n} independent cap positions radius gap {max:.6e} mm, 304 independent all-seam comparisons gap {gap:.6e}, normal {angle:.6e} deg, G2 shape {shape:.6e}/mm, regular actual pole min Jacobian {pole_area:.6e}, whole bound {:.6e}, full lift {:.6e}; 8F16E10V, volume {vol:.12} within {vb:?}",q.jacobian_area_lower_mm2_per_native_uv,q.evidence.max_paired_lift_bound_mm);
+        eprintln!("native exact sphere r={r}: {n} independent cap positions radius gap {max:.6e} mm, 380 independent all-seam comparisons gap {gap:.6e}, normal {angle:.6e} deg, G2 shape {shape:.6e}/mm, regular actual pole min Jacobian {pole_area:.6e}, whole bound {:.6e}, full lift {:.6e}; 8F20E14V, volume {vol:.12} within {vb:?}",q.jacobian_area_lower_mm2_per_native_uv,q.evidence.max_paired_lift_bound_mm);
     }
 }
 #[test]

@@ -2,7 +2,7 @@
 //! stereographic octants. Reuses C25's exact homogeneous gauge and split
 //! circular UV trim, not a degenerate latitude-longitude pole.
 use super::{
-    native_corner_blend::{cap_region, cap_surface},
+    native_corner_blend::cap_surface,
     slab_partial::{exact_mul, exact_sub},
     NativeCornerBlendError, NativeCornerBlendSpec, Positive,
 };
@@ -10,9 +10,11 @@ use crate::{
     cross,
     differential::{compare_ordered, NormalAlignment},
     distance, norm,
+    nurbs::{Axis, Surface},
     sewing::{
         sew_closed_native_trim_shell, NativeSewArc, NativeSewError, NativeSewFace, NativeTrimShell,
     },
+    trim::{FreeTrimRegion, UvCurve},
     Error, Point,
 };
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -133,15 +135,51 @@ fn param(i: usize, last: usize, shift: f64) -> f64 {
         (i as f64 - shift) / last as f64
     }
 }
+// Three exact equator intervals chosen to keep all normalized rational
+// trim weights >=5/8. Scaling the primitive UV chart to 525 makes all
+// endpoints and tangent-intersection controls exactly integral.
+// Half-angle intervals are 0 -> 1/3 -> 3/4 -> 1; no fitted arc.
+const UV_SCALE: f64 = 525.;
+fn axis(d: usize, lo: f64, hi: f64) -> R<Axis> {
+    Ok(Axis::new(d, [vec![lo; d + 1], vec![hi; d + 1]].concat())?)
+}
+fn line(a: [f64; 2], b: [f64; 2]) -> R<UvCurve> {
+    Ok(UvCurve::new(axis(1, 0., 1.)?, vec![a, b], vec![1.; 2])?)
+}
+fn sphere_octant(s: Surface) -> R<FreeTrimRegion> {
+    let support = Surface::new(
+        axis(4, 0., UV_SCALE)?,
+        axis(2, 0., UV_SCALE)?,
+        s.poles().to_vec(),
+        s.weights().to_vec(),
+    )?;
+    let arcs = [
+        ([[0., 525.], [175., 525.], [315., 420.]], [0.625, 0.75, 1.]),
+        (
+            [[315., 420.], [455., 315.], [504., 147.]],
+            [0.625, 0.75, 1.],
+        ),
+        (
+            [[504., 147.], [525., 75.], [525., 0.]],
+            [0.78125, 0.875, 1.],
+        ),
+    ];
+    let mut ring = vec![line([0., 0.], [UV_SCALE, 0.])?];
+    for (p, w) in arcs.into_iter().rev() {
+        ring.push(UvCurve::new(axis(2, 0., 1.)?, p.to_vec(), w.to_vec())?.reversed_bezier()?);
+    }
+    ring.push(line([0., UV_SCALE], [0., 0.])?);
+    Ok(FreeTrimRegion::new(support, ring, vec![])?)
+}
 /// Actual exact spherical primitive assembled from eight regular rational
 /// octants using C25's positive homogeneous Q gauge and exact split UV
 /// quarter-disk. All local x/y/z signs are represented; neighboring
-/// octants share real meridian arcs at both poles, and both exact
+/// octants share real meridian arcs at both poles, and all three exact
 /// equator subarcs in each quadrant. No degenerate latitude-longitude
 /// poles or fake coincident seams. Result is a closed native manifold,
-/// 8F/16E/10V genus0, mathematically embedded sphere. Whole chart area
-/// norm=(2r/(15W))², W≤3 (including untrimmed support square and pole),
-/// so conservative lower r²/(4*225). All exact gauge/coordinate/radius
+/// 8F/20E/14V genus0, mathematically embedded sphere. Whole chart area
+/// norm=(2r/(525W))², W≤3 (including untrimmed support square and pole),
+/// so conservative lower r²/(4*525²). All exact gauge/coordinate/radius
 /// restrictions from actual C25 source remain; near-sphere fits refuse.
 pub fn build_native_regular_sphere(spec: NativeSphereSpec) -> R<EmbeddedNativeSphere> {
     use NativeSphereError::*;
@@ -162,7 +200,7 @@ pub fn build_native_regular_sphere(spec: NativeSphereSpec) -> R<EmbeddedNativeSp
     {
         return Err(InvalidInput);
     }
-    let lower = (r * r * 0.25 / 225.).next_down();
+    let lower = (r * r * 0.25 / (UV_SCALE * UV_SCALE)).next_down();
     if !lower.is_finite() || lower <= 0. {
         return Err(InexactArithmetic);
     }
@@ -192,16 +230,18 @@ pub fn build_native_regular_sphere(spec: NativeSphereSpec) -> R<EmbeddedNativeSp
                 normal_tolerance_deg: spec.normal_tolerance_deg,
                 shape_diagnostic_tolerance_per_mm: spec.shape_tolerance_per_mm,
             };
-            let s = cap_region(cap_surface(origin, corner)?)?;
+            let s = sphere_octant(cap_surface(origin, corner)?)?;
             let pole = 1 + h as u64;
             let xaxis = if sx == 1 { 3 } else { 4 };
             let yaxis = if sy == 1 { 5 } else { 6 };
-            let split = 7 + q as u64;
-            let vertices = [pole, xaxis, split, yaxis];
+            let split0 = 7 + 2 * q as u64;
+            let split1 = split0 + 1;
+            let vertices = [pole, xaxis, split1, split0, yaxis];
             let edges = [
                 1 + 4 * h as u64 + (xaxis - 3),
-                9 + 2 * q as u64,
-                10 + 2 * q as u64,
+                9 + 3 * q as u64,
+                10 + 3 * q as u64,
+                11 + 3 * q as u64,
                 1 + 4 * h as u64 + (yaxis - 3),
             ];
             let reversed = (parity % 2 == 0) == (sx * sy * sz == 1);
@@ -209,10 +249,10 @@ pub fn build_native_regular_sphere(spec: NativeSphereSpec) -> R<EmbeddedNativeSp
                 id: 1 + (h * 4 + q) as u64,
                 region: s,
                 reversed,
-                arcs: (0..4)
+                arcs: (0..5)
                     .map(|i| NativeSewArc {
                         edge_id: edges[i],
-                        vertices: [vertices[i], vertices[(i + 1) % 4]],
+                        vertices: [vertices[i], vertices[(i + 1) % 5]],
                     })
                     .collect(),
             });
@@ -220,8 +260,8 @@ pub fn build_native_regular_sphere(spec: NativeSphereSpec) -> R<EmbeddedNativeSp
     }
     let shell = sew_closed_native_trim_shell(&faces, spec.position_tolerance_mm)?;
     if shell.faces().len() != 8
-        || shell.edges().len() != 16
-        || shell.vertex_count() != 10
+        || shell.edges().len() != 20
+        || shell.vertex_count() != 14
         || shell.euler_characteristic() != 2
         || shell.genus() != 0
     {
@@ -242,10 +282,10 @@ pub fn build_native_regular_sphere(spec: NativeSphereSpec) -> R<EmbeddedNativeSp
     for f in shell.faces() {
         let s = f.region.surface();
         for i in 0..=12 {
-            let u = 15. * param(i, 12, 0.283);
+            let u = UV_SCALE * param(i, 12, 0.283);
             for j in 0..=12 {
-                let v = 15. * param(j, 12, 0.379);
-                if u * u + v * v > 225. {
+                let v = UV_SCALE * param(j, 12, 0.379);
+                if u * u + v * v > UV_SCALE * UV_SCALE {
                     continue;
                 }
                 let p = s.jet_ordered(u, v, 1)?;
