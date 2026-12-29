@@ -7,6 +7,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 mod analytic_edges;
+mod graph_lens;
+pub use graph_lens::{export_graph_lens, GraphLensStepExport};
 mod selection;
 mod unified;
 pub use analytic_edges::{

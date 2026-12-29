@@ -183,8 +183,50 @@ fn admit_support(s: &Surface) -> Result<(), StepError> {
     if [u, v].iter().any(|a| a.degree() > 3) || span_count(u) * span_count(v) > 128 {
         return Err(Error::InvalidInput.into());
     }
-    ProjectedGraph::new(s)?;
-    Ok(())
+    let original_error = match ProjectedGraph::new(s) {
+        Ok(_) => return Ok(()),
+        Err(e) => e,
+    };
+    // A polynomial graph can use another world-axis pair. Only exact
+    // separable monotone control coordinates qualify for this extension.
+    let nu = u.pole_count();
+    let nv = v.pole_count();
+    if nu != u.degree() + 1
+        || nv != v.degree() + 1
+        || s.weights().iter().any(|&w| w != s.weights()[0])
+    {
+        return Err(original_error.into());
+    }
+    let monotone =
+        |a: &[f64]| a.windows(2).all(|w| w[0] < w[1]) || a.windows(2).all(|w| w[0] > w[1]);
+    for x in 0..3 {
+        for y in 0..3 {
+            if x == y {
+                continue;
+            }
+            let xs: Vec<_> = (0..nu).map(|i| s.poles()[i][x]).collect();
+            let ys: Vec<_> = (0..nv).map(|j| s.poles()[j * nu][y]).collect();
+            if monotone(&xs)
+                && monotone(&ys)
+                && s.poles()
+                    .iter()
+                    .enumerate()
+                    .all(|(i, p)| p[x] == xs[i % nu] && p[y] == ys[i / nu])
+            {
+                let z = 3 - x - y;
+                let transformed = Surface::new(
+                    u.clone(),
+                    v.clone(),
+                    s.poles().iter().map(|p| [p[x], p[y], p[z]]).collect(),
+                    s.weights().to_vec(),
+                )?;
+                if ProjectedGraph::new(&transformed).is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    Err(original_error.into())
 }
 
 fn choose(n: usize, k: usize) -> f64 {

@@ -1,98 +1,9 @@
-use witness_x::{
-    graph_lens::{
-        certify_graph_lens, graph_lens_boolean, EmbeddedGraphLens, GraphLensBooleanError,
-        GraphLensBooleanOp, GraphLensPointLocation,
-    },
-    nurbs::{Axis, Surface},
-    sewing::{sew_closed_native_trim_shell, NativeSewArc, NativeSewFace},
-    trim::{FreeTrimRegion, UvCurve},
+use witness_x::graph_lens::{
+    graph_lens_boolean, GraphLensBooleanError, GraphLensBooleanOp, GraphLensPointLocation,
 };
-fn lens(
-    case: usize,
-    layer: [f64; 2],
-    offset: f64,
-    projection_shift: f64,
-    extra_lower: f64,
-) -> EmbeddedGraphLens {
-    let degree = 3;
-    let p = degree;
-    let axes = match case % 3 {
-        0 => [0, 1, 2],
-        1 => [2, 0, 1],
-        _ => [1, 0, 2],
-    };
-    let forward_x = case % 4 != 0;
-    let forward_y = case % 5 != 0;
-    let permutation = case % 3 != 2;
-    let positive = permutation == (forward_x == forward_y);
-    let width = 3. * (1. + (case % 4) as f64 * 0.25);
-    let height = 3. * (1. + (case % 5) as f64 * 0.25);
-    let make = |upper: bool| {
-        let domains = if upper {
-            [[2., 7.], [-4., 3.]]
-        } else {
-            [[-2., 3.], [1., 5.]]
-        };
-        let axis = |d: usize, [a, b]: [f64; 2]| {
-            Axis::new(d, [vec![a; d + 1], vec![b; d + 1]].concat()).unwrap()
-        };
-        let mut poles = Vec::new();
-        for j in 0..=p {
-            for i in 0..=p {
-                let x = if forward_x { i } else { p - i };
-                let y = if forward_y { j } else { p - j };
-                let mut point = [0.; 3];
-                point[axes[0]] = width * x as f64 / 3. + projection_shift;
-                point[axes[1]] = height * y as f64 / 3.;
-                point[axes[2]] = offset + (i * j) as f64 * 0.0625;
-                if i > 0 && i < p && j > 0 && j < p {
-                    point[axes[2]] += layer[usize::from(upper)];
-                    if !upper && i == 1 && j == 1 {
-                        point[axes[2]] += extra_lower;
-                    }
-                }
-                poles.push(point);
-            }
-        }
-        let surface = Surface::new(
-            axis(p, domains[0]),
-            axis(p, domains[1]),
-            poles,
-            vec![1.; 16],
-        )
-        .unwrap();
-        let [[u0, u1], [v0, v1]] = domains;
-        let uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-        let mut curves = vec![];
-        let mut arcs = vec![];
-        for k in 0..4 {
-            let i = (k + if upper { 2 } else { 0 }) % 4;
-            let j = (i + 1) % 4;
-            curves.push(UvCurve::new(axis(1, [0., 1.]), vec![uv[i], uv[j]], vec![1.; 2]).unwrap());
-            arcs.push(NativeSewArc {
-                edge_id: 10 + i as u64,
-                vertices: [100 + i as u64, 100 + j as u64],
-            });
-        }
-        NativeSewFace {
-            id: if upper { 42 } else { 41 },
-            region: FreeTrimRegion::new(surface, curves, vec![]).unwrap(),
-            reversed: if upper { !positive } else { positive },
-            arcs,
-        }
-    };
-    let shell = sew_closed_native_trim_shell(&[make(false), make(true)], 0.01).unwrap();
-    certify_graph_lens(&shell, axes).unwrap()
-}
-fn layers(i: usize) -> ([f64; 2], [f64; 2]) {
-    match i % 5 {
-        0 => ([0., 3.], [2., 5.]),
-        1 => ([0., 5.], [1., 3.]),
-        2 => ([0., 2.], [2., 4.]),
-        3 => ([0., 1.], [3., 4.]),
-        _ => ([0., 4.], [0., 4.]),
-    }
-}
+#[path = "support/graph_lens_step.rs"]
+mod fixture;
+use fixture::{curved_lens, layers, lens};
 // Independent 1D interval regularization for the analytic fixture.
 fn reference(a: [f64; 2], b: [f64; 2], op: GraphLensBooleanOp) -> Vec<[f64; 2]> {
     use GraphLensBooleanOp::*;
@@ -210,4 +121,106 @@ fn unproven_graph_order_and_mismatched_projection_fail_closed() {
         Err(GraphLensBooleanError::IncompatibleProjection)
     ));
     assert!(graph_lens_boolean(&a, &a, Union, f64::NAN).is_err());
+}
+
+#[test]
+fn forty_native_boolean_pairs_export_and_reimport_certified_step_solids() {
+    use witness_x::step::{export_graph_lens, StepFile};
+    for i in 0..40 {
+        let (la, lb) = layers(i);
+        let a = curved_lens(i, la);
+        let b = curved_lens(i, lb);
+        for op in [
+            GraphLensBooleanOp::Union,
+            GraphLensBooleanOp::Intersection,
+            GraphLensBooleanOp::Difference,
+        ] {
+            let result = graph_lens_boolean(&a, &b, op, 0.001).unwrap();
+            for component in result.components {
+                let source = &component.solid;
+                let out = export_graph_lens(source).unwrap();
+                let parsed = StepFile::parse(&out.text).unwrap();
+                assert_eq!(parsed.length_scale_mm().unwrap(), 1.);
+                let round = parsed
+                    .graph_lens_solid(out.solid_id, source.projection_axes())
+                    .unwrap();
+                assert_eq!(round.volume_bounds_mm3(), source.volume_bounds_mm3());
+                assert_eq!(round.shell().edges().len(), 4);
+                assert_eq!(round.shell().vertex_count(), 4);
+                for f in source.shell().faces() {
+                    let target = round
+                        .shell()
+                        .faces()
+                        .iter()
+                        .find(|q| q.id == out.faces[&f.id])
+                        .unwrap();
+                    assert_eq!(target.region.surface(), f.region.surface());
+                    let s = f.region.surface();
+                    let t = target.region.surface();
+                    for j in 0..=8 {
+                        for i in 0..=8 {
+                            let u = s.axes().0.domain();
+                            let v = s.axes().1.domain();
+                            let u = if i == 8 {
+                                u[1]
+                            } else {
+                                u[0] + (u[1] - u[0]) * i as f64 / 8.
+                            };
+                            let v = if j == 8 {
+                                v[1]
+                            } else {
+                                v[0] + (v[1] - v[0]) * j as f64 / 8.
+                            };
+                            assert_eq!(
+                                s.jet_ordered(u, v, 1).unwrap(),
+                                t.jet_ordered(u, v, 1).unwrap()
+                            );
+                        }
+                    }
+                    for a in &f.arcs {
+                        let imported = parsed
+                            .nurbs_pcurve(out.pcurves[&(f.id, a.edge_id)], out.edges[&a.edge_id])
+                            .unwrap();
+                        assert!(imported.position_bound_mm() <= 0.001);
+                    }
+                }
+                if op == GraphLensBooleanOp::Union {
+                    assert_eq!(export_graph_lens(source).unwrap(), out);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn graph_lens_step_rejects_reversed_face_and_missing_pcurve() {
+    use witness_x::step::{export_graph_lens, StepFile};
+    let src = curved_lens(0, [0., 3.]);
+    let out = export_graph_lens(&src).unwrap();
+    let parsed = StepFile::parse(&out.text).unwrap();
+    let id = out.faces[&src.lower_face_id()];
+    let line = out
+        .text
+        .lines()
+        .find(|s| s.starts_with(&format!("#{id}=")))
+        .unwrap();
+    let reversed = if line.ends_with(".T.);") {
+        line.replace(".T.);", ".F.);")
+    } else {
+        line.replace(".F.);", ".T.);")
+    };
+    let malformed = out.text.replace(line, &reversed);
+    assert!(StepFile::parse(&malformed)
+        .unwrap()
+        .graph_lens_solid(out.solid_id, src.projection_axes())
+        .is_err());
+    let id = *out.pcurves.values().next().unwrap();
+    let line = out
+        .text
+        .lines()
+        .find(|s| s.starts_with(&format!("#{id}=")))
+        .unwrap();
+    let missing = out.text.replace(line, "");
+    assert!(StepFile::parse(&missing).is_err());
+    assert!(parsed.graph_lens_solid(out.solid_id, [0, 0, 2]).is_err());
 }
