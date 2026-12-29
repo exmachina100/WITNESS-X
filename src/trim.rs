@@ -306,9 +306,18 @@ impl UvCurve {
         if h[0][2] <= 0.0 || !h.iter().flatten().all(|x| x.is_finite()) {
             return Err(Error::Singular);
         }
+        let constant: [bool; 2] =
+            std::array::from_fn(|d| self.poles.iter().all(|p| p[d] == self.poles[0][d]));
         let mut result = [[0.0; 2]; 4];
         for k in 0..4 {
-            for d in 0..2 {
+            for (d, &fixed) in constant.iter().enumerate() {
+                // An exactly constant control coordinate is constant for
+                // every rational basis value. Preserve that identity at
+                // a native domain edge rather than round outside it.
+                if fixed {
+                    result[k][d] = if k == 0 { self.poles[0][d] } else { 0.0 };
+                    continue;
+                }
                 let mut v = h[k][d];
                 for i in 1..=k {
                     v -= CHOOSE[k][i] * h[i][2] * result[k - i][d];
@@ -351,7 +360,12 @@ impl UvCurve {
                 work[i] = (std::array::from_fn(|k| x / w * a[k] + y / w * b[k]), w);
             }
         }
-        let point = work[0].0;
+        let mut point = work[0].0;
+        for (d, value) in point.iter_mut().enumerate() {
+            if self.poles.iter().all(|p| p[d] == self.poles[0][d]) {
+                *value = self.poles[0][d];
+            }
+        }
         if point.iter().all(|x| x.is_finite()) {
             Ok(point)
         } else {

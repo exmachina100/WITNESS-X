@@ -1,0 +1,266 @@
+//! Exact-representation enclosure for a bounded two-face graph lens.
+//! Unlike abstract sewing, this uses control-coefficient identities and
+//! strict monotonicity to prove an embedded, outward-oriented boundary.
+use crate::{
+    nurbs::Surface,
+    sewing::{NativeSewFace, NativeTrimShell},
+};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EmbeddedGraphLens {
+    shell: NativeTrimShell,
+    axes: [usize; 3],
+    lower_face: u64,
+    upper_face: u64,
+    volume: [f64; 2],
+}
+impl EmbeddedGraphLens {
+    pub fn shell(&self) -> &NativeTrimShell {
+        &self.shell
+    }
+    pub fn enclosure_verified(&self) -> bool {
+        true
+    }
+    pub fn projection_axes(&self) -> [usize; 3] {
+        self.axes
+    }
+    pub fn lower_face_id(&self) -> u64 {
+        self.lower_face
+    }
+    pub fn upper_face_id(&self) -> u64 {
+        self.upper_face
+    }
+    /// Outward-rounded algebraic volume bounds in cubic millimetres.
+    pub fn volume_bounds_mm3(&self) -> [f64; 2] {
+        self.volume
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphLensError {
+    InvalidInput,
+    UnsupportedSupport,
+    UnsupportedBoundary,
+    Projection,
+    BoundaryMismatch,
+    InteriorSeparation,
+    Orientation,
+    NumericRange,
+}
+fn degree(s: &Surface) -> Result<[usize; 2], GraphLensError> {
+    let a = [s.axes().0, s.axes().1];
+    if a.iter()
+        .any(|a| !(2..=6).contains(&a.degree()) || a.pole_count() != a.degree() + 1)
+        || s.weights().iter().any(|&w| w != s.weights()[0])
+    {
+        return Err(GraphLensError::UnsupportedSupport);
+    }
+    Ok(a.map(|a| a.degree()))
+}
+/// All four full-domain sides as exact rational line arcs; return original
+/// edge identity -> canonical side and physical traversal sense in UV.
+fn boundary(f: &NativeSewFace) -> Result<(BTreeMap<u64, usize>, bool), GraphLensError> {
+    let [u0, u1] = f.region.surface().axes().0.domain();
+    let [v0, v1] = f.region.surface().axes().1.domain();
+    let corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+    let rings = f.region.loops();
+    if rings.len() != 1 || rings[0].len() != 4 || f.arcs.len() != 4 {
+        return Err(GraphLensError::UnsupportedBoundary);
+    }
+    let mut seen = [false; 4];
+    let mut mapped = BTreeMap::new();
+    let mut sense = None;
+    for (i, c) in rings[0].iter().enumerate() {
+        if c.axis().degree() != 1 || c.poles().len() != 2 {
+            return Err(GraphLensError::UnsupportedBoundary);
+        }
+        let from = corners
+            .iter()
+            .position(|p| p == &c.poles()[0])
+            .ok_or(GraphLensError::UnsupportedBoundary)?;
+        let to = corners
+            .iter()
+            .position(|p| p == &c.poles()[1])
+            .ok_or(GraphLensError::UnsupportedBoundary)?;
+        let ccw = (from + 1) % 4 == to;
+        if !ccw && (to + 1) % 4 != from || sense.is_some_and(|v| v != ccw) {
+            return Err(GraphLensError::UnsupportedBoundary);
+        }
+        sense = Some(ccw);
+        let side = if ccw { from } else { to };
+        if seen[side] {
+            return Err(GraphLensError::UnsupportedBoundary);
+        }
+        seen[side] = true;
+        mapped.insert(f.arcs[i].edge_id, side);
+    }
+    Ok((
+        mapped,
+        sense.ok_or(GraphLensError::UnsupportedBoundary)? != f.reversed,
+    ))
+}
+fn monotone(x: &[f64]) -> Option<bool> {
+    if x.windows(2).all(|w| w[0] < w[1]) {
+        Some(true)
+    } else if x.windows(2).all(|w| w[0] > w[1]) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+// Nonnegative outward-rounded floating intervals. All operations in the
+// positive Bernstein integration formula are monotone, and every
+// arithmetic result expands by one representable number at both ends.
+// Exact zero lower bounds are clamped to zero. Nonfinite or underflowed
+// total volume fails closed. Inputs are the stored binary64 coefficients.
+#[derive(Clone, Copy)]
+struct Positive {
+    lo: f64,
+    hi: f64,
+}
+impl Positive {
+    fn exact(x: f64) -> Self {
+        Self { lo: x, hi: x }
+    }
+    fn rounded(lo: f64, hi: f64) -> Self {
+        Self {
+            lo: lo.next_down().max(0.),
+            hi: hi.next_up(),
+        }
+    }
+    fn difference(x: f64, y: f64) -> Self {
+        let z = (x - y).abs();
+        Self::rounded(z, z)
+    }
+    fn add(self, b: Self) -> Self {
+        Self::rounded(self.lo + b.lo, self.hi + b.hi)
+    }
+    fn mul(self, b: Self) -> Self {
+        Self::rounded(self.lo * b.lo, self.hi * b.hi)
+    }
+    fn div_exact(self, b: f64) -> Self {
+        Self::rounded(self.lo / b, self.hi / b)
+    }
+}
+fn binomial(n: usize, k: usize) -> u64 {
+    let k = k.min(n - k);
+    (0..k).fold(1, |m, i| m * (n - i) as u64 / (i + 1) as u64)
+}
+// Integral B_i^p * |x'| = sum_k dx_k*C(p,i)*C(p-1,k)/(2*C(2p-1,i+k)).
+// Integer combinatorics are exact within the admitted degree range.
+fn projected_weights(x: &[f64]) -> Vec<Positive> {
+    let p = x.len() - 1;
+    (0..=p)
+        .map(|i| {
+            x.windows(2)
+                .enumerate()
+                .fold(Positive::exact(0.), |sum, (k, w)| {
+                    let num = (binomial(p, i) * binomial(p - 1, k)) as f64;
+                    let den = (2 * binomial(2 * p - 1, i + k)) as f64;
+                    sum.add(
+                        Positive::difference(w[0], w[1])
+                            .mul(Positive::exact(num))
+                            .div_exact(den),
+                    )
+                })
+        })
+        .collect()
+}
+
+/// Admit two polynomial tensor-product Bezier graph faces in original UV
+/// coordinates with potentially different knot domains but the same
+/// normalized degree and separable strictly monotone projection. All
+/// boundary height coefficients must be bit-value equal; all interior
+/// height differences must have the same strict sign. The polynomial
+/// difference therefore vanishes on the perimeter and nowhere inside.
+/// The two graphs enclose one positive-volume embedded region. No
+/// sampling assumptions, snapping, or general curved B-rep assertions.
+pub fn certify_graph_lens(
+    shell: &NativeTrimShell,
+    axes: [usize; 3],
+) -> Result<EmbeddedGraphLens, GraphLensError> {
+    if axes.iter().any(|&a| a >= 3)
+        || axes[0] == axes[1]
+        || axes[0] == axes[2]
+        || axes[1] == axes[2]
+    {
+        return Err(GraphLensError::InvalidInput);
+    }
+    let [a, b] = shell.faces() else {
+        return Err(GraphLensError::UnsupportedSupport);
+    };
+    if shell.edges().len() != 4 || shell.vertex_count() != 4 || shell.genus() != 0 {
+        return Err(GraphLensError::UnsupportedBoundary);
+    }
+    let (amap, asense) = boundary(a)?;
+    let (bmap, bsense) = boundary(b)?;
+    if amap != bmap {
+        return Err(GraphLensError::BoundaryMismatch);
+    }
+    let sa = a.region.surface();
+    let sb = b.region.surface();
+    let [p, q] = degree(sa)?;
+    if degree(sb)? != [p, q] {
+        return Err(GraphLensError::UnsupportedSupport);
+    }
+    let [xd, yd, zd] = axes;
+    let x = (0..=p).map(|i| sa.poles()[i][xd]).collect::<Vec<_>>();
+    let y = (0..=q)
+        .map(|j| sa.poles()[j * (p + 1)][yd])
+        .collect::<Vec<_>>();
+    let x_up = monotone(&x).ok_or(GraphLensError::Projection)?;
+    let y_up = monotone(&y).ok_or(GraphLensError::Projection)?;
+    let mut a_upper = None;
+    let mut difference = vec![];
+    for (j, &yj) in y.iter().enumerate() {
+        for (i, &xi) in x.iter().enumerate() {
+            let k = j * (p + 1) + i;
+            let pa = sa.poles()[k];
+            let pb = sb.poles()[k];
+            if pa[xd] != xi || pa[yd] != yj || pb[xd] != xi || pb[yd] != yj {
+                return Err(GraphLensError::Projection);
+            }
+            if i == 0 || j == 0 || i == p || j == q {
+                if pa[zd] != pb[zd] {
+                    return Err(GraphLensError::BoundaryMismatch);
+                }
+            } else {
+                if pa[zd] == pb[zd] {
+                    return Err(GraphLensError::InteriorSeparation);
+                }
+                let up = pa[zd] > pb[zd];
+                if a_upper.is_some_and(|prior| prior != up) {
+                    return Err(GraphLensError::InteriorSeparation);
+                }
+                a_upper = Some(up);
+                difference.push((i, j, Positive::difference(pa[zd], pb[zd])));
+            }
+        }
+    }
+    let a_upper = a_upper.ok_or(GraphLensError::InteriorSeparation)?;
+    let perm_positive =
+        (usize::from(xd > yd) + usize::from(xd > zd) + usize::from(yd > zd)) % 2 == 0;
+    let normal_positive = perm_positive == (x_up == y_up);
+    if (asense == normal_positive) != a_upper || (bsense == normal_positive) == a_upper {
+        return Err(GraphLensError::Orientation);
+    }
+    let wx = projected_weights(&x);
+    let wy = projected_weights(&y);
+    let volume = difference
+        .into_iter()
+        .fold(Positive::exact(0.), |sum, (i, j, h)| {
+            sum.add(h.mul(wx[i]).mul(wy[j]))
+        });
+    if !volume.lo.is_finite() || !volume.hi.is_finite() || volume.lo <= 0. || volume.lo > volume.hi
+    {
+        return Err(GraphLensError::NumericRange);
+    }
+    Ok(EmbeddedGraphLens {
+        shell: shell.clone(),
+        axes,
+        lower_face: if a_upper { b.id } else { a.id },
+        upper_face: if a_upper { a.id } else { b.id },
+        volume: [volume.lo, volume.hi],
+    })
+}

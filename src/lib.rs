@@ -11,6 +11,7 @@ pub mod differential;
 pub mod enclosure;
 pub mod energy;
 pub mod exchange;
+pub mod graph_lens;
 pub mod intersection;
 pub mod network;
 pub mod nurbs;
