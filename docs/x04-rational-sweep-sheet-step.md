@@ -31,5 +31,25 @@ the transferred two-face/eight-edge/eight-vertex open topology with
 zero solids. Independent original surface stations and actual
 topological edge curves are compared in exact native units. This is
 independent format readback, not a matched modeling operator or new
-WX-K100 weighting. Initial source checkpoint does not claim success;
-record exact measured release results separately after the gate.
+WX-K100 weighting. ## Actual measured independent result
+
+Exact source `c2178c4e3bcccea95b135dbb75bb5bd661196a0f`:
+[CI 52538800656](https://github.com/exmachina100/WITNESS-X/actions/runs/52538800656).
+Focused native release, strict all-target Clippy, formatting and
+independent pinned OCCT 7.8.1.1 succeeded. Native rejects false closed
+shell, incorrect physical units, unlinked hidden geometry, duplicate
+product identity and unsupported AP203 creation; original coefficients,
+source rectangle and original native edge curves round-trip exactly.
+
+Both AP214 and AP242 independently transferred two actual distinct
+product roots and valid open topology, 2F/8E/8V/0 solids per file.
+Each product measured 323 original surface stations and 72 actual
+topological edge stations, total 1292 surface and 288 edge comparisons.
+
+| Product (both schemas) | Position gap mm | First jet gap | Actual topological edge gap mm |
+|---|---:|---:|---:|
+| Original nonplanar polynomial rail | 6.217248937900877e-15 | 3.1170388806437315e-15 | 2.175583928816829e-15 |
+| Original reversed rational rail | 4.1317602818954125e-15 | 1.7279935722617635e-15 | 4.305604634972164e-15 |
+
+All source/output files and the measured report are preserved in the
+workflow artifact. No general solid or assembly claim.
