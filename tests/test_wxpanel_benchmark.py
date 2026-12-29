@@ -26,7 +26,7 @@ class BenchmarkSchema(unittest.TestCase):
             trial=trial,status="measured",observed="accept",valid="true",stations="289",
             metrics_json=runner.canonical(self.metrics),wall_ns="1000",peak_rss_kib="30",
             os="test",arch="test",cpu="test",toolchain="test",profile="test",
-            measurement="test",environment_id="a"*64,source_sha256="b"*64,evidence="external_csv",
+            measurement="test",environment_id="a"*64,artifact_sha256="b"*64,evidence="external_csv",
         )
 
     def read(self, rows):

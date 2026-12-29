@@ -42,7 +42,7 @@ FIELDS = (
     "acceptance_sha256", "trial", "status", "expected", "observed", "valid",
     "stations", "metrics_json", "wall_ns", "peak_rss_kib", "os", "arch",
     "cpu", "toolchain", "profile", "measurement", "environment_id",
-    "source_sha256", "evidence", "reason",
+    "artifact_sha256", "evidence", "reason",
 )
 METHOD = "process-wall-perf_counter_ns+gnu-time-maxrss-kib"
 STATUSES = {"measured", "failed", "unsupported", "unavailable"}
@@ -61,7 +61,12 @@ def hashes():
         (fid, spec[0]) for fid, spec in SPECS.items()
     ]:
         raise ValueError("frozen fixture roster/dispositions do not match runner")
-    input_hash = sha(VERSION.encode() + b"\0" + csv_bytes + b"\0" + doc_bytes)
+    fixture_source = (ROOT / "examples/wx_k100_panel_fixture_matrix.rs").read_bytes()
+    # Freeze exact geometry-producing code, not the command-line wrapper.
+    definition, marker, _ = fixture_source.partition(b"\nfn main()")
+    if not marker:
+        raise ValueError("native fixture definition marker missing")
+    input_hash = sha(VERSION.encode() + b"\0" + csv_bytes + b"\0" + doc_bytes + b"\0" + definition)
     return input_hash, {
         fid: sha(canonical({"fixture": fid, "expected": expected, "metrics": metrics}).encode())
         for fid, (expected, metrics) in SPECS.items()
@@ -160,7 +165,7 @@ def provenance(profile, binary, time_bin):
         "affinity_cpus": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
     }
     info["environment_id"] = sha(canonical(env).encode())
-    info["source_sha256"] = sha(binary.read_bytes()) if binary.is_file() else ""
+    info["artifact_sha256"] = sha(binary.read_bytes()) if binary.is_file() else ""
     return info, env
 
 def blank_row(provider, provider_version, fid, input_hash, acceptance, **fields):
@@ -244,9 +249,9 @@ def import_rows(paths, input_hash, acceptance):
                     integer(row["wall_ns"], "wall_ns", 1)
                     integer(row["peak_rss_kib"], "peak_rss_kib", 1)
                     integer(row["stations"], "stations", 1)
-                    if not all(row[k] for k in ("os","arch","cpu","toolchain","profile","measurement","environment_id","source_sha256")):
+                    if not all(row[k] for k in ("os","arch","cpu","toolchain","profile","measurement","environment_id","artifact_sha256")):
                         raise ValueError(f"{path}:{fid}: missing external measurement provenance")
-                    if not all(len(row[k]) == 64 and all(c in "0123456789abcdef" for c in row[k]) for k in ("environment_id","source_sha256")):
+                    if not all(len(row[k]) == 64 and all(c in "0123456789abcdef" for c in row[k]) for k in ("environment_id","artifact_sha256")):
                         raise ValueError(f"{path}:{fid}: invalid provenance hash")
                     if not metric_pass(fid, strict_json(row["metrics_json"])):
                         raise ValueError(f"{path}:{fid}: measured fixture exceeds thresholds")
@@ -284,7 +289,7 @@ def summaries(rows):
         group = [r for r in rows if r["provider"] == provider and r["fixture_id"] == fid]
         measured = [r for r in group if r["status"] == "measured"]
         statuses = sorted({r["status"] for r in group})
-        provenance_keys = ("provider_version","os","arch","cpu","toolchain","profile","measurement","environment_id","source_sha256")
+        provenance_keys = ("provider_version","os","arch","cpu","toolchain","profile","measurement","environment_id","artifact_sha256")
         provenance_count = len({tuple(r[k] for k in provenance_keys) for r in measured})
         complete = len(measured) == len(group) and provenance_count == 1
         times = sorted(int(r["wall_ns"]) for r in measured) if complete else []

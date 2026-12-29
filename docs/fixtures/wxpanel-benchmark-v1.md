@@ -38,14 +38,15 @@ trials.csv is the strict ordered schema (see FIELDS in the runner).
 For each independent external provider and trial, supply an external
 CSV with exactly this header and evidence=external_csv. The provider
 must execute the same normative geometry in docs/fixtures/wxpanel-v1.md
-and exact fixture roster in wxpanel-v1.csv. The geometry/roster hash and
-per-ID acceptance schema hash are emitted in summary.json. This hash
+and exact fixture roster in wxpanel-v1.csv. The geometry/roster hash also
+covers the frozen Rust geometry-producing source before fn main(), excluding
+the command-line wrapper. The geometry hash and per-ID acceptance schema hash are emitted in summary.json. This hash
 does not depend on the external provider or benchmark timing. Every
 measured row must preserve the expected/observed accept/refuse, native
 fixture ID, validity, positive independent station count, identical
 metric names/units/limits, all actual measured values under limits,
 positive wall_ns and peak_rss_kib, provider version and environment,
-toolchain, profile, measurement method, and source/environment SHA256.
+toolchain, profile, measurement method, and artifact/environment SHA256.
 Metrics JSON is an object keyed by frozen metric name, each with exactly
 unit, value, limit. No NaN, Infinity, duplicate metrics or duplicate
 provider/fixture/trial. An unmatched hash or tolerance is an error, not
