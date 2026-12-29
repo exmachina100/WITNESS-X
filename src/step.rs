@@ -19,6 +19,10 @@ pub use graph_lens::{
 pub use graph_lens::{
     export_graph_ellipse_lens, GraphEllipseLensStepExport, GraphEllipseLensStepImport,
 };
+pub use graph_lens::{
+    export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
+    VariableClippedStepProvenance,
+};
 mod legacy_product;
 pub use legacy_product::{LegacyFormationSource, LegacyProductBrep};
 mod selection;

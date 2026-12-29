@@ -358,3 +358,6 @@ pub use trimmed_offset_shell::{
     build_clipped_offset_shell, build_variable_clipped_offset_shell, ClippedOffsetError,
     ClippedOffsetShell, ClippedOffsetSpec, VariableClippedOffsetShell, VariableClippedOffsetSpec,
 };
+pub(crate) use trimmed_offset_shell::{
+    clipped_step_edge_poles, clipped_step_ring_ccw, infer_variable_clipped_step_spec,
+};

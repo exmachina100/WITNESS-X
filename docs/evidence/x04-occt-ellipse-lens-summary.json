@@ -1,0 +1,82 @@
+{
+  "summary": {
+    "version": "7.8.1.1",
+    "files": 3,
+    "accepted": 3,
+    "stations": 294,
+    "max_gap_mm": 3.8264712728836685e-16,
+    "max_absolute_volume_error_mm3": 1.3877787807814457e-17,
+    "max_relative_volume_error": 1.4135798584282297e-16
+  },
+  "cases": [
+    {
+      "file": "direct.stp",
+      "profile": "direct",
+      "inventory": [
+        1,
+        1,
+        2,
+        4,
+        4
+      ],
+      "valid": true,
+      "closed": true,
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 98,
+      "gap_mm": 1.9675159943996247e-16,
+      "volume_mm3": 0.09817477042468102,
+      "analytic_volume_mm3": 0.09817477042468103,
+      "absolute_volume_error_mm3": 1.3877787807814457e-17,
+      "relative_volume_error": 1.4135798584282297e-16,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 7.190409546538264e-14
+    },
+    {
+      "file": "swapped-reversed.stp",
+      "profile": "swapped-reversed",
+      "inventory": [
+        1,
+        1,
+        2,
+        4,
+        4
+      ],
+      "valid": true,
+      "closed": true,
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 98,
+      "gap_mm": 1.6883057536160649e-16,
+      "volume_mm3": 0.09817477042468103,
+      "analytic_volume_mm3": 0.09817477042468103,
+      "absolute_volume_error_mm3": 0.0,
+      "relative_volume_error": 0.0,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.3465425649908617e-14
+    },
+    {
+      "file": "actual-difference.stp",
+      "profile": "actual-difference",
+      "inventory": [
+        1,
+        1,
+        2,
+        4,
+        4
+      ],
+      "valid": true,
+      "closed": true,
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 98,
+      "gap_mm": 3.8264712728836685e-16,
+      "volume_mm3": 0.09817477042468105,
+      "analytic_volume_mm3": 0.09817477042468103,
+      "absolute_volume_error_mm3": 1.3877787807814457e-17,
+      "relative_volume_error": 1.4135798584282297e-16,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.4701230527653588e-14
+    }
+  ]
+}

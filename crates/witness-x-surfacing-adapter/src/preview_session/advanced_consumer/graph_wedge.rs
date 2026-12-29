@@ -81,6 +81,12 @@ impl Native3dxGraphWedgeCommit {
     }
 }
 impl Native3dxSession {
+    pub(super) fn original_face_surface(&self, id: &str) -> Result<SurfaceData, SessionError> {
+        match self.registry.source(id)? {
+            SessionSource::NativeFace(f) => Ok(f.surface.clone()),
+            _ => Err(SessionError::WrongSourceKind(id.into())),
+        }
+    }
     pub(super) fn resolve_wedge(
         &self,
         command: &Native3dxGraphWedgeCommand,
@@ -90,15 +96,11 @@ impl Native3dxSession {
                 command.lower_source_id.clone(),
             ));
         }
-        let surface = |id: &str| match self.registry.source(id)? {
-            SessionSource::NativeFace(f) => Ok(f.surface.clone()),
-            _ => Err(SessionError::WrongSourceKind(id.into())),
-        };
         Ok(Native3dxGraphWedgeRequest {
             schema_version: SCHEMA_VERSION,
             base_revision: self.revision_token(),
-            lower: surface(&command.lower_source_id)?,
-            upper: surface(&command.upper_source_id)?,
+            lower: self.original_face_surface(&command.lower_source_id)?,
+            upper: self.original_face_surface(&command.upper_source_id)?,
             command: command.clone(),
         })
     }
@@ -152,32 +154,7 @@ pub(super) fn solve_wedge(
             ));
         }
     }
-    let faces = shell
-        .faces()
-        .iter()
-        .map(|f| {
-            let [ring] = f.region.loops() else {
-                return Err(invalid_result("native wedge unexpected ring count"));
-            };
-            if ring.len() != f.arcs.len() {
-                return Err(invalid_result("native wedge arc identity mismatch"));
-            }
-            Ok(Native3dxSolidFace {
-                native_face_id: f.id,
-                surface: SurfaceData::from_native(f.region.surface()),
-                reversed: f.reversed,
-                outer_ring: ring
-                    .iter()
-                    .zip(&f.arcs)
-                    .map(|(pcurve, id)| Native3dxSolidArc {
-                        edge_id: id.edge_id,
-                        vertices: id.vertices,
-                        pcurve: TrimArcData::from_native(pcurve),
-                    })
-                    .collect(),
-            })
-        })
-        .collect::<Result<Vec<_>, SessionError>>()?;
+    let faces = snapshot_solid_faces(shell)?;
     let result = Native3dxGraphWedgeResult {
         schema_version: req.schema_version,
         base_revision: req.base_revision.clone(),
@@ -208,4 +185,35 @@ pub(super) fn native_wedge(
         result: regenerated,
         solid,
     })
+}
+
+pub(super) fn snapshot_solid_faces(
+    shell: &witness_x::sewing::NativeTrimShell,
+) -> Result<Vec<Native3dxSolidFace>, SessionError> {
+    shell
+        .faces()
+        .iter()
+        .map(|f| {
+            let [ring] = f.region.loops() else {
+                return Err(invalid_result("native solid unexpected ring count"));
+            };
+            if ring.len() != f.arcs.len() {
+                return Err(invalid_result("native solid arc identity mismatch"));
+            }
+            Ok(Native3dxSolidFace {
+                native_face_id: f.id,
+                surface: SurfaceData::from_native(f.region.surface()),
+                reversed: f.reversed,
+                outer_ring: ring
+                    .iter()
+                    .zip(&f.arcs)
+                    .map(|(pcurve, id)| Native3dxSolidArc {
+                        edge_id: id.edge_id,
+                        vertices: id.vertices,
+                        pcurve: TrimArcData::from_native(pcurve),
+                    })
+                    .collect(),
+            })
+        })
+        .collect::<Result<Vec<_>, SessionError>>()
 }

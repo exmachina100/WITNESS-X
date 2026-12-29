@@ -412,3 +412,13 @@ Reports include source knot/periodic residuals, chart crossings marked
 as source knots or periodic closure, whole-segment curve bounds,
 independently checked original unsplit source position/tangent stations
 and directly evaluated output periodic position and tangent discrepancy.
+
+### Joint automatically routed original guides
+
+`fit_multiple_routed_network_guides` decomposes each supplied original independently on the immutable affine seed chart graph, then solves **all** routed Bernstein equations together with the seam and exterior locks in a single global call. It reports each original's input index, native source domains, original span identity, exact rational correspondence and independent unsplit-source stations; only explicitly closed originals receive the periodic endpoint proof. Open curves require strictly interior endpoints, crossing at least one support seam, and smooth native internal knots. Existing closed single-original API delegates to this same engine. At most eight combined routed parts, with positive-weight source curves, affine polynomial support charts and parallel projection frames; ambiguous crossings, non-smooth source knots, exterior contacts, conflicting hard constraints or unachievable station/whole-span tolerances refuse the entire operation. No sequential fitting or approximation, and no commercial feature-parity claim.
+
+### Certified automatically routed quadratic chart inverse
+
+The joint original-guide entry point additionally accepts the native triangular or transposed quadratic shear chart certified by the complete projected Bernstein net. The inverse path is constructed homogeneously: for projected numerators A,B and positive W, inverse numerator pair is (A W, B W − k A(W−A)) or (A W − k B(W−B), B W), with denominator W². Every chart hull admission, edge-root sign test, crossing direction, endpoint and opposite-chart seam correspondence uses that inverse (not nonlinear transformation of individual Cartesian poles). Exact original homogeneous subdivision is retained and all admitted pieces share one global hard solve. This supports a genuinely curved projected chart seam; nonunique root, retrace, corner, invalid denominator or unsupported chart refuses the operation. The legacy single-span affine routing entry point retains its previous profile.
+
+The verified positive profile is a positive-weight degree-one world source at a constant transverse coordinate crossing a curved, reversed C2 seam (independently evaluated throughout its original native interval). An oblique source on these same degree-four shear supports currently reaches a typed ill-conditioned hard-solve refusal; this is not general nonaffine-guide acceptance.

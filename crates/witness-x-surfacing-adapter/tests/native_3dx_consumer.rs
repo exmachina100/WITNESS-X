@@ -434,3 +434,246 @@ fn graph_wedge_refuses_native_trim_constraint_beyond_admitted_geometry() {
     assert!(session.committed().is_empty());
     assert_eq!(session.sources(), &original);
 }
+
+fn clipped_graph() -> NativeFaceSource {
+    let q = AxisData {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+    };
+    let p = [0., 0.5, 1.];
+    let sq = [0., 0., 1.];
+    NativeFaceSource {
+        source_id: "offset-original-graph".into(),
+        surface: SurfaceData {
+            u: q.clone(),
+            v: q,
+            poles_mm: (0..3)
+                .flat_map(|j| (0..3).map(move |i| [p[i], p[j], 0.25 * sq[i] + 0.125 * sq[j]]))
+                .collect(),
+            weights: vec![1.; 9],
+        },
+    }
+}
+fn clipped_side(id: &str, c: f64) -> NativeFaceSource {
+    NativeFaceSource {
+        source_id: id.into(),
+        surface: SurfaceData {
+            u: AxisData {
+                degree: 1,
+                knots: vec![0., 0., 1., 1.],
+            },
+            v: AxisData {
+                degree: 1,
+                knots: vec![-1., -1., 2., 2.],
+            },
+            poles_mm: vec![[1., c, -1.], [c, 1., -1.], [1., c, 2.], [c, 1., 2.]],
+            weights: vec![1.; 4],
+        },
+    }
+}
+fn clipped_command(id: &str, c: f64, sign: f64) -> Native3dxVariableOffsetCommand {
+    Native3dxVariableOffsetCommand {
+        graph_source_id: "offset-original-graph".into(),
+        cut_side_source_id: id.into(),
+        cut: c,
+        displacement_u_mm: [0.0625, 0.09375, 0.1875].map(|x| x * sign),
+        displacement_v_mm: [0.0625, 0.0625, 0.1875].map(|x| x * sign),
+        tolerance_mm: 1e-6,
+    }
+}
+#[test]
+fn variable_offset_two_signed_fields_atomic_with_native_spatial_holes() {
+    let (mut sources, mut ops) = fixtures();
+    let graph = clipped_graph();
+    let sides = [
+        clipped_side("offset-side-half", 0.5),
+        clipped_side("offset-side-threequarter", 0.75),
+    ];
+    sources.push(SessionSource::native_face(graph.clone()));
+    sources.extend(sides.iter().cloned().map(SessionSource::native_face));
+    let mut d = Native3dxSession::new(sources).unwrap();
+    let original = d.sources().clone();
+    ops.truncate(1);
+    ops.extend([
+        Native3dxCommand::VariableOffset(clipped_command(&sides[0].source_id, 0.5, 1.)),
+        Native3dxCommand::VariableOffset(clipped_command(&sides[1].source_id, 0.75, -1.)),
+    ]);
+    let p = d.preview(&ops).unwrap();
+    let stale = d.preview(&ops).unwrap();
+    assert_eq!(d.revision(), 0);
+    assert!(d.committed().is_empty());
+    for (i, (expected_volume, sign)) in [(553. / 3072., 1.), (10229. / 49152., -1.)]
+        .into_iter()
+        .enumerate()
+    {
+        let Native3dxResult::VariableOffset(r) = &p.results()[i + 1] else {
+            panic!("actual native variable offset preview");
+        };
+        assert!(r.enclosure_verified);
+        assert_eq!(
+            (
+                r.faces.len(),
+                r.edges,
+                r.vertices,
+                r.euler_characteristic,
+                r.genus
+            ),
+            (7, 15, 10, 2, 0)
+        );
+        assert_eq!(
+            (
+                r.source_links[0].source_id.as_str(),
+                r.source_links[1].source_id.as_str()
+            ),
+            (graph.source_id.as_str(), sides[i].source_id.as_str())
+        );
+        assert_eq!(
+            r.source_links[0].native_face_id,
+            if sign > 0. { 1 } else { 2 }
+        );
+        assert_eq!(r.source_links[1].native_face_id, 5);
+        assert_eq!(r.generated_offset.graph_source_id, graph.source_id);
+        assert_eq!(
+            r.generated_offset.native_offset_face_id,
+            if sign > 0. { 2 } else { 1 }
+        );
+        assert_eq!(r.thickness_bounds_mm, [0.125, 0.375]);
+        assert!(
+            r.volume_bounds_mm3[0] <= expected_volume && expected_volume <= r.volume_bounds_mm3[1]
+        );
+        assert!(r.volume_bounds_mm3[1] - r.volume_bounds_mm3[0] < 1e-12);
+        assert!(r.max_shell_lift_gap_bound_mm < 1e-6);
+        assert!(r.max_trace_correspondence_gap < 1e-8 && r.trace_correspondence_stations > 0);
+        for seam in &r.cut_seams {
+            let a = r
+                .faces
+                .iter()
+                .find(|f| f.native_face_id == seam.cap_face_id)
+                .unwrap();
+            let b = r
+                .faces
+                .iter()
+                .find(|f| f.native_face_id == seam.cut_side_face_id)
+                .unwrap();
+            assert_eq!(
+                a.outer_ring[seam.cap_arc_index].edge_id,
+                seam.native_edge_id
+            );
+            assert_eq!(
+                b.outer_ring[seam.side_arc_index].edge_id,
+                seam.native_edge_id
+            );
+            assert_eq!(a.outer_ring[seam.cap_arc_index].pcurve, seam.cap_pcurve);
+            assert_eq!(seam.side_ring_reversed, seam.cap_face_id == 2);
+            assert!(seam.lift_gap_bound_mm < 1e-6);
+        }
+    }
+    let wire = serde_json::to_string(&p).unwrap();
+    assert_eq!(
+        d.commit(serde_json::from_str(&wire).unwrap())
+            .unwrap()
+            .operation_ids,
+        vec![1, 2, 3]
+    );
+    for (i, sign) in [1., -1.].into_iter().enumerate() {
+        let Native3dxOperation::VariableOffset(op) = &d.committed()[i + 1] else {
+            panic!("actual committed shell");
+        };
+        let shell = op.solid().shell();
+        let face = |id| shell.faces().iter().find(|f| f.id == id).unwrap();
+        let source = graph.surface.native().unwrap();
+        assert_eq!(face(op.links()[0].native_face_id).region.surface(), &source);
+        assert_eq!(
+            face(op.links()[1].native_face_id).region.surface(),
+            &sides[i].surface.native().unwrap()
+        );
+        let displaced = face(op.result().generated_offset.native_offset_face_id)
+            .region
+            .surface();
+        for u in [0., 0.2, 0.7, 1.] {
+            for v in [0., 0.3, 0.6, 1.] {
+                if u + v > 1. + op.request().command.cut {
+                    continue;
+                }
+                let a = source.jet_ordered(u, v, 0).unwrap()[0][0];
+                let b = displaced.jet_ordered(u, v, 0).unwrap()[0][0];
+                assert!(
+                    ((b[2] - a[2]) - sign * (0.125 + 0.0625 * u + 0.0625 * u * u + 0.125 * v * v))
+                        .abs()
+                        < 1e-12
+                );
+            }
+        }
+        for seam in &op.result().cut_seams {
+            let edge = shell
+                .edges()
+                .iter()
+                .find(|e| e.id == seam.native_edge_id)
+                .unwrap();
+            assert!(edge
+                .uses
+                .iter()
+                .any(|u| u.face_id == seam.cap_face_id && u.arc_index == seam.cap_arc_index));
+            assert!(edge
+                .uses
+                .iter()
+                .any(|u| u.face_id == seam.cut_side_face_id && u.arc_index == seam.side_arc_index));
+        }
+    }
+    let committed = d.committed().to_vec();
+    assert_eq!(d.commit(stale), Err(SessionError::StaleProposal));
+    assert_eq!(d.undo().unwrap().operation_ids, vec![1, 2, 3]);
+    assert_eq!(d.redo().unwrap().operation_ids, vec![1, 2, 3]);
+    assert_eq!(d.committed(), committed);
+    assert_eq!(d.sources(), &original);
+}
+#[test]
+fn variable_offset_invalid_field_side_and_tampering_refuse_atomically() {
+    let (mut sources, mut ops) = fixtures();
+    sources.extend([
+        SessionSource::native_face(clipped_graph()),
+        SessionSource::native_face(clipped_side("offset-side-half", 0.5)),
+        SessionSource::native_face(clipped_side("wrong-side", 0.75)),
+    ]);
+    let mut d = Native3dxSession::new(sources.clone()).unwrap();
+    let mut foreign = Native3dxSession::new(sources).unwrap();
+    let original = d.sources().clone();
+    ops.truncate(1);
+    let good = clipped_command("offset-side-half", 0.5, 1.);
+    let mut crossing = good.clone();
+    crossing.displacement_u_mm[1] = -0.25;
+    let mut constant = good.clone();
+    constant.displacement_u_mm = [0.125; 3];
+    constant.displacement_v_mm = [0.125; 3];
+    let mut wrong_side = good.clone();
+    wrong_side.cut_side_source_id = "wrong-side".into();
+    for invalid in [crossing, constant, wrong_side] {
+        let attempt = [ops[0].clone(), Native3dxCommand::VariableOffset(invalid)];
+        assert!(matches!(d.preview(&attempt), Err(SessionError::Kernel(_))));
+        assert_eq!(d.revision(), 0);
+        assert!(d.committed().is_empty());
+    }
+    let mut missing = good.clone();
+    missing.cut_side_source_id = "missing-side".into();
+    assert_eq!(
+        d.preview(&[Native3dxCommand::VariableOffset(missing)]),
+        Err(SessionError::MissingSourceId("missing-side".into()))
+    );
+    ops.push(Native3dxCommand::VariableOffset(good));
+    let p = d.preview(&ops).unwrap();
+    let mut wire = serde_json::to_value(&p).unwrap();
+    wire["results"][1]["data"]["generated_offset"]["graph_source_id"] =
+        serde_json::json!("wrong-side");
+    assert_eq!(
+        d.commit(serde_json::from_value(wire).unwrap()),
+        Err(SessionError::TamperedProposal)
+    );
+    assert_eq!(
+        foreign.commit(p.clone()),
+        Err(SessionError::ForeignProposal)
+    );
+    assert_eq!(d.revision(), 0);
+    assert!(d.committed().is_empty());
+    assert_eq!(d.sources(), &original);
+    assert_eq!(d.commit(p).unwrap().operation_ids, vec![1, 2]);
+}

@@ -40,6 +40,7 @@ on:
       - experiment/x04-tenth-capability-candidate
       - experiment/x04-eleventh-capability-candidate
       - experiment/x04-twelfth-capability-candidate
+      - experiment/x04-thirteenth-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -368,3 +369,5 @@ jobs:
           path: /tmp/wxpanel-v1-run/
       - name: Verify closed native guide routing, variable offset and exact rational ellipse STEP
         run: cargo +stable test --release --test boundary_closed_network_guide --test graph_variable_clipped_offset --test step_graph_ellipse_lens -- --nocapture
+      - name: Verify variable clipped STEP with both prior curved exchange profiles
+        run: cargo +stable test --release --test step_variable_clipped_offset --test step_graph_ellipse_lens --test step_graph_wedge --test step_fused_graph_slab -- --nocapture

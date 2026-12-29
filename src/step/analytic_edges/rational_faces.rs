@@ -110,7 +110,10 @@ impl StepFile {
         let support = self.surface(surface_id)?;
         let full_side = admit_support(&support)?;
         let original = self.uv_representation(reference(&a[2], id)?)?;
-        if full_side && !full_domain_affine_side(&support, &original, edge) {
+        if full_side
+            && !full_domain_affine_side(&support, &original, edge)
+            && !partial_ruled_affine_side(&support, &original, edge)
+        {
             return Err(StepError::UnsupportedEntity(id));
         }
         let flipped = original.reversed()?;
@@ -210,6 +213,93 @@ fn full_domain_affine_side(s: &Surface, c: &UvCurve, edge: &StepEdge) -> bool {
         EdgeGeometry::Line(_) => true,
         EdgeGeometry::Spline(c) => c.axis().degree() <= 6 && span_count(c.axis()) == 1,
     }
+}
+
+// Narrow extension for positive quadratic-by-linear, single-cell, unit
+// weight ruled walls. Their existing global nonfolding proof applies to
+// every native subrectangle, not only the full support rectangle. The
+// higher-degree path remains limited to full native sides.
+fn partial_ruled_profile(s: &Surface) -> bool {
+    let (u, v) = s.axes();
+    matches!([u.degree(), v.degree()], [2, 1] | [1, 2])
+        && [u, v]
+            .iter()
+            .all(|a| a.pole_count() == a.degree() + 1 && a.domain() == [0., 1.])
+        && s.weights().iter().all(|&w| w == 1.)
+        && ruled_wall(s)
+}
+fn partial_ruled_affine_side(s: &Surface, c: &UvCurve, edge: &StepEdge) -> bool {
+    if !partial_ruled_profile(s)
+        || c.axis().degree() != 1
+        || c.poles().len() != 2
+        || c.weights().iter().any(|&w| w != 1.)
+    {
+        return false;
+    }
+    let a = c.poles()[0];
+    let b = c.poles()[1];
+    if a.iter().chain(&b).any(|x| !(0. ..=1.).contains(x)) || (a[0] == b[0]) == (a[1] == b[1]) {
+        return false;
+    }
+    match &edge.curve {
+        EdgeGeometry::Line(_) => true,
+        EdgeGeometry::Spline(c) => c.axis().degree() <= 2 && span_count(c.axis()) == 1,
+    }
+}
+fn affine_subrectangle(curves: &[UvCurve]) -> bool {
+    if curves.len() != 4
+        || curves.iter().any(|c| {
+            c.axis().degree() != 1 || c.poles().len() != 2 || c.weights().iter().any(|&w| w != 1.)
+        })
+    {
+        return false;
+    }
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for c in curves {
+        for p in c.poles() {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+    }
+    if (0..2).any(|k| !(0. <= lo[k] && lo[k] < hi[k] && hi[k] <= 1.)) {
+        return false;
+    }
+    let corners = [
+        [lo[0], lo[1]],
+        [hi[0], lo[1]],
+        [hi[0], hi[1]],
+        [lo[0], hi[1]],
+    ];
+    curves.iter().all(|c| {
+        let a = c.poles()[0];
+        let b = c.poles()[1];
+        corners.contains(&a) && corners.contains(&b) && ((a[0] == b[0]) != (a[1] == b[1]))
+    }) && corners
+        .iter()
+        .all(|p| curves.iter().filter(|c| c.poles()[0] == *p).count() == 1)
+}
+
+// Exact original clipped diagonal affine side. Lower/upper Z graph
+// arcs may turn in V but are globally monotone in U. Select the alternate
+// exact ray axis only on this bounded support.
+fn diagonal_original_chart(s: &Surface) -> bool {
+    let (u, v) = s.axes();
+    let p = s.poles();
+    if u.degree() != 1
+        || v.degree() != 1
+        || u.pole_count() != 2
+        || v.pole_count() != 2
+        || u.domain() != [0., 1.]
+        || s.weights().iter().any(|&w| w != 1.)
+    {
+        return false;
+    }
+    let c = p[0][1];
+    let z = v.domain();
+    0. < c && c < 1. && p == [[1., c, z[0]], [c, 1., z[0]], [1., c, z[1]], [c, 1., z[1]]]
 }
 
 fn admit_support(s: &Surface) -> Result<bool, StepError> {
@@ -554,7 +644,9 @@ struct NurbsBound {
 /// separated, non-endpoint ray; do not infer winding by polygon sampling.
 fn ccw(loop_: &MonotoneTrimLoop) -> Result<bool, StepError> {
     let bounds = loop_.bounds();
-    let mut ys: Vec<_> = loop_.curves().iter().map(|c| c.poles()[0][1]).collect();
+    let ray = loop_.ray_axis();
+    let transverse = 1 - ray;
+    let mut ys: Vec<_> = loop_.curves().iter().map(|c| c.poles()[0][ray]).collect();
     ys.sort_by(f64::total_cmp);
     ys.dedup();
     for y in ys.windows(2) {
@@ -566,33 +658,37 @@ fn ccw(loop_: &MonotoneTrimLoop) -> Result<bool, StepError> {
         for arc in loop_.curves() {
             let a = arc.poles()[0];
             let b = *arc.poles().last().ok_or(Error::InvalidInput)?;
-            if !(a[1].min(b[1]) < target && target < a[1].max(b[1])) {
+            if !(a[ray].min(b[ray]) < target && target < a[ray].max(b[ray])) {
                 continue;
             }
-            let increasing = b[1] > a[1];
+            let increasing = b[ray] > a[ray];
             let [mut lo, mut hi] = arc.axis().domain();
             for _ in 0..64 {
                 let mid = lo + (hi - lo) * 0.5;
-                if (arc.bezier_point(mid)?[1] < target) == increasing {
+                if (arc.bezier_point(mid)?[ray] < target) == increasing {
                     lo = mid;
                 } else {
                     hi = mid;
                 }
             }
             let p = arc.bezier_point(lo + (hi - lo) * 0.5)?;
-            if (p[1] - target).abs() / (bounds[1][1] - bounds[1][0]) > 1e-10 {
+            if (p[ray] - target).abs() / (bounds[ray][1] - bounds[ray][0]) > 1e-10 {
                 return Err(Error::ConstraintViolation.into());
             }
-            crossings.push((p[0], increasing));
+            crossings.push((p[transverse], increasing));
         }
         crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
         if crossings.len() >= 2
             && crossings.len() % 2 == 0
-            && crossings
-                .windows(2)
-                .all(|p| (p[1].0 - p[0].0) / (bounds[0][1] - bounds[0][0]) > 1e-10)
+            && crossings.windows(2).all(|p| {
+                (p[1].0 - p[0].0) / (bounds[transverse][1] - bounds[transverse][0]) > 1e-10
+            })
         {
-            return Ok(!crossings[0].1);
+            return Ok(if ray == 1 {
+                !crossings[0].1
+            } else {
+                crossings[0].1
+            });
         }
     }
     Err(Error::ConstraintViolation.into())
@@ -798,7 +894,19 @@ impl StepFile {
                 }
                 mapped.push((pc, e.forward));
             }
-            let domain = MonotoneTrimLoop::new(bounds, curves)?;
+            if full_side && partial_ruled_profile(&support) && !affine_subrectangle(&curves) {
+                return Err(invalid(bid));
+            }
+            // Preserve every previously admitted V-ray loop. Only when
+            // that monotonicity admission refuses on the exact original
+            // diagonal chart may the identical U-ray proof be attempted.
+            let domain = match MonotoneTrimLoop::new(bounds, curves.clone()) {
+                Ok(domain) => domain,
+                Err(Error::InvalidInput) if diagonal_original_chart(&support) => {
+                    MonotoneTrimLoop::new_with_ray_axis(bounds, curves, 0)?
+                }
+                Err(e) => return Err(e.into()),
+            };
             if ccw(&domain)? != (outer == same_sense) {
                 return Err(invalid(bid));
             }
