@@ -111,8 +111,8 @@ def parse(stdout, returncode):
             if expected == "accept":
                 wanted.add("physical_position_drift")
                 if variant != "perturb" or fid not in (IDS[2], IDS[3]):
-                    wanted.update(("invariant_position_gap", "invariant_jet_gap"))
-            limits = {"bitwise_repeat_mismatch": ("boolean", 0), "physical_position_drift": ("mm", 0.2 if variant == "perturb" else 1e-7), "invariant_position_gap": ("mm", 1e-7), "invariant_jet_gap": ("mm/native_parameter_order", 1e-7)}
+                    wanted.update(("invariant_position_gap", "invariant_first_jet_gap", "invariant_second_jet_gap"))
+            limits = {"bitwise_repeat_mismatch": ("boolean", 0), "physical_position_drift": ("mm", 0.2 if variant == "perturb" else 1e-7), "invariant_position_gap": ("mm", 1e-7), "invariant_first_jet_gap": ("mm/native_parameter", 1e-7), "invariant_second_jet_gap": ("mm/native_parameter_squared", 1e-7)}
             stability_schema = set(stability) == wanted and all((m["unit"], m["limit"]) == limits[k] for k,m in stability.items())
             q["pass"] = (result.get("expected") == expected and result.get("observed") == expected and result.get("valid") is True
                          and result.get("stations", 0) > 0 and q.get("actual_input_words", 0) > 0 and correct_schema and stability_schema
