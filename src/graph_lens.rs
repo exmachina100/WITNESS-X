@@ -295,3 +295,9 @@ mod slab_boolean;
 pub use slab_boolean::{
     graph_slab_boolean, GraphSlabBooleanComponent, GraphSlabBooleanError, GraphSlabBooleanResult,
 };
+
+mod slab_partial;
+pub use slab_partial::{
+    graph_slab_partial_boolean, GraphSlabCell, GraphSlabFootprint, GraphSlabPartialError,
+    GraphSlabPartialResult,
+};
