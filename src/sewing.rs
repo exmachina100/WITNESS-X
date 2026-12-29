@@ -540,6 +540,55 @@ pub fn sew_closed_native_offset_blind_holes_shell(
     }
     sew_impl(faces, tolerance_mm, false, false, true, false).map(NativeHoledTrimShell)
 }
+/// Separate mixed offset-hole topology: the lower identity-XY cap has
+/// one exact through-hole, the upper cap the same through-hole plus
+/// a second disjoint exact circular hole. The native sewing proves
+/// abstract oriented manifold incidence only. A caller still must prove
+/// actual embedding, through height and blind cavity depth independently.
+/// Existing equal-ring-count, blind-only and annulus gates are untouched.
+pub fn sew_closed_native_mixed_offset_holes_shell(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    let holes = faces
+        .iter()
+        .filter(|f| f.region.loops().len() > 1)
+        .collect::<Vec<_>>();
+    let [a, b] = holes.as_slice() else {
+        return Err(NativeSewError::InvalidInput);
+    };
+    let (lower, upper) = match (a.region.loops().len(), b.region.loops().len()) {
+        (2, 3) => (*a, *b),
+        (3, 2) => (*b, *a),
+        _ => return Err(NativeSewError::InvalidInput),
+    };
+    if !admitted_offset_circle_holes(lower)
+        || !admitted_offset_circle_holes(upper)
+        || !lower.reversed
+        || upper.reversed
+        || lower.region.surface().poles()[0][2] >= upper.region.surface().poles()[0][2]
+    {
+        return Err(NativeSewError::InvalidInput);
+    }
+    let low_rings = lower.region.loops();
+    let high_rings = upper.region.loops();
+    let low_outer = exact_circle_ring(&low_rings[0], true);
+    let high_outer = exact_circle_ring(&high_rings[0], true);
+    let through = exact_circle_ring(&low_rings[1], false);
+    if low_outer.is_none()
+        || low_outer != high_outer
+        || through.is_none()
+        || high_rings[1..]
+            .iter()
+            .filter(|r| exact_circle_ring(r, false) == through)
+            .count()
+            != 1
+    {
+        return Err(NativeSewError::InvalidInput);
+    }
+    sew_impl(faces, tolerance_mm, false, false, true, false).map(NativeHoledTrimShell)
+}
+
 fn sew_impl(
     faces: &[NativeSewFace],
     tolerance_mm: f64,

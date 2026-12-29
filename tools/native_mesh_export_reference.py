@@ -34,6 +34,9 @@ def run(directory, profile=None):
     elif profile == "through-two":
         expected_euler = -2
         analytic_volume = math.pi * (5.**2 - 1.**2 - .75**2) * 4.
+    elif profile == "mixed-cavity":
+        expected_euler = 0
+        analytic_volume = math.pi * (5.**2 * 4. - 1.**2 * 4. - .75**2 * 1.)
     else:
         assert profile is None
     src=json.loads((directory/"native-reference.json").read_text())
