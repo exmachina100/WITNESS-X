@@ -27,7 +27,7 @@ pub struct ConnectedPhotonPreview {
     pub seams_before: Vec<[f64; 4]>,
     pub seams_after: Vec<[f64; 4]>,
 }
-fn transverse_along(s: &Surface, edge: Edge) -> (usize, usize) {
+pub(super) fn transverse_along(s: &Surface, edge: Edge) -> (usize, usize) {
     let (u, v) = s.axes();
     match edge {
         Edge::UMin | Edge::UMax => (u.degree(), v.degree()),
@@ -66,14 +66,14 @@ fn coeff(s: &Surface, edge: Edge, along: usize, k: usize, width: f64) -> Result<
     }
     Ok(out)
 }
-fn polynomial_cell(s: &Surface) -> bool {
+pub(super) fn polynomial_cell(s: &Surface) -> bool {
     let (u, v) = s.axes();
     [u, v]
         .iter()
         .all(|a| a.pole_count() == a.degree() + 1 && a.degree() <= 12)
         && s.weights().iter().all(|w| *w == s.weights()[0])
 }
-fn seam_report(surfaces: &[Surface], seams: &[Seam]) -> Result<Vec<[f64; 4]>, Error> {
+pub(super) fn seam_report(surfaces: &[Surface], seams: &[Seam]) -> Result<Vec<[f64; 4]>, Error> {
     let mut results = Vec::new();
     for seam in seams {
         let a = &surfaces[seam.a.patch];
