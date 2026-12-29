@@ -165,11 +165,12 @@ fn match_shell(
             for pc in ids {
                 let pc = reference(pc, e.curve_id())?;
                 let p = file.nurbs_pcurve(pc, edge_id)?;
-                if p.surface_id() == target.surface_id() {
-                    if p.curve() != c || p.position_bound_mm() > 1e-8 || pc_id.replace(pc).is_some()
-                    {
-                        return Err(invalid(pc));
-                    }
+                if p.surface_id() == target.surface_id()
+                    && (p.curve() != c
+                        || p.position_bound_mm() > 1e-8
+                        || pc_id.replace(pc).is_some())
+                {
+                    return Err(invalid(pc));
                 }
             }
             pcurves.insert((f.id, arc.edge_id), pc_id.ok_or(invalid(edge_id))?);
