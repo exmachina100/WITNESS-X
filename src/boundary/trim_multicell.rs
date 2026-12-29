@@ -93,6 +93,7 @@ fn subdivided_crossings(
     curve: &UvCurve,
     k: usize,
     depth: usize,
+    allow_c2_contact: bool,
     cuts: &mut Vec<f64>,
 ) -> Result<(), TrimMatchError> {
     let [lo, hi] = axis.domain();
@@ -141,20 +142,36 @@ fn subdivided_crossings(
         return Err(unsupported());
     }
     let c = curve.jet(mid)?;
-    // Isolated tangency/contact at a support knot is not a transverse
-    // event and may carry ambiguous one-sided derivatives. Refuse it.
-    if axis
+    let contact = axis
         .knots()
         .iter()
-        .any(|&x| lo < x && x < hi && (c[0][k] - x).abs() <= ROOT_TOL * extent)
-        && c[1][k].abs() * (b - a) <= ROOT_TOL * extent
-    {
-        return Err(unsupported());
-    }
+        .copied()
+        .find(|&x| lo < x && x < hi && (c[0][k] - x).abs() <= ROOT_TOL * extent);
     let (left, right) = curve.split_bezier(mid)?;
-    subdivided_crossings(axis, &left, k, depth + 1, cuts)?;
+    if let Some(knot) = contact.filter(|_| c[1][k].abs() * (b - a) <= ROOT_TOL * extent) {
+        // A G2 auxiliary boundary jet may include an exactly proved
+        // same-cell touch if the original support itself has C2 at
+        // that knot. Both original restricted control hulls must lie
+        // in the same native cell. No near contact is snapped, no
+        // source side is inferred from sampling, no false crossing.
+        let multiplicity = axis.knots().iter().filter(|&&x| x == knot).count();
+        let l = containing_span(axis, hull(&left, 0., k));
+        let r = containing_span(axis, hull(&right, 0., k));
+        if !allow_c2_contact
+            || c[0][k] != knot
+            || c[1][k] != 0.
+            || axis.degree() - multiplicity < 2
+            || l.is_none()
+            || l != r
+        {
+            return Err(unsupported());
+        }
+        cuts.push(mid);
+        return Ok(());
+    }
+    subdivided_crossings(axis, &left, k, depth + 1, allow_c2_contact, cuts)?;
     cuts.push(mid);
-    subdivided_crossings(axis, &right, k, depth + 1, cuts)?;
+    subdivided_crossings(axis, &right, k, depth + 1, allow_c2_contact, cuts)?;
     Ok(())
 }
 
@@ -162,6 +179,21 @@ pub(super) fn split_axis(
     source: &Surface,
     curve: &UvCurve,
     k: usize,
+) -> Result<Vec<f64>, TrimMatchError> {
+    split_axis_impl(source, curve, k, false)
+}
+pub(super) fn split_axis_g2_contacts(
+    source: &Surface,
+    curve: &UvCurve,
+    k: usize,
+) -> Result<Vec<f64>, TrimMatchError> {
+    split_axis_impl(source, curve, k, true)
+}
+fn split_axis_impl(
+    source: &Surface,
+    curve: &UvCurve,
+    k: usize,
+    allow_c2_contact: bool,
 ) -> Result<Vec<f64>, TrimMatchError> {
     let axis = [source.axes().0, source.axes().1][k];
     let domain = axis.domain();
@@ -176,7 +208,7 @@ pub(super) fn split_axis(
         })
     {
         let mut cuts = vec![];
-        subdivided_crossings(axis, curve, k, 0, &mut cuts)?;
+        subdivided_crossings(axis, curve, k, 0, allow_c2_contact, &mut cuts)?;
         cuts.sort_by(f64::total_cmp);
         let [a, b] = curve.axis().domain();
         if cuts.is_empty()
