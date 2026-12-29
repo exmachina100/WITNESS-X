@@ -391,3 +391,10 @@ pub use rational_revolve::{
     NativeRationalRevolveSpec, NativeRevolveCertificate, NativeRevolveEvidence,
     NativeRevolveFaceSource,
 };
+
+mod torus_normal_offset;
+pub use torus_normal_offset::{
+    offset_native_torus_normal, thicken_native_torus_layer, EmbeddedNativeTorusLayer,
+    NativeTorusNormalOffset, TorusLayerSpec, TorusNormalOffsetError, TorusNormalOffsetEvidence,
+    TorusNormalOffsetSpec,
+};
