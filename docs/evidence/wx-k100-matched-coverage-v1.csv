@@ -1,0 +1,41 @@
+category,normative_weight_metadata,provider,requirements_observed,measured_geometry_requirements,distinct_measured_geometry_executions,distinct_measured_api_executions,overall_operation_fail_requirements,pass,fail,refused,preflight_refused,unsupported,unavailable,normative_complete,matched_input_acceptance_observations,coverage_note
+Mathematical accuracy,10,occt,2,0,0,0,0,0,0,0,0,2,0,False,0,observed selected evidence only
+Mathematical accuracy,10,parasolid,2,0,0,0,0,0,0,0,0,0,2,False,0,observed selected evidence only
+Mathematical accuracy,10,witness-x-native,2,2,2,2,0,2,0,0,0,0,0,False,0,observed selected evidence only
+Mathematical accuracy,10,xnurbs,2,0,0,0,0,0,0,0,0,0,2,False,0,observed selected evidence only
+Surface continuity/fairness,15,occt,5,4,4,4,4,0,4,0,0,1,0,False,4,observed selected evidence only
+Surface continuity/fairness,15,parasolid,1,0,0,0,0,0,0,0,0,0,1,False,4,observed selected evidence only
+Surface continuity/fairness,15,witness-x-native,5,5,3,3,0,5,0,0,0,0,0,False,4,observed selected evidence only
+Surface continuity/fairness,15,xnurbs,1,0,0,0,0,0,0,0,0,0,1,False,4,observed selected evidence only
+Topology,15,occt,8,4,4,4,4,4,0,0,2,2,0,False,0,observed selected evidence only
+Topology,15,parasolid,2,0,0,0,0,0,0,0,0,0,2,False,0,observed selected evidence only
+Topology,15,witness-x-native,8,5,3,6,0,5,0,3,0,0,0,False,0,observed selected evidence only
+Topology,15,xnurbs,2,0,0,0,0,0,0,0,0,0,2,False,0,observed selected evidence only
+Booleans,10,occt,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Booleans,10,parasolid,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Booleans,10,witness-x-native,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Booleans,10,xnurbs,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Blending/offsetting/trimming,10,occt,9,4,4,4,4,0,4,0,2,3,0,False,4,observed selected evidence only
+Blending/offsetting/trimming,10,parasolid,3,0,0,0,0,0,0,0,0,0,3,False,4,observed selected evidence only
+Blending/offsetting/trimming,10,witness-x-native,9,6,4,7,0,6,0,3,0,0,0,False,4,observed selected evidence only
+Blending/offsetting/trimming,10,xnurbs,3,0,0,0,0,0,0,0,0,0,3,False,4,observed selected evidence only
+Performance,10,occt,5,0,0,0,0,0,0,0,0,5,0,False,0,observed selected evidence only
+Performance,10,parasolid,5,0,0,0,0,0,0,0,0,0,5,False,0,observed selected evidence only
+Performance,10,witness-x-native,5,4,4,5,0,4,0,1,0,0,0,False,0,observed selected evidence only
+Performance,10,xnurbs,5,0,0,0,0,0,0,0,0,0,5,False,0,observed selected evidence only
+Numerical stability,10,occt,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Numerical stability,10,parasolid,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Numerical stability,10,witness-x-native,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Numerical stability,10,xnurbs,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Design intent/constraints,10,occt,1,0,0,0,0,0,0,0,0,1,0,False,0,observed selected evidence only
+Design intent/constraints,10,parasolid,1,0,0,0,0,0,0,0,0,0,1,False,0,observed selected evidence only
+Design intent/constraints,10,witness-x-native,1,1,1,1,0,1,0,0,0,0,0,False,0,observed selected evidence only
+Design intent/constraints,10,xnurbs,1,0,0,0,0,0,0,0,0,0,1,False,0,observed selected evidence only
+Interoperability,5,occt,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Interoperability,5,parasolid,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Interoperability,5,witness-x-native,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Interoperability,5,xnurbs,0,0,0,0,0,0,0,0,0,0,0,False,0,no evidence in B36/B38 selected families
+Memory/scalability,5,occt,5,0,0,0,0,0,0,0,0,5,0,False,0,observed selected evidence only
+Memory/scalability,5,parasolid,5,0,0,0,0,0,0,0,0,0,5,False,0,observed selected evidence only
+Memory/scalability,5,witness-x-native,5,4,4,5,0,4,0,1,0,0,0,False,0,observed selected evidence only
+Memory/scalability,5,xnurbs,5,0,0,0,0,0,0,0,0,0,5,False,0,observed selected evidence only
