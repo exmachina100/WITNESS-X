@@ -73,6 +73,7 @@ fn actual_curved_directional_offset_and_original_side_are_trimmed() {
         assert_eq!(r.off_grid_stations, 7 * r.intersection.segments.len());
         assert!(r.max_original_translation_gap_mm < 1e-12);
         assert!(r.max_original_side_lift_gap_mm < 1e-8);
+        eprintln!("offset {delta} reverse {reverse}: {} spans, {} off-grid stations, original translation {:.6e} mm, original side {:.6e} mm, full lift bound {:.6e} mm", r.intersection.segments.len(), r.off_grid_stations, r.max_original_translation_gap_mm, r.max_original_side_lift_gap_mm, r.intersection.max_lift_gap_bound_mm);
         for (i, segment) in r.intersection.segments.iter().enumerate() {
             let [lo, hi] = segment.a.axis().domain();
             let t = lo + 0.413 * (hi - lo);
@@ -142,4 +143,5 @@ fn curved_original_side_is_not_replaced_by_a_plane() {
         assert!((u[0] - (0.375 + 0.25 * u[1] * u[1])).abs() < 1e-6);
     }
     assert!(r.max_original_side_lift_gap_mm < 1e-6);
+    eprintln!("curved side: {} spans, {} off-grid stations, {} refinement solves, original translation {:.6e} mm, original side {:.6e} mm, lift bound {:.6e} mm",r.intersection.segments.len(),r.off_grid_stations,r.intersection.refinement_samples,r.max_original_translation_gap_mm,r.max_original_side_lift_gap_mm,r.intersection.max_lift_gap_bound_mm);
 }

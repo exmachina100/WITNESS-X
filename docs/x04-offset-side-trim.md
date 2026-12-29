@@ -17,3 +17,21 @@ both surfaces. The offset is directional; true normal offset is supported
 only for the existing exactly axis-aligned constant-height plane profile.
 No global intersection discovery, arbitrary offset-side intersections,
 automatic solid-side choice, or closed final offset solid is claimed.
+
+## Focused native regression evidence
+
+Measured under pinned Rust 1.101.0:
+
+- Signed directional offsets +0.125 mm forward and -0.125 mm reverse: five
+  spans and 35 original off-grid stations each; original translation error
+  <= 5.552e-17 mm, original side lift gap <= 4.237e-16 mm, full-interval
+  lift bounds <= 3.284e-10 mm.
+- Genuine curved original side: ten spans, five additional actual
+  intersection refinement solves and 70 original off-grid stations;
+  original translation error 5.552e-17 mm, side lift gap 9.744e-8 mm,
+  whole-interval lift bound 1.082e-7 mm (target 1e-6 mm).
+- The reverse 0.2 normalized step initially failed because decimal steps
+  left a roundoff-size terminal span. Exact target selection inside a
+  64-epsilon relative step guard fixes that actual tracer defect without
+  loosening intersection or lift tolerances. Curved normal and absent
+  crossings remain typed refusals.
