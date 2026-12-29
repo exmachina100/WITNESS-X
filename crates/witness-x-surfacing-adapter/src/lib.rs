@@ -407,6 +407,32 @@ pub struct BoundaryReport {
     pub inferred_neighbor_maps: Vec<InferredMapEvidence>,
     #[serde(default)]
     pub used_auxiliary_jet_strip: bool,
+    /// Original trim correspondence and actual native evidence per fan half.
+    /// Present only for selected trimmed ClosedLoop neighbors.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fan_trim_halves: Vec<FanTrimHalfEvidence>,
+    /// Original support-knot events are separate from sampling quality.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub support_knot_events: Vec<SupportKnotEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support_knot_events_complete: Option<bool>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FanTrimHalfEvidence {
+    pub patch: usize,
+    pub side: GridSide,
+    pub ring: usize,
+    pub arc: usize,
+    /// Increasing interval in the original selected native trim arc.
+    pub neighbor_span: [f64; 2],
+    /// Candidate edge traversal relative to original native span.
+    pub reverse: bool,
+    pub requested_order: usize,
+    pub max_gap_mm: f64,
+    pub max_normal_angle_deg: Option<f64>,
+    pub max_shape_operator_gap: Option<f64>,
+    pub stations: usize,
+    pub used_auxiliary_jet_strip: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InferredMapEvidence {
@@ -861,6 +887,9 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             max_neighbor_shape_operator_gap: None,
             inferred_neighbor_maps: vec![],
             used_auxiliary_jet_strip: false,
+            fan_trim_halves: vec![],
+            support_knot_events: vec![],
+            support_knot_events_complete: None,
         })
         .collect();
     let has_neighbors = req.boundaries.iter().any(|b| b.neighbor.is_some());
@@ -1636,6 +1665,29 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 for r in fit.trimmed_edges {
                     reports[r.boundary_index].used_auxiliary_jet_strip =
                         r.halves.iter().any(|h| h.used_auxiliary_jet_strip);
+                    for (i, h) in r.halves.iter().enumerate() {
+                        let side = match h.candidate_edge {
+                            Edge::VMin => GridSide::VMin,
+                            Edge::UMin => GridSide::UMin,
+                            _ => return Err(Failure::kernel("invalid native fan trim half side")),
+                        };
+                        reports[r.boundary_index]
+                            .fan_trim_halves
+                            .push(FanTrimHalfEvidence {
+                                patch: (r.boundary_index + i) % n,
+                                side,
+                                ring: h.ring,
+                                arc: h.arc,
+                                neighbor_span: h.neighbor_span,
+                                reverse: h.reverse,
+                                requested_order: h.requested_order,
+                                max_gap_mm: h.max_gap_mm,
+                                max_normal_angle_deg: h.max_normal_angle_deg,
+                                max_shape_operator_gap: h.max_shape_operator_gap,
+                                stations: h.stations,
+                                used_auxiliary_jet_strip: h.used_auxiliary_jet_strip,
+                            });
+                    }
                 }
                 (fit.patches, fit.spokes)
             };
@@ -2131,15 +2183,22 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 axis: output_axis,
                 span: output_span,
             };
-            let stations = if let OutputLocation::Trim { patch, .. } = seg.output {
-                let (cuts, complete) = audit::trim_support_cuts(
+            let stations = if let OutputLocation::Trim { patch, arc, .. } = seg.output {
+                let events = audit_support::analyze(
                     trim.as_ref()
                         .ok_or_else(|| Failure::kernel("missing trim"))?,
                     &native[patch],
                     output_map,
                 );
-                incomplete_trim_crossing_audit |= !complete;
-                audit::stations_with_cuts(&[source_map, output_map], o.quality, &cuts)?
+                incomplete_trim_crossing_audit |= !events.complete;
+                r.support_knot_events_complete =
+                    Some(r.support_knot_events_complete.unwrap_or(true) && events.complete);
+                r.support_knot_events
+                    .extend(events.events.into_iter().map(|event| SupportKnotEvidence {
+                        source: SupportKnotLocation::OutputTrim { patch, arc },
+                        event,
+                    }));
+                audit::stations_with_cuts(&[source_map, output_map], o.quality, &events.cuts)?
             } else {
                 audit::stations(&[source_map, output_map], o.quality)?
             };
@@ -2212,6 +2271,16 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     *reverse,
                 ),
             };
+            let trim_source = match n {
+                NeighborData::Trimmed {
+                    face_id,
+                    ring,
+                    arc,
+                    uv_offset,
+                    ..
+                } => Some((face_id, *ring, *arc, *uv_offset)),
+                _ => None,
+            };
             let mut ngap = 0.0_f64;
             let mut angle = 0.0_f64;
             let mut shape = 0.0_f64;
@@ -2256,17 +2325,41 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     axis: neighbor_axis,
                     span: neighbor_span,
                 };
-                let stations = if let Some(c) = &trim {
-                    let (cuts, complete) = audit::trim_support_cuts(c, &face, neighbor_map);
-                    incomplete_trim_crossing_audit |= !complete;
-                    audit::stations_with_cuts(
-                        &[source_map, candidate_map, neighbor_map],
-                        o.quality,
-                        &cuts,
-                    )?
-                } else {
-                    audit::stations(&[source_map, candidate_map, neighbor_map], o.quality)?
-                };
+                let support_events = trim
+                    .as_ref()
+                    .map(|c| audit_support::analyze(c, &face, neighbor_map));
+                let stations =
+                    if let Some(events) = &support_events {
+                        let (face_id, ring, arc, offset) =
+                            trim_source.ok_or(Failure::kernel("missing original trim identity"))?;
+                        audit_support::require_sides(events, &face, order, Some(offset)).map_err(
+                            |mut e| {
+                                e.source_id = Some(r.source_id.clone());
+                                e
+                            },
+                        )?;
+                        incomplete_trim_crossing_audit |= !events.complete;
+                        r.support_knot_events_complete =
+                            Some(r.support_knot_events_complete.unwrap_or(true) && events.complete);
+                        r.support_knot_events
+                            .extend(events.events.iter().cloned().map(|event| {
+                                SupportKnotEvidence {
+                                    source: SupportKnotLocation::OriginalNeighbor {
+                                        face_id: face_id.clone(),
+                                        ring,
+                                        arc,
+                                    },
+                                    event,
+                                }
+                            }));
+                        audit::stations_with_cuts(
+                            &[source_map, candidate_map, neighbor_map],
+                            o.quality,
+                            &events.cuts,
+                        )?
+                    } else {
+                        audit::stations(&[source_map, candidate_map, neighbor_map], o.quality)?
+                    };
                 audit::run(
                     stations,
                     &mut audit_budget,
@@ -2280,7 +2373,16 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         let t = neighbor_map.parameter_for_jet(station, order);
                         let [x, y] = match (edge, &trim) {
                             (Some(e), None) => uv(&face, e, t),
-                            (None, Some(c)) => c.jet(t).map_err(Failure::kernel)?[0],
+                            (None, Some(c)) => audit_support::source_uv(
+                                c,
+                                neighbor_map,
+                                station,
+                                order,
+                                support_events.as_ref().ok_or(Failure::kernel(
+                                    "missing original support event audit",
+                                ))?,
+                                trim_source.map(|(_, _, _, offset)| offset),
+                            )?,
                             _ => return Err(Failure::kernel("neighbor domain not mapped")),
                         };
                         let a = native[patch]
@@ -2410,6 +2512,12 @@ pub use approximation::{
 };
 
 mod audit;
+mod audit_support;
+pub use audit_support::{
+    inspect_support_knot_events, SupportKnotAuditReport, SupportKnotAxis, SupportKnotEvent,
+    SupportKnotEventKind, SupportKnotEvidence, SupportKnotLocation, SupportKnotSide,
+    SupportKnotUnresolvedReason,
+};
 
 mod closed_trim_preview;
 pub use closed_trim_preview::{
