@@ -16,6 +16,10 @@ pub use graph_lens::{
     export_fused_graph_slab, export_graph_lens, export_graph_slab, FusedGraphSlabStepExport,
     FusedGraphSlabStepImport, GraphLensStepExport, SlabSourceStepId,
 };
+pub use graph_lens::{
+    export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
+    VariableClippedStepProvenance,
+};
 mod legacy_product;
 pub use legacy_product::{LegacyFormationSource, LegacyProductBrep};
 mod selection;

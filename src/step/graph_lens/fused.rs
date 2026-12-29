@@ -163,6 +163,16 @@ pub(super) fn match_native_shell(
     shell: &TopologicalStepShell,
     native: &NativeTrimShell,
 ) -> Result<NativeShellMaps, StepError> {
+    match_native_shell_profile(file, id, shell, native, edge_poles, native_ring_ccw)
+}
+pub(super) fn match_native_shell_profile(
+    file: &StepFile,
+    id: u64,
+    shell: &TopologicalStepShell,
+    native: &NativeTrimShell,
+    edge_fn: super::EdgePoles,
+    sense_fn: super::RingSense,
+) -> Result<NativeShellMaps, StepError> {
     let fs = shell
         .faces()
         .iter()
@@ -194,7 +204,7 @@ pub(super) fn match_native_shell(
         let [target] = matched.as_slice() else {
             return Err(invalid(id));
         };
-        if target.same_sense() != (native_ring_ccw(f)? != f.reversed) {
+        if target.same_sense() != (sense_fn(f)? != f.reversed) {
             return Err(invalid(target.id()));
         }
         insert(&mut faces, f.id, target.id())?;
@@ -227,7 +237,7 @@ pub(super) fn match_native_shell(
             } else {
                 use_.vertices()
             };
-            let pts = edge_poles(f.region.surface(), c)?;
+            let pts = edge_fn(f.region.surface(), c)?;
             for ((original, step), p) in arc
                 .vertices
                 .into_iter()
@@ -269,7 +279,7 @@ pub(super) fn match_native_shell(
                 .ok_or(invalid(step_edge))?;
             let arc = f.arcs[u.arc_index];
             let c = &f.region.loops()[0][u.arc_index];
-            let p = edge_poles(f.region.surface(), c)?;
+            let p = edge_fn(f.region.surface(), c)?;
             let v = arc.vertices.map(|v| vertices[&v]);
             let reverse = if v == edge.vertices() {
                 false

@@ -110,7 +110,10 @@ impl StepFile {
         let support = self.surface(surface_id)?;
         let full_side = admit_support(&support)?;
         let original = self.uv_representation(reference(&a[2], id)?)?;
-        if full_side && !full_domain_affine_side(&support, &original, edge) {
+        if full_side
+            && !full_domain_affine_side(&support, &original, edge)
+            && !partial_ruled_affine_side(&support, &original, edge)
+        {
             return Err(StepError::UnsupportedEntity(id));
         }
         let flipped = original.reversed()?;
@@ -210,6 +213,73 @@ fn full_domain_affine_side(s: &Surface, c: &UvCurve, edge: &StepEdge) -> bool {
         EdgeGeometry::Line(_) => true,
         EdgeGeometry::Spline(c) => c.axis().degree() <= 6 && span_count(c.axis()) == 1,
     }
+}
+
+// Narrow extension for positive quadratic-by-linear, single-cell, unit
+// weight ruled walls. Their existing global nonfolding proof applies to
+// every native subrectangle, not only the full support rectangle. The
+// higher-degree path remains limited to full native sides.
+fn partial_ruled_profile(s: &Surface) -> bool {
+    let (u, v) = s.axes();
+    matches!([u.degree(), v.degree()], [2, 1] | [1, 2])
+        && [u, v]
+            .iter()
+            .all(|a| a.pole_count() == a.degree() + 1 && a.domain() == [0., 1.])
+        && s.weights().iter().all(|&w| w == 1.)
+        && ruled_wall(s)
+}
+fn partial_ruled_affine_side(s: &Surface, c: &UvCurve, edge: &StepEdge) -> bool {
+    if !partial_ruled_profile(s)
+        || c.axis().degree() != 1
+        || c.poles().len() != 2
+        || c.weights().iter().any(|&w| w != 1.)
+    {
+        return false;
+    }
+    let a = c.poles()[0];
+    let b = c.poles()[1];
+    if a.iter().chain(&b).any(|x| !(0. ..=1.).contains(x)) || (a[0] == b[0]) == (a[1] == b[1]) {
+        return false;
+    }
+    match &edge.curve {
+        EdgeGeometry::Line(_) => true,
+        EdgeGeometry::Spline(c) => c.axis().degree() <= 2 && span_count(c.axis()) == 1,
+    }
+}
+fn affine_subrectangle(curves: &[UvCurve]) -> bool {
+    if curves.len() != 4
+        || curves.iter().any(|c| {
+            c.axis().degree() != 1 || c.poles().len() != 2 || c.weights().iter().any(|&w| w != 1.)
+        })
+    {
+        return false;
+    }
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for c in curves {
+        for p in c.poles() {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+    }
+    if (0..2).any(|k| !(0. <= lo[k] && lo[k] < hi[k] && hi[k] <= 1.)) {
+        return false;
+    }
+    let corners = [
+        [lo[0], lo[1]],
+        [hi[0], lo[1]],
+        [hi[0], hi[1]],
+        [lo[0], hi[1]],
+    ];
+    curves.iter().all(|c| {
+        let a = c.poles()[0];
+        let b = c.poles()[1];
+        corners.contains(&a) && corners.contains(&b) && ((a[0] == b[0]) != (a[1] == b[1]))
+    }) && corners
+        .iter()
+        .all(|p| curves.iter().filter(|c| c.poles()[0] == *p).count() == 1)
 }
 
 fn admit_support(s: &Surface) -> Result<bool, StepError> {
@@ -797,6 +867,9 @@ impl StepFile {
                     curves.push(arc);
                 }
                 mapped.push((pc, e.forward));
+            }
+            if full_side && partial_ruled_profile(&support) && !affine_subrectangle(&curves) {
+                return Err(invalid(bid));
             }
             let domain = MonotoneTrimLoop::new(bounds, curves)?;
             if ccw(&domain)? != (outer == same_sense) {

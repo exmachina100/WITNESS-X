@@ -279,6 +279,16 @@ fn write_graph_shell(
     native: &NativeTrimShell,
     kind: &str,
 ) -> Result<GraphLensStepExport, StepError> {
+    write_graph_shell_profile(native, kind, edge_poles, native_ring_ccw)
+}
+type EdgePoles = fn(&Surface, &UvCurve) -> Result<Vec<Point>, StepError>;
+type RingSense = fn(&NativeSewFace) -> Result<bool, StepError>;
+fn write_graph_shell_profile(
+    native: &NativeTrimShell,
+    kind: &str,
+    edge_fn: EdgePoles,
+    sense_fn: RingSense,
+) -> Result<GraphLensStepExport, StepError> {
     let kind_upper = kind.to_ascii_uppercase();
     let mut w=Writer{text:format!("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X graph {kind}'),'2;1');\nFILE_NAME('graph-{kind}.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#6)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n#5=PARAMETRIC_REPRESENTATION_CONTEXT('','');\n#6=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.00000001),#1,'distance_accuracy_value','');\n"),next:6};
 
@@ -301,7 +311,7 @@ fn write_graph_shell(
                 return Err(Error::InvalidInput.into());
             }
             pcurves.insert((f.id, arc.edge_id), w.pcurve(support, c));
-            let points = edge_poles(s, c)?;
+            let points = edge_fn(s, c)?;
             for (vertex, p) in arc
                 .vertices
                 .into_iter()
@@ -328,7 +338,7 @@ fn write_graph_shell(
             .find(|f| f.id == u.face_id)
             .ok_or(Error::InvalidInput)?;
         let arc = f.arcs[u.arc_index];
-        let points = edge_poles(f.region.surface(), &f.region.loops()[0][u.arc_index])?;
+        let points = edge_fn(f.region.surface(), &f.region.loops()[0][u.arc_index])?;
         let degree = points.len() - 1;
         let points = points.into_iter().map(|p| w.point(p)).collect();
         let curve = w.curve(degree, points, [0., 1.]);
@@ -341,7 +351,7 @@ fn write_graph_shell(
     }
     let mut faces = BTreeMap::new();
     for f in native.faces() {
-        let same = native_ring_ccw(f)? != f.reversed;
+        let same = sense_fn(f)? != f.reversed;
         let mut oriented = Vec::new();
         for arc in &f.arcs {
             let v = if f.reversed {
@@ -641,3 +651,9 @@ mod slab_reparameterization {
         );
     }
 }
+
+mod clipped;
+pub use clipped::{
+    export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
+    VariableClippedStepProvenance,
+};

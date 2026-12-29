@@ -679,3 +679,169 @@ pub fn build_variable_clipped_offset_shell(
         trace_correspondence_stations: geometry.trace_correspondence_stations,
     })
 }
+
+// C06 exact polynomial XYZ edge coefficients for only the admitted clipped
+// shell profiles. These are coefficient constructions, not sampled fitting.
+pub(crate) fn clipped_step_edge_poles(s: &Surface, c: &UvCurve) -> R<Vec<crate::Point>> {
+    use ClippedOffsetError::*;
+    let (u, v) = s.axes();
+    let domain = [u.domain(), v.domain()];
+    if [u, v].iter().any(|a| a.pole_count() != a.degree() + 1)
+        || s.weights().iter().any(|&w| w != 1.)
+        || c.weights().iter().any(|&w| w != 1.)
+        || c.axis().pole_count() != c.axis().degree() + 1
+        || c.poles()
+            .iter()
+            .any(|p| (0..2).any(|k| p[k] < domain[k][0] || p[k] > domain[k][1]))
+    {
+        return Err(UnsupportedGraph);
+    }
+    match [u.degree(), v.degree()] {
+        [2, 2] => {
+            let q = height_coefficients(s)?;
+            let [a, b] = c.poles() else {
+                return Err(UnsupportedGraph);
+            };
+            let midpoint = [lerp(a[0], b[0], 0.5)?, lerp(a[1], b[1], 0.5)?];
+            Ok(vec![
+                [a[0], a[1], height_blossom(q, *a, *a)?],
+                [midpoint[0], midpoint[1], height_blossom(q, *a, *b)?],
+                [b[0], b[1], height_blossom(q, *b, *b)?],
+            ])
+        }
+        [2, 1] => {
+            if domain != [[0., 1.]; 2] {
+                return Err(UnsupportedGraph);
+            }
+            let [a, b] = c.poles() else {
+                return Err(UnsupportedGraph);
+            };
+            let row = |j: usize, x: f64, y: f64| -> R<crate::Point> {
+                let p = s.poles();
+                let mut out = [0.; 3];
+                for (k, o) in out.iter_mut().enumerate() {
+                    *o = blossom([p[3 * j][k], p[3 * j + 1][k], p[3 * j + 2][k]], x, y)?;
+                }
+                Ok(out)
+            };
+            if a[1] == b[1] && (a[1] == 0. || a[1] == 1.) && a[0] != b[0] {
+                let j = usize::from(a[1] == 1.);
+                Ok(vec![
+                    row(j, a[0], a[0])?,
+                    row(j, a[0], b[0])?,
+                    row(j, b[0], b[0])?,
+                ])
+            } else if a[0] == b[0] && [a[1].min(b[1]), a[1].max(b[1])] == [0., 1.] {
+                Ok(vec![
+                    row(usize::from(a[1] == 1.), a[0], a[0])?,
+                    row(usize::from(b[1] == 1.), b[0], b[0])?,
+                ])
+            } else {
+                Err(UnsupportedGraph)
+            }
+        }
+        [1, 1] => {
+            let cut = s.poles()[0][1];
+            exact_side(s, [1., cut], [cut, 1.])?;
+            if !(1..=2).contains(&c.axis().degree()) {
+                return Err(UnsupportedOriginalSide);
+            }
+            c.poles()
+                .iter()
+                .map(|q| Ok([lerp(1., cut, q[0])?, lerp(cut, 1., q[0])?, q[1]]))
+                .collect()
+        }
+        _ => Err(UnsupportedGraph),
+    }
+}
+
+// Exact winding for the generated five-line caps and rectangular side
+// subloops, plus the original cut-side lower/upper quadratic graph strips.
+pub(crate) fn clipped_step_ring_ccw(f: &NativeSewFace) -> R<bool> {
+    use ClippedOffsetError::*;
+    let [ring] = f.region.loops() else {
+        return Err(Topology);
+    };
+    if ring.iter().all(|c| {
+        c.axis().degree() == 1 && c.poles().len() == 2 && c.weights().iter().all(|&w| w == 1.)
+    }) {
+        let mut twice = 0.;
+        for c in ring {
+            let [a, b] = c.poles() else {
+                return Err(Topology);
+            };
+            twice = add(twice, sub(mul(a[0], b[1])?, mul(a[1], b[0])?)?)?;
+        }
+        if twice == 0. {
+            return Err(Topology);
+        }
+        return Ok(twice > 0.);
+    }
+    let [lower, right, upper, left] = ring.as_slice() else {
+        return Err(Topology);
+    };
+    let l = lower.poles();
+    let r = right.poles();
+    let u = upper.poles();
+    let a = left.poles();
+    if lower.axis().degree() != 2
+        || upper.axis().degree() != 2
+        || right.axis().degree() != 1
+        || left.axis().degree() != 1
+        || l.len() != 3
+        || u.len() != 3
+        || r.len() != 2
+        || a.len() != 2
+        || ring.iter().any(|c| c.weights().iter().any(|&w| w != 1.))
+        || [l[0][0], l[1][0], l[2][0]] != [0., 0.5, 1.]
+        || [u[2][0], u[1][0], u[0][0]] != [0., 0.5, 1.]
+        || r != [l[2], u[0]]
+        || a != [u[2], l[0]]
+        || (0..3).any(|i| u[2 - i][1] <= l[i][1])
+    {
+        return Err(Topology);
+    }
+    Ok(true)
+}
+
+// Infer the canonical separable displacement solely from the two actually
+// parsed graph supports and unchanged original diagonal support. No trust
+// in an exporter-side field/volume value or a hidden geometry certificate.
+pub(crate) fn infer_variable_clipped_step_spec(
+    original: &Surface,
+    offset: &Surface,
+    side: &Surface,
+    tolerance_mm: f64,
+) -> R<VariableClippedOffsetSpec> {
+    use ClippedOffsetError::*;
+    height_coefficients(original)?;
+    height_coefficients(offset)?;
+    if original.axes() != offset.axes() || original.weights() != offset.weights() {
+        return Err(UnsupportedGraph);
+    }
+    let mut d = [[0.; 3]; 3];
+    for (k, (a, b)) in original.poles().iter().zip(offset.poles()).enumerate() {
+        if a[..2] != b[..2] {
+            return Err(UnsupportedGraph);
+        }
+        d[k / 3][k % 3] = sub(b[2], a[2])?;
+    }
+    let u = d[0];
+    let v = [0., sub(d[1][0], u[0])?, sub(d[2][0], u[0])?];
+    for (j, &y) in v.iter().enumerate() {
+        for (i, &x) in u.iter().enumerate() {
+            if d[j][i] != add(x, y)? {
+                return Err(UnsupportedGraph);
+            }
+        }
+    }
+    let p = side.poles().first().ok_or(UnsupportedOriginalSide)?;
+    let c = p[1];
+    exact_side(side, [1., c], [c, 1.])?;
+    Ok(VariableClippedOffsetSpec {
+        cut: c,
+        displacement_u_mm: u,
+        displacement_v_mm: v,
+        tolerance_mm,
+    })
+}
