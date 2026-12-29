@@ -183,6 +183,38 @@ fn calibrated_projection_maps_real_native_uv_and_selects_frontmost_or_refuses() 
         assert!((h.native_uv[0] - uv[0]).hypot(h.native_uv[1] - uv[1]) < 1e-9);
         assert!(h.ray_gap_mm < 1e-9 && h.projection_gap_px < 1e-8);
     }
+    // Independent oblique calibrated view, same native curved geometry.
+    let mut tilted = calibration();
+    tilted.origin_mm = [60., 1., 80.];
+    tilted.right = [0.8, 0., -0.6];
+    tilted.forward = [-0.6, 0., -0.8];
+    let oblique = PinholeCamera::new(tilted).unwrap();
+    let oblique_pixels = samples.map(|(panel, uv)| {
+        let p = s[panel].jet_ordered(uv[0], uv[1], 0).unwrap()[0][0];
+        let q = [p[0] - 60., p[1] - 1., p[2] - 80.];
+        let depth = -0.6 * q[0] - 0.8 * q[2];
+        [
+            500. + 800. * (0.8 * q[0] - 0.6 * q[2]) / depth,
+            400. - 800. * q[1] / depth,
+        ]
+    });
+    let hits = map_camera_stroke(&oblique, &s, &oblique_pixels).unwrap();
+    for (h, (panel, uv)) in hits.iter().zip(samples) {
+        assert_eq!(h.panel, panel);
+        assert!((h.native_uv[0] - uv[0]).hypot(h.native_uv[1] - uv[1]) < 1e-9);
+        assert!(h.ray_gap_mm < 1e-9 && h.projection_gap_px < 1e-8);
+    }
+    // Decreasing affine native U orientation remains a real chart, not
+    // a sampled or manually assigned native-UV shortcut.
+    let (u, v) = s[0].axes();
+    let mut poles = s[0].poles().to_vec();
+    for row in poles.chunks_exact_mut(5) {
+        row.reverse();
+    }
+    let reversed = Surface::new(u.clone(), v.clone(), poles, s[0].weights().to_vec()).unwrap();
+    let h = map_camera_stroke(&camera(), &[reversed], &[pixels[0]]).unwrap();
+    assert!((h[0].native_uv[0] + samples[0].1[0]).abs() < 1e-9);
+    assert!((h[0].native_uv[1] - samples[0].1[1]).abs() < 1e-9);
     let flat = panel(0, 0., 0.);
     let front = panel(0, 0., 2.);
     let near = map_camera_stroke(&camera(), &[flat.clone(), front], &[[460., 400.]]).unwrap();

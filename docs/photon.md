@@ -154,3 +154,23 @@ multispan certified intersection including arbitrary occluders; iterative
 coupled correspondence refresh with global bounds, physical multi-view
 stroke conflicts and quantified Class-A fairness; original industrial
 vehicle panel data, independent optical oracle and measured preview latency.
+
+### PHOTON-007 measured first acceptance
+
+Exact code candidate da8a1e51165ac1e4a0fab34bf908cbd920bbdb23,
+release optics workflow 52522573683 (Rust 1.101.0): three calibrated
+stroke tests passed. Eight pixels on two actual curved native panels,
+one independently defined finite light bar. Actual re-raycast weighted
+optical RMS 4.254052357467e-2 to 1.990596082483e-5 (99.953207% decrease),
+original material-point max projection drift 6.591246632865e-3 px,
+candidate actual ray lift gap 7.278593001340e-12 mm. Coupled rank 4 and
+4 accepted steps; all exterior coordinates and original XY/knots/weights
+exact, 41 endpoint-inclusive seam derivative stations and actual interior
+protected positions within 1e-8 mm. Independent physical mirror/finite
+bar RMS agrees within 1e-12. Local debug rerun of same source: three tests
+passed, after RMS 1.990596082486e-5, same max drift, ray gap
+7.292817777823e-12 mm and rank 4. Debug solver took three accepted steps.
+Actual native proposal replay, stale/foreign rejection, atomic undo/redo,
+strict material drift refusal and frontmost/ambiguity/grazing/miss refusal
+all passed. Synthetic bounded chart experiment, no industrial panel,
+general visibility, Class-A fairness or benchmark score claim.
