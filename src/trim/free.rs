@@ -322,6 +322,23 @@ impl FreeTrimRegion {
             bounds,
         })
     }
+    /// The complete native support, bounded by its four straight domain
+    /// sides in increasing-U-first order.
+    pub fn untrimmed(surface: Surface) -> Result<Self, Error> {
+        let [u0, u1] = surface.axes().0.domain();
+        let [v0, v1] = surface.axes().1.domain();
+        let corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+        let outer = (0..4)
+            .map(|i| {
+                UvCurve::new(
+                    crate::nurbs::Axis::new(1, vec![0., 0., 1., 1.])?,
+                    vec![corners[i], corners[(i + 1) % 4]],
+                    vec![1.; 2],
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        Self::new(surface, outer, vec![])
+    }
     pub fn surface(&self) -> &Surface {
         &self.surface
     }

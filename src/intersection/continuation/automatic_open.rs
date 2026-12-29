@@ -36,6 +36,11 @@ pub struct RegularOpenTraceOptions {
     /// is retained verbatim even when a usable branch is found.
     pub seeds: SeedSearchOptions,
     pub max_seed_attempts: usize,
+    /// When a corrected side contact lands within rounding reach of further
+    /// sides, solve again with all of them pinned exactly and accept only a
+    /// residual at the rounding level of the original supports. Sides that
+    /// are merely close stay ambiguous. Off keeps the strict behaviour.
+    pub resolve_coincident_sides: bool,
 }
 impl Default for RegularOpenTraceOptions {
     fn default() -> Self {
@@ -47,6 +52,7 @@ impl Default for RegularOpenTraceOptions {
             },
             seeds: SeedSearchOptions::default(),
             max_seed_attempts: 8,
+            resolve_coincident_sides: false,
         }
     }
 }
@@ -274,6 +280,72 @@ fn exact_contacts(pair: &Pair<'_>, station: &Station) -> Option<Vec<OpenBoundary
     (!contacts.is_empty()).then_some(contacts)
 }
 
+/// Rounding-level residual limit for truly coincident sides, far below any
+/// geometric tolerance: 256 eps at the scale of the original supports.
+fn coincidence_limit(pair: &Pair<'_>) -> f64 {
+    let scale = pair
+        .a
+        .poles()
+        .iter()
+        .chain(pair.b.poles())
+        .flatten()
+        .fold(0.0_f64, |m, x| m.max(x.abs()));
+    256. * f64::EPSILON * scale
+}
+
+/// Paired station with every touched or rounding-near side pinned to its
+/// exact native end. The at most two remaining coordinates are solved in
+/// the least-squares sense against all three spatial equations, so an
+/// inconsistent (distinct) pair of sides keeps a visible residual.
+fn coincident_sides(pair: &Pair<'_>, station: &Station, opts: LoopTraceOptions) -> Option<Station> {
+    let mut p = station.state.p;
+    let mut free = Vec::with_capacity(4);
+    for (i, x) in p.iter_mut().enumerate() {
+        if *x <= NEAR_BOUNDARY {
+            *x = 0.;
+        } else if *x >= 1. - NEAR_BOUNDARY {
+            *x = 1.;
+        } else {
+            free.push(i);
+        }
+    }
+    if free.len() > 2 {
+        return None;
+    }
+    let dot = |x: crate::Point, y: crate::Point| -> f64 {
+        x.into_iter().zip(y).map(|(a, b)| a * b).sum()
+    };
+    let mut best = pair.state(p).ok()?;
+    for _ in 0..8 {
+        let r = std::array::from_fn(|k| best.xyz_b[k] - best.xyz_a[k]);
+        let mut next = best.p;
+        match free[..] {
+            [i] => next[i] += dot(best.columns[i], r) / dot(best.columns[i], best.columns[i]),
+            [i, j] => {
+                let (x, y) = (best.columns[i], best.columns[j]);
+                let (xx, xy, yy) = (dot(x, x), dot(x, y), dot(y, y));
+                let det = xx * yy - xy * xy;
+                if !det.is_finite() || det <= 1e-12 * xx * yy {
+                    return None;
+                }
+                next[i] += (yy * dot(x, r) - xy * dot(y, r)) / det;
+                next[j] += (xx * dot(y, r) - xy * dot(x, r)) / det;
+            }
+            _ => break,
+        }
+        match pair.state(next) {
+            Ok(s) if s.gap < best.gap => best = s,
+            _ => break,
+        }
+    }
+    if best.gap > coincidence_limit(pair).min(opts.tolerance_mm)
+        || norm4(sub4(best.p, station.state.p)) > 4. * NEAR_BOUNDARY
+    {
+        return None;
+    }
+    Station::new(pair, best, Some(station.t), station.gauge, opts).ok()
+}
+
 /// Candidate domain events are predicted along the current normalized
 /// paired tangent and corrected with the actual boundary coordinate
 /// pinned. Prediction alone is never an endpoint. Distinct competing
@@ -283,6 +355,7 @@ fn try_boundary(
     current: &Station,
     h: f64,
     opts: LoopTraceOptions,
+    coincident: bool,
     budget: &mut TraceBudget,
     direction: i8,
 ) -> Result<Option<BoundaryHit>, RegularOpenError> {
@@ -331,7 +404,20 @@ fn try_boundary(
         {
             continue;
         }
-        let Some(contacts) = exact_contacts(pair, &next) else {
+        let (next, contacts) = match exact_contacts(pair, &next) {
+            Some(contacts) => (next, Some(contacts)),
+            None if coincident => match coincident_sides(pair, &next, opts) {
+                Some(joint) => {
+                    let contacts = exact_contacts(pair, &joint);
+                    // Every joined side was itself pinned in that solve.
+                    independently_pinned.extend(contacts.iter().flatten().map(|c| c.axis));
+                    (joint, contacts)
+                }
+                None => (next, None),
+            },
+            None => (next, None),
+        };
+        let Some(contacts) = contacts else {
             return Err(RegularOpenError::AmbiguousBoundary {
                 direction,
                 samples: budget.stations,
@@ -382,6 +468,7 @@ fn trace_direction(
     seed: &Station,
     direction: i8,
     opts: LoopTraceOptions,
+    coincident: bool,
     budget: &mut TraceBudget,
 ) -> Result<DirectionTrace, RegularOpenError> {
     let start = Station::new(
@@ -407,7 +494,8 @@ fn trace_direction(
         let current = stations.last().unwrap_or(&start);
         let mut h = step;
         let next = loop {
-            if let Some(hit) = try_boundary(pair, current, h, opts, budget, direction)? {
+            if let Some(hit) = try_boundary(pair, current, h, opts, coincident, budget, direction)?
+            {
                 stations.push(hit.station);
                 budget.stations += 1;
                 return Ok(DirectionTrace {
@@ -722,8 +810,22 @@ pub fn trace_regular_open_surface_pair(
         corrections: 1,
         stations: 1,
     };
-    let back = trace_direction(&base, &seed, -1, opts.trace, &mut budget)?;
-    let forward = trace_direction(&base, &seed, 1, opts.trace, &mut budget)?;
+    let back = trace_direction(
+        &base,
+        &seed,
+        -1,
+        opts.trace,
+        opts.resolve_coincident_sides,
+        &mut budget,
+    )?;
+    let forward = trace_direction(
+        &base,
+        &seed,
+        1,
+        opts.trace,
+        opts.resolve_coincident_sides,
+        &mut budget,
+    )?;
     let back_contacts = back.contacts;
     let forward_contacts = forward.contacts;
     let mut stations = back
@@ -829,7 +931,14 @@ pub(in crate::intersection) fn trace_regular_open_from_boundary(
         corrections: 1,
         stations: 1,
     };
-    let forward = trace_direction(&base, &seed, 1, opts.trace, &mut budget)?;
+    let forward = trace_direction(
+        &base,
+        &seed,
+        1,
+        opts.trace,
+        opts.resolve_coincident_sides,
+        &mut budget,
+    )?;
     let mut stations = vec![seed];
     stations.extend(forward.stations);
     assemble(

@@ -190,18 +190,21 @@ fn open_multi_knot_branch_splits_both_faces_from_automatic_output() {
     let (z0, sx, sy) = (0.02, 0.3, 0.2);
     for rational in [false, true] {
         for rev in [false, true] {
-            // B's outline is A's own, so the branch ends on both edges.
+            // B's outline is A's own, so every end meets two edges. The
+            // exact field is negative in one band and positive in both
+            // opposite corners: two branches, three faces per side.
             let a = bowl(K, C, NATIVE, rational);
             let b = tight_plane(z0, sx, sy, rational, rev);
             let found = branches(&a, &b);
-            assert_eq!(found.len(), 1);
+            assert_eq!(found.len(), 2);
+            let cuts = [&found[0].segments[..], &found[1].segments[..]];
             let (ra, rb) = (full(&a), full(&b));
-            let r = imprint_paired_branches(&ra, &rb, &[&found[0].segments], 1e-7).unwrap();
+            let r = imprint_paired_branches(&ra, &rb, &cuts, 1e-7).unwrap();
             let height = |p: [f64; 3]| if rational { unproject(p) } else { p };
             verify(
                 &r,
                 [&a, &b],
-                [2, 2],
+                [3, 3],
                 |side, p| {
                     let p = height(p);
                     if side == 0 {
@@ -210,7 +213,7 @@ fn open_multi_knot_branch_splits_both_faces_from_automatic_output() {
                         p[2] - spline_value(K, C, p[0]) - spline_value(K, C, p[1])
                     }
                 },
-                &[found[0].segments.len()],
+                &cuts.map(<[_]>::len),
             );
             assert_eq!(r.revalidate(&ra, &rb).unwrap(), r);
             // Any change of either source is stale, never silently reused.

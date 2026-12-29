@@ -3,7 +3,7 @@
 //! open cut, explicit original outer-arc endpoint picks. No intersection
 //! endpoint healing, support refit, sampling-based topology or solid Boolean.
 use super::{Error, FreeTrimRegion, TrimLocation, TrimSegment, UvCurve, MAX_VERTICES};
-use crate::nurbs::Surface;
+use crate::nurbs::{Axis, Surface};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrimBoundaryPoint {
@@ -81,6 +81,18 @@ pub enum FreeTrimPartitionError {
         side: PartitionSide,
         source: Error,
     },
+    /// A cutter end is not on a straight outer edge of this region that lies
+    /// on an original domain side. The cut is incomplete here: no face
+    /// split is inferred and the end is not moved.
+    DanglingEndpoint {
+        endpoint: usize,
+        uv: [f64; 2],
+    },
+    /// A cutter end coincides with an existing outer vertex.
+    VertexContact {
+        endpoint: usize,
+        uv: [f64; 2],
+    },
     StaleSource,
     ReplayMismatch,
 }
@@ -113,6 +125,10 @@ enum PartitionRequest {
         picks: [TrimBoundaryPoint; 2],
     },
     Closed {
+        cutter: Vec<UvCurve>,
+    },
+    /// Open cut whose ends lie exactly on straight domain-side edges.
+    DomainOpen {
         cutter: Vec<UvCurve>,
     },
 }
@@ -153,6 +169,9 @@ impl FreeTrimPartition {
             }
             PartitionRequest::Closed { cutter } => {
                 partition_free_region_by_closed_pcurves(current, cutter)?
+            }
+            PartitionRequest::DomainOpen { cutter } => {
+                partition_free_region_between_domain_edges(current, cutter)?
             }
         };
         if &next != self {
@@ -499,23 +518,158 @@ pub fn partition_free_region_by_open_pcurves(
         picks[1],
         1,
     )?;
-    let mut first_outer = cycle(&fragments, start, end);
+    complete_open(
+        source,
+        cutter,
+        &fragments,
+        [start, end],
+        PartitionRequest::Open {
+            cutter: cutter.to_vec(),
+            picks,
+        },
+    )
+}
+
+fn complete_open(
+    source: &FreeTrimRegion,
+    cutter: &[UvCurve],
+    fragments: &[Fragment],
+    [start, end]: [usize; 2],
+    request: PartitionRequest,
+) -> Result<FreeTrimPartition, FreeTrimPartitionError> {
+    let mut first_outer = cycle(fragments, start, end);
     first_outer.extend(cutter_ring(cutter, true)?);
-    let mut second_outer = cycle(&fragments, end, start);
+    let mut second_outer = cycle(fragments, end, start);
     second_outer.extend(cutter_ring(cutter, false)?);
     let mut first = Builder::new(first_outer);
     let mut second = Builder::new(second_outer);
     let holes = assign_original_holes(source, &mut first, &mut second)?;
     Ok(FreeTrimPartition {
         source: source.clone(),
-        request: PartitionRequest::Open {
-            cutter: cutter.to_vec(),
-            picks,
-        },
+        request,
         first: first.finish(source.surface(), PartitionSide::First)?,
         second: second.finish(source.surface(), PartitionSide::Second)?,
         holes,
     })
+}
+
+/// Outer arc owning a point that lies exactly on an original domain side,
+/// with its native parameter. Only a degree-one, equal-weight arc along
+/// that side qualifies: any point of it subdivides it into two straight
+/// arcs with an unchanged image, so the cutter end can be the shared vertex
+/// bit for bit, without a parameter search, weld or moved coordinate.
+fn domain_edge_pick(
+    source: &FreeTrimRegion,
+    uv: [f64; 2],
+    endpoint: usize,
+) -> Result<TrimBoundaryPoint, FreeTrimPartitionError> {
+    use FreeTrimPartitionError::*;
+    let axes = source.surface().axes();
+    let domains = [axes.0.domain(), axes.1.domain()];
+    let outer = &source.loops()[0];
+    if outer.iter().any(|c| c.poles()[0] == uv) {
+        return Err(VertexContact { endpoint, uv });
+    }
+    for (arc_index, c) in outer.iter().enumerate() {
+        let [p, q] = c.poles() else { continue };
+        if c.weights()[0] != c.weights()[1] {
+            continue;
+        }
+        for k in 0..2 {
+            let along = 1 - k;
+            let between = (p[along] < uv[along] && uv[along] < q[along])
+                || (q[along] < uv[along] && uv[along] < p[along]);
+            if !(domains[k].contains(&uv[k]) && p[k] == uv[k] && q[k] == uv[k] && between) {
+                continue;
+            }
+            let [lo, hi] = c.axis().domain();
+            let native_parameter =
+                lo + (hi - lo) * ((uv[along] - p[along]) / (q[along] - p[along]));
+            let pick = TrimBoundaryPoint {
+                arc_index,
+                native_parameter,
+            };
+            if !(lo < native_parameter && native_parameter < hi) {
+                return Err(InvalidEndpoint { endpoint, pick });
+            }
+            return Ok(pick);
+        }
+    }
+    Err(DanglingEndpoint { endpoint, uv })
+}
+
+/// Split a region by an open cutter whose two ends lie exactly on straight
+/// outer edges on the original domain sides, locating the edges itself.
+/// This is the direct form for automatic intersection branches, whose
+/// boundary contacts are already pinned to the native domain. Subdivided
+/// edges keep their image exactly; their native parameter at the new vertex
+/// is rounded. Interior, trimmed-curve or vertex ends are typed refusals.
+pub fn partition_free_region_between_domain_edges(
+    source: &FreeTrimRegion,
+    cutter: &[UvCurve],
+) -> Result<FreeTrimPartition, FreeTrimPartitionError> {
+    use FreeTrimPartitionError::*;
+    check_cutter(source, cutter, false)?;
+    let ends = [
+        cutter[0].poles()[0],
+        *cutter[cutter.len() - 1].poles().last().unwrap(),
+    ];
+    let picks = [
+        domain_edge_pick(source, ends[0], 0)?,
+        domain_edge_pick(source, ends[1], 1)?,
+    ];
+    let straight = |a, b, range: [f64; 2]| {
+        UvCurve::new(
+            Axis::new(1, vec![range[0], range[0], range[1], range[1]])?,
+            vec![a, b],
+            vec![1.; 2],
+        )
+    };
+    let mut fragments = Vec::new();
+    let mut indexes = [0; 2];
+    for (i, c) in source.loops()[0].iter().enumerate() {
+        let mut cuts: Vec<_> = (0..2)
+            .filter(|&e| picks[e].arc_index == i)
+            .map(|e| (picks[e].native_parameter, e))
+            .collect();
+        cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if cuts.is_empty() {
+            fragments.push(Fragment::original(c.clone(), 0, i));
+            continue;
+        }
+        let [mut lo, hi] = c.axis().domain();
+        let mut at = c.poles()[0];
+        for (t, e) in cuts {
+            if lo >= t || at == ends[e] {
+                return Err(InvalidInput);
+            }
+            let piece = straight(at, ends[e], [lo, t]).map_err(SourceGeometry)?;
+            fragments.push(Fragment::original(piece, 0, i));
+            indexes[e] = fragments.len();
+            (lo, at) = (t, ends[e]);
+        }
+        let rest = straight(at, c.poles()[1], [lo, hi]).map_err(SourceGeometry)?;
+        fragments.push(Fragment::original(rest, 0, i));
+    }
+    for e in 0..2 {
+        endpoint_match(
+            source,
+            &cutter[if e == 0 { 0 } else { cutter.len() - 1 }],
+            e == 1,
+            &fragments[indexes[e]],
+            picks[e],
+            e,
+        )?;
+    }
+    complete_open(
+        source,
+        cutter,
+        &fragments,
+        indexes,
+        PartitionRequest::DomainOpen {
+            cutter: cutter.to_vec(),
+        },
+    )
 }
 
 /// Complementary inside/outside partition by one strictly interior simple
@@ -625,7 +779,7 @@ impl PairedFreeTrimPartition {
     }
 }
 
-fn validate_pair(
+pub(super) fn validate_pair(
     a: &FreeTrimRegion,
     b: &FreeTrimRegion,
     ca: &[UvCurve],

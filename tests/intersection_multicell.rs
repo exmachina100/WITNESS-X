@@ -362,17 +362,18 @@ fn crease_is_reported_as_a_crease_not_smoothed() {
         seed_of(&a, [0.5, 0.2], false),
         MulticellOptions::default(),
     );
-    // This line meets the crease exactly on A's outer edge y=0. Rounding
-    // cannot separate the two contacts, so the end is refused by type and
-    // never continued, turned back, or rounded onto either side.
-    assert!(matches!(
-        r,
-        Err(MulticellError::Leg {
-            leg: 0,
-            source: RegularOpenError::AmbiguousBoundary { .. },
-            ..
-        })
-    ));
+    // This line meets the crease exactly on A's outer edge y=0. The joint
+    // contact is solved with both pinned; the outer edge ends the branch,
+    // so it neither passes the crease nor turns back along it.
+    let r = r.unwrap();
+    let end = [&r.start, &r.end]
+        .map(|e| e.as_ref().unwrap())
+        .into_iter()
+        .find(|e| e.sample.sample.a_uv == [0.4, 0.])
+        .expect("exact corner end");
+    assert_eq!(end.contacts.len(), 2);
+    assert!(r.events.iter().all(|e| !e.crossed[0]));
+    verify(&a, &b, &r, false, |p| roof(p[0]) - 0.5 * p[1]);
     // Lifted plane: the branch now truly passes over the crease.
     let b = plane(-0.12, 0., 0.5, false, false);
     let r = trace_multicell_surface_pair(
@@ -465,4 +466,50 @@ fn exact_diagonal_crossing_enters_the_opposite_knot_cell() {
     verify(&a, &b, &r, false, |p| {
         p[2].abs().max((p[1] - 0.25 - 0.5 * p[0]).abs())
     });
+}
+
+#[test]
+fn shared_outlines_resolve_only_when_sides_truly_coincide() {
+    // Rational sources whose shared side y=0 rounds differently on each
+    // chart: one spatial point, two boundary coordinates.
+    let vertical = |offset: f64| {
+        let (p, w) = [
+            [0.3 + offset, 0. + offset, -1.],
+            [0.7 + offset, 1. + offset, -1.],
+            [0.3 + offset, 0. + offset, 1.],
+            [0.7 + offset, 1. + offset, 1.],
+        ]
+        .map(project)
+        .into_iter()
+        .unzip();
+        Surface::new(axis(1, 3., &[], 8.), axis(1, -1., &[], 6.), p, w).unwrap()
+    };
+    let (p, w) = [0., 1.]
+        .iter()
+        .flat_map(|&y| [0., 0.5, 1.].map(|x| project([x, y, 0.07 * x * y])))
+        .unzip();
+    let a = Surface::new(axis(1, -2., &[0.5], 3.), axis(1, 7., &[], 9.), p, w).unwrap();
+    let options = MulticellOptions::default();
+    let seed = |offset: f64| [-0.4, 7.5 + offset, 4.0, 2.5];
+    let r = trace_multicell_surface_pair(&a, &vertical(0.), seed(0.), options).unwrap();
+    for end in [&r.start, &r.end] {
+        let end = end.as_ref().unwrap();
+        assert_eq!(end.contacts.len(), 2, "{:?}", end.contacts);
+        assert!(end.sample.sample.gap_mm <= 1e-14);
+    }
+    // Distinct sides 5e-11 mm apart are inside every position tolerance but
+    // not coincident; they stay ambiguous instead of being joined.
+    let mut tight = options;
+    tight.trace.trace.tolerance_mm = 1e-12;
+    let r = trace_multicell_surface_pair(&a, &vertical(5e-11), seed(0.), tight);
+    assert!(
+        matches!(
+            r,
+            Err(MulticellError::Leg {
+                source: RegularOpenError::AmbiguousBoundary { .. },
+                ..
+            })
+        ),
+        "{r:?}"
+    );
 }

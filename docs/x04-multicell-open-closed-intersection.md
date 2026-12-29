@@ -75,10 +75,10 @@ knots, and node and leg budgets.
 - `Traced` does not prove a cell pair has no further component. No global
   completeness is claimed (J03).
 - Tangent, singular and overlapping regions are refused or unresolved (J04).
-- A knot and an outer edge met at the same point can be refused as
-  `AmbiguousBoundary` when rounding cannot separate the contacts. The same
-  applies very close to a knot corner.
+- Contacts with two or more sides are joined only when they truly coincide;
+  see [branch imprint](x04-paired-branch-imprint.md). Close but distinct
+  sides remain `AmbiguousBoundary`.
 - A loop inside one cell pair is a typed failure here; the existing closed
   tracer covers that case but is not yet called automatically.
 - Degree 1 to 6 per cell and at most 128 cells per support.
-- Not yet passed through the trim or Boolean stages.
+- Trim handoff is covered by the branch imprint stage; Boolean is not.

@@ -43,7 +43,11 @@ pub struct MulticellOptions {
 impl Default for MulticellOptions {
     fn default() -> Self {
         Self {
-            trace: RegularOpenTraceOptions::default(),
+            // Faces sharing an outline meet both sides at one point.
+            trace: RegularOpenTraceOptions {
+                resolve_coincident_sides: true,
+                ..RegularOpenTraceOptions::default()
+            },
             screen: CellPairScreenOptions::default(),
             max_legs: 128,
             max_seeds_per_pair: 16,
