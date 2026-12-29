@@ -450,7 +450,7 @@ fn validate_adjacent_geometry(
             let b = match (side, &trim) {
                 (Some(e), None) => {
                     let [x, y] = uv(&face, e, t);
-                    face.jet_ordered(x, y, 0).map_err(Failure::kernel)?[0]
+                    face.jet_ordered(x, y, 0).map_err(Failure::kernel)?[0][0]
                 }
                 (None, Some(c)) => c.lifted_jet(&face, t).map_err(Failure::kernel)?[0],
                 _ => return Err(Failure::invalid("original adjacent face mapping")),
@@ -524,7 +524,7 @@ fn validate_face_identities(sources: &BTreeMap<String, SessionSource>) -> Result
     let mut faces: BTreeMap<&str, FaceSnapshot<'_>> = BTreeMap::new();
     for s in sources.values() {
         let neighbors: &[NeighborData] = match s {
-            SessionSource::Boundary(b) => b.neighbor.as_ref().map_or(&[], std::slice::from_ref),
+            SessionSource::Boundary(b) => b.neighbor.as_slice(),
             SessionSource::MultiFaceBoundary(b) => &b.adjacent_faces,
             _ => &[],
         };
