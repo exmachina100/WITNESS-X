@@ -17,6 +17,7 @@ on:
       - experiment/x04-paired-partition-candidate
       - experiment/x04-native-sewing-candidate
       - experiment/x04-embedded-lens-candidate
+      - experiment/x04-graph-classification-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -60,6 +61,7 @@ on:
       - 'examples/wx_k100_paired_partition.rs'
       - 'examples/wx_k100_native_sewing.rs'
       - 'examples/wx_k100_embedded_graph_lens.rs'
+      - 'examples/wx_k100_graph_lens_classification.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -252,3 +254,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_embedded_graph_lens
       - name: Verify and measure true curved enclosure and volume
         run: /usr/bin/time -v target/release/examples/wx_k100_embedded_graph_lens
+      - name: Compile native curved graph point classification fixture
+        run: cargo +stable build --release --example wx_k100_graph_lens_classification
+      - name: Verify and measure curved solid point classification
+        run: /usr/bin/time -v target/release/examples/wx_k100_graph_lens_classification

@@ -264,3 +264,6 @@ pub fn certify_graph_lens(
         volume: [volume.lo, volume.hi],
     })
 }
+
+mod classify;
+pub use classify::{GraphLensPointLocation, GraphLensPointReport};
