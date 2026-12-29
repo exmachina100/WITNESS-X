@@ -2701,10 +2701,10 @@ fn cross_panel_protected_source_cannot_be_hidden_by_dominant_other_source() {
     // Same original calibrated ray/bar, left edited source conflict.
     // The view's global RMS still passes because the right samples
     // dominate; the separately normalized left source must refuse.
-    for i in 0..10 {
-        conflicting.stroke.samples[i].weight = 1e-8;
+    for (i, sample) in conflicting.stroke.samples.iter_mut().enumerate().take(10) {
+        sample.weight = 1e-8;
         if [0, 1, 2, 6, 7, 8, 9].contains(&i) {
-            conflicting.stroke.samples[i].desired_bar_fraction += 0.015;
+            sample.desired_bar_fraction += 0.015;
         }
     }
     views.push(conflicting);
