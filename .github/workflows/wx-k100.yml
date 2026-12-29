@@ -40,6 +40,7 @@ on:
       - 'examples/wx_k100_quad_layout.rs'
       - 'examples/wx_k100_g1g2_bridge.rs'
       - 'examples/wx_k100_smooth_fan.rs'
+      - 'examples/wx_k100_selected_edge_match.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -180,3 +181,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_smooth_fan
       - name: Verify and measure locked-boundary smooth corner fan fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_smooth_fan
+      - name: Compile selected partial-edge continuity fixture
+        run: cargo +stable build --release --example wx_k100_selected_edge_match
+      - name: Verify and measure selected partial-edge continuity fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_selected_edge_match

@@ -199,3 +199,28 @@ rational weight variation, general extraordinary vertices, arbitrary
 quad-region networks and trimmed joins remain open. BOUNDARY-S001
 measures 8 G1 and 8 G2 fan solves. Full CI pending. See the owner-requested
 [industrial capability gap audit](industrial-capability-gap-audit.md).
+
+### S03/S04 selected native edge matching
+Add native match_boundary_neighbors for a candidate patch and up to
+four distinct neighbor edges, each with its own G0/G1/G2 order, original
+native along-edge span, reversal, transverse map and optional shear.
+Restrict the original neighbor support to the selected interval exactly,
+elevate/refine shared bases with canonical native operations, hold every
+neighbor pole and all unselected candidate boundary rows fixed, then
+jointly solve and independently audit the actual original source seams.
+Report per-edge position/normal/shape operator residuals and protected
+edge deviation; reject infeasible corners and denominator profiles.
+No source face mutation and no silent downgrade. Free-form trimmed
+pcurve boundary matching and automatic nonlinear map inference are still
+open; this release handles full and partial isoparametric edges.
+
+Observed missing-api E0432 locally. Five focused tests pass: forty
+partial matches (20 G1, 20 G2), varied domain, degree, reversal and
+swapped orientation, opposing matches and a four-neighbor G2 solve,
+compatible rational source subedge, invalid interval/duplicate edge/
+incompatible-corner rejection. BOUNDARY-M001 measures 40 partial matches
+and 1,320 seam stations per trial. Full exact CI pending. App adapter
+should send candidate edge type, independently chosen order, original
+source surface identity and native range, source orientation and
+explicit solve settings; return per-edge evidence and protected geometry.
+A picked arbitrary trim pcurve is not silently treated as a native edge.

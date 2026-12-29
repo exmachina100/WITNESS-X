@@ -360,3 +360,6 @@ pub use bridge::{bridge_g1, bridge_g2, bridge_two_curves, G1Bridge, G2Bridge};
 
 mod smooth;
 pub use smooth::{smooth_corner_fan, SmoothFan};
+
+mod matching;
+pub use matching::{match_boundary_neighbors, EdgeMatch, EdgeMatchReport, MatchedBoundary};
