@@ -362,6 +362,7 @@ pub struct ViewProof {
     pub independently_measured_rms_after: f64,
     pub independently_measured_max_ray_error_mm: f64,
     pub independently_measured_max_projection_error_px: f64,
+    pub independently_measured_material_drift_px: f64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SourceViewProof {
@@ -485,9 +486,17 @@ impl Session {
                 .map_err(kernel)?,
             ),
         };
-        let id = NEXT_SESSION
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
-            .map_err(|_| fail("exhausted", "session"))?;
+        let mut id = NEXT_SESSION.load(Ordering::Relaxed);
+        loop {
+            let next = id
+                .checked_add(1)
+                .ok_or_else(|| fail("exhausted", "session"))?;
+            match NEXT_SESSION.compare_exchange_weak(id, next, Ordering::Relaxed, Ordering::Relaxed)
+            {
+                Ok(_) => break,
+                Err(v) => id = v,
+            }
+        }
         Ok(Self {
             id,
             serial: 0,
@@ -602,6 +611,14 @@ impl Session {
         self.pending = Some((token, proposal));
         Ok(preview)
     }
+    pub fn discard(&mut self, token: &Token) -> R<Snapshot> {
+        self.require(&token.base)?;
+        if self.pending.as_ref().map(|p| &p.0) != Some(token) {
+            return Err(fail("invalid_proposal", "unknown or replaced token"));
+        }
+        self.pending = None;
+        self.snapshot()
+    }
     pub fn commit(&mut self, token: &Token) -> R<Snapshot> {
         self.require(&token.base)?;
         if self.pending.as_ref().map(|p| &p.0) != Some(token) {
@@ -682,6 +699,7 @@ fn measure_views(
         .map(|(v, input)| {
             let mut ray: f64 = 0.;
             let mut px: f64 = 0.;
+            let mut drift: f64 = 0.;
             let mut total = [0.; 2];
             let mut weight_sum = 0.;
             let max_weight = input
@@ -733,6 +751,21 @@ fn measure_views(
                     total[k] += weight * residual;
                 }
                 weight_sum += weight;
+                let original_material = native
+                    .region
+                    .surface()
+                    .jet_ordered(b.hit.native_uv[0], b.hit.native_uv[1], 0)
+                    .map_err(|e| fail("audit", e))?[0][0];
+                let material_projection = input
+                    .stroke
+                    .camera
+                    .project(original_material)
+                    .map_err(|e| fail("audit", e))?
+                    .pixel;
+                drift = drift.max(
+                    (material_projection[0] - sample.pixel[0])
+                        .hypot(material_projection[1] - sample.pixel[1]),
+                );
                 let q = native
                     .region
                     .jet(a.hit.native_uv)
@@ -756,8 +789,18 @@ fn measure_views(
                     .pixel;
                 px = px.max((projected[0] - sample.pixel[0]).hypot(projected[1] - sample.pixel[1]));
             }
-            if !ray.is_finite() || !px.is_finite() || ray > 1e-6 || px > 1e-6 {
-                return Err(fail("audit", (ray, px)));
+            if !ray.is_finite()
+                || !px.is_finite()
+                || !drift.is_finite()
+                || ray > 1e-6
+                || px > 1e-6
+                || drift > input.stroke.max_material_drift_px
+                || (drift - v.audit.max_material_drift_px).abs() > 1e-8
+            {
+                return Err(fail(
+                    "audit",
+                    (ray, px, drift, v.audit.max_material_drift_px),
+                ));
             }
             let rms = total.map(|x| (x / weight_sum).sqrt());
             if rms
@@ -801,6 +844,7 @@ fn measure_views(
                 independently_measured_rms_after: rms[1],
                 independently_measured_max_ray_error_mm: ray,
                 independently_measured_max_projection_error_px: px,
+                independently_measured_material_drift_px: drift,
             })
         })
         .collect()
@@ -927,6 +971,7 @@ pub enum Command {
     Snapshot,
     Preview { base: Revision, edit: Edit },
     Commit { token: Token },
+    Discard { token: Token },
     Undo { base: Revision },
     Redo { base: Revision },
 }
@@ -952,6 +997,7 @@ impl Consumer {
             Snapshot => serde_json::to_value(s.snapshot()?),
             Preview { base, edit } => serde_json::to_value(s.preview(&base, edit)?),
             Commit { token } => serde_json::to_value(s.commit(&token)?),
+            Discard { token } => serde_json::to_value(s.discard(&token)?),
             Undo { base } => serde_json::to_value(s.undo(&base)?),
             Redo { base } => serde_json::to_value(s.redo(&base)?),
             Open { .. } => unreachable!(),

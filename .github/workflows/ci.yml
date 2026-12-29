@@ -15,6 +15,12 @@ jobs:
       - run: cargo +stable test --all-targets
       - run: cargo +stable clippy --all-targets -- -D warnings
       - run: cargo +stable fmt --check
+      - if: hashFiles('adapters/photon-native/Cargo.toml') != ''
+        run: cargo +stable test --locked --manifest-path adapters/photon-native/Cargo.toml
+      - if: hashFiles('adapters/photon-native/Cargo.toml') != ''
+        run: cargo +stable clippy --locked --manifest-path adapters/photon-native/Cargo.toml --all-targets -- -D warnings
+      - if: hashFiles('adapters/photon-native/Cargo.toml') != ''
+        run: cargo +stable fmt --manifest-path adapters/photon-native/Cargo.toml --check
   reference:
     runs-on: ubuntu-latest
     steps:

@@ -52,7 +52,7 @@ p.stdin.close();p.wait()
 Only the in-memory proposal from this process, session + revision + serial,
 can commit. The token is an opaque local handle, **not an authentication
 credential or persistent cross-process identifier**. One successful preview
-supersedes the preceding pending proposal. A failed preview leaves current
+supersedes the preceding pending proposal. Explicit `discard` with the same token cancels a preview without moving revision. A failed preview leaves current
 geometry unchanged. Native document replay compares its exact source,
 request, evaluated physical proof and actual full candidate before applying.
 The consumer's preview independently re-evaluates original and candidate
@@ -67,3 +67,36 @@ geometry into a commit.
 Tests: `cargo test --locked --manifest-path adapters/photon-native/Cargo.toml`
 and strict `cargo clippy --locked --manifest-path adapters/photon-native/Cargo.toml --all-targets -- -D warnings`.
 No production UI integration or unrestricted optical surface editing claim.
+
+The additional raw G2, G2 three-panel and oriented G2 three-panel fixtures
+were exported verbatim from the exact previously proven PHOTON-015/016/017
+native test constructions (`g2_moving_seam_panels`, `three_panel_network`,
+`oriented_curved_network` and their respective calibrated view builders in
+`tests/photon_camera_stroke.rs`, ancestor eca79de3). The consumer never
+calls those builders; their raw native B-spline coefficients and calibration
+are independent admitted JSON inputs. G3 has an independently reproducible
+Python exact-dyadic fixture generator. All profiles are replay-tested.
+
+### Measured local native consumer acceptance
+
+Exact raw JSON inputs, independent physically evaluated RMS from original
+and committed candidate; two views in each profile (not a count-based score).
+
+| Profile | View A RMS before → after | View B RMS before → after | Native seam center motion |
+| --- | --- | --- | --- |
+| G2 two-panel | 9.214385249 → 1.7211e-13 | 30.455008409 → 1.5169e-13 | 0.0858042 mm |
+| G2 three-panel | 6.923059668 → 1.4494e-13 | 23.010589555 → 1.3694e-13 | 0.0643532 / 0.0482649 mm |
+| G2 oriented world | 6.959150179 → 4.3638e-12 | 21.467126731 → 4.7505e-12 | 0.0643532 / 0.0482649 mm |
+| G3 two-panel | 0.0044998783 → 1.8634e-13 | 32.89210172 → 3.1766e-13 | 0.0823377 mm |
+
+All four profile requests replayed exactly, undo and redo returned exact
+native control nets and original trim loops. Independently evaluated physical
+ray lift error ≤9.854e-12 mm across all profiles. The G3 returned shared
+curvature-gradient gap is approximately 1.7574e-14/mm² (sampled audit next to
+the native whole-coefficient certificate). Actual standalone CLI subprocess
+executed open/preview/reject fabricated commit/commit/stale check/undo/redo.
+An explicit discard rejects former handle; foreign/tampered handle,
+identity mismatch, noncanonical weights, oversized JSON and invalid source
+mapping leave document unchanged. Local four tests green, strict all-target
+Clippy and fmt green, rustc 1.101.0. GitHub exact candidate gates remain
+the promotion criterion.

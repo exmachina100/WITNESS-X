@@ -136,3 +136,134 @@ fn cli_roundtrip_is_revision_safe_and_refuses_untrusted_geometry() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn all_previous_native_profiles_are_real_json_consumers() {
+    let cases = [
+        (
+            "g2",
+            include_str!("../fixtures/g2_document.json"),
+            include_str!("../fixtures/g2_edit.json"),
+            1,
+        ),
+        (
+            "three",
+            include_str!("../fixtures/three_document.json"),
+            include_str!("../fixtures/three_edit.json"),
+            2,
+        ),
+        (
+            "oriented",
+            include_str!("../fixtures/oriented_document.json"),
+            include_str!("../fixtures/oriented_edit.json"),
+            2,
+        ),
+    ];
+    for (name, source, edit, count) in cases {
+        let document: Open = serde_json::from_str(source).unwrap();
+        let edit: Edit = serde_json::from_str(edit).unwrap();
+        let mut session = Session::open(document.clone()).unwrap();
+        let original = session.snapshot().unwrap();
+        assert_eq!(original.panels, document.panels);
+        let proposal = session
+            .preview(&original.revision, edit.clone())
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(proposal.moved_seams.len(), count);
+        assert!(proposal.moved_seams.iter().all(|s| s.order == 2
+            && s.center_displacement_mm.abs() > 0.02
+            && s.shape_gap_per_mm < 1e-8));
+        assert!(proposal.views.iter().all(|v| v.after < v.before * 0.05
+            && v.independently_measured_max_ray_error_mm < 1e-8
+            && v.independently_measured_max_projection_error_px < 1e-8));
+        assert_eq!(session.snapshot().unwrap(), original);
+        let prev = if name == "g2" {
+            assert_eq!(session.discard(&proposal.token).unwrap(), original);
+            assert_eq!(
+                session.commit(&proposal.token).unwrap_err().code,
+                "invalid_proposal"
+            );
+            session.preview(&original.revision, edit).unwrap()
+        } else {
+            proposal
+        };
+        let committed = session.commit(&prev.token).unwrap();
+        assert_eq!(committed.panels, prev.candidate_panels);
+        assert_eq!(
+            session.undo(&committed.revision).unwrap().panels,
+            original.panels
+        );
+        let undo_base = session.revision();
+        assert_eq!(session.redo(&undo_base).unwrap().panels, committed.panels);
+        eprintln!(
+            "PHOTON-019 manual {name}: {:?}; {:?}",
+            prev.views
+                .iter()
+                .map(|v| (
+                    &v.view_id,
+                    v.independently_measured_rms_before,
+                    v.independently_measured_rms_after,
+                    v.independently_measured_max_ray_error_mm
+                ))
+                .collect::<Vec<_>>(),
+            prev.moved_seams
+        );
+    }
+}
+
+#[test]
+fn failed_document_admission_preserves_current_session() {
+    let (original, _) = fixture();
+    let mut consumer = Consumer::default();
+    let snapshot = consumer
+        .execute(witness_photon_native_consumer::Command::Open {
+            document: original.clone(),
+        })
+        .unwrap();
+    let mut duplicate = original.clone();
+    duplicate.panels[1].source_id = duplicate.panels[0].source_id.clone();
+    assert_eq!(
+        consumer
+            .execute(witness_photon_native_consumer::Command::Open {
+                document: duplicate
+            })
+            .unwrap_err()
+            .code,
+        "duplicate_source"
+    );
+    let mut bad_seam = original.clone();
+    bad_seam.seams[0].a.source_id = "missing".into();
+    assert_eq!(
+        consumer
+            .execute(witness_photon_native_consumer::Command::Open { document: bad_seam })
+            .unwrap_err()
+            .code,
+        "unknown_source"
+    );
+    let mut noncanonical = original;
+    noncanonical.panels[0]
+        .weights
+        .iter_mut()
+        .for_each(|w| *w *= 2.);
+    assert_eq!(
+        consumer
+            .execute(witness_photon_native_consumer::Command::Open {
+                document: noncanonical
+            })
+            .unwrap_err()
+            .code,
+        "noncanonical_weights"
+    );
+    assert_eq!(
+        consumer
+            .execute_json(&vec![b' '; MAX_REQUEST_BYTES + 1])
+            .unwrap_err()
+            .code,
+        "limit"
+    );
+    assert_eq!(
+        consumer
+            .execute(witness_photon_native_consumer::Command::Snapshot)
+            .unwrap(),
+        snapshot
+    );
+}
