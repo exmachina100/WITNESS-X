@@ -3,9 +3,10 @@
 //! Preview tokens are preserved verbatim by clients, not reserialized
 //! JavaScript floating-point/model IDs. Native replay remains authoritative.
 use crate::{
-    Continuity, Failure, GridSide, Native3dxCommand, Native3dxOperation, Native3dxPreview,
-    Native3dxReceipt, Native3dxRequest, Native3dxResult, Native3dxSession, NativeLinkTarget,
-    NativePatchId, SessionError, SessionSource, SourceSegmentLink,
+    BatchPreviewItem, Continuity, CornerApproximationProposal, Failure, GridSide, Native3dxCommand,
+    Native3dxOperation, Native3dxPreview, Native3dxReceipt, Native3dxRequest, Native3dxResult,
+    Native3dxSession, NativeLinkTarget, NativePatchId, SessionError, SessionSource,
+    SourceSegmentLink,
 };
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +38,11 @@ pub enum Native3dxDispatchCommand {
     Preview {
         base_revision: String,
         commands: Vec<Native3dxCommand>,
+    },
+    /// Preview-only; caller must explicitly issue a revised strict fill.
+    ProposeCornerApproximation {
+        base_revision: String,
+        item: Box<BatchPreviewItem>,
     },
     Commit {
         token: String,
@@ -322,6 +328,10 @@ pub enum Native3dxDispatchResult {
         proposal: Box<Native3dxPreview>,
         token: String,
     },
+    CornerApproximation {
+        proposal: Box<CornerApproximationProposal>,
+        revised_command: Box<BatchPreviewItem>,
+    },
     Discarded,
     Receipt(Native3dxDispatchReceipt),
     Operation(Box<Native3dxDispatchOperation>),
@@ -431,6 +441,18 @@ impl Native3dxDispatcher {
                 Ok(Native3dxDispatchResult::Preview {
                     proposal: Box::new(p),
                     token,
+                })
+            }
+            C::ProposeCornerApproximation {
+                base_revision,
+                item,
+            } => {
+                self.current(&base_revision)?;
+                let (proposal, revised_command) =
+                    self.session.propose_corner_approximation(&item)?;
+                Ok(Native3dxDispatchResult::CornerApproximation {
+                    proposal: Box::new(proposal),
+                    revised_command: Box::new(revised_command),
                 })
             }
             C::Commit { token } => Ok(Native3dxDispatchResult::Receipt(

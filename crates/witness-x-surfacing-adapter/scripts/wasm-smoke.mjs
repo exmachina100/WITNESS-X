@@ -35,3 +35,6 @@ console.log(runDisposable3dxCases(Disposable3dxSession,boxFixture));
 
 import {runUniformSpanCases} from './uniform-span-cases.mjs';
 console.log(runUniformSpanCases(fillSurfaceJson));
+
+import {runCornerDispatchCases} from './corner-dispatch-cases.mjs';
+console.log(runCornerDispatchCases(Disposable3dxSession,boxFixture));

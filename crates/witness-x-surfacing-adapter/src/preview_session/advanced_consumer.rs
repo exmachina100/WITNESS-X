@@ -340,6 +340,29 @@ impl Native3dxSession {
     fn pending(&self) -> usize {
         self.issued.values().map(|p| p.commands.len()).sum()
     }
+    /// Non-mutating proposal against immutable original source IDs;
+    /// the proposed lower order is never issued a commit token.
+    pub fn propose_corner_approximation(
+        &self,
+        item: &BatchPreviewItem,
+    ) -> Result<(crate::CornerApproximationProposal, BatchPreviewItem), SessionError> {
+        let req = self.resolve(&Native3dxCommand::Fill(item.clone()))?;
+        let Native3dxRequest::Fill(req) = req else {
+            return Err(invalid_result("corner approximation fill command"));
+        };
+        let proposal = crate::propose_corner_approximation(&req)
+            .map_err(|error| SessionError::Kernel(Box::new(error)))?;
+        let mut revised = item.clone();
+        for pick in &mut revised.command.boundaries {
+            let edge = proposal
+                .actual_edge_residuals
+                .iter()
+                .find(|edge| edge.source_id == pick.source_id)
+                .ok_or_else(|| invalid_result("corner approximation source correspondence"))?;
+            pick.continuity = edge.achieved;
+        }
+        Ok((proposal, revised))
+    }
     pub fn preview(
         &mut self,
         commands: &[Native3dxCommand],
