@@ -11,7 +11,7 @@ pub enum ProjectedTarget {
 }
 
 impl ProjectedTarget {
-    fn weight(&self) -> f64 {
+    pub(super) fn weight(&self) -> f64 {
         match self {
             Self::Point(t) => t.weight,
             Self::Bar(t) => t.weight,
@@ -30,11 +30,11 @@ pub struct ProjectedPreview {
     pub accepted_steps: usize,
 }
 
-fn dot4(a: [f64; 4], b: [f64; 4]) -> f64 {
+pub(super) fn dot4(a: [f64; 4], b: [f64; 4]) -> f64 {
     a.into_iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-fn residual(surface: &Surface, target: &ProjectedTarget) -> Result<[f64; 4], Error> {
+pub(super) fn residual(surface: &Surface, target: &ProjectedTarget) -> Result<[f64; 4], Error> {
     match target {
         ProjectedTarget::Point(t) => {
             let r = evaluate_reflection_sample(surface, t.uv, t.light_mm, t.camera_mm)?;
@@ -70,7 +70,7 @@ fn residual(surface: &Surface, target: &ProjectedTarget) -> Result<[f64; 4], Err
     }
 }
 
-fn columns(
+pub(super) fn columns(
     surface: &Surface,
     target: &ProjectedTarget,
     variables: &[PoleVariable],
@@ -180,7 +180,7 @@ fn project_matrix(
     Ok((matrix, f.rank()))
 }
 
-fn hardpoint_error(
+pub(super) fn hardpoint_error(
     original: &Surface,
     candidate: &Surface,
     hardpoints: &[[f64; 2]],
