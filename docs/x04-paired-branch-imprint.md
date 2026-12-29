@@ -59,8 +59,8 @@ sides 5e-11 mm apart.
 
 ## Limits
 
-- Ends on curved or interior trim boundaries are `DanglingEndpoint`. General
-  outline clipping is the next arrangement step (J06).
+- Ends on curved or interior trim boundaries are `DanglingEndpoint` here; use
+  the [curved outline arrangement](x04-curved-outline-arrangement.md).
 - Crossing branches, and cuts through an existing hole, are refused.
 - At most 16 branches, and 256 arcs per face.
 - No classification against a solid, sewing, or Boolean (J08 to J10).

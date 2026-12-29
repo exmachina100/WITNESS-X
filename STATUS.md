@@ -819,3 +819,9 @@
 - `partition_free_region_between_domain_edges` subdivides a straight domain-side edge at the branch's own end, bit for bit. The earlier parameter-pick API and its exact equality rule are unchanged.
 - Found by the independent sign check: faces with a shared outline lost branches because a second side differed by one rounding step. Coverage had reported those pairs Unresolved, not separated. `resolve_coincident_sides` (off by default, on for multi-cell) re-solves with all sides pinned and accepts only a 256 eps source-scale residual; a 5e-11 mm offset is still refused.
 - Red first at 4320ec5. 4 new imprint and 1 new coincidence tests pass on Rust 1.101.0. Open: crossing branches, trimmed-curve outlines, cuts through existing holes, face classification and Boolean. Exact CI pending at recording. [Scope](docs/x04-paired-branch-imprint.md).
+
+## X0.4 J06 curved outline arrangement candidate (2026-12-30)
+- Branch `claude/x04-curved-outline-trim`, from C31 candidate 34780fc (Geometry evidence 52631231022 green on Windows and Linux). J01/C30 af1967c green in 52626322003. Criteria, tolerances, workflows, main and app pins unchanged. No score change claimed.
+- `clip_paired_branch` clips certified branches to two arbitrary trimmed faces with ends solved on the original outline arcs; `arrange_free_region` divides one region by outline, hole, domain-side, closed or interior-joined cuts; `imprint_trimmed_faces` combines them and reports loose ends as Incomplete instead of guessing.
+- Red first at 651c8af. 6 new tests pass on Rust 1.101.0 with exact circle, area, field-sign and loop-count oracles.
+- Open: automatic splitting of crossing cuts, crossings at outline vertices, coincident overlap, classification and Boolean. The path-filtered reference and benchmark workflows have not run on these candidates. Exact CI pending at recording. [Scope](docs/x04-curved-outline-arrangement.md).

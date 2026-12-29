@@ -3259,6 +3259,15 @@ mod free;
 pub use free::ArcHit;
 pub use free::{FreeTrimDocument, FreeTrimProposal};
 pub use free::{FreeTrimRegion, SegmentHit};
+mod arrangement;
+pub use arrangement::{
+    arrange_free_region, ArrangementCut, ArrangementError, CutEnd, FaceArrangement, OutlineContact,
+};
+mod clip;
+pub use clip::{
+    clip_paired_branch, imprint_trimmed_faces, ClipError, ClippedBranch, ClippedEnd, SideImprint,
+    TrimmedImprint, TrimmedImprintError,
+};
 mod imprint;
 pub use imprint::{
     imprint_paired_branches, ImprintArcOrigin, ImprintArcUse, ImprintError, ImprintFace,

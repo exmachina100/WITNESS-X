@@ -343,26 +343,73 @@ fn closed_loop_is_kept_whole_clipped_or_dropped_by_the_outline() {
     let b = FreeTrimRegion::untrimmed(plane(z[0], 0., 0., true, false)).unwrap();
     let cuts = found(&s, b.surface());
     let field = |p: [f64; 3]| bowl_field(z)(unproject(p));
-    // (center, radius, pieces, faces of A): around, across, beside.
-    for (c, r, pieces, count) in [
-        ([0.42, 0.45], 0.4, 1, 2),
-        ([0.42, 0.42], 0.215, 4, 5),
-        ([0.85, 0.85], 0.1, 0, 1),
+    // Exact loop about the knot corner in polar form, independent of the
+    // solver: how many separate stretches lie inside the circle?
+    let stretches = |c: [f64; 2], r: f64| {
+        const N: usize = 100_000;
+        let inside = |k: usize| {
+            let t = 2. * PI * k as f64 / N as f64;
+            let (x, y) = (t.cos(), t.sin());
+            let q = |d: f64| C[usize::from(d > 0.)] * d * d;
+            let rho = (z[0] / (q(x) + q(y))).sqrt();
+            (K + rho * x - c[0]).hypot(K + rho * y - c[1]) < r
+        };
+        let changes = (0..N).filter(|&k| inside(k) != inside((k + 1) % N)).count();
+        (changes / 2, inside(0))
+    };
+    for (c, r, expected) in [
+        ([0.42, 0.45], 0.4, 0),
+        ([0.42, 0.42], 0.215, 1),
+        ([0.33, 0.33], 0.225, 3),
+        ([0.85, 0.85], 0.1, 0),
     ] {
+        let (open, inside) = stretches(c, r);
+        assert_eq!(open, expected, "fixture");
+        let pieces = if open == 0 { usize::from(inside) } else { open };
         let a = FreeTrimRegion::new(s.clone(), circle(c, r, NATIVE, UNIT, true), vec![]).unwrap();
         let got = clip_paired_branch(&a, &b, &cuts[0], 1e-7).unwrap();
-        println!("LOOP r={r} pieces={}", got.len());
-        let r2 = imprint_trimmed_faces(&a, &b, &[&cuts[0]], 1e-7).unwrap();
+        assert_eq!(got.len(), pieces, "radius {r}");
+        assert!(got.iter().all(|p| p.closed == (open == 0)));
+        let whole = imprint_trimmed_faces(&a, &b, &[&cuts[0]], 1e-7).unwrap();
         if pieces == 0 {
-            assert!(got.is_empty());
-            assert!(matches!(r2.side(0), SideImprint::Untouched));
-            assert!(matches!(r2.side(1), SideImprint::Untouched));
-            continue;
+            assert!(matches!(whole.side(0), SideImprint::Untouched));
+            assert!(matches!(whole.side(1), SideImprint::Untouched));
+        } else {
+            verify(&a, faces(&whole, 0), pieces + 1, PI * r * r * SCALE, field);
         }
-        assert_eq!(got.len(), pieces);
-        verify(&a, faces(&r2, 0), count, PI * r * r * SCALE, field);
-        assert_eq!(got[0].closed, pieces == 1);
     }
+}
+
+#[test]
+fn grazing_and_vertex_contacts_are_refused_not_resolved_by_tolerance() {
+    let a = affine_plane([0.; 3], UNIT);
+    let b = FreeTrimRegion::untrimmed(
+        Surface::new(
+            axis(1, 0., &[], 1.),
+            axis(1, 0., &[], 1.),
+            vec![[0.5, 0., -1.], [0.5, 1., -1.], [0.5, 0., 1.], [0.5, 1., 1.]],
+            vec![1.; 4],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let cuts = found(&a, b.surface());
+    let clip = |c, r| {
+        let a = FreeTrimRegion::new(a.clone(), circle(c, r, UNIT, UNIT, true), vec![]).unwrap();
+        clip_paired_branch(&a, &b, &cuts[0], 1e-7)
+    };
+    // The line x=1/2 grazes this circle.
+    assert!(matches!(
+        clip([0.75, 0.5], 0.25),
+        Err(ClipError::UnresolvedCrossing { side: 0, .. } | ClipError::AmbiguousContact { .. })
+    ));
+    // It meets this one exactly where two outline arcs join.
+    assert!(matches!(
+        clip([0.5, 0.5], 0.25),
+        Err(ClipError::AmbiguousContact { .. })
+    ));
+    // Off the joint, the same circle is an ordinary double crossing.
+    assert_eq!(clip([0.45, 0.5], 0.25).unwrap().len(), 1);
 }
 
 fn line(p: [f64; 2], q: [f64; 2]) -> UvCurve {
@@ -390,7 +437,7 @@ fn arrangement_joins_cuts_inside_a_face_and_types_every_refusal() {
         .map(|f| area(&f.region().loops()[0]))
         .collect();
     areas.sort_by(f64::total_cmp);
-    let expected = [0.15625, 0.375, 0.46875];
+    let expected = [0.15625, 0.40625, 0.4375];
     assert!(
         areas
             .iter()

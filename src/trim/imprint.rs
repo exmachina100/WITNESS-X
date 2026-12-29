@@ -36,8 +36,8 @@ pub struct ImprintArcUse {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImprintFace {
-    region: FreeTrimRegion,
-    arcs: Vec<ImprintArcUse>,
+    pub(super) region: FreeTrimRegion,
+    pub(super) arcs: Vec<ImprintArcUse>,
 }
 impl ImprintFace {
     pub fn region(&self) -> &FreeTrimRegion {
