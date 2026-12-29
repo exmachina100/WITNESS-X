@@ -216,11 +216,16 @@ fn lerp(a: [f64; 3], b: [f64; 3]) -> R<[f64; 3]> {
     let f = |k: usize| mul(add(a[k], b[k])?, 0.5);
     Ok([f(0)?, f(1)?, f(2)?])
 }
-/// Split exact homogeneous quarter at half. A projective parameter change
-/// multiplies the three weights by lambda^i, lambda=1/2 then 2. This keeps
-/// normalized weights exact dyadics and the closed piecewise first
-/// derivative continuous (matching endpoint speed factors).
-fn half_arcs(points: [[f64; 2]; 3], w: [f64; 3]) -> R<([[[f64; 2]; 3]; 2], [[f64; 3]; 2])> {
+/// Split exact homogeneous quarter at half. For the forward gauge,
+/// projective weight progression uses lambda=7/8 on the first half
+/// and 25/32 on the second half, then reciprocal factors on the
+/// mirrored quarter. Normalized weights stay exact dyadics near unity,
+/// conditioning the original whole-interval lift certificate.
+/// The segment duration recurrence L_next=lambda_i*lambda_next*L_i
+/// gives [1,175/256,175/256,1] per two quarters; all joins have the
+/// same first derivative, including periodic closure.
+type HalfArcs = ([[[f64; 2]; 3]; 2], [[f64; 3]; 2]);
+fn half_arcs(points: [[f64; 2]; 3], w: [f64; 3]) -> R<HalfArcs> {
     let h = |i: usize| -> R<[f64; 3]> {
         Ok([mul(points[i][0], w[i])?, mul(points[i][1], w[i])?, w[i]])
     };
@@ -229,21 +234,22 @@ fn half_arcs(points: [[f64; 2]; 3], w: [f64; 3]) -> R<([[[f64; 2]; 3]; 2], [[f64
     let bc = lerp(b, c)?;
     let mid = lerp(ab, bc)?;
     let mut poles = [[[0.; 2]; 3]; 2];
-    let mut weights = [[0.; 3]; 2];
     for (part, net) in [[a, ab, mid], [mid, bc, c]].into_iter().enumerate() {
-        let factors = if part == 0 {
-            [1., 0.5, 0.25]
-        } else {
-            [1., 2., 4.]
-        };
         for (i, h) in net.into_iter().enumerate() {
             poles[part][i] = [div(h[0], h[2])?, div(h[1], h[2])?];
-            weights[part][i] = mul(h[2], factors[i])?;
         }
-        let max = weights[part].into_iter().fold(0., f64::max);
-        for w in &mut weights[part] {
-            *w = div(*w, max)?;
+    }
+    // For original forward quarter [1,1,2], the half weights are
+    // [1,1,5/4] and [5/4,3/2,2]. Multiply by the geometric progression
+    // and normalize exactly. Reverse for the complementary quarter.
+    let mut weights = [[1., 7. / 8., 245. / 256.], [1., 15. / 16., 125. / 128.]];
+    if w == [2., 1., 1.] {
+        weights.reverse();
+        for row in &mut weights {
+            row.reverse();
         }
+    } else if w != [1., 1., 2.] {
+        return Err(MultiCellEllipseError::InvalidInput);
     }
     Ok((poles, weights))
 }
@@ -350,6 +356,7 @@ pub fn intersect_multicell_graph_ellipse(
     let mut cells = Vec::new();
     let mut max_gap = 0.0_f64;
     let mut max_conic = 0.0_f64;
+    let mut parameter = 0.;
     for q in 0..4 {
         let [p, r] = [ends[q], ends[(q + 1) % 4]];
         let w = if q % 2 == 0 {
@@ -372,8 +379,15 @@ pub fn intersect_multicell_graph_ellipse(
         }
         for j in 0..2 {
             let i = segments.len();
-            let t = q as f64 + j as f64 * 0.5;
-            let axis = Axis::new(2, vec![t, t, t, t + 0.5, t + 0.5, t + 0.5])?;
+            let duration = if (q % 2 == 0 && j == 0) || (q % 2 == 1 && j == 1) {
+                1.
+            } else {
+                175. / 256.
+            };
+            let t = parameter;
+            let end = add(t, duration)?;
+            parameter = end;
+            let axis = Axis::new(2, vec![t, t, t, end, end, end])?;
             let ca = UvCurve::new(
                 axis.clone(),
                 parts[j]
@@ -401,7 +415,11 @@ pub fn intersect_multicell_graph_ellipse(
             let evidence = validate_paired_pcurves(a, b, &ca, &cb, tolerance_mm)
                 .map_err(|cause| Pcurve { segment: i, cause })?;
             for k in 0..=64 {
-                let s = t + 0.5 * k as f64 / 64.;
+                let s = if k == 64 {
+                    end
+                } else {
+                    t + duration * k as f64 / 64.
+                };
                 let p = ca.jet(s)?[0];
                 let r = cb.jet(s)?[0];
                 let x = a.jet_ordered(p[0], p[1], 0)?[0][0];

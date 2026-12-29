@@ -2,9 +2,9 @@ use witness_x::{
     graph_lens::{intersect_multicell_graph_ellipse, GraphEllipseSpec, MultiCellEllipseError},
     nurbs::{Axis, Surface},
 };
-fn pair(repeat: bool, alternate: bool, perturb: f64) -> (Surface, Surface) {
+fn pair(repeat: bool, replacement: Option<f64>, perturb: f64) -> (Surface, Surface) {
     let mut x = vec![-24.; 4];
-    x.extend([-9., 0., if alternate { 6. } else { 9. }]);
+    x.extend([-9., 0., replacement.unwrap_or(9.)]);
     if repeat {
         x.push(9.);
     }
@@ -61,7 +61,7 @@ fn ellipse() -> GraphEllipseSpec {
 }
 #[test]
 fn native_closed_ellipse_crosses_original_multispan_cells_with_exact_rational_paths() {
-    let (a, b) = pair(false, false, 0.);
+    let (a, b) = pair(false, None, 0.);
     let immutable = (a.clone(), b.clone());
     let l = a.jet_ordered((-9.0_f64).next_down(), -5., 3).unwrap();
     let r = a.jet_ordered((-9.0_f64).next_up(), -5., 3).unwrap();
@@ -119,7 +119,7 @@ fn native_closed_ellipse_crosses_original_multispan_cells_with_exact_rational_pa
 
 #[test]
 fn refuses_c1_actual_knot_unadmitted_event_and_wrong_conic_coefficients() {
-    let (a, b) = pair(true, false, 0.);
+    let (a, b) = pair(true, None, 0.);
     assert!(matches!(
         intersect_multicell_graph_ellipse(&a, &b, ellipse(), 1e-6),
         Err(MultiCellEllipseError::KnotContinuity {
@@ -128,12 +128,20 @@ fn refuses_c1_actual_knot_unadmitted_event_and_wrong_conic_coefficients() {
             ..
         })
     ));
-    let (a, b) = pair(false, true, 0.);
+    let (a, b) = pair(false, Some(6.), 0.);
     assert!(matches!(
         intersect_multicell_graph_ellipse(&a, &b, ellipse(), 1e-6),
         Err(MultiCellEllipseError::UnsupportedKnotEvent { world_knot: 6., .. })
     ));
-    let (a, b) = pair(false, false, 0.125);
+    let (a, b) = pair(false, Some(15.), 0.);
+    assert!(matches!(
+        intersect_multicell_graph_ellipse(&a, &b, ellipse(), 1e-6),
+        Err(MultiCellEllipseError::UnsupportedKnotEvent {
+            world_knot: 15.,
+            ..
+        })
+    ));
+    let (a, b) = pair(false, None, 0.125);
     assert!(
         matches!(intersect_multicell_graph_ellipse(&a,&b,ellipse(),1e-6),Err(MultiCellEllipseError::CoefficientMismatch{actual,expected,..})if (actual-expected).abs()==0.125)
     );
