@@ -384,3 +384,10 @@ pub use two_circle_partition::{
     partition_two_circle_graphs, GraphCircleFootprint, GraphTwoCircleSpec, TwoCircleGraphError,
     TwoCircleGraphPartition, TwoCircleOriginalPartition,
 };
+
+mod closed_imprint;
+pub use closed_imprint::{
+    ClosedImprintDocument, ClosedImprintEdit, ClosedImprintError, ClosedImprintGraph,
+    ClosedImprintProposal, ClosedImprintRecipe, ClosedImprintRef, ImprintArcUse, ImprintEdge,
+    ImprintEdgeRole, ImprintRegion, ImprintRegionRole, ImprintVertex,
+};
