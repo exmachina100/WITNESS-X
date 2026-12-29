@@ -108,6 +108,9 @@ pub struct EmbeddedNativePlanarExtrusion {
     side_sources: Vec<NativeExtrusionSideSource>,
 }
 impl EmbeddedNativePlanarExtrusion {
+    pub fn spec(&self) -> NativePlanarExtrusionSpec {
+        self.spec
+    }
     pub fn source(&self) -> &FreeTrimRegion {
         &self.source
     }
