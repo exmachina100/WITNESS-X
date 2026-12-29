@@ -29,5 +29,25 @@ at original independent stations. No readback is counted as matched
 modeling operation. This is geometry-level IGES, not general CAD
 interoperability or production exchange replacement.
 
-Initial source checkpoint; actual measured release gates must pass
-before claiming independent readback.
+## Actual measured independent release result
+
+Exact source `01882a50f6fc73f753e71f362d1f08853ae82ac3`:
+[CI 52539668036](https://github.com/exmachina100/WITNESS-X/actions/runs/52539668036).
+Native exact coefficient roundtrip, strict all-target Clippy, formatting
+and actual independent OCP 7.8.1.1 all succeeded. All four actual IGES
+roots transferred independently. 865 original stations including actual
+C27 interior native knot position and tangent.
+
+| Original geometry | Type | Stations | Position gap mm | First jet gap |
+|---|---|---:|---:|---:|
+| Rational planar section | 126 | 23 | 9.155133597044475e-16 | 2.237726045655905e-16 |
+| Rational nonplanar rail | 126 | 23 | 5.608549598219476e-15 | 1.8013347191190246e-15 |
+| Native rational C26 sweep | 128 | 399 | 3.765870117049956e-15 | 1.8318679906315083e-15 |
+| Native multi-span C27 C2 loft | 128 | 420 | 8.881784197001252e-15 | 2.996126343339816e-15 |
+
+Original IGES produced by the native encoder, its native original
+geometry sample data and measured reader report are preserved in the
+workflow artifact. Native adversarial checks reject malformed
+parameter record owner, unsupported transformation pointer and wrong
+physical unit. General trimmed IGES and proprietary formats remain
+unavailable.
