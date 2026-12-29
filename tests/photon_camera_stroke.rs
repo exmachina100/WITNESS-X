@@ -208,7 +208,7 @@ fn calibrated_projection_maps_real_native_uv_and_selects_frontmost_or_refuses() 
     // a sampled or manually assigned native-UV shortcut.
     let (u, v) = s[0].axes();
     let mut poles = s[0].poles().to_vec();
-    for row in poles.chunks_exact_mut(5) {
+    for row in poles.as_chunks_mut::<5>().0 {
         row.reverse();
     }
     let reversed = Surface::new(u.clone(), v.clone(), poles, s[0].weights().to_vec()).unwrap();
