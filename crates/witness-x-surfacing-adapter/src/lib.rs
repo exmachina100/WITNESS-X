@@ -5,12 +5,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use witness_x::{
     boundary::{
-        bridge_two_curves, close_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
-        fill_g2_concave_spatial_boundary_curves, fill_n_sided, fill_planar_boundary_curves,
-        fill_smooth_concave_spatial_boundary_curves, fill_spatial_boundary_curves,
-        fit_chart_surface_guides, fit_surface_guides, infer_edge_match_map,
-        match_corner_fan_mixed_neighbors, match_corner_fan_neighbors, match_mixed_neighbors,
-        match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
+        bridge_two_curves, close_boundary_loop, coons_aligned_boundary_loop, coons_patch,
+        fill_concave_spatial_boundary_curves, fill_g2_concave_spatial_boundary_curves,
+        fill_n_sided, fill_planar_boundary_curves, fill_smooth_concave_spatial_boundary_curves,
+        fill_spatial_boundary_curves, fit_chart_surface_guides, fit_surface_guides,
+        infer_edge_match_map, match_corner_fan_mixed_neighbors, match_corner_fan_neighbors,
+        match_mixed_neighbors, match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
         BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ChartGuide, ChartGuidePlacement,
         ConcaveSmoothError, ConcaveSpatialFillError, EdgeMapInferenceError, EdgeMatch,
         FanEdgeMatch, FanMatchError, FanTrimEdgeMatch, FanTrimMatchError, GuideFitError,
@@ -940,15 +940,22 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 if curves.len() != 4 {
                     return Err(Failure::invalid("coons_four requires 4 ordered curves"));
                 }
-                let (top, top_bound) =
-                    uniform_reverse::reverse_for_uniform_coons(&curves[2], curves[0].axis())?;
-                let (left, left_bound) =
-                    uniform_reverse::reverse_for_uniform_coons(&curves[3], curves[1].axis())?;
-                reports[2].native_uniform_reverse_bound_mm = top_bound;
-                reports[3].native_uniform_reverse_bound_mm = left_bound;
-                (
+                let p = if o.quad_sided {
+                    warnings.push("Explicit untrimmed quad uses exact opposite native degree elevation and normalized knot union; original source correspondence audited.".into());
+                    coons_aligned_boundary_loop(&curves, o.normal_direction)
+                        .map_err(Failure::kernel)?
+                } else {
+                    let (top, top_bound) =
+                        uniform_reverse::reverse_for_uniform_coons(&curves[2], curves[0].axis())?;
+                    let (left, left_bound) =
+                        uniform_reverse::reverse_for_uniform_coons(&curves[3], curves[1].axis())?;
+                    reports[2].native_uniform_reverse_bound_mm = top_bound;
+                    reports[3].native_uniform_reverse_bound_mm = left_bound;
                     coons_patch(&curves[0], &top, &left, &curves[1], o.normal_direction)
-                        .map_err(Failure::kernel)?,
+                        .map_err(Failure::kernel)?
+                };
+                (
+                    p,
                     vec![
                         GridSide::VMin,
                         GridSide::UMax,

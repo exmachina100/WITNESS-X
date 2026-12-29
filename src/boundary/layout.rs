@@ -346,6 +346,23 @@ pub(super) fn align(
     }
     Ok((row(&a)?, row(&b)?))
 }
+/// Explicit four-sided untrimmed rational support using exact degree
+/// elevation and native normalized knot union for opposite original
+/// source edges. Output parameterization is normalized; callers keep
+/// original native source intervals and orientation for independent audit.
+/// No sampling/refit and the unchanged Coons normal guard is mandatory.
+pub fn coons_aligned_boundary_loop(
+    edges: &[IsoCurve],
+    normal: Point,
+) -> Result<BoundaryPatch, Error> {
+    if edges.len() != 4 {
+        return Err(Error::InvalidInput);
+    }
+    let (bottom, top) = align(&edges[0], false, &edges[2], true)?;
+    let (left, right) = align(&edges[3], true, &edges[1], false)?;
+    coons_patch(&bottom, &top, &left, &right, normal)
+}
+
 fn direct(edges: &[IsoCurve], n: Point) -> Result<BoundaryPatch, Error> {
     let (b, t) = align(&edges[0], false, &edges[2], true)?;
     let (l, r) = align(&edges[3], true, &edges[1], false)?;
