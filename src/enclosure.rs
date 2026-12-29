@@ -629,3 +629,103 @@ pub fn refine_surface_pair(
     }
     Ok(result)
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefinedSetPair {
+    pub a: usize,
+    pub b: usize,
+    pub screening: RefinementScreening,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefinedSetScreening {
+    pub pairs: Vec<RefinedSetPair>,
+    pub checked_pairs: usize,
+    pub checked_nodes: usize,
+}
+
+impl RefinedSetScreening {
+    pub fn all_separated(&self) -> bool {
+        self.pairs
+            .iter()
+            .all(|pair| pair.screening.state == RefinedScreenState::Separated)
+    }
+}
+
+/// Apply exact restriction screening to all unordered surface pairs with
+/// separate shared budgets for initial knot pairs and refinement nodes.
+/// Exhaustion never certifies separation, including for later unvisited
+/// pairs. Globally disjoint hulls still need no budget.
+pub fn refine_surface_set(
+    surfaces: &[Surface],
+    tolerance_mm: f64,
+    pair_budget: usize,
+    node_budget: usize,
+    max_depth: usize,
+) -> Result<RefinedSetScreening, Error> {
+    validate_tolerance(tolerance_mm)?;
+    if surfaces.len() > MAX_SHELL_FACES
+        || !(1..=MAX_SPAN_PAIR_CHECKS).contains(&pair_budget)
+        || !(1..=4096).contains(&node_budget)
+        || max_depth > 12
+    {
+        return Err(Error::InvalidInput);
+    }
+    let bounds = surfaces
+        .iter()
+        .map(SurfaceBounds::from_surface)
+        .collect::<Result<Vec<_>, _>>()?;
+    let counts = surfaces
+        .iter()
+        .map(|s| {
+            let (u, v) = s.axes();
+            active_spans(u).len() * active_spans(v).len()
+        })
+        .collect::<Vec<_>>();
+    let mut result = RefinedSetScreening {
+        pairs: Vec::with_capacity(surfaces.len() * surfaces.len().saturating_sub(1) / 2),
+        checked_pairs: 0,
+        checked_nodes: 0,
+    };
+    for i in 0..surfaces.len() {
+        for j in i + 1..surfaces.len() {
+            let total = counts[i].checked_mul(counts[j]).ok_or(Error::InvalidInput)?;
+            let screening = if bounds[i].relation(&bounds[j], tolerance_mm)?
+                == BoundsRelation::Separated
+            {
+                RefinementScreening {
+                    state: RefinedScreenState::Separated,
+                    initial_checked_pairs: 0,
+                    initial_total_pairs: total,
+                    checked_nodes: 0,
+                    candidates: Vec::new(),
+                }
+            } else if result.checked_pairs == pair_budget || result.checked_nodes == node_budget {
+                RefinementScreening {
+                    state: RefinedScreenState::BudgetExhausted,
+                    initial_checked_pairs: 0,
+                    initial_total_pairs: total,
+                    checked_nodes: 0,
+                    candidates: Vec::new(),
+                }
+            } else {
+                refine_surface_pair(
+                    &surfaces[i],
+                    &surfaces[j],
+                    tolerance_mm,
+                    pair_budget - result.checked_pairs,
+                    node_budget - result.checked_nodes,
+                    max_depth,
+                )?
+            };
+            result.checked_pairs += screening.initial_checked_pairs;
+            result.checked_nodes += screening.checked_nodes;
+            result.pairs.push(RefinedSetPair {
+                a: i,
+                b: j,
+                screening,
+            });
+        }
+    }
+    Ok(result)
+}
