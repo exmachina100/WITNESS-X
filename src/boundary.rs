@@ -268,9 +268,9 @@ fn spoke(axis: &Axis, a: HPoint, b: HPoint) -> Vec<HPoint> {
 /// Construct a bounded 3–32-sided loop of regular native rational
 /// patches. Inputs are oriented cyclically and exactly closed. The
 /// projected corner polygon must be strictly convex in the supplied
-/// normal direction; each projected edge control net must stay on its
-/// straight chord, with monotonically ordered control positions. Edges
-/// may be rational and curved in 3D. Equal endpoint weights are required
+/// normal direction; each projected edge control net stays monotone
+/// along its chord and either on that chord or in a proved outward
+/// convex angular sector. Edges may be rational and curved in 3D. Equal endpoint weights are required
 /// per edge, so adjoining spoke parameterizations agree in real arithmetic.
 /// Reject unsupported loops rather than quietly refit the boundaries.
 pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSidedFill, Error> {
@@ -281,6 +281,11 @@ pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSide
     }
     let n = normal_direction.map(|x| x / len);
     let vertices: Vec<_> = edges.iter().map(|e| e.poles()[0]).collect();
+    let center_mm =
+        std::array::from_fn(|k| vertices.iter().map(|p| p[k] / count as f64).sum::<f64>());
+    if !center_mm.iter().all(|x| x.is_finite()) {
+        return Err(Error::InvalidInput);
+    }
     for i in 0..count {
         let e = &edges[i];
         let a = vertices[i];
@@ -304,6 +309,19 @@ pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSide
                 return Err(Error::ConstraintViolation);
             }
         }
+        let radial_a = projected(sub(a, center_mm), n);
+        let radial_b = projected(sub(b, center_mm), n);
+        let ra = crate::norm(radial_a);
+        let rb = crate::norm(radial_b);
+        if ra <= PROJECTED_EDGE_TOL_MM || rb <= PROJECTED_EDGE_TOL_MM {
+            return Err(Error::ConstraintViolation);
+        }
+        let ra = radial_a.map(|x| x / ra);
+        let rb = radial_b.map(|x| x / rb);
+        let curved = e
+            .poles()
+            .iter()
+            .any(|p| dot(crate::cross(d, sub(*p, a)), n).abs() > PROJECTED_EDGE_TOL_MM);
         let mut last = 0.;
         for p in e.poles() {
             let q = sub(*p, a);
@@ -311,20 +329,28 @@ pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSide
             let side = dot(crate::cross(d, q), n);
             if !along.is_finite()
                 || !side.is_finite()
-                || side.abs() > PROJECTED_EDGE_TOL_MM
+                || side > PROJECTED_EDGE_TOL_MM
                 || along + PROJECTED_EDGE_TOL_MM < last
                 || along < -PROJECTED_EDGE_TOL_MM
                 || along > chord_len + PROJECTED_EDGE_TOL_MM
             {
                 return Err(Error::ConstraintViolation);
             }
+            // A genuinely curved projected convex edge may bow only
+            // outward, with its entire positive-weight control hull
+            // confined to the angular sector of its two endpoints
+            // around the interior center. Its neighbors occupy distinct
+            // sectors; no sampled or crossing outer boundary is accepted.
+            if curved && *p != a && *p != b {
+                let q = projected(sub(*p, center_mm), n);
+                if dot(crate::cross(ra, q), n) <= PROJECTED_EDGE_TOL_MM
+                    || dot(crate::cross(q, rb), n) <= PROJECTED_EDGE_TOL_MM
+                {
+                    return Err(Error::ConstraintViolation);
+                }
+            }
             last = along;
         }
-    }
-    let center_mm =
-        std::array::from_fn(|k| vertices.iter().map(|p| p[k] / count as f64).sum::<f64>());
-    if !center_mm.iter().all(|x| x.is_finite()) {
-        return Err(Error::InvalidInput);
     }
     let center = [center_mm[0], center_mm[1], center_mm[2], 1.];
     let mut halves = Vec::with_capacity(count);

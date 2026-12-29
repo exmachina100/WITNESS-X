@@ -284,6 +284,46 @@ fn compose_cell(
     if cell.axes().0.pole_count() != p + 1 || cell.axes().1.pole_count() != q + 1 {
         return Err(TrimMatchError::Unsupported(OutsideSingleKnotCell));
     }
+    // Exact affine bilinear chart: preserve the original pcurve
+    // homogeneous denominator instead of inflating it to W^2 through
+    // generic bivariate composition. This enables actual rational
+    // selected trims of ordinary planar source faces.
+    let two_sum = |a: f64, b: f64| {
+        let s = a + b;
+        let v = s - a;
+        (s, (a - (s - v)) + (b - v))
+    };
+    if p == 1
+        && q == 1
+        && cell.weights().iter().all(|w| *w == 1.)
+        && (0..3).all(|k| {
+            let a = two_sum(cell.poles()[0][k], cell.poles()[3][k]);
+            let b = two_sum(cell.poles()[1][k], cell.poles()[2][k]);
+            a.0.is_finite() && a == b
+        })
+        && curve.weights().iter().any(|w| *w != 1.)
+    {
+        let mut poles = vec![];
+        for s in [0., 1.] {
+            for uv in curve.poles() {
+                poles.push(
+                    cell.jet_ordered(uv[0] + s * uv_offset[0], uv[1] + s * uv_offset[1], 0)?[0][0],
+                );
+            }
+        }
+        let strip = Surface::new(
+            curve.axis().clone(),
+            Axis::new(1, vec![0., 0., 1., 1.])?,
+            poles,
+            curve
+                .weights()
+                .iter()
+                .chain(curve.weights())
+                .copied()
+                .collect(),
+        )?;
+        return Ok((strip, cell));
+    }
     let homogeneous = crate::bernstein_pullback::compose_bezier_homogeneous(
         &cell,
         &normalized,
