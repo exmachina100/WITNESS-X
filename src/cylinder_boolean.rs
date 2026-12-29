@@ -490,3 +490,10 @@ pub use intersection::{
     CylinderNativeLineUse, CylinderPairLineEvidence, NativeCylinderIntersection,
     NativeCylinderIntersectionBranch,
 };
+
+mod edit;
+pub use edit::{
+    draft_native_cylinder, move_native_cylinder_cap, remove_native_cylindrical_hole,
+    CylinderDraftAnchor, CylinderEditError, CylinderEditFaceStatus, EmbeddedDraftedCylinder,
+    NativeCylinderCapMove, NativeCylinderHoleRemoval,
+};
