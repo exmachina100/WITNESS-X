@@ -363,3 +363,9 @@ pub use smooth::{smooth_corner_fan, SmoothFan};
 
 mod matching;
 pub use matching::{match_boundary_neighbors, EdgeMatch, EdgeMatchReport, MatchedBoundary};
+
+mod planar;
+pub use planar::{
+    fill_planar_boundary_curves, fill_planar_closed_curve, PlanarClosure, PlanarTrimKind,
+    PlaneFrame,
+};

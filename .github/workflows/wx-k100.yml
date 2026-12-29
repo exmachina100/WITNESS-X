@@ -41,6 +41,7 @@ on:
       - 'examples/wx_k100_g1g2_bridge.rs'
       - 'examples/wx_k100_smooth_fan.rs'
       - 'examples/wx_k100_selected_edge_match.rs'
+      - 'examples/wx_k100_closed_planar.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -185,3 +186,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_selected_edge_match
       - name: Verify and measure selected partial-edge continuity fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_selected_edge_match
+      - name: Compile exact closed planar curve fixture
+        run: cargo +stable build --release --example wx_k100_closed_planar
+      - name: Verify and measure exact closed planar curve fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_closed_planar

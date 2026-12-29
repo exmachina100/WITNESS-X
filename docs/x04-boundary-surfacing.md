@@ -224,3 +224,23 @@ should send candidate edge type, independently chosen order, original
 source surface identity and native range, source orientation and
 explicit solve settings; return per-edge evidence and protected geometry.
 A picked arbitrary trim pcurve is not silently treated as a native edge.
+
+### S06 planar curved and one-closed-curve fill
+Add fill_planar_closed_curve and fill_planar_boundary_curves. Given an
+explicit orthonormal plane frame, conservatively check all source poles
+for <=1e-8 mm plane reconstruction error (positive weights bound the
+source curve in real arithmetic). Apply exact affine UV projection and
+native rational Bezier span extraction. Build an exact plane support;
+existing monotone simple-loop or radial trim domain checks admit the
+closed curve. Return actual trimmed support, boundary arcs with native
+parameter domains and original curve indices, inside/outside classification
+and lifted analytic boundary jets. Support rectangle is inflated only
+outward for floating-point roundoff; the trims, not the box, define the face.
+Reject open, self-crossing, off-plane or unresolved loops. Not a flat
+tessellation, not an arbitrary nonplanar surface fill or hole-within-hole
+claim. Five tests locally pass including forty closed rational ellipses
+on two world-plane orientations, concave single closed loop, rotated
+radial loop, separate curved boundaries, invalid input. BOUNDARY-C001
+measures 40 closed rational loops and 3,360 native boundary samples.
+Candidate full CI pending. Next general nonplanar curved outlines,
+interior guide curves and arbitrary trim-edge continuity.
