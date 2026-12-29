@@ -1,0 +1,28 @@
+name: Independent IGES rational curve and surface readback
+on:
+  push:
+    branches:
+      - recovery/g40-native-iges-geometry
+  workflow_dispatch:
+jobs:
+  actual-iges-original-geometry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --all-targets -- -D warnings
+      - run: cargo +stable test --release --test iges_geometry -- --nocapture
+      - run: cargo +stable run --release --example occt_iges_geometry_native -- --emit /tmp/wx-iges
+      - run: python tools/occt_iges_geometry_reference.py /tmp/wx-iges
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-native-iges-geometry
+          path: /tmp/wx-iges/
+          if-no-files-found: ignore
