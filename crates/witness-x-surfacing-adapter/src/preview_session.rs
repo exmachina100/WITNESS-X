@@ -1192,3 +1192,10 @@ fn native_fill(
         links,
     })
 }
+
+mod advanced_consumer;
+pub use advanced_consumer::{
+    Native3dxCommand, Native3dxLoopPick, Native3dxMultiLoopCommit, Native3dxOperation,
+    Native3dxPreview, Native3dxQuadCommit, Native3dxRankedQuadCommand, Native3dxReceipt,
+    Native3dxRequest, Native3dxResult, Native3dxSession, Native3dxSpatialHolesCommand,
+};
