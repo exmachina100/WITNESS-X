@@ -392,8 +392,8 @@ pub use variable_g2_blend::{
 
 mod ellipse_multicell;
 pub use ellipse_multicell::{
-    intersect_multicell_graph_ellipse, MultiCellEllipseError, MultiCellEllipseEvent,
-    MultiCellEllipseIntersection,
+    intersect_multicell_graph_ellipse, intersect_multicell_graph_ellipse_c1, MultiCellEllipseError,
+    MultiCellEllipseEvent, MultiCellEllipseIntersection,
 };
 
 mod native_corner_blend;
@@ -407,4 +407,30 @@ mod two_circle_partition;
 pub use two_circle_partition::{
     partition_two_circle_graphs, GraphCircleFootprint, GraphTwoCircleSpec, TwoCircleGraphError,
     TwoCircleGraphPartition, TwoCircleOriginalPartition,
+};
+
+mod closed_imprint;
+pub use closed_imprint::{
+    ClosedImprintDocument, ClosedImprintEdit, ClosedImprintError, ClosedImprintGraph,
+    ClosedImprintProposal, ClosedImprintRecipe, ClosedImprintRef, ImprintArcUse, ImprintEdge,
+    ImprintEdgeRole, ImprintRegion, ImprintRegionRole, ImprintVertex,
+};
+
+mod imprint_shell;
+pub use imprint_shell::{
+    sew_closed_imprint_component, EmbeddedImprintShell, ImprintShellError, ImprintShellFaceSource,
+};
+
+mod rational_sweep;
+pub use rational_sweep::{
+    sweep_native_rational_section, NativeRationalSweep, NativeRationalSweepBoundaries,
+    NativeRationalSweepCertificate, NativeRationalSweepError, NativeRationalSweepEvidence,
+    NativeRationalSweepSpec, SweepMonotonicCertificate, SweepOrientation,
+};
+
+mod rational_loft;
+pub use rational_loft::{
+    loft_native_rational_sections, NativeLoftSection, NativeRationalLoft,
+    NativeRationalLoftBoundaries, NativeRationalLoftCertificate, NativeRationalLoftError,
+    NativeRationalLoftEvidence, NativeRationalLoftSpec,
 };

@@ -2,12 +2,10 @@ use witness_x::{
     graph_lens::{intersect_multicell_graph_ellipse, GraphEllipseSpec, MultiCellEllipseError},
     nurbs::{Axis, Surface},
 };
-fn pair(repeat: bool, replacement: Option<f64>, perturb: f64) -> (Surface, Surface) {
+fn pair(multiplicity: usize, replacement: Option<f64>, perturb: f64) -> (Surface, Surface) {
     let mut x = vec![-24.; 4];
     x.extend([-9., 0., replacement.unwrap_or(9.)]);
-    if repeat {
-        x.push(9.);
-    }
+    x.extend(std::iter::repeat_n(9., multiplicity - 1));
     x.extend([24.; 4]);
     let y = [vec![-24.; 4], vec![-12., 0., 12.], vec![24.; 4]].concat();
     let nu = x.len() - 4;
@@ -61,7 +59,7 @@ fn ellipse() -> GraphEllipseSpec {
 }
 #[test]
 fn native_closed_ellipse_crosses_original_multispan_cells_with_exact_rational_paths() {
-    let (a, b) = pair(false, None, 0.);
+    let (a, b) = pair(1, None, 0.);
     let immutable = (a.clone(), b.clone());
     let l = a.jet_ordered((-9.0_f64).next_down(), -5., 3).unwrap();
     let r = a.jet_ordered((-9.0_f64).next_up(), -5., 3).unwrap();
@@ -119,7 +117,7 @@ fn native_closed_ellipse_crosses_original_multispan_cells_with_exact_rational_pa
 
 #[test]
 fn refuses_c1_actual_knot_unadmitted_event_and_wrong_conic_coefficients() {
-    let (a, b) = pair(true, None, 0.);
+    let (a, b) = pair(2, None, 0.);
     assert!(matches!(
         intersect_multicell_graph_ellipse(&a, &b, ellipse(), 1e-6),
         Err(MultiCellEllipseError::KnotContinuity {
@@ -128,12 +126,12 @@ fn refuses_c1_actual_knot_unadmitted_event_and_wrong_conic_coefficients() {
             ..
         })
     ));
-    let (a, b) = pair(false, Some(6.), 0.);
+    let (a, b) = pair(1, Some(6.), 0.);
     assert!(matches!(
         intersect_multicell_graph_ellipse(&a, &b, ellipse(), 1e-6),
         Err(MultiCellEllipseError::UnsupportedKnotEvent { world_knot: 6., .. })
     ));
-    let (a, b) = pair(false, Some(15.), 0.);
+    let (a, b) = pair(1, Some(15.), 0.);
     assert!(matches!(
         intersect_multicell_graph_ellipse(&a, &b, ellipse(), 1e-6),
         Err(MultiCellEllipseError::UnsupportedKnotEvent {
@@ -141,8 +139,113 @@ fn refuses_c1_actual_knot_unadmitted_event_and_wrong_conic_coefficients() {
             ..
         })
     ));
-    let (a, b) = pair(false, None, 0.125);
+    let (a, b) = pair(1, None, 0.125);
     assert!(
         matches!(intersect_multicell_graph_ellipse(&a,&b,ellipse(),1e-6),Err(MultiCellEllipseError::CoefficientMismatch{actual,expected,..})if (actual-expected).abs()==0.125)
     );
+}
+
+#[test]
+fn legal_c1_closed_branch_reports_actual_second_derivative_jump_not_c2() {
+    use witness_x::graph_lens::intersect_multicell_graph_ellipse_c1;
+    let (a, b) = pair(2, None, 0.);
+    let immutable = (a.clone(), b.clone());
+    // Strict existing API must still reject the actual C1 knot.
+    assert!(matches!(
+        intersect_multicell_graph_ellipse(&a, &b, ellipse(), 1e-6),
+        Err(MultiCellEllipseError::KnotContinuity {
+            required: 2,
+            available: 1,
+            ..
+        })
+    ));
+    let out = intersect_multicell_graph_ellipse_c1(&a, &b, ellipse(), 1e-6).unwrap();
+    assert_eq!(out.required_support_order, 1);
+    assert_eq!(out.paired.segments.len(), 8);
+    assert_eq!(out.events.len(), 8);
+    assert_eq!(out.independent_stations, 520);
+    assert!(out
+        .events
+        .iter()
+        .all(|e| e.evidence.max_relative_second_jet_gap.is_none()
+            && e.max_relative_branch_tangent_gap < 1e-7
+            && e.max_one_sided_position_gap_mm < 1e-8));
+    let jumps: Vec<_> = out
+        .events
+        .iter()
+        .filter(|e| e.evidence.crossed_axes[0] && e.evidence.native[0] == 9.)
+        .collect();
+    assert_eq!(jumps.len(), 2);
+    let max_second = jumps
+        .iter()
+        .map(|e| e.observed_relative_second_jet_jump)
+        .fold(0., f64::max);
+    let max_curvature = jumps
+        .iter()
+        .map(|e| e.observed_branch_curvature_jump_per_mm)
+        .fold(0., f64::max);
+    assert!(max_second > 1e-6 && max_curvature > 1e-7);
+    for event in jumps {
+        let uv = event.evidence.native;
+        let l = a.jet_ordered(uv[0].next_down(), uv[1], 2).unwrap();
+        let r = a.jet_ordered(uv[0].next_up(), uv[1], 2).unwrap();
+        // Independent original source derivatives, not auxiliary arcs.
+        assert!((l[2][0][2] - r[2][0][2]).abs() > 1e-6);
+        for p in [l[1][0], l[0][1]].into_iter().zip([r[1][0], r[0][1]]) {
+            assert!(
+                p.0.into_iter()
+                    .zip(p.1)
+                    .map(|(x, y)| (x - y).abs())
+                    .fold(0., f64::max)
+                    < 1e-7
+            );
+        }
+    }
+    assert!(
+        out.paired.max_lift_gap_bound_mm < 1e-6
+            && out.max_independent_original_gap_mm < 1e-8
+            && out.paired.max_join_derivative_gap < 1e-10
+    );
+    // Additional independent stations using both original native UV paths.
+    for seg in &out.paired.segments {
+        for k in 0..=64 {
+            let [x, y] = seg.a.axis().domain();
+            let t = x + (y - x) * k as f64 / 64.;
+            let u = seg.a.jet(t).unwrap()[0];
+            let v = seg.b.jet(t).unwrap()[0];
+            let p = a.jet_ordered(u[0], u[1], 0).unwrap()[0][0];
+            let q = b.jet_ordered(v[0], v[1], 0).unwrap()[0][0];
+            let gap = p
+                .into_iter()
+                .zip(q)
+                .map(|(x, y)| (x - y).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            assert!(gap <= seg.evidence.lift_gap_bound_mm);
+        }
+    }
+    assert_eq!((a, b), immutable);
+    println!("C1-ELLIPSE observed_second_jet_jump={max_second:.12e} observed_curvature_jump_per_mm={max_curvature:.12e} original_gap_mm={:.12e}",out.max_independent_original_gap_mm);
+}
+
+#[test]
+fn explicit_c1_still_refuses_c0_native_knot_and_tangential_knot_contact() {
+    use witness_x::graph_lens::intersect_multicell_graph_ellipse_c1;
+    let (a, b) = pair(3, None, 0.);
+    assert!(matches!(
+        intersect_multicell_graph_ellipse_c1(&a, &b, ellipse(), 1e-6),
+        Err(MultiCellEllipseError::KnotContinuity {
+            required: 1,
+            available: 0,
+            ..
+        })
+    ));
+    let (a, b) = pair(1, Some(15.), 0.);
+    assert!(matches!(
+        intersect_multicell_graph_ellipse_c1(&a, &b, ellipse(), 1e-6),
+        Err(MultiCellEllipseError::UnsupportedKnotEvent {
+            world_knot: 15.,
+            ..
+        })
+    ));
 }

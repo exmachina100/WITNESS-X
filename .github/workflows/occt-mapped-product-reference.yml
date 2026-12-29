@@ -5,6 +5,7 @@ on:
       - recovery/step-multiproduct-next
       - experiment/x04-sixteenth-capability-candidate
       - experiment/x04-seventeenth-capability-candidate
+      - experiment/x04-eighteenth-capability-candidate
   workflow_dispatch:
 jobs:
   actual-mapped-product-readback:

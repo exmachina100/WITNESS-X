@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/legacy-curved-product-next
       - experiment/x04-seventeenth-capability-candidate
+      - experiment/x04-eighteenth-capability-candidate
   workflow_dispatch:
 jobs:
   actual-legacy-curved-readback:
