@@ -3,6 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub mod boundary;
 pub mod constraints;
 pub mod correspondence;
 pub mod differential;

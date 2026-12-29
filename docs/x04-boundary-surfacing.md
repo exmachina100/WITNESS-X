@@ -47,3 +47,16 @@ may reject otherwise regular shapes, and it does not certify all possible
 self-intersections. First proof is not general G1/G2 matching, guide fitting,
 N-sided fill, or trimmed topology. Use rational arithmetic evaluation with
 independent reference fixtures, not sampled reconstruction.
+
+### S01 evidence checkpoint
+Expected test-first E0432 (missing boundary module) observed locally on
+Rust 1.101.0. Seven focused native tests now pass: forty independent
+homogeneous rational cases across five weight patterns and eight scale/
+translation combinations, nonuniform multispan boundary preservation,
+compatible nonunit corner weight scaling, incompatible cycle rejection,
+wrong corner and domain rejection, nonpositive weight rejection and
+wrong-normal/collapsed-panel rejection. Original curves remain immutable.
+Full suite and release fixture checks pending. BOUNDARY-001 will measure
+40 constructions and 3,360 boundary samples per trial using the existing
+WX-K100 release workflow. No general exactness claim outside admitted
+scope and no G1/G2, guides or trimmed fill yet.

@@ -9,6 +9,7 @@ on:
       - experiment/x04-step-unified-candidate
       - integration/x04-final-consolidation
       - experiment/x04-enclosure-bounds-candidate
+      - experiment/x04-boundary-surfacing
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -34,6 +35,7 @@ on:
       - 'examples/wx_k100_step_multispan_pcurve.rs'
       - 'examples/wx_k100_step_mixed_shell.rs'
       - 'examples/wx_k100_step_selection.rs'
+      - 'examples/wx_k100_boundary.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -154,3 +156,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_step_selection
       - name: Verify and measure STEP selection fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_step_selection
+      - name: Compile rational boundary construction fixture
+        run: cargo +stable build --release --example wx_k100_boundary
+      - name: Verify and measure rational boundary construction fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_boundary
