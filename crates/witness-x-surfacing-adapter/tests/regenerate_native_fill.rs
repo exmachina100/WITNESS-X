@@ -57,7 +57,7 @@ fn actual_fill_regeneration_preserves_original_ids_and_transaction_history() {
     let (open, command) = fixture();
     let mut session = Native3dxSession::new(open.sources).unwrap();
     let sources = session.sources().clone();
-    let p = session.preview(&[command.clone()]).unwrap();
+    let p = session.preview(std::slice::from_ref(&command)).unwrap();
     let receipt = session.commit(p).unwrap();
     let id = receipt.operation_ids[0];
     let before = session.committed()[0].clone();
@@ -68,7 +68,7 @@ fn actual_fill_regeneration_preserves_original_ids_and_transaction_history() {
     item.command.options.tension = Some(0.1);
     let revised = Native3dxCommand::Fill(item.clone());
     let p = session.preview_regenerate(id, revised.clone()).unwrap();
-    assert_eq!(session.committed(), &[before.clone()]);
+    assert_eq!(session.committed(), std::slice::from_ref(&before));
     let receipt = session.commit(p).unwrap();
     assert_eq!(receipt.operation_ids, vec![id]);
     let after = session.committed()[0].clone();
@@ -84,14 +84,14 @@ fn actual_fill_regeneration_preserves_original_ids_and_transaction_history() {
     assert_eq!(session.transaction_count(), 2);
     let stale = session.preview_regenerate(id, revised).unwrap();
     session.undo().unwrap();
-    assert_eq!(session.committed(), &[before.clone()]);
+    assert_eq!(session.committed(), std::slice::from_ref(&before));
     assert_eq!(session.commit(stale), Err(SessionError::StaleProposal));
     session.undo().unwrap();
     assert!(session.committed().is_empty());
     session.redo().unwrap();
     assert_eq!(session.committed(), &[before]);
     session.redo().unwrap();
-    assert_eq!(session.committed(), &[after.clone()]);
+    assert_eq!(session.committed(), std::slice::from_ref(&after));
     item.command.boundaries.swap(0, 1);
     assert!(session
         .preview_regenerate(id, Native3dxCommand::Fill(item))
