@@ -43,14 +43,8 @@ pub enum OffsetSideTrimError {
     Trace(OpenPcurveError),
     Partition(OpenPartitionError),
     Geometry(Error),
-    OriginalTranslation {
-        gap_mm: f64,
-        target_mm: f64,
-    },
-    OriginalSideLift {
-        gap_mm: f64,
-        bound_mm: f64,
-    },
+    OriginalTranslation { gap_mm: f64, target_mm: f64 },
+    OriginalSideLift { gap_mm: f64, bound_mm: f64 },
 }
 impl From<Error> for OffsetSideTrimError {
     fn from(e: Error) -> Self {
