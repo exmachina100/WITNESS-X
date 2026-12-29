@@ -139,6 +139,44 @@ fn shell(d: &ClosedImprintDocument, i: usize) -> EmbeddedImprintShell {
         .collect::<Vec<_>>();
     sew_closed_imprint_component(d, d.selected(), d.current(), &ids).unwrap()
 }
+// Independent integer Bernstein reference for C16's genuinely dyadic
+// original quartic source poles, at quarter-mm world XY fixtures.
+// The original coefficient denominator is 2^30 and each normalized
+// Bernstein parameter denominator is 128; exact tensor height denominator
+// is therefore 2^86. Compare the rational numerator directly with the
+// represented binary64 interval endpoints, not a rounded reference value.
+fn exact_quartic_fixture_height(sf: &Surface, p: [f64; 3], height: [f64; 2]) {
+    if sf.axes().0.degree() != 4 {
+        return;
+    }
+    let x = (p[0] + 16.) * 4.;
+    let y = (p[1] + 16.) * 4.;
+    if x.fract() != 0. || y.fract() != 0. {
+        return;
+    }
+    let [x, y] = [x as i128, y as i128];
+    let choose = [1i128, 4, 6, 4, 1];
+    let weights = |t: i128| {
+        std::array::from_fn::<_, 5, _>(|i| {
+            choose[i] * t.pow(i as u32) * (128 - t).pow((4 - i) as u32)
+        })
+    };
+    let [u, v] = [weights(x), weights(y)];
+    let mut numerator = 0i128;
+    for (j, &vj) in v.iter().enumerate() {
+        for (i, &ui) in u.iter().enumerate() {
+            let z = sf.poles()[j * 5 + i][2] * 2.0_f64.powi(30);
+            assert_eq!(z.fract(), 0.);
+            numerator += z as i128 * ui * vj;
+        }
+    }
+    let scaled = height.map(|h| h * 2.0_f64.powi(86));
+    assert!(scaled.iter().all(|v| v.fract() == 0.));
+    assert!(
+        scaled[0] as i128 <= numerator && numerator <= scaled[1] as i128,
+        "exact dyadic original numerator {numerator}, reported scaled bounds {scaled:?}"
+    );
+}
 fn check(
     s: &EmbeddedImprintShell,
     p: [f64; 3],
@@ -171,14 +209,23 @@ fn check(
         let y = [sf.poles()[0][1], sf.poles()[(m - 1) * n][1]];
         let u = u0 + (u1 - u0) * (p[0] - x[0]) / (x[1] - x[0]);
         let v = v0 + (v1 - v0) * (p[1] - y[0]) / (y[1] - y[0]);
-        assert!(e.native_uv[0][0] - 1e-12 <= u && u <= e.native_uv[0][1] + 1e-12);
-        assert!(e.native_uv[1][0] - 1e-12 <= v && v <= e.native_uv[1][1] + 1e-12);
+        assert!(e.native_uv[0][0] <= u && u <= e.native_uv[0][1]);
+        assert!(e.native_uv[1][0] <= v && v <= e.native_uv[1][1]);
         let z = sf.jet_ordered(u, v, 0).unwrap()[0][0][2];
+        // The ordinary floating NURBS evaluator may itself round outside
+        // an exactly represented singleton. Preserve that observed
+        // discrepancy separately; the exact source proof above verifies
+        // dyadic quartic fixture points without this floating ambiguity.
+        exact_quartic_fixture_height(sf, p, e.height_mm);
+        let roundoff = (e.height_mm[0] - z).max(z - e.height_mm[1]).max(0.);
         assert!(
-            e.height_mm[0] - 1e-12 <= z && z <= e.height_mm[1] + 1e-12,
-            "original {z}, interval {:?}",
+            roundoff <= 1e-14,
+            "ordinary original evaluation {z}, certified interval {:?}, gap {roundoff:e}",
             e.height_mm
         );
+        if roundoff > 0. {
+            println!("IMPRINT CLASSIFY original float reference rounding {roundoff:e} mm at {p:?} (exact certificate unchanged)");
+        }
         *max_width = max_width.max(e.height_mm[1] - e.height_mm[0]);
     }
     r.projection
@@ -260,10 +307,8 @@ fn original_multicell_shell_classification_actual_knot_and_seam_evidence() {
     let y = 12.;
     let [lo, hi] = height(x, y);
     let r = s.classify_point([x, y, (lo + hi) / 2.], 1e-8).unwrap();
-    assert!(matches!(r.location, Outside | Unresolved));
-    if r.projection == P::Unresolved {
-        assert_eq!(r.location, Unresolved);
-    }
+    assert_eq!(r.projection, P::Unresolved);
+    assert_eq!(r.location, Unresolved);
     assert_eq!(
         s.classify_point([f64::NAN, 0., 0.], 1e-8),
         Err(ImprintClassifyError::InvalidInput)

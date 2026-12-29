@@ -45,3 +45,37 @@ The output is per selected actual enclosed component; a point
 inside one C16 disk's solid is not inside the other disk's solid.
 The source side that is lower is the actual outward orientation
 selected by C18, including reversed original operand order.
+
+## Actual measured independent classification
+
+| Original closed shell fixture | Independent point classifications | Maximum original height interval width mm |
+|---|---:|---:|
+| C15 actual multicell ellipse | 52 | 3.0020430585864233e-13 |
+| C16 actual disjoint disks and reversed C15 source identification | 41 | 9.159339953157541e-15 |
+
+The fixture independently evaluates actual original supports at
+off-grid XY queries, native knot positions and neighboring binary64
+values, and exact conic seams including (9,12) on the radius-15
+ellipse. Lower/upper native UV brackets contain the independently
+computed source parameters; original source IDs and original graph
+heights are checked. Actual outside projected regions and the gap
+between disconnected disks are excluded, even where the original
+untrimmed surfaces exist. Exact seam and graph-height boundaries,
+interior, and vertically separated exterior points pass. A
+zero-tolerance actual source point and a one-ULP conic-sign ambiguity
+at the exact seam both returned Unresolved; nonfinite and invalid
+tolerance queries refused.
+
+For the C16 actual quarter-mm dyadic original quartic queries,
+an independent integer Bernstein tensor reference evaluates exact
+original height numerators with denominator 2^86 and compares
+directly with the represented binary64 interval endpoints. This
+includes actual disk centers and exact original seam points; there
+is no floating widening of the certificate. At the actual seam
+(-4.25,0) the ordinary floating NURBS evaluator reported
+0.20512601431983055 mm rather than the exact certified singleton
+0.20512601431983057 mm. The independent integer reference verifies
+the singleton. The measured ordinary evaluator discrepancy is
+2.7755575615628914e-17 mm, preserved separately as floating rounding,
+not hidden in a fabricated geometry tolerance. Both final
+classification tests pass.
