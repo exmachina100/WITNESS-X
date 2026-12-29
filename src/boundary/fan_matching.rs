@@ -1,7 +1,7 @@
 //! One joint hard-constraint solve for selected original corner-fan edges
 //! and the fan's own internal spokes. No sequential patch drift.
 use super::{
-    fan_spaces::{admitted_polynomial, align_fan_spaces, audit_fractions, canonical_unit},
+    fan_spaces::{admitted_fixed_weights, align_fan_spaces, audit_fractions, canonical_unit},
     smooth::seam_map,
     BoundaryPatch, EdgeMatch, EdgeMatchReport, NSidedFill,
 };
@@ -116,6 +116,13 @@ pub enum FanMatchError {
     Solve {
         cause: NetworkError,
         max_input_boundary_gap_mm: f64,
+    },
+    /// Fixed rational denominator jets are incompatible under the selected map.
+    DenominatorConflict {
+        seam_index: usize,
+        requested_order: usize,
+        max_normalized_weight_jet_gap: f64,
+        target: f64,
     },
     CornerConflict {
         boundary_a: usize,
@@ -240,7 +247,11 @@ fn elevate(mut s: Surface, dir: Direction, target: usize) -> Result<Surface, Err
         if d >= target {
             return Ok(s);
         }
-        s = canonical_unit(elevate_degree(&s, dir)?)?;
+        let polynomial = s.weights().iter().all(|&w| w == 1.);
+        s = elevate_degree(&s, dir)?;
+        if polynomial {
+            s = canonical_unit(s)?;
+        }
     }
 }
 fn restricted_neighbor(m: EdgeMatch<'_>) -> Result<Surface, Error> {
@@ -261,12 +272,12 @@ fn map_identity() -> TransverseMap {
     }
 }
 
-/// Solve a compatible polynomial, bounded multi-span, projected-straight
+/// Solve a compatible fixed-weight rational, bounded multi-span, projected-straight
 /// corner fan with 3–8 patches, per-original-boundary G0/G1/G2 choices,
 /// and per-spoke G0/G1/G2 choices. All external source poles and all
 /// candidate outer rows and original center are hard locked. Exact
 /// degree elevation and exact knot insertion align connected seams before one canonical
-/// SplineNetwork solve. General rational, excessive multispan or infeasible
+/// SplineNetwork solve. Incompatible homogeneous seam denominators, excessive multispan or infeasible
 /// extraordinary junctions reject; no continuity downgrade.
 pub fn match_corner_fan_neighbors(
     fill: &NSidedFill,
@@ -308,10 +319,10 @@ pub fn match_corner_fan_neighbors(
         }
         for (h, m) in m.halves.iter().copied().enumerate() {
             let s = restricted_neighbor(m)?;
-            if !admitted_polynomial(&s) {
+            if !admitted_fixed_weights(&s) {
                 return Err(unsupported(
                     Some(i),
-                    "bounded source interval polynomial degree <=6 and at most four spans per axis required",
+                    "bounded positive-weight source interval degree <=6 and at most four spans per axis required",
                 ));
             }
             let a = if matches!(m.neighbor_edge, Edge::UMin | Edge::UMax) {
@@ -393,10 +404,10 @@ pub fn match_corner_fan_neighbors(
         }
     }
     for b in &fill.patches {
-        if !admitted_polynomial(&b.surface) {
+        if !admitted_fixed_weights(&b.surface) {
             return Err(unsupported(
                 None,
-                "bounded fan polynomial degree <=6 and at most four spans per axis required",
+                "bounded positive-weight fan degree <=6 and at most four spans per axis required",
             ));
         }
         degree = degree
@@ -481,6 +492,22 @@ pub fn match_corner_fan_neighbors(
     }
     // Refine only actual connected seam axes; preserve every native domain.
     let surfaces = align_fan_spaces(surfaces, &seams).map_err(fail)?;
+    for (i, seam) in seams.iter().enumerate() {
+        if shears[i] == [0.; 2] {
+            if let Some(gap) =
+                super::fan_spaces::denominator_residual(&surfaces, seam, maps[i]).map_err(fail)?
+            {
+                if gap > 1e-12 {
+                    return Err(FanMatchError::DenominatorConflict {
+                        seam_index: i,
+                        requested_order: seam.order,
+                        max_normalized_weight_jet_gap: gap,
+                        target: 1e-12,
+                    });
+                }
+            }
+        }
+    }
     let mut locks = Vec::new();
     for (i, s) in surfaces.iter().enumerate() {
         let (nu, nv) = (s.axes().0.pole_count(), s.axes().1.pole_count());

@@ -68,3 +68,9 @@ fail closed. A source that is C2 can still be insufficient for a C2
 auxiliary tensor strip because higher mixed derivatives affect the
 transverse Taylor fields. The original source's off-trim equivalence is
 never inferred from this operation.
+
+### One-sided coincident native knot slab
+
+A positively weighted original trim can lie exactly on an interior native support knot while traversing another genuine knot in a non-affine native parameterization. If the transverse UV offset uniquely enters one adjacent slab, the auxiliary exact Taylor construction restricts the *original immutable source* to that slab and uses it for the original-source independent derivative audit. The opposite support side may be only G1-compatible and carry different curvature; no request to match it is made. This does not lower the along-trim knot continuity requirement, does not treat the auxiliary strip as source-equivalent off the trim, and does not snap near-coincident coordinates. Tangential/ambiguous side selection or offsets crossing another knot in the coincident coordinate refuse; match operations still verify the actual retained region before solving.
+
+The source-checkpoint test constructs a weighted non-affine native trim on the C1 knot, compares the left and right one-sided G2 derivatives, reflects the admitted retained Taylor polynomial for an editable candidate, and independently samples the final source geometry. Runtime acceptance is pending verification.

@@ -14,13 +14,13 @@ implementation targets, in dependency order, not promises of parity.
 | C02 | Nonconstant separable directional offset field, native clipped shell with retained source sides and enclosed volume | Integrated f5f74d32 |
 | C03 | Native AP242 rational closed ellipse lens with exact homogeneous XYZ composition and strict reimport | Integrated f5f74d32 |
 | C04 | Typed revision-safe native graph-wedge solid consumer in mixed transaction | Integrated f5f74d32 |
-| C05 | Independent actual OCCT rational ellipse-lens STEP readback, original curved supports and analytic volume | thirteenth candidate: actual three closed solids and 294 original stations |
-| C06 | Nonconstant directional offset shell native STEP writer and provenance-preserving reimport | thirteenth candidate: actual seven-face native exact source support, 30 pcurves and 15 XYZ edges |
+| C05 | Independent actual OCCT rational ellipse-lens STEP readback, original curved supports and analytic volume | Integrated 169ca919: actual three closed solids and 294 original stations |
+| C06 | Nonconstant directional offset shell native STEP writer and provenance-preserving reimport | Integrated 169ca919: actual seven-face native exact source support, 30 pcurves and 15 XYZ edges |
 | C07 | Native multi-loop region edit preserving original inner trim maps and shared surface source identities | planned |
-| C08 | Floating guide with independent nonaffine admitted chart correspondence | thirteenth candidate: actual positive-weight rational guide across curved quadratic-shear seam; more complex oblique source refuses |
-| C09 | Original native guide network with multiple independently routed simultaneous curves and joint conflicts | thirteenth candidate: simultaneous open and closed originals in one hard solve |
-| C10 | Explicit selected G1/G2 constraint recovery across a rational multi-span neighboring trim support | planned |
-| C11 | Single bounded rational trim crossing an interior native knot with non-affine correspondence and retained-side derivative audit | planned |
+| C08 | Floating guide with independent nonaffine admitted chart correspondence | Integrated 169ca919: actual positive-weight rational guide across curved quadratic-shear seam; more complex oblique source refuses |
+| C09 | Original native guide network with multiple independently routed simultaneous curves and joint conflicts | Integrated 169ca919: simultaneous open and closed originals in one hard solve |
+| C10 | Explicit selected G1/G2 constraint recovery across a rational multi-span neighboring trim support | fourteenth candidate: compatible fixed rational denominator mixed G1/G2 fan source |
+| C11 | Single bounded rational trim crossing an interior native knot with non-affine correspondence and retained-side derivative audit | fourteenth candidate: coincident C1 knot, exact actual retained-side G2 source restriction |
 | C12 | Exact or bounded 3D surface-surface branch discovery for disconnected transverse components, no completeness overclaim | planned |
 | C13 | Certified local curve-surface intersections and isolated tangency with native parameter brackets | planned |
 | C14 | Preserve paired native UV correspondence through cross-span continuation where legal derivatives differ | planned |
@@ -29,9 +29,9 @@ implementation targets, in dependency order, not promises of parity.
 | C17 | Native cross-surface imprint of an admitted paired closed curve with transaction-safe source links | planned |
 | C18 | Sew a mixed set of native rational-trimmed curved faces with directed topology, not sampled proxy sheets | planned |
 | C19 | Curved multi-shell point classification with distinct interior, boundary, outside and unresolved branches | planned |
-| C20 | Native curved Boolean intersection for admitted disjoint or nested closed trim partitions | planned |
-| C21 | Native curved Boolean union with actual shared edge topology and unchanged source support regions | planned |
-| C22 | Bounded curved normal offset fitting with independent deviation certificate and singularity refusal | planned |
+| C20 | Native curved Boolean intersection for admitted disjoint or nested closed trim partitions | fourteenth candidate: actual annular/disk curved intersection on common-lower graph profile |
+| C21 | Native curved Boolean union with actual shared edge topology and unchanged source support regions | fourteenth candidate: actual annular/disk curved union on common-lower graph profile |
+| C22 | Bounded curved normal offset fitting with independent deviation certificate and singularity refusal | fourteenth candidate: exact admitted stored rational circular extrusion true offset, not projection |
 | C23 | Native variable-radius edge blend on admitted intersecting curved graph faces and endpoint G1 | planned |
 | C24 | Curvature-matched variable-radius blend with independent G2 source-edge shape residual | planned |
 | C25 | Native corner blend junction preserving incident faces and seam source identity | planned |
@@ -39,17 +39,17 @@ implementation targets, in dependency order, not promises of parity.
 | C27 | Admitted multi-section loft with tangent-continuity source constraints and bounded original-section gap | planned |
 | C28 | Native rational revolve of admitted profile with exact periodic seam and valid topology | planned |
 | C29 | Explicit closest/vector projection of a bounded rational source curve onto a native curved support with ambiguity refusal | planned |
-| C30 | Native variable-thickness shell transaction with durable source IDs and actual trim validation | thirteenth candidate: true native signed seven-face variable shell consumer, atomic transactions |
+| C30 | Native variable-thickness shell transaction with durable source IDs and actual trim validation | Integrated 169ca919: true native signed seven-face variable shell consumer, atomic transactions |
 | C31 | Native ellipse-region solid transaction, STEP round-trip and exact undo/redo | planned |
 | C32 | Disposable 3DX consumer independently dispatches bounded native solid and surface workflows with typed preview/commit contracts | planned |
 | C33 | Native STEP multi-product AP242 shape/assembly placements with scoped units and explicit unsupported entity handling | planned |
 | C34 | AP203/AP214 actual curved NURBS product-linked import with original representation context and metadata | planned |
 | C35 | STEP rational multispan curve/trim output generalized beyond one canonical exact graph profile | planned |
-| C36 | Independent OCCT matched curved Boolean operation (same operands/semantics) with native surface and topology residual audit | thirteenth candidate: six actual matched Fuse/Common/Cut operations |
-| C37 | Independent OCCT matched bounded offset or blend operation with source checks and honest failed alternatives | planned |
+| C36 | Independent OCCT matched curved Boolean operation (same operands/semantics) with native surface and topology residual audit | Integrated 169ca919: six actual matched Fuse/Common/Cut operations |
+| C37 | Independent OCCT matched bounded offset or blend operation with source checks and honest failed alternatives | fourteenth candidate: actual matched signed circular normal offsets, independent collapse singularity |
 | C38 | Frozen expanded operation suite, identical inputs and acceptance by provider; measured unsupported/unavailable distinct | planned |
 | C39 | Actual native multi-operation scaling runner preserving stable per-operation API, memory and p95, not comparative claims | planned |
-| C40 | Auditable expanded WX-K100 selected matched coverage, formal score only if complete normative criteria and comparator evidence | planned |
+| C40 | Auditable expanded WX-K100 selected matched coverage, formal score only if complete normative criteria and comparator evidence | fourteenth candidate partial: C05 and C36 audited per case, prior B40 preserved; full normative suite still pending |
 
 Work on independently implementable rows in isolated recovery branches.
 Promote only exact SHA after Windows/Linux, strict lint/format, native release,

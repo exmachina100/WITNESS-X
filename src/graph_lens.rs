@@ -342,9 +342,13 @@ pub use ellipse_crossing::{
 };
 
 mod ellipse_lens;
+mod ellipse_slab_boolean;
 pub use ellipse_lens::{
     build_ellipse_graph_lens, graph_slab_ellipse_difference, EmbeddedEllipseGraphLens,
     GraphEllipseLensError,
+};
+pub use ellipse_slab_boolean::{
+    graph_slab_ellipse_boolean, EmbeddedEllipseSlabBoolean, GraphEllipseSlabBooleanError,
 };
 
 mod offset_side_trim;
@@ -360,4 +364,11 @@ pub use trimmed_offset_shell::{
 };
 pub(crate) use trimmed_offset_shell::{
     clipped_step_edge_poles, clipped_step_ring_ccw, infer_variable_clipped_step_spec,
+};
+
+mod cylinder_normal;
+pub use cylinder_normal::{
+    offset_circular_extrusion_normal, CylinderNormalOffset, CylinderNormalOffsetCertificate,
+    CylinderNormalOffsetError, CylinderNormalOffsetEvidence, CylinderNormalOffsetSpec,
+    CylinderOffsetMetric,
 };

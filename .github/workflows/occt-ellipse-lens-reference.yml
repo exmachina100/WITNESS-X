@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/ellipse-lens-step-occt-reference
       - experiment/x04-thirteenth-capability-candidate
+      - experiment/x04-fourteenth-capability-candidate
   workflow_dispatch:
 jobs:
   native-ellipse-lens:

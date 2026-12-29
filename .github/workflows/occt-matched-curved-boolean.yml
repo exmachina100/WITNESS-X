@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/c36-matched-curved-boolean
       - experiment/x04-thirteenth-capability-candidate
+      - experiment/x04-fourteenth-capability-candidate
   workflow_dispatch:
 jobs:
   actual-matched-boolean:

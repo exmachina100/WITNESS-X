@@ -1,9 +1,10 @@
-//! Bounded exact polynomial knot-space propagation over the actual fan seam
+//! Bounded exact fixed-weight rational knot-space propagation over the actual fan seam
 //! graph. No fitting, no reparameterization of original native domains.
 use crate::{
-    network::{Edge, NetworkError, Seam},
+    network::{Edge, EdgeRef, NetworkError, Seam},
     nurbs::{Axis, Surface},
     refine::{insert_knot, Direction},
+    spline_network::TransverseMap,
     Error,
 };
 const MAX_POLES: usize = 2048;
@@ -25,8 +26,13 @@ fn along(e: Edge) -> Direction {
         Direction::U
     }
 }
-pub(super) fn admitted_polynomial(s: &Surface) -> bool {
-    s.weights().iter().all(|&w| w == 1.)
+pub(super) fn admitted_fixed_weights(s: &Surface) -> bool {
+    let max = s.weights().iter().copied().fold(0.0_f64, f64::max);
+    max.is_finite()
+        && max > 0.
+        && s.weights()
+            .iter()
+            .all(|&w| w.is_finite() && w / max >= 1e-6)
         && [s.axes().0, s.axes().1].into_iter().all(|a| {
             a.degree() <= 6
                 && a.pole_count() <= MAX_AXIS_POLES
@@ -128,10 +134,14 @@ fn propagate(
         let count = found.map_or(0, |v| v.multiplicity);
         for _ in count..k.multiplicity {
             let old = &surfaces[target];
-            let next = canonical_unit(insert_knot(old, td, t).map_err(NetworkError::Geometry)?)
-                .map_err(NetworkError::Geometry)?;
+            let next = insert_knot(old, td, t).map_err(NetworkError::Geometry)?;
+            let next = if old.weights().iter().all(|&w| w == 1.) {
+                canonical_unit(next).map_err(NetworkError::Geometry)?
+            } else {
+                next
+            };
             *total = *total - old.poles().len() + next.poles().len();
-            if *total > MAX_POLES || !admitted_polynomial(&next) {
+            if *total > MAX_POLES || !admitted_fixed_weights(&next) {
                 return Err(NetworkError::InvalidInput);
             }
             surfaces[target] = next;
@@ -149,7 +159,7 @@ pub(super) fn align_fan_spaces(
     seams: &[Seam],
 ) -> Result<Vec<Surface>, NetworkError> {
     let mut total = surfaces.iter().map(|s| s.poles().len()).sum::<usize>();
-    if total > MAX_POLES || surfaces.iter().any(|s| !admitted_polynomial(s)) {
+    if total > MAX_POLES || surfaces.iter().any(|s| !admitted_fixed_weights(s)) {
         return Err(NetworkError::InvalidInput);
     }
     for _ in 0..=surfaces.len() * 2 {
@@ -219,4 +229,92 @@ pub(super) fn audit_fractions(axes: &[(&Axis, bool)], stations: usize) -> Vec<f6
     f.sort_by(f64::total_cmp);
     f.dedup();
     f
+}
+
+/// Quantitative preflight of the exact zero-shear homogeneous denominator
+/// coefficient identities used by the fixed-weight network. The normalized
+/// mismatch divides the signed sum by the sum of absolute terms; it is not
+/// a distance in mm. Nonzero shear remains checked by the native solver.
+pub(super) fn denominator_residual(
+    surfaces: &[Surface],
+    seam: &Seam,
+    map: TransverseMap,
+) -> Result<Option<f64>, NetworkError> {
+    let a = &surfaces[seam.a.patch];
+    let b = &surfaces[seam.b.patch];
+    if a.weights().iter().all(|&w| w == 1.) && b.weights().iter().all(|&w| w == 1.) {
+        return Ok(None);
+    }
+    if !seam.widths.iter().all(|w| (1e-3..=1e3).contains(w))
+        || !(1e-3..=1e3).contains(&map.scale)
+        || !(-1.0..=1.0).contains(&map.acceleration)
+    {
+        return Ok(None);
+    }
+    let rows =
+        |r: EdgeRef, width: f64, compose: bool| -> Result<Vec<[[f64; 2]; 3]>, NetworkError> {
+            let s = &surfaces[r.patch];
+            let along_dir = along(r.edge);
+            let transverse_dir = if along_dir == Direction::U {
+                Direction::V
+            } else {
+                Direction::U
+            };
+            let ax = axis(s, transverse_dir);
+            let [lo, hi] = ax.domain();
+            let at_max = matches!(r.edge, Edge::UMax | Edge::VMax);
+            let factor = (hi - lo) / width * if at_max { -1. } else { 1. };
+            let mut basis = ax
+                .basis_jet(if at_max { hi } else { lo })
+                .map_err(NetworkError::Geometry)?;
+            for v in &mut basis {
+                for (k, x) in v.iter_mut().enumerate() {
+                    *x *= factor.powi(k as i32);
+                }
+                if compose {
+                    v[2] = map.scale.powi(2) * v[2] + map.acceleration * v[1];
+                    v[1] *= -map.scale;
+                }
+            }
+            let nu = s.axes().0.pole_count();
+            Ok((0..axis(s, along_dir).pole_count())
+                .map(|j| {
+                    std::array::from_fn(|k| {
+                        basis
+                            .iter()
+                            .enumerate()
+                            .map(|(i, c)| {
+                                let idx = if along_dir == Direction::U {
+                                    i * nu + j
+                                } else {
+                                    j * nu + i
+                                };
+                                c[k] * s.weights()[idx]
+                            })
+                            .fold([0., 0.], |[sum, abs], x| [sum + x, abs + x.abs()])
+                    })
+                })
+                .collect())
+        };
+    let ra = rows(seam.a, seam.widths[0], false)?;
+    let mut rb = rows(seam.b, seam.widths[1], true)?;
+    if seam.reverse {
+        rb.reverse();
+    }
+    if ra.len() != rb.len() {
+        return Ok(None);
+    }
+    let ratio = ra[0][0][0] / rb[0][0][0];
+    if !ratio.is_finite() || ratio <= 0. {
+        return Ok(None);
+    }
+    let mut max = 0.0_f64;
+    for (a, b) in ra.iter().zip(rb) {
+        for k in 0..=seam.order {
+            let residual =
+                (a[k][0] - ratio * b[k][0]).abs() / (a[k][1] + ratio * b[k][1]).max(1e-12);
+            max = max.max(residual);
+        }
+    }
+    Ok(Some(max))
 }

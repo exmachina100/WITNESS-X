@@ -1,0 +1,26 @@
+name: Independent OCCT true circular normal-offset comparison
+on:
+  push:
+    branches:
+      - recovery/true-normal-offset-occt
+      - experiment/x04-fourteenth-capability-candidate
+  workflow_dispatch:
+jobs:
+  actual-occt-offset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: cargo +stable run --release --example occt_cylinder_offset_native -- --emit /tmp/wx-occt-normal
+      - run: python tools/occt_cylinder_offset_reference.py /tmp/wx-occt-normal
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-occt-true-normal-offset
+          path: /tmp/wx-occt-normal/
+          if-no-files-found: ignore

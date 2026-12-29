@@ -1,11 +1,11 @@
-//! Native disk-face sewing with explicit stable boundary identities.
+//! Native disk-face and explicitly bounded hole-face sewing with stable boundary identities.
 //! Validates orientable closed manifold incidence and paired lift bounds;
 //! does not certify embedding, outward orientation, or enclosed volume.
 use crate::{
     cross, distance,
     intersection::{validate_paired_pcurves, PcurveError, PcurveEvidence},
     norm,
-    trim::FreeTrimRegion,
+    trim::{FreeTrimRegion, UvCurve},
     Point,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,14 +20,15 @@ pub struct NativeSewArc {
 pub struct NativeSewFace {
     pub id: u64,
     pub region: FreeTrimRegion,
-    /// Reverse the topological traversal of the original (single) ring.
+    /// Reverse the topological traversal of the original ring(s).
     pub reversed: bool,
-    /// One identity per original arc, in original ring order.
+    /// One identity per original arc, in ring order (flattened outer then hole for the explicit holed-shell profile).
     pub arcs: Vec<NativeSewArc>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeSewUse {
     pub face_id: u64,
+    /// Flat original arc index; for a holed shell resolve with ring_arc.
     pub arc_index: usize,
     /// Oriented face traversal, not necessarily pcurve evaluation direction.
     pub vertices: [u64; 2],
@@ -66,6 +67,112 @@ impl NativeTrimShell {
     pub fn enclosure_verified(&self) -> bool {
         false
     }
+}
+/// Separate, explicitly ring-aware native manifold result. Do not expose the
+/// underlying disk-shell type to consumers that assume every face is a disk.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeHoledTrimShell(NativeTrimShell);
+impl NativeHoledTrimShell {
+    pub fn faces(&self) -> &[NativeSewFace] {
+        self.0.faces()
+    }
+    pub fn edges(&self) -> &[NativeSewEdge] {
+        self.0.edges()
+    }
+    pub fn vertex_count(&self) -> usize {
+        self.0.vertex_count()
+    }
+    pub fn euler_characteristic(&self) -> isize {
+        self.0.euler_characteristic()
+    }
+    pub fn genus(&self) -> usize {
+        self.0.genus()
+    }
+    /// Resolve a flat use arc to the actual original ring and ring-local arc.
+    pub fn ring_arc(&self, face_id: u64, arc_index: usize) -> Option<(usize, usize)> {
+        ring_arc(self.faces().iter().find(|f| f.id == face_id)?, arc_index)
+    }
+    /// Abstract topology alone is not an embedded volume proof.
+    pub fn enclosure_verified(&self) -> bool {
+        false
+    }
+}
+fn ring_arc(f: &NativeSewFace, mut flat: usize) -> Option<(usize, usize)> {
+    for (i, r) in f.region.loops().iter().enumerate() {
+        if flat < r.len() {
+            return Some((i, flat));
+        }
+        flat -= r.len();
+    }
+    None
+}
+fn curve(f: &NativeSewFace, flat: usize) -> Option<&UvCurve> {
+    let (r, i) = ring_arc(f, flat)?;
+    f.region.loops().get(r)?.get(i)
+}
+
+// Restricted, exact-profile ring orientation check. A full CCW rectangle
+// surrounds one strict CW four-quadrant rational quadratic hole. Each
+// quarter lies in its corresponding quadrant control hull; replacing
+// arcs by their chords does not change winding about the shared center.
+fn admitted_holed_face(f: &NativeSewFace) -> bool {
+    let [outer, hole] = f.region.loops() else {
+        return false;
+    };
+    if outer.len() != 4 || hole.len() != 4 {
+        return false;
+    }
+    let s = f.region.surface();
+    let [u0, u1] = s.axes().0.domain();
+    let [v0, v1] = s.axes().1.domain();
+    let corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+    if outer.iter().enumerate().any(|(i, c)| {
+        c.axis().degree() != 1
+            || c.weights() != [1., 1.]
+            || c.poles() != [corners[i], corners[(i + 1) % 4]]
+    }) {
+        return false;
+    }
+    if hole.iter().any(|c| {
+        c.axis().degree() != 2
+            || c.poles().len() != 3
+            || (c.weights() != [0.5, 0.5, 1.] && c.weights() != [1., 0.5, 0.5])
+            || c.poles()
+                .iter()
+                .any(|p| !(u0 < p[0] && p[0] < u1 && v0 < p[1] && p[1] < v1))
+    }) {
+        return false;
+    }
+    let ends: [[f64; 2]; 4] = std::array::from_fn(|i| hole[i].poles()[0]);
+    let k = usize::from(ends[0][0] == ends[2][0]);
+    let m = 1 - k;
+    if ends[0][m] != ends[2][m] || ends[1][k] != ends[3][k] {
+        return false;
+    }
+    let mut center = [0.; 2];
+    center[k] = ends[1][k];
+    center[m] = ends[0][m];
+    if !(ends[0][k].min(ends[2][k]) < center[k]
+        && center[k] < ends[0][k].max(ends[2][k])
+        && ends[1][m].min(ends[3][m]) < center[m]
+        && center[m] < ends[1][m].max(ends[3][m]))
+    {
+        return false;
+    }
+    for (i, c) in hole.iter().enumerate() {
+        let a = ends[i];
+        let b = ends[(i + 1) % 4];
+        let expected = std::array::from_fn(|d| if a[d] == center[d] { b[d] } else { a[d] });
+        if c.poles()[1] != expected || c.poles()[2] != b {
+            return false;
+        }
+    }
+    let x = (ends[1][0] - ends[0][0]) / (u1 - u0);
+    let y = (ends[1][1] - ends[0][1]) / (v1 - v0);
+    let z = (ends[2][0] - ends[0][0]) / (u1 - u0);
+    let w = (ends[2][1] - ends[0][1]) / (v1 - v0);
+    let signed = x * w - y * z;
+    signed.is_finite() && signed < 0.
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum NativeSewError {
@@ -106,6 +213,26 @@ pub fn sew_closed_native_trim_shell(
     faces: &[NativeSewFace],
     tolerance_mm: f64,
 ) -> Result<NativeTrimShell, NativeSewError> {
+    sew_impl(faces, tolerance_mm, false)
+}
+/// Actual orientable multi-ring incidence for the bounded rectangle minus
+/// strict rational quadrant ring profile. Exactly one holed face; all
+/// other faces remain disks. Ring uses are flattened in stored order.
+/// Euler uses each face's own Euler contribution 1-hole_count.
+pub fn sew_closed_native_holed_trim_shell(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    if faces.iter().filter(|f| f.region.loops().len() > 1).count() != 1 {
+        return Err(NativeSewError::InvalidInput);
+    }
+    sew_impl(faces, tolerance_mm, true).map(NativeHoledTrimShell)
+}
+fn sew_impl(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+    allow_hole: bool,
+) -> Result<NativeTrimShell, NativeSewError> {
     if !tolerance_mm.is_finite()
         || !(0. < tolerance_mm && tolerance_mm <= 0.01)
         || !(2..=256).contains(&faces.len())
@@ -124,103 +251,107 @@ pub fn sew_closed_native_trim_shell(
         if f.id == 0
             || (i > 0 && faces[i - 1].id == f.id)
             || faces[..i].iter().any(|p| p.region == f.region)
-            || rings.len() != 1
-            || rings[0].len() != f.arcs.len()
+            || (rings.len() != 1 && (!allow_hole || !admitted_holed_face(f)))
+            || rings.iter().map(Vec::len).sum::<usize>() != f.arcs.len()
             || total > 4096
         {
             return Err(NativeSewError::InvalidFace { face_id: f.id });
         }
-        let n = f.arcs.len();
         let mut ids = BTreeSet::new();
         let mut corners = BTreeSet::new();
-        for (j, arc) in f.arcs.iter().enumerate() {
-            let next = f.arcs[(j + 1) % n];
-            if arc.edge_id == 0
-                || arc.vertices.contains(&0)
-                || arc.vertices[0] == arc.vertices[1]
-                || !ids.insert(arc.edge_id)
-                || !corners.insert(arc.vertices[0])
-                || arc.vertices[1] != next.vertices[0]
-            {
-                return Err(NativeSewError::InvalidFace { face_id: f.id });
-            }
-            let curve = &rings[0][j];
-            let [lo, hi] = curve.axis().domain();
-            let mut endpoints = [[0.; 3]; 2];
-            for k in 0..=20 {
-                let t = if k == 20 {
-                    hi
-                } else {
-                    lo + (hi - lo) * k as f64 / 20.
-                };
-                let uv = curve.jet(t).map_err(|_| NativeSewError::SingularBoundary {
-                    face_id: f.id,
-                    arc_index: j,
-                })?;
-                let jet = f
-                    .region
-                    .surface()
-                    .jet_ordered(uv[0][0], uv[0][1], 1)
-                    .map_err(|_| NativeSewError::SingularBoundary {
+        let mut offset = 0;
+        for ring in rings {
+            for (local, curve) in ring.iter().enumerate() {
+                let j = offset + local;
+                let arc = f.arcs[j];
+                let next = f.arcs[offset + (local + 1) % ring.len()];
+                if arc.edge_id == 0
+                    || arc.vertices.contains(&0)
+                    || arc.vertices[0] == arc.vertices[1]
+                    || !ids.insert(arc.edge_id)
+                    || !corners.insert(arc.vertices[0])
+                    || arc.vertices[1] != next.vertices[0]
+                {
+                    return Err(NativeSewError::InvalidFace { face_id: f.id });
+                }
+                let [lo, hi] = curve.axis().domain();
+                let mut endpoints = [[0.; 3]; 2];
+                for k in 0..=20 {
+                    let t = if k == 20 {
+                        hi
+                    } else {
+                        lo + (hi - lo) * k as f64 / 20.
+                    };
+                    let uv = curve.jet(t).map_err(|_| NativeSewError::SingularBoundary {
                         face_id: f.id,
                         arc_index: j,
                     })?;
-                let du = jet[1][0];
-                let dv = jet[0][1];
-                let scale = norm(du) * norm(dv);
-                let area = norm(cross(du, dv));
-                let tangent = std::array::from_fn(|d| du[d] * uv[1][0] + dv[d] * uv[1][1]);
-                if !scale.is_finite()
-                    || !area.is_finite()
-                    || area <= 1e-10 * scale
-                    || !norm(tangent).is_finite()
-                    || norm(tangent) <= 0.
-                    || jet[0][0].iter().any(|x| !x.is_finite())
-                {
-                    return Err(NativeSewError::SingularBoundary {
-                        face_id: f.id,
-                        arc_index: j,
+                    let jet = f
+                        .region
+                        .surface()
+                        .jet_ordered(uv[0][0], uv[0][1], 1)
+                        .map_err(|_| NativeSewError::SingularBoundary {
+                            face_id: f.id,
+                            arc_index: j,
+                        })?;
+                    let du = jet[1][0];
+                    let dv = jet[0][1];
+                    let scale = norm(du) * norm(dv);
+                    let area = norm(cross(du, dv));
+                    let tangent = std::array::from_fn(|d| du[d] * uv[1][0] + dv[d] * uv[1][1]);
+                    if !scale.is_finite()
+                        || !area.is_finite()
+                        || area <= 1e-10 * scale
+                        || !norm(tangent).is_finite()
+                        || norm(tangent) <= 0.
+                        || jet[0][0].iter().any(|x| !x.is_finite())
+                    {
+                        return Err(NativeSewError::SingularBoundary {
+                            face_id: f.id,
+                            arc_index: j,
+                        });
+                    }
+                    if k == 0 {
+                        endpoints[0] = jet[0][0];
+                    }
+                    if k == 20 {
+                        endpoints[1] = jet[0][0];
+                    }
+                }
+                if distance(endpoints[0], endpoints[1]) <= tolerance_mm {
+                    return Err(NativeSewError::DegenerateEdge {
+                        edge_id: arc.edge_id,
                     });
                 }
-                if k == 0 {
-                    endpoints[0] = jet[0][0];
+                let v = vertices.entry(arc.vertices[0]).or_default();
+                for &p in v.iter() {
+                    let gap = distance(p, endpoints[0]);
+                    if !gap.is_finite() || gap > tolerance_mm {
+                        return Err(NativeSewError::VertexGap {
+                            vertex_id: arc.vertices[0],
+                            gap_mm: gap,
+                        });
+                    }
                 }
-                if k == 20 {
-                    endpoints[1] = jet[0][0];
-                }
-            }
-            if distance(endpoints[0], endpoints[1]) <= tolerance_mm {
-                return Err(NativeSewError::DegenerateEdge {
-                    edge_id: arc.edge_id,
+                v.push(endpoints[0]);
+                let oriented = if f.reversed {
+                    [arc.vertices[1], arc.vertices[0]]
+                } else {
+                    arc.vertices
+                };
+                uses.entry(arc.edge_id).or_default().push(NativeSewUse {
+                    face_id: f.id,
+                    arc_index: j,
+                    vertices: oriented,
                 });
+                let corner = if f.reversed {
+                    (next.edge_id, arc.edge_id)
+                } else {
+                    (arc.edge_id, next.edge_id)
+                };
+                links.entry(arc.vertices[1]).or_default().push(corner);
             }
-            let v = vertices.entry(arc.vertices[0]).or_default();
-            for &p in v.iter() {
-                let gap = distance(p, endpoints[0]);
-                if !gap.is_finite() || gap > tolerance_mm {
-                    return Err(NativeSewError::VertexGap {
-                        vertex_id: arc.vertices[0],
-                        gap_mm: gap,
-                    });
-                }
-            }
-            v.push(endpoints[0]);
-            let oriented = if f.reversed {
-                [arc.vertices[1], arc.vertices[0]]
-            } else {
-                arc.vertices
-            };
-            uses.entry(arc.edge_id).or_default().push(NativeSewUse {
-                face_id: f.id,
-                arc_index: j,
-                vertices: oriented,
-            });
-            let corner = if f.reversed {
-                (next.edge_id, arc.edge_id)
-            } else {
-                (arc.edge_id, next.edge_id)
-            };
-            links.entry(arc.vertices[1]).or_default().push(corner);
+            offset += ring.len();
         }
     }
     let mut neighbors: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
@@ -242,8 +373,8 @@ pub fn sew_closed_native_trim_shell(
         }
         let fa = face(a.face_id);
         let fb = face(b.face_id);
-        let ca = &fa.region.loops()[0][a.arc_index];
-        let cb = &fb.region.loops()[0][b.arc_index];
+        let ca = curve(fa, a.arc_index).ok_or(NativeSewError::InvalidFace { face_id: fa.id })?;
+        let cb = curve(fb, b.arc_index).ok_or(NativeSewError::InvalidFace { face_id: fb.id })?;
         let a_native = fa.arcs[a.arc_index].vertices;
         let b_native = fb.arcs[b.arc_index].vertices;
         let reversed;
@@ -293,7 +424,11 @@ pub fn sew_closed_native_trim_shell(
         return Err(NativeSewError::Disconnected);
     }
     let vertex_count = vertices.len();
-    let euler = vertex_count as isize - edges.len() as isize + faces.len() as isize;
+    let face_euler: isize = faces
+        .iter()
+        .map(|f| 2 - f.region.loops().len() as isize)
+        .sum();
+    let euler = vertex_count as isize - edges.len() as isize + face_euler;
     if euler > 2 || (2 - euler) % 2 != 0 {
         return Err(NativeSewError::InvalidEuler);
     }

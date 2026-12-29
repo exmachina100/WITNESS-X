@@ -1,0 +1,369 @@
+{
+  "schema": "WX-K100-selected-core-evidence-v2",
+  "official_score": null,
+  "rank": null,
+  "normative_complete": false,
+  "scope": "selected bounded measured evidence, not comprehensive WX-K100 or Parasolid parity",
+  "prior_report_verified_sha256": "d9c2beb06b945758276ae097c95c96e5fbbe3745292da23eeb5f0af5d5a0903c",
+  "prior_matched_surfacing_observations": 4,
+  "new_matched_boolean_observations": 6,
+  "new_independent_interop_readbacks": 3,
+  "new_selected_categories": [
+    "Mathematical accuracy",
+    "Topology",
+    "Booleans",
+    "Interoperability"
+  ],
+  "providers_unmeasured_for_new_cases": [
+    "Parasolid",
+    "xNURBS"
+  ],
+  "new_matched_operation_record": {
+    "kind": "actual matched native/OCCT modeling operations",
+    "scope": "bounded common-lower curved slabs and admitted wedge Difference",
+    "reported_case_count": 6,
+    "matched_modeling_observations": 6,
+    "matched_timing": false,
+    "status": "pass",
+    "rows": [
+      {
+        "fixture_id": "axis0-union",
+        "operation": "union",
+        "status": "pass",
+        "same_operand_file_sha256": [
+          "cb44bf3c59452082abfebacb9478ab7dea58144f26bf45e07ea30110f67e8337",
+          "b5a390239cb16b3fa7b088ba11864c5c5a01ee735c50a30edabab59ea7723ac5"
+        ],
+        "native_inventory": [
+          1,
+          1,
+          10,
+          20,
+          12
+        ],
+        "occt_inventory": [
+          1,
+          1,
+          13,
+          25,
+          14
+        ],
+        "topology_identical": false,
+        "analytic_volume_mm3": 9.0,
+        "native_volume_error_mm3": 0.0,
+        "occt_volume_error_mm3": 2.113864638886298e-13,
+        "forward_gap_mm": 7.108895957933346e-16,
+        "reverse_gap_mm": 8.881784197001252e-16,
+        "native_stations": 490,
+        "occt_stations": 541,
+        "analytic_classification_stations": 276
+      },
+      {
+        "fixture_id": "axis0-intersection",
+        "operation": "intersection",
+        "status": "pass",
+        "same_operand_file_sha256": [
+          "cb44bf3c59452082abfebacb9478ab7dea58144f26bf45e07ea30110f67e8337",
+          "b5a390239cb16b3fa7b088ba11864c5c5a01ee735c50a30edabab59ea7723ac5"
+        ],
+        "native_inventory": [
+          1,
+          1,
+          10,
+          20,
+          12
+        ],
+        "occt_inventory": [
+          1,
+          1,
+          7,
+          15,
+          10
+        ],
+        "topology_identical": false,
+        "analytic_volume_mm3": 7.0,
+        "native_volume_error_mm3": 1.7763568394002505e-15,
+        "occt_volume_error_mm3": 2.0090595853616833e-12,
+        "forward_gap_mm": 9.453208419344607e-16,
+        "reverse_gap_mm": 8.95090418262362e-16,
+        "native_stations": 490,
+        "occt_stations": 331,
+        "analytic_classification_stations": 276
+      },
+      {
+        "fixture_id": "axis0-difference",
+        "operation": "difference",
+        "status": "pass",
+        "same_operand_file_sha256": [
+          "cb44bf3c59452082abfebacb9478ab7dea58144f26bf45e07ea30110f67e8337",
+          "b5a390239cb16b3fa7b088ba11864c5c5a01ee735c50a30edabab59ea7723ac5"
+        ],
+        "native_inventory": [
+          1,
+          1,
+          5,
+          9,
+          6
+        ],
+        "occt_inventory": [
+          1,
+          1,
+          5,
+          9,
+          6
+        ],
+        "topology_identical": true,
+        "analytic_volume_mm3": 1.0,
+        "native_volume_error_mm3": 2.220446049250313e-16,
+        "occt_volume_error_mm3": 2.008393451546908e-12,
+        "forward_gap_mm": 9.930136612989092e-16,
+        "reverse_gap_mm": 6.280369834735101e-16,
+        "native_stations": 181,
+        "occt_stations": 203,
+        "analytic_classification_stations": 276
+      },
+      {
+        "fixture_id": "axis1-union",
+        "operation": "union",
+        "status": "pass",
+        "same_operand_file_sha256": [
+          "505aa13cc996962f648efa866178e9cc14e36cc99b1b013e5b7af20022990115",
+          "c11e802ed02aa5df2232fd95c9c26b3a469e94ea417211e713cf30db05392915"
+        ],
+        "native_inventory": [
+          1,
+          1,
+          10,
+          20,
+          12
+        ],
+        "occt_inventory": [
+          1,
+          1,
+          13,
+          25,
+          14
+        ],
+        "topology_identical": false,
+        "analytic_volume_mm3": 9.0,
+        "native_volume_error_mm3": 0.0,
+        "occt_volume_error_mm3": 1.9770851622524788e-12,
+        "forward_gap_mm": 8.3820000221454525e-16,
+        "reverse_gap_mm": 8.881784197001252e-16,
+        "native_stations": 490,
+        "occt_stations": 541,
+        "analytic_classification_stations": 276
+      },
+      {
+        "fixture_id": "axis1-intersection",
+        "operation": "intersection",
+        "status": "pass",
+        "same_operand_file_sha256": [
+          "505aa13cc996962f648efa866178e9cc14e36cc99b1b013e5b7af20022990115",
+          "c11e802ed02aa5df2232fd95c9c26b3a469e94ea417211e713cf30db05392915"
+        ],
+        "native_inventory": [
+          1,
+          1,
+          10,
+          20,
+          12
+        ],
+        "occt_inventory": [
+          1,
+          1,
+          7,
+          15,
+          10
+        ],
+        "topology_identical": false,
+        "analytic_volume_mm3": 7.0,
+        "native_volume_error_mm3": 1.7763568394002505e-15,
+        "occt_volume_error_mm3": 1.965538842796377e-12,
+        "forward_gap_mm": 9.883479487474066e-16,
+        "reverse_gap_mm": 9.42055475210265e-16,
+        "native_stations": 490,
+        "occt_stations": 331,
+        "analytic_classification_stations": 276
+      },
+      {
+        "fixture_id": "axis1-difference",
+        "operation": "difference",
+        "status": "pass",
+        "same_operand_file_sha256": [
+          "505aa13cc996962f648efa866178e9cc14e36cc99b1b013e5b7af20022990115",
+          "c11e802ed02aa5df2232fd95c9c26b3a469e94ea417211e713cf30db05392915"
+        ],
+        "native_inventory": [
+          1,
+          1,
+          5,
+          9,
+          6
+        ],
+        "occt_inventory": [
+          1,
+          1,
+          5,
+          9,
+          6
+        ],
+        "topology_identical": true,
+        "analytic_volume_mm3": 1.0,
+        "native_volume_error_mm3": 0.0,
+        "occt_volume_error_mm3": 1.965094753586527e-12,
+        "forward_gap_mm": 9.930136612989092e-16,
+        "reverse_gap_mm": 3.3306690738754696e-16,
+        "native_stations": 181,
+        "occt_stations": 203,
+        "analytic_classification_stations": 276
+      }
+    ],
+    "summary": {
+      "version": "7.8.1.1",
+      "cases": 6,
+      "accepted": 6,
+      "actual_independent_operations_passed": 6,
+      "source_stations": 2322,
+      "reverse_stations": 2150,
+      "analytic_classification_stations": 1656,
+      "max_forward_gap_mm": 9.930136612989092e-16,
+      "max_reverse_gap_mm": 9.42055475210265e-16,
+      "max_native_volume_error_mm3": 1.7763568394002505e-15,
+      "max_reference_volume_error_mm3": 2.0090595853616833e-12
+    },
+    "published_input_output_hashes": {
+      "axis0-a.stp": "cb44bf3c59452082abfebacb9478ab7dea58144f26bf45e07ea30110f67e8337",
+      "axis0-b.stp": "b5a390239cb16b3fa7b088ba11864c5c5a01ee735c50a30edabab59ea7723ac5",
+      "axis0-difference.stp": "b7a1c233c7b3ca9894f923cf6705d0761f046b22459b7fbd2ac69b896103989e",
+      "axis0-intersection.stp": "086a812beac4161ecc9cf52ebf8d47f057356d814ac28204fbb26c74eb9bfd9b",
+      "axis0-union.stp": "4949691ae4441bb4aa5b3ce4013c084c6c9a1ebb1747b8778c6d287eaf02859d",
+      "axis1-a.stp": "505aa13cc996962f648efa866178e9cc14e36cc99b1b013e5b7af20022990115",
+      "axis1-b.stp": "c11e802ed02aa5df2232fd95c9c26b3a469e94ea417211e713cf30db05392915",
+      "axis1-difference.stp": "5fd8a97dbf029881edb4751b4ddf4b135b327f7bda6298533565f03bde138904",
+      "axis1-intersection.stp": "b6a85dfd27c0eeba00326cb6959dc71147f4b1d28082ca09a6e9d3c7bc6d9420",
+      "axis1-union.stp": "bf1b2cee68634e92ce970b43348abc4bb555aa54ff78ec680172563ec8011899",
+      "manifest.csv": "8986d52859896f6578bf946d30bdf20aaa24690a58a1d55d03b94e643b998f41",
+      "native-samples.csv": "b0a30f61d70ba4c184724bf92269f426df339adc7801ecd5f71359727635372b",
+      "occt-axis0-difference-stations.csv": "1e6a43793aa5a277721ad444e60250851e60ef57b0175f7a2a8c0ad9f6705b0a",
+      "occt-axis0-difference.stp": "372407036d106c80e077d442dd97c708be8f0c61a370fef41e2706cd09f44412",
+      "occt-axis0-intersection-stations.csv": "01f210c0f84376877956e02aefd8e6348e4f963aba4f2cfa897a560e9cc72a62",
+      "occt-axis0-intersection.stp": "5a6c44f9dd47d3fc0be765caa685fddb9f0bff3535a142d0b282625fcf7407d0",
+      "occt-axis0-union-stations.csv": "38735b02afd762044601d4d428f42adbf916a35a5ca950f1ac4045fb5e10fe66",
+      "occt-axis0-union.stp": "384e6eea4b18dbf0a3d3a416a9d0a7ef860d133310ad8d207b8533d1a09f6427",
+      "occt-axis1-difference-stations.csv": "1f8fab71c43b61f647d2d452bdf34f78c12f894dd53d6f05fb23ef7cd2cfc8df",
+      "occt-axis1-difference.stp": "dcabab8d020a4b30e71c0d8110a1b505d230b1e3caa4d767f155e53d9121e83c",
+      "occt-axis1-intersection-stations.csv": "d0608589c7f4fca7e7f697bb8abe44376db0f586a569492731ee9d0e96a81229",
+      "occt-axis1-intersection.stp": "77eed9920e8123dd8897ef2c061de682db9383913665f53d92f6f5fcc1037226",
+      "occt-axis1-union-stations.csv": "c7fc64a9230a8c2a9530b9bae0b9e624a5be8b102008259e2f82f5c3d60f88e9",
+      "occt-axis1-union.stp": "713cff573ac59d53bc6c4378240ed1e81cd8cb04a151ecb878d30cea6812d3cb"
+    },
+    "provenance": {
+      "evidence_commit": "78b6dac0d68ca389747f99b0803d30640e953f2b",
+      "exact_source_commit": "906d7e67e1d34ab34b653893cfbad893921c8fe6",
+      "independent_run": 52521969671,
+      "integrated_candidate_run": 52523406125,
+      "artifact_note": "Recorded file hashes; raw operation artifact not re-executed by this auditor."
+    }
+  },
+  "new_readback_record": {
+    "kind": "actual independent STEP import, not a matched modeling operation",
+    "scope": "three canonical rational graph lenses including native Difference output",
+    "reported_case_count": 3,
+    "matched_modeling_observations": 0,
+    "matched_timing": false,
+    "status": "pass",
+    "rows": [
+      {
+        "file": "direct.stp",
+        "profile": "direct",
+        "inventory": [
+          1,
+          1,
+          2,
+          4,
+          4
+        ],
+        "valid": true,
+        "closed": true,
+        "load_diagnostics": "",
+        "transfer_diagnostics": "",
+        "stations": 98,
+        "gap_mm": 1.9675159943996247e-16,
+        "volume_mm3": 0.09817477042468102,
+        "analytic_volume_mm3": 0.09817477042468103,
+        "absolute_volume_error_mm3": 1.3877787807814457e-17,
+        "relative_volume_error": 1.4135798584282297e-16,
+        "interval_exceedance_mm3": 0.0,
+        "integration_error": 7.190409546538264e-14
+      },
+      {
+        "file": "swapped-reversed.stp",
+        "profile": "swapped-reversed",
+        "inventory": [
+          1,
+          1,
+          2,
+          4,
+          4
+        ],
+        "valid": true,
+        "closed": true,
+        "load_diagnostics": "",
+        "transfer_diagnostics": "",
+        "stations": 98,
+        "gap_mm": 1.6883057536160649e-16,
+        "volume_mm3": 0.09817477042468103,
+        "analytic_volume_mm3": 0.09817477042468103,
+        "absolute_volume_error_mm3": 0.0,
+        "relative_volume_error": 0.0,
+        "interval_exceedance_mm3": 0.0,
+        "integration_error": 2.3465425649908617e-14
+      },
+      {
+        "file": "actual-difference.stp",
+        "profile": "actual-difference",
+        "inventory": [
+          1,
+          1,
+          2,
+          4,
+          4
+        ],
+        "valid": true,
+        "closed": true,
+        "load_diagnostics": "",
+        "transfer_diagnostics": "",
+        "stations": 98,
+        "gap_mm": 3.8264712728836685e-16,
+        "volume_mm3": 0.09817477042468105,
+        "analytic_volume_mm3": 0.09817477042468103,
+        "absolute_volume_error_mm3": 1.3877787807814457e-17,
+        "relative_volume_error": 1.4135798584282297e-16,
+        "interval_exceedance_mm3": 0.0,
+        "integration_error": 1.4701230527653588e-14
+      }
+    ],
+    "summary": {
+      "version": "7.8.1.1",
+      "files": 3,
+      "accepted": 3,
+      "stations": 294,
+      "max_gap_mm": 3.8264712728836685e-16,
+      "max_absolute_volume_error_mm3": 1.3877787807814457e-17,
+      "max_relative_volume_error": 1.4135798584282297e-16
+    },
+    "provenance": {
+      "source_commit": "25f0230f946f3f52953ffa53ba0652dd1f08af91",
+      "independent_run": 52520557347,
+      "integrated_candidate_run": 52523406157
+    }
+  },
+  "reference_source_blobs": {
+    "tools/occt_matched_curved_boolean.py": "8ae5cd1a29aef344bcef42352767c3a231bbdf13",
+    "examples/wx_k100_matched_curved_boolean.rs": "0f7331db91b3b27fcd02d3478ec831759e524431",
+    "tools/occt_ellipse_lens_reference.py": "9b54e4ed686e307605025611d8fd105e605c6443",
+    "examples/wx_k100_ellipse_lens_reference.rs": "1a66e91033a8928d0a0a58d8a9572c6e9fd895d9"
+  },
+  "counting_policy": "Do not sum topology and station checks as additional operations or rank kernels from these selected measured cases."
+}
