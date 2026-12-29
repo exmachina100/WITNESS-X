@@ -19,6 +19,8 @@ pub struct ProfileRevolveSpec {
     pub axes: [usize; 3],
     pub base_center_mm: Point,
     pub position_tolerance_mm: f64,
+    /// Absolute bound in the native first/second derivative units separately.
+    pub jet_tolerance: f64,
     pub normal_tolerance_deg: f64,
     pub shape_tolerance_per_mm: f64,
 }
@@ -232,6 +234,33 @@ fn side(
             .collect(),
     })
 }
+fn angular_jet(a: usize, t: f64) -> [[f64; 2]; 3] {
+    let reverse = a % 2 == 1;
+    let x = if reverse { 1. - t } else { t };
+    let d = 1. + x * x;
+    let f = [
+        (1. - x * x) / d,
+        -4. * x / (d * d),
+        4. * (3. * x * x - 1.) / d.powi(3),
+    ];
+    let g = [
+        2. * x / d,
+        2. * (1. - x * x) / (d * d),
+        -4. * x * (3. - x * x) / d.powi(3),
+    ];
+    let begin = Q[2 * a];
+    let end = Q[2 * a + 2];
+    std::array::from_fn(|k| {
+        let p = if reverse { g[k] } else { f[k] };
+        let q = if reverse { f[k] } else { g[k] };
+        let flip = if reverse && k == 1 { -1. } else { 1. };
+        [
+            (begin[0] * p + end[0] * q) * flip,
+            (begin[1] * p + end[1] * q) * flip,
+        ]
+    })
+}
+
 /// Exact capped disk-stack revolution. Strict ordered control axial coordinates give
 /// rational monotonicity, positive radius and global embedding; no axis crossings.
 /// Cell boundaries retain original one-sided jets without imposing smoothness.
@@ -246,6 +275,7 @@ pub fn revolve_native_capped_profile(
         || s.base_center_mm.iter().any(|v| !v.is_finite())
         || [
             s.position_tolerance_mm,
+            s.jet_tolerance,
             s.normal_tolerance_deg,
             s.shape_tolerance_per_mm,
         ]
@@ -382,14 +412,6 @@ pub fn revolve_native_capped_profile(
         let [lo, hi] = map.original_span;
         // Actual original source jets at off-grid stations; local one-sided jets
         // at cell endpoints (global native evaluator may choose the other side).
-        let angular = IsoCurve::new(
-            axis(2, j as f64, (j + 1) as f64)?,
-            Q[2 * j..=2 * j + 2]
-                .iter()
-                .map(|p| [p[0], p[1], 0.])
-                .collect(),
-            W[2 * j..=2 * j + 2].to_vec(),
-        )?;
         for k in 0..=12 {
             let t = if k == 0 {
                 lo
@@ -399,7 +421,16 @@ pub fn revolve_native_capped_profile(
                 lo + (hi - lo) * (k as f64 - 0.317) / 12.
             };
             let p = c.jet_ordered(t, 2)?;
-            let g = original.jet_ordered(t, 0)?;
+            let g = original.jet_ordered(t, if k == 0 || k == 12 { 0 } else { 2 })?;
+            if k != 0 && k != 12 {
+                for order in 1..=2 {
+                    gate(
+                        "original_source_cell_jet",
+                        distance(p[order], g[order]),
+                        s.jet_tolerance,
+                    )?;
+                }
+            }
             gate(
                 "original_source",
                 distance(p[0], g[0]),
@@ -414,7 +445,7 @@ pub fn revolve_native_capped_profile(
                     } else {
                         (h as f64 - 0.217) / 10.
                     };
-                let a = angular.jet_ordered(u, 1)?;
+                let a = angular_jet(j, u - j as f64);
                 let mut want = p[0];
                 let rho = p[0][s.axes[0]] - s.base_center_mm[s.axes[0]];
                 want[s.axes[0]] = s.base_center_mm[s.axes[0]] + rho * a[0][0];
@@ -429,7 +460,7 @@ pub fn revolve_native_capped_profile(
                     want[s.axes[1]] = p[order][s.axes[0]] * a[0][1];
                     jetgap = jetgap.max(distance(got[0][order], want));
                 }
-                gate("source_jet", jetgap, s.position_tolerance_mm)?;
+                gate("source_jet", jetgap, s.jet_tolerance)?;
                 if norm(cross(got[1][0], got[0][1])) < jac {
                     return Err(InexactArithmetic);
                 }

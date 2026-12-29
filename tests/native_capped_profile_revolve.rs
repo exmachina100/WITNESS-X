@@ -7,6 +7,7 @@ fn spec() -> ProfileRevolveSpec {
         axes: [0, 1, 2],
         base_center_mm: [0.; 3],
         position_tolerance_mm: 1e-5,
+        jet_tolerance: 1e-8,
         normal_tolerance_deg: 1e-6,
         shape_tolerance_per_mm: 1e-6,
     }
