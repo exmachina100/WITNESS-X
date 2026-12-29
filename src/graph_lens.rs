@@ -384,3 +384,10 @@ pub use variable_g2_blend::{
     blend_variable_width_g2_edge, VariableWidthG2Blend, VariableWidthG2BlendError,
     VariableWidthG2BlendSpec, VariableWidthG2Certificate, VariableWidthG2Evidence,
 };
+
+mod rational_loft;
+pub use rational_loft::{
+    loft_native_rational_sections, NativeLoftSection, NativeRationalLoft,
+    NativeRationalLoftBoundaries, NativeRationalLoftCertificate, NativeRationalLoftError,
+    NativeRationalLoftEvidence, NativeRationalLoftSpec,
+};
