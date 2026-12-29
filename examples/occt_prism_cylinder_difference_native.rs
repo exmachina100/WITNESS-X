@@ -88,6 +88,17 @@ fn rounded(s: NativePlanarExtrusionSpec) -> FreeTrimRegion {
     FreeTrimRegion::new(plane(s), ring, vec![]).unwrap()
 }
 
+fn source_world(src: &FreeTrimRegion, s: NativePlanarExtrusionSpec, uv: [f64; 2]) -> Point {
+    let mut p = src.surface().poles()[0];
+    let domain = [
+        src.surface().axes().0.domain(),
+        src.surface().axes().1.domain(),
+    ];
+    for k in 0..2 {
+        p[s.axes[k]] += f64::from(s.uv_signs[k]) * (uv[k] - domain[k][0]);
+    }
+    p
+}
 fn loc(q: TrimLocation) -> &'static str {
     match q {
         TrimLocation::Inside => "inside",
@@ -203,7 +214,7 @@ fn main() {
         for (a, c) in src.loops()[0].iter().enumerate() {
             let [lo, hi] = c.axis().domain();
             for (i, (p, w)) in c.poles().iter().zip(c.weights()).enumerate() {
-                let xyz = src.surface().jet_ordered(p[0], p[1], 0).unwrap()[0][0];
+                let xyz = source_world(&src, s, *p);
                 writeln!(
                     profile,
                     "{id},{a},{i},{},{lo:.17e},{hi:.17e},{w:.17e},{}",
@@ -222,10 +233,10 @@ fn main() {
         edges_rows(&mut boundary, id, "result", sh.faces(), sh.edges());
         for i in -5..=5 {
             for j in -5..=5 {
-                for t in [-0.21, 0.23, 0.67, 1.24] {
-                    let u = f64::from(i) * 0.91;
-                    let v = f64::from(j) * 0.87;
-                    let mut p = src.surface().jet_ordered(u, v, 0).unwrap()[0][0];
+                for t in [-0.25, 0.25, 0.625, 1.25] {
+                    let u = f64::from(i) * 0.875;
+                    let v = f64::from(j) * 0.8125;
+                    let mut p = source_world(&src, s, [u, v]);
                     p[s.axes[2]] += t * s.signed_distance_mm;
                     let l = q.classify_point(p).unwrap();
                     if l != TrimLocation::Boundary {
@@ -235,7 +246,7 @@ fn main() {
             }
         }
         for t in [0., 1.] {
-            let mut p = src.surface().jet_ordered(0., 0., 0).unwrap()[0][0];
+            let mut p = source_world(&src, s, [0., 0.]);
             p[s.axes[2]] += t * s.signed_distance_mm;
             let l = q.classify_point(p).unwrap();
             assert_eq!(l, TrimLocation::Boundary);
@@ -355,7 +366,7 @@ fn main() {
     for (a, c) in src.loops()[0].iter().enumerate() {
         let [lo, hi] = c.axis().domain();
         for (i, (p, w)) in c.poles().iter().zip(c.weights()).enumerate() {
-            let xyz = src.surface().jet_ordered(p[0], p[1], 0).unwrap()[0][0];
+            let xyz = source_world(&src, s, *p);
             writeln!(
                 profile,
                 "G20-zero-refused,{a},{i},{},{lo:.17e},{hi:.17e},{w:.17e},{}",
