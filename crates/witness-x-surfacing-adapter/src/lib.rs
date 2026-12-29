@@ -5,13 +5,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use witness_x::{
     boundary::{
-        bridge_two_curves, bridge_two_curves_for_trim, close_boundary_loop,
-        coons_aligned_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
-        fill_curved_projected_n_sided, fill_g2_concave_spatial_boundary_curves, fill_n_sided,
-        fill_planar_boundary_curves, fill_smooth_concave_spatial_boundary_curves,
-        fill_spatial_boundary_curves, fit_chart_surface_guides, fit_surface_guides,
-        infer_edge_match_map, match_corner_fan_mixed_neighbors, match_corner_fan_neighbors,
-        match_mixed_neighbors, match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
+        bridge_two_curves, bridge_two_curves_for_trim, bridge_two_curves_for_trim_denominators,
+        close_boundary_loop, coons_aligned_boundary_loop, coons_patch,
+        fill_concave_spatial_boundary_curves, fill_curved_projected_n_sided,
+        fill_g2_concave_spatial_boundary_curves, fill_n_sided, fill_planar_boundary_curves,
+        fill_smooth_concave_spatial_boundary_curves, fill_spatial_boundary_curves,
+        fit_chart_surface_guides, fit_surface_guides, infer_edge_match_map,
+        match_corner_fan_mixed_neighbors, match_corner_fan_neighbors, match_mixed_neighbors,
+        match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
         BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ChartGuide, ChartGuidePlacement,
         ConcaveSmoothError, ConcaveSpatialFillError, EdgeMapInferenceError, EdgeMatch,
         FanEdgeMatch, FanMatchError, FanTrimEdgeMatch, FanTrimMatchError, GuideFitError,
@@ -939,7 +940,20 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     return Err(Failure::invalid("ruled_two requires two opposite curves"));
                 }
                 (
-                    if curves.iter().any(|c| c.axis().degree() > 6)
+                    if req.boundaries.iter().all(|b| {
+                        matches!(b.continuity, Continuity::G1 | Continuity::G2)
+                            && matches!(&b.neighbor, Some(NeighborData::Trimmed { mapping, .. }) if mapping.infer_corner_map)
+                    }) && o.guides.is_empty() && o.projected_guides.is_empty()
+                        && matches!(o.boundary_flow, BoundaryFlow::Natural | BoundaryFlow::Normal)
+                    {
+                        let (patch, changed) = bridge_two_curves_for_trim_denominators(
+                            &curves[0], &curves[1], o.reverse_second, o.normal_direction,
+                        ).map_err(Failure::kernel)?;
+                        if changed {
+                            warnings.push("Stationary transverse rational denominators retain both distinct original trim weight profiles; existing strict seam constraints remain mandatory.".into());
+                        }
+                        patch
+                    } else if curves.iter().any(|c| c.axis().degree() > 6)
                         && req
                             .boundaries
                             .iter()

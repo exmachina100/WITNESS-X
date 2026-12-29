@@ -50,6 +50,80 @@ pub fn bridge_two_curves_for_trim(
         projected_normal_lower_bound: q.lower_bound,
     })
 }
+/// Seed for two explicitly selected trimmed G1/G2 neighbors whose original
+/// rational boundary denominator profiles need not be proportional.
+///
+/// With incompatible along-edge weights, ordinary degree elevation of a
+/// ruled seed would retain a nonzero transverse denominator derivative,
+/// preventing the existing fixed-weight native seam equations from matching
+/// an original trim collar with stationary denominator. A degree-five
+/// transverse seed repeats each boundary's own denominator at its nearest
+/// three rows, so its first and second transverse denominator derivatives
+/// are exactly zero at both ends. Boundary 3D curves remain unchanged.
+/// The existing strict native trim normal certificate is mandatory. This
+/// does not admit a source collar whose denominator jets themselves are
+/// incompatible with the later native seam equations.
+///
+/// Returns whether the distinct denominator seed was actually needed.
+/// Compatible denominators retain the original ruled construction exactly.
+pub fn bridge_two_curves_for_trim_denominators(
+    a: &IsoCurve,
+    b: &IsoCurve,
+    reverse_b: bool,
+    normal: Point,
+) -> Result<(BoundaryPatch, bool), Error> {
+    let (left, right) = super::layout::align(a, false, b, reverse_b)?;
+    let ratio = left.weights()[0] / right.weights()[0];
+    // Same coefficient comparison envelope used by the native seam
+    // denominator equations; only selects a seed, never accepts a seam.
+    let proportional = left.weights().iter().zip(right.weights()).all(|(&x, &y)| {
+        let y = ratio * y;
+        (x - y).abs() <= 1e-12 * (x.abs() + y.abs()).max(1e-12)
+    });
+    if proportional {
+        let patch = if a.axis().degree() > 6 || b.axis().degree() > 6 {
+            bridge_two_curves_for_trim(a, b, reverse_b, normal)?
+        } else {
+            bridge_two_curves(a, b, reverse_b, normal)?
+        };
+        return Ok((patch, false));
+    }
+    let nu = left.axis().pole_count();
+    let mut poles = Vec::with_capacity(6 * nu);
+    let mut weights = Vec::with_capacity(6 * nu);
+    for j in 0..6 {
+        let t = j as f64 / 5.;
+        for i in 0..nu {
+            let a = left.poles()[i];
+            let b = right.poles()[i];
+            poles.push(match j {
+                0 => a,
+                5 => b,
+                _ => std::array::from_fn(|k| a[k] * (1. - t) + b[k] * t),
+            });
+            weights.push(if j < 3 {
+                left.weights()[i]
+            } else {
+                right.weights()[i]
+            });
+        }
+    }
+    let surface = Surface::new(
+        left.axis().clone(),
+        Axis::new(5, [vec![0.; 6], vec![1.; 6]].concat())?,
+        poles,
+        weights,
+    )?;
+    let q = crate::differential::certify_composed_trim_normal(&surface, normal)?;
+    Ok((
+        BoundaryPatch {
+            surface,
+            projected_normal_lower_bound: q.lower_bound,
+        },
+        true,
+    ))
+}
+
 fn ruled_surface(a: &IsoCurve, b: &IsoCurve, reverse_b: bool) -> Result<Surface, Error> {
     let (a, b) = super::layout::align(a, false, b, reverse_b)?;
     let points = a.poles().iter().chain(b.poles()).copied().collect();

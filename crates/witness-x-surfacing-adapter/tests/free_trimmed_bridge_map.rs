@@ -123,7 +123,14 @@ fn fixture_profile(
     spans: [[f64; 2]; 2],
     weight: f64,
 ) -> (FillRequest, [SourceFace; 2]) {
-    let source = [face(false, weight), face(true, weight)];
+    fixture_profiles(orders, spans, [weight; 2])
+}
+fn fixture_profiles(
+    orders: [Continuity; 2],
+    spans: [[f64; 2]; 2],
+    weights: [f64; 2],
+) -> (FillRequest, [SourceFace; 2]) {
+    let source = [face(false, weights[0]), face(true, weights[1])];
     let req = FillRequest {
         schema_version: 1,
         base_revision: "opposite-curved-original-faces".into(),
@@ -150,7 +157,10 @@ fn attest(orders: [Continuity; 2]) {
 const PARTIAL_SPANS: [[f64; 2]; 2] = [[-2., 2.5], [-0.5, 4.]];
 
 fn attest_profile(orders: [Continuity; 2], spans: [[f64; 2]; 2], weight: f64) {
-    let (req, source) = fixture_profile(orders, spans, weight);
+    attest_profiles(orders, spans, [weight; 2]);
+}
+fn attest_profiles(orders: [Continuity; 2], spans: [[f64; 2]; 2], weights: [f64; 2]) {
+    let (req, source) = fixture_profiles(orders, spans, weights);
     let before = req.clone();
     let response: FillResponse =
         serde_json::from_str(&fill_surface_json(&serde_json::to_string(&req).unwrap())).unwrap();
@@ -159,6 +169,27 @@ fn attest_profile(orders: [Continuity; 2], spans: [[f64; 2]; 2], weight: f64) {
     };
     assert_eq!(result.patches.len(), 1);
     let patch = result.patches[0].surface.native().unwrap();
+    let new_seed_warning = result
+        .warnings
+        .iter()
+        .any(|w| w.contains("Stationary transverse rational denominators"));
+    assert_eq!(new_seed_warning, weights[0] != weights[1]);
+    if new_seed_warning {
+        let nu = patch.axes().0.pole_count();
+        let nv = patch.axes().1.pole_count();
+        assert_eq!(nv, 6);
+        let w = patch.weights();
+        for i in 0..nu {
+            assert_eq!(w[i], w[nu + i]);
+            assert_eq!(w[i], w[2 * nu + i]);
+            assert_eq!(w[3 * nu + i], w[4 * nu + i]);
+            assert_eq!(w[3 * nu + i], w[5 * nu + i]);
+        }
+        // The actual returned patch has genuinely different along profiles,
+        // not a common reweighted or approximated original boundary.
+        let ratio = w[0] / w[5 * nu];
+        assert!((0..nu).any(|i| (w[i] - ratio * w[5 * nu + i]).abs() > 1e-3));
+    }
     let mut gap = 0.0_f64;
     let mut angle = 0.0_f64;
     let mut shape = 0.0_f64;
@@ -170,7 +201,7 @@ fn attest_profile(orders: [Continuity; 2], spans: [[f64; 2]; 2], weight: f64) {
         assert_eq!(trim.inward_uv_offset, *offset);
         assert_eq!(trim.requested_order, order);
         assert_eq!(trim.selected_native_span, Some(spans[i]));
-        assert_eq!(trim.original_pcurve_weight_range, Some([weight, 1.]));
+        assert_eq!(trim.original_pcurve_weight_range, Some([weights[i], 1.]));
         assert_eq!(ev.original_reverse, i == 1);
         assert_eq!(ev.full_original_native_span, [-3., 5.]);
         assert!(ev.chosen_scale > 10. && ev.chosen_scale < 30.);
@@ -184,7 +215,7 @@ fn attest_profile(orders: [Continuity; 2], spans: [[f64; 2]; 2], weight: f64) {
         let mid = |[a, b]: [f64; 2]| a + (b - a) * 0.5;
         let source_mid = curve.jet(mid(spans[i])).unwrap();
         assert_eq!(trim.midpoint_uv, source_mid[0]);
-        assert_eq!(curve.weights(), &[1., weight, 1.]);
+        assert_eq!(curve.weights(), &[1., weights[i], 1.]);
         let source_jet = region
             .surface()
             .jet_ordered(source_mid[0][0], source_mid[0][1], order)
@@ -209,7 +240,13 @@ fn attest_profile(orders: [Continuity; 2], spans: [[f64; 2]; 2], weight: f64) {
         let other_uv = other_region.loops()[0][*other_arc]
             .jet(mid(spans[1 - i]))
             .unwrap()[0];
-        assert!((other_uv[0] - source_mid[0][0]).abs() < 1e-12);
+        if weights[0] == weights[1] {
+            assert!((other_uv[0] - source_mid[0][0]).abs() < 1e-12);
+        } else if spans == PARTIAL_SPANS {
+            // Genuine distinct rational parameterizations. Midpoints
+            // cannot be silently snapped to equal world x.
+            assert!((other_uv[0] - source_mid[0][0]).abs() > 1e-3);
+        }
         let other_xyz = other_region
             .surface()
             .jet_ordered(other_uv[0], other_uv[1], 0)
@@ -249,7 +286,7 @@ fn attest_profile(orders: [Continuity; 2], spans: [[f64; 2]; 2], weight: f64) {
         .unwrap()[0][0];
     assert!((2.0..6.5).contains(&midpoint[1]));
     assert_eq!(req, before);
-    println!("original opposed trimmed orders {orders:?} spans {spans:?} weight {weight}: 258 independent source stations; position gap {gap:.12e} mm, angle {angle:.12e} deg, shape {shape:.12e} 1/mm, midpoint {midpoint:?}");
+    println!("original opposed trimmed orders {orders:?} spans {spans:?} weights {weights:?}: 258 independent source stations; position gap {gap:.12e} mm, angle {angle:.12e} deg, shape {shape:.12e} 1/mm, midpoint {midpoint:?}");
 }
 
 #[test]
@@ -366,7 +403,11 @@ fn partial_selected_original_nonunit_rational_trim_both_g2() {
 
 #[test]
 fn partial_rational_original_selection_replays_only_exact_immutable_interval() {
-    let (req, _) = fixture_profile([Continuity::G1, Continuity::G2], PARTIAL_SPANS, 0.8);
+    attest_replay([0.8; 2]);
+}
+
+fn attest_replay(weights: [f64; 2]) {
+    let (req, _) = fixture_profiles([Continuity::G1, Continuity::G2], PARTIAL_SPANS, weights);
     let mut session = PreviewSession::new(
         req.boundaries
             .iter()
@@ -441,4 +482,78 @@ fn partial_rational_original_selection_replays_only_exact_immutable_interval() {
         session.commit(proposal),
         Err(SessionError::StaleProposal)
     ));
+}
+
+#[test]
+fn partial_selected_distinct_rational_denominator_both_g2() {
+    attest_profiles([Continuity::G2; 2], PARTIAL_SPANS, [0.8, 0.55]);
+}
+
+#[test]
+fn partial_selected_distinct_rational_denominator_both_g1() {
+    attest_profiles([Continuity::G1; 2], PARTIAL_SPANS, [0.8, 0.55]);
+}
+
+#[test]
+fn partial_selected_distinct_rational_denominator_mixed_g1_g2() {
+    attest_profiles([Continuity::G1, Continuity::G2], PARTIAL_SPANS, [0.8, 0.55]);
+}
+
+#[test]
+fn partial_selected_distinct_rational_denominator_replay() {
+    attest_replay([0.8, 0.55]);
+}
+
+#[test]
+fn distinct_rational_denominator_wrong_side_and_original_distance_refuse() {
+    let (req, _) = fixture_profiles([Continuity::G2; 2], PARTIAL_SPANS, [0.8, 0.55]);
+    let mut wrong = req.clone();
+    let Some(NeighborData::Trimmed { uv_offset, .. }) = &mut wrong.boundaries[1].neighbor else {
+        panic!()
+    };
+    *uv_offset = uv_offset.map(|x| -x);
+    let refusal = fill_surface(&wrong).unwrap_err();
+    assert_eq!(refusal.code, FailureCode::Unsupported);
+    assert!(refusal.message.contains("TransverseSide"));
+
+    let mut moved = req;
+    for p in &mut moved.boundaries[0].curve.poles_mm {
+        p[2] += 0.001;
+    }
+    let refusal = fill_surface(&moved).unwrap_err();
+    assert_eq!(refusal.code, FailureCode::ToleranceExceeded);
+    assert_eq!(refusal.target, Some(1e-8));
+    assert!(refusal.observed.unwrap() > 1e-8);
+}
+
+#[test]
+fn distinct_rational_denominator_nonstationary_original_cross_weights_refuse() {
+    let (mut req, source) = fixture_profiles([Continuity::G2; 2], PARTIAL_SPANS, [0.8, 0.55]);
+    let (original, arc, offset) = &source[0];
+    let s = original.surface();
+    let different = Surface::new(
+        s.axes().0.clone(),
+        s.axes().1.clone(),
+        s.poles().to_vec(),
+        vec![1., 1., 0.8, 0.8, 0.6, 0.6],
+    )
+    .unwrap();
+    let region = FreeTrimRegion::new(different, original.loops()[0].clone(), vec![]).unwrap();
+    req.boundaries[0] = boundary(
+        false,
+        &region,
+        *arc,
+        *offset,
+        Continuity::G2,
+        PARTIAL_SPANS[0],
+    );
+    let r = fill_surface(&req).unwrap_err();
+    assert!(
+        matches!(
+            r.code,
+            FailureCode::KernelRefusal | FailureCode::Unsupported
+        ),
+        "{r:?}"
+    );
+    println!("nonstationary original rational denominator refusal: {r:?}");
 }

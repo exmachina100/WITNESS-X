@@ -406,7 +406,8 @@ pub use layout::{
 
 mod bridge;
 pub use bridge::{
-    bridge_g1, bridge_g2, bridge_two_curves, bridge_two_curves_for_trim, G1Bridge, G2Bridge,
+    bridge_g1, bridge_g2, bridge_two_curves, bridge_two_curves_for_trim,
+    bridge_two_curves_for_trim_denominators, G1Bridge, G2Bridge,
 };
 
 mod smooth;
