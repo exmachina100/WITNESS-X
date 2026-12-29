@@ -1,0 +1,45 @@
+# Native non-graph curved through-cylinder Boolean Difference
+
+This bounded profile adds actual cylindrical B-rep operands and
+a true coaxial annular through-cut beyond graph-height solids.
+A cylinder has four exact rational quadratic cylindrical lateral
+supports (positive linear height) and two actual planar original
+disk faces trimmed by exact rational circular arcs. For each
+quarter conic, w1²/(w0 w2) = 1/2 holds exactly with normalized
+rational weights [1,1/2,1/2]. Thus the native circle/cylinder is
+not a fitted polyline or rounded sqrt-weight approximation.
+The positive world Z chart and exact binary64 admitted center/radius
+coordinates certify the original analytic cylinder enclosure.
+The native sewing gate independently checks the actual 6F/12E/8V,
+Euler 2/genus 0 closed orientable shell.
+
+The typed Boolean admits Difference only, two original certified
+world-Z cylinders with exactly equal axis center and Z interval,
+and strictly nested radii with positive seam-tolerance radial
+margin. The true difference is the coaxial annulus over its original
+height interval, with no positive height graph approximation.
+
+The four original target cylindrical supports and four original
+tool cylindrical supports are retained exactly; the latter are
+oppositely oriented as the inward hole wall. Each original target
+cap plane is retained and retrimmed into four nondegenerate annular
+sector regions, using exact original outer and tool inner circular
+pcurves plus paired native radial seams. This represents the actual
+closed genus-one boundary without a collapsed center patch or
+a fabricated through-hole cap. A native disk-face shell sewer
+checks paired original pcurves, opposite face traversal, connected
+vertex links, orientation and topology, with 16F/32E/16V, Euler 0,
+genus 1. Original source face, edge and vertex IDs are retained as
+explicit operand provenance; only the eight derived radial cap
+edges have no original edge. The source operands remain immutable.
+
+Exact analytic enclosure is the strict coaxial annulus over the
+full positive original height; volume is pi times (R-r)(R+r) times
+height, enclosed by outward binary64 arithmetic. Native sewer
+topology by itself is not an arbitrary embedded-solid certificate.
+
+Different axes, partial height, touching or inverted radii,
+inexact coordinate addition, invalid/nonfinite input, other
+Boolean operations, arbitrary cylinders or unrelated solids
+explicitly refuse. No arbitrary curved B-rep Boolean, STEP
+exchange, or production UI claim.
