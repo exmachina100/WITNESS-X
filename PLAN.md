@@ -93,3 +93,15 @@ guides, N-sided fills and free-form trim/retrim. See
 [the surface-first acceptance plan](docs/x04-boundary-surfacing.md).
 This priority supplements existing intersection, B-rep, STEP and research
 work; it does not waive any acceptance or release gate.
+
+## Owner surfacing acceptance refinement (2026-12-29)
+For xNURBS-like functionality, prioritize native G1/G2 to immutable
+neighbors and smooth internal N-sided seams, then general valid boundary
+closure (concave/curved/2-sided/closed-curve), interior guide curves,
+flatness/tension/quad layout and quality controls. Base closure must not
+depend on accepting a suggested quad layout. See the detailed
+[boundary-first plan](docs/x04-boundary-surfacing.md). Add a separate
+Rust kernel WASM target and the WITNESS 3DX adapter in S08, preserving
+the native desktop product. Original tolerances, X0.4 through X0.6 and
+all 15 research objectives remain mandatory. Do not substitute sampled
+meshes for mathematical surfaces or claim third-party parity prematurely.

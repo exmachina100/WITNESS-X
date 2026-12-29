@@ -296,7 +296,12 @@ fn strip(c: &IsoCurve, reverse: bool) -> Result<Surface, Error> {
         w.iter().chain(&w).copied().collect(),
     )
 }
-fn align(a: &IsoCurve, ar: bool, b: &IsoCurve, br: bool) -> Result<(IsoCurve, IsoCurve), Error> {
+pub(super) fn align(
+    a: &IsoCurve,
+    ar: bool,
+    b: &IsoCurve,
+    br: bool,
+) -> Result<(IsoCurve, IsoCurve), Error> {
     let mut a = strip(a, ar)?;
     let mut b = strip(b, br)?;
     let degree = a.axes().0.degree().max(b.axes().0.degree());

@@ -38,6 +38,7 @@ on:
       - 'examples/wx_k100_boundary.rs'
       - 'examples/wx_k100_nsided.rs'
       - 'examples/wx_k100_quad_layout.rs'
+      - 'examples/wx_k100_g1g2_bridge.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -170,3 +171,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_quad_layout
       - name: Verify and measure hole closure and quad layout fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_quad_layout
+      - name: Compile locked-neighbor G1 G2 bridge fixture
+        run: cargo +stable build --release --example wx_k100_g1g2_bridge
+      - name: Verify and measure locked-neighbor G1 G2 bridge fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_g1g2_bridge

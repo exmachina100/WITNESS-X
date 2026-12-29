@@ -136,3 +136,45 @@ admission; it does not certify G1/G2 or fairness. Explicit persistent
 seam identities, general curved projected boundary admission, arbitrary
 trim and neighbor matching remain next. BOUNDARY-Q001 release fixture
 compares 40 convex and eight concave loops. Full exact CI pending.
+
+## Owner acceptance priority: xNURBS-like surface workflow, native WITNESS X
+1. G1/G2 against fixed neighboring faces (S03/S04, highest priority).
+2. Smooth internal joins of N-sided fills; avoid G0-only visible creases.
+3. Concave and curved boundary outlines, two-sided fills from opposite
+   edges, and one closed curve where a regular patch decomposition exists.
+4. Interior guide curves (S05).
+5. Designer flatness, tension, quad-sided layout options and quality settings.
+   Express these in measurable native objectives, constraints and tolerances;
+   never sacrifice hard continuity or protected geometry silently.
+6. App adapter and a separate Rust kernel WASM build (S08). The WITNESS 3DX
+   desktop stays pure native Rust; a separate WASM target does not change
+   that architecture. Keep the same math, validation and serialized evidence.
+
+First S03 increment: a two-sided bridge with explicit native tangent scales,
+immutable full neighboring faces, compatible aligned rational weight profiles,
+exact edge rows and a cubic Hermite transverse basis. G1 is independently
+sampled at both seams (<=0.1 degrees), plus <=1e-8 mm position gap and
+projected-normal guard. Subsequent increments generalize per-edge and
+trimmed correspondence, G2, corner compatibility, and guide objectives.
+This is an original mathematical implementation toward the functional target,
+not third-party source reuse or a claim of commercial parity.
+
+### S03/S04 first two-sided native G1/G2 evidence
+Red E0432 observed for missing bridge_g1/bridge_two_curves and bridge_g2.
+Six focused test functions now pass. Forty rational G1 bridges use
+compatible full boundary axes/weight profiles and exact cubic Hermite
+transverse derivatives, including reversed and swapped source axes.
+Forty G2 bridges use quintic Hermite with exact second transverse
+derivatives and invariant rational cross-row weights. Both source
+surfaces remain immutable. Independent native seam tests at 33 stations
+per edge check 1e-8 mm position, 0.1-degree normal angle and (G2)
+1e-7 shape-operator gap in the admitted synthetic scope; projected normal
+guard rejects folded/wrong direction or infeasible solutions. Mixed
+degree two-curve ruled fill implemented via native exact alignment,
+with no smooth-neighbor claim for standalone curves. Reject nonpositive
+tangent scales, incompatible profiles, unsupported cross-row weight
+variation. BOUNDARY-G12 measures 80 bridges/5,280 seam stations per
+trial. Full cross-platform and release CI pending. Next generalize
+G1/G2 across arbitrary selected full and partial boundary edges, then
+smooth internal N-sided seams; no guide, closed curve, arbitrary trim,
+or xNURBS parity claim.

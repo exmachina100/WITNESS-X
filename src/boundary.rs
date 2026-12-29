@@ -354,3 +354,6 @@ pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSide
 
 mod layout;
 pub use layout::{close_boundary_loop, HoleClosure, QuadLayout, QuadLayoutKind, QuadRegion};
+
+mod bridge;
+pub use bridge::{bridge_g1, bridge_g2, bridge_two_curves, G1Bridge, G2Bridge};
