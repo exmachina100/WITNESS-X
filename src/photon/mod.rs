@@ -380,3 +380,137 @@ pub fn reflection_jacobian(
     }
     Ok(result)
 }
+
+/// A bounded research preview, not a document commit or continuity certificate.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InversePreview {
+    pub surface: Surface,
+    pub displacement_mm: f64,
+    pub before: TargetReport,
+    pub after: TargetReport,
+    pub accepted_steps: usize,
+}
+
+fn check_sampled_regularity(surface: &Surface) -> Result<(), Error> {
+    let (u, v) = surface.axes();
+    for j in 0..9 {
+        for i in 0..9 {
+            let jet = surface.jet_ordered(
+                grid_parameter(u.domain(), i, 9),
+                grid_parameter(v.domain(), j, 9),
+                1,
+            )?;
+            let su = unit(jet[1][0])?;
+            let sv = unit(jet[0][1])?;
+            if norm(cross(su, sv)) <= MIN_TANGENT_SINE {
+                return Err(Error::Singular);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Optimize one interior pole coordinate with all other poles locked.
+/// The open-clamped boundary positions remain unchanged; seam derivatives
+/// and full-domain regularity are not certified by this research preview.
+pub fn preview_interior_pole(
+    surface: &Surface,
+    targets: &[OpticalTarget],
+    pole_index: usize,
+    axis: usize,
+    max_displacement_mm: f64,
+) -> Result<InversePreview, Error> {
+    let (u, v) = surface.axes();
+    let nu = u.pole_count();
+    let nv = v.pole_count();
+    if axis >= 3
+        || pole_index >= surface.poles().len()
+        || !max_displacement_mm.is_finite()
+        || max_displacement_mm <= 0.0
+        || max_displacement_mm > 1000.0
+        || targets.is_empty()
+        || targets.len() > 256
+    {
+        return Err(Error::InvalidInput);
+    }
+    let i = pole_index % nu;
+    let j = pole_index / nu;
+    if i == 0 || i + 1 == nu || j == 0 || j + 1 == nv {
+        return Err(Error::InvalidInput);
+    }
+    check_sampled_regularity(surface)?;
+    let before = evaluate_targets(surface, targets)?;
+    let mut current = surface.clone();
+    let mut after = before.clone();
+    let mut displacement_mm = 0.0_f64;
+    let mut accepted_steps = 0;
+    let original = surface.poles()[pole_index][axis];
+    let max_weight = targets.iter().map(|t| t.weight).fold(0.0_f64, f64::max);
+    for _ in 0..32 {
+        if after.rms_chord <= 1e-12 {
+            break;
+        }
+        let mut gradient = 0.0;
+        let mut curvature = 0.0;
+        for (target, sample) in targets.iter().zip(&after.samples) {
+            let derivatives = reflection_jacobian(&current, target)?;
+            if let Some(pole) = derivatives.iter().find(|p| p.index == pole_index) {
+                let column = pole.columns[axis];
+                let weight = target.weight / max_weight;
+                gradient += weight * dot(column, sample.residual);
+                curvature += weight * dot(column, column);
+            }
+        }
+        if !gradient.is_finite() || !curvature.is_finite() {
+            return Err(Error::Singular);
+        }
+        if curvature <= 0.0 {
+            break;
+        }
+        let step = (-gradient / curvature).clamp(-max_displacement_mm, max_displacement_mm);
+        if !step.is_finite() {
+            return Err(Error::Singular);
+        }
+        let mut improved = false;
+        for trial in 0..16 {
+            let scale = 0.5_f64.powi(trial);
+            let delta = (displacement_mm + scale * step)
+                .clamp(-max_displacement_mm, max_displacement_mm);
+            let coordinate = original + delta;
+            let actual = coordinate - original;
+            if actual == displacement_mm || actual.abs() > max_displacement_mm {
+                continue;
+            }
+            let mut poles = surface.poles().to_vec();
+            poles[pole_index][axis] = coordinate;
+            let candidate =
+                Surface::new(u.clone(), v.clone(), poles, surface.weights().to_vec())?;
+            let Ok(report) = evaluate_targets(&candidate, targets) else {
+                continue;
+            };
+            if report.mean_squared_chord < after.mean_squared_chord
+                && check_sampled_regularity(&candidate).is_ok()
+            {
+                current = candidate;
+                after = report;
+                displacement_mm = actual;
+                accepted_steps += 1;
+                improved = true;
+                break;
+            }
+        }
+        if !improved {
+            break;
+        }
+    }
+    if before.rms_chord > 1e-12 && accepted_steps == 0 {
+        return Err(Error::ConstraintViolation);
+    }
+    Ok(InversePreview {
+        surface: current,
+        displacement_mm,
+        before,
+        after,
+        accepted_steps,
+    })
+}
