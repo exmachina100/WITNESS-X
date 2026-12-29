@@ -101,7 +101,7 @@ pub struct VariableEdgeBlend {
     pub evidence: VariableEdgeBlendEvidence,
 }
 
-fn translated(origin: Point, axes: [usize; 3], signs: [i8; 3], local: Point) -> R<Point> {
+pub(super) fn translated(origin: Point, axes: [usize; 3], signs: [i8; 3], local: Point) -> R<Point> {
     let mut p = origin;
     for i in 0..3 {
         p[axes[i]] = exact_add(origin[axes[i]], f64::from(signs[i]) * local[i])
@@ -147,25 +147,17 @@ fn normal_angle(a: Point, b: Point) -> R<f64> {
     Ok(norm(cross(a, b)).atan2(dot.abs()).to_degrees())
 }
 
-/// Supports the exact axis-aligned orthogonal affine single-cell source
-/// rectangle profile, each U increasing physically away from common seam
-/// [u=0], both V identical physical seam parameter [0,L]. Signed axis
-/// permutation admits all right-angle world coordinate orientations.
-/// Radius r(v) changes linearly, 0 < r(v) < both widths. For cross-section
-/// t in [0,1], local coordinates relative to seam are
-/// x=r(1-t)^2/(1+t²), y=2rt²/(1+t²), z=v.
-/// Thus center=(r,r,v), radius exactly r and angular speed 2/(1+t²)>=1.
-/// Both boundary tangent planes match original source planes exactly:
-/// y=dy/dt=dy/dv=0 at t=0; x=dx/dt=dx/dv=0 at t=1.
-/// V is an independently injective axial gauge and |dS/dt|>=r;
-/// cross(dS/dt,dS/dv) norm >= r because dz/dv=1. Source and blend UV
-/// trims are actual native curves, not sampled 3D proxy lines.
-/// Does not assert rolling-ball envelope, G2, corner network or watertight
-/// solid formation. Returns genuine three-face trimmed surface assembly.
-pub fn blend_variable_circular_edge(
+/// Shared exact planar corner admission. The two radii in the internal
+/// spec may alternatively represent a noncircular transition half-width.
+pub(super) struct PreparedPlanarCorner {
+    pub origin: Point,
+    pub widths: [f64; 2],
+    pub along: [f64; 2],
+}
+pub(super) fn prepare_planar_corner(
     originals: [&Surface; 2],
     spec: VariableEdgeBlendSpec,
-) -> R<VariableEdgeBlend> {
+) -> R<PreparedPlanarCorner> {
     use VariableEdgeBlendError::*;
     let mut sorted = spec.axes;
     sorted.sort_unstable();
@@ -224,6 +216,82 @@ pub fn blend_variable_circular_edge(
             }
         }
     }
+    Ok(PreparedPlanarCorner {
+        origin,
+        widths,
+        along,
+    })
+}
+
+pub(super) struct PlanarCornerRegions {
+    pub retained: [FreeTrimRegion; 2],
+    pub blend: FreeTrimRegion,
+    pub seams: [PairedPcurveSegment; 2],
+}
+pub(super) fn planar_corner_regions(
+    originals: [&Surface; 2],
+    surface: &Surface,
+    corner: &PreparedPlanarCorner,
+    widths_at_ends: [f64; 2],
+    tolerance_mm: f64,
+) -> R<PlanarCornerRegions> {
+    use VariableEdgeBlendError::*;
+    let widths = corner.widths;
+    let along = corner.along;
+    let v1 = along[1];
+    let [r0, r1] = widths_at_ends;
+    let retained = [
+        polygon(
+            originals[0],
+            [[r0, 0.], [widths[0], 0.], [widths[0], v1], [r1, v1]],
+        )?,
+        polygon(
+            originals[1],
+            [[r0, 0.], [widths[1], 0.], [widths[1], v1], [r1, v1]],
+        )?,
+    ];
+    let blend = polygon(surface, [[0., 0.], [1., 0.], [1., v1], [0., v1]])?;
+    let mut seam_vec = Vec::with_capacity(2);
+    for (i, s) in originals.iter().enumerate() {
+        let a = line([r0, 0.], [r1, v1], along)?;
+        let b = line([i as f64, 0.], [i as f64, v1], along)?;
+        let evidence = validate_paired_pcurves(s, surface, &a, &b, tolerance_mm)?;
+        seam_vec.push(PairedPcurveSegment { a, b, evidence });
+    }
+    let seams: [PairedPcurveSegment; 2] = seam_vec.try_into().map_err(|_| InvalidInput)?;
+    Ok(PlanarCornerRegions {
+        retained,
+        blend,
+        seams,
+    })
+}
+
+/// Supports the exact axis-aligned orthogonal affine single-cell source
+/// rectangle profile, each U increasing physically away from common seam
+/// [u=0], both V identical physical seam parameter [0,L]. Signed axis
+/// permutation admits all right-angle world coordinate orientations.
+/// Radius r(v) changes linearly, 0 < r(v) < both widths. For cross-section
+/// t in [0,1], local coordinates relative to seam are
+/// x=r(1-t)^2/(1+t²), y=2rt²/(1+t²), z=v.
+/// Thus center=(r,r,v), radius exactly r and angular speed 2/(1+t²)>=1.
+/// Both boundary tangent planes match original source planes exactly:
+/// y=dy/dt=dy/dv=0 at t=0; x=dx/dt=dx/dv=0 at t=1.
+/// V is an independently injective axial gauge and |dS/dt|>=r;
+/// cross(dS/dt,dS/dv) norm >= r because dz/dv=1. Source and blend UV
+/// trims are actual native curves, not sampled 3D proxy lines.
+/// Does not assert rolling-ball envelope, G2, corner network or watertight
+/// solid formation. Returns genuine three-face trimmed surface assembly.
+pub fn blend_variable_circular_edge(
+    originals: [&Surface; 2],
+    spec: VariableEdgeBlendSpec,
+) -> R<VariableEdgeBlend> {
+    use VariableEdgeBlendError::*;
+    let corner = prepare_planar_corner(originals, spec)?;
+    let [r0, r1] = spec.radius_mm;
+    let origin = corner.origin;
+    let widths = corner.widths;
+    let along = corner.along;
+    let v1 = along[1];
     let lower_bound = (r0.min(r1) * 0.5).next_down();
     if !lower_bound.is_finite() || lower_bound <= 0. {
         return Err(InexactArithmetic);
@@ -242,25 +310,11 @@ pub fn blend_variable_circular_edge(
         poles,
         vec![0.5, 0.5, 1., 0.5, 0.5, 1.],
     )?;
-    let retained = [
-        polygon(
-            originals[0],
-            [[r0, 0.], [widths[0], 0.], [widths[0], v1], [r1, v1]],
-        )?,
-        polygon(
-            originals[1],
-            [[r0, 0.], [widths[1], 0.], [widths[1], v1], [r1, v1]],
-        )?,
-    ];
-    let blend = polygon(&surface, [[0., 0.], [1., 0.], [1., v1], [0., v1]])?;
-    let mut seam_vec = Vec::with_capacity(2);
-    for (i, s) in originals.iter().enumerate() {
-        let a = line([r0, 0.], [r1, v1], along)?;
-        let b = line([i as f64, 0.], [i as f64, v1], along)?;
-        let evidence = validate_paired_pcurves(s, &surface, &a, &b, spec.tolerance_mm)?;
-        seam_vec.push(PairedPcurveSegment { a, b, evidence });
-    }
-    let seams: [PairedPcurveSegment; 2] = seam_vec.try_into().map_err(|_| InvalidInput)?;
+    let PlanarCornerRegions {
+        retained,
+        blend,
+        seams,
+    } = planar_corner_regions(originals, &surface, &corner, spec.radius_mm, spec.tolerance_mm)?;
     let mut e = VariableEdgeBlendEvidence {
         section_stations: 0,
         original_seam_stations: 0,
