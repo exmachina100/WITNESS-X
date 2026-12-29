@@ -1,0 +1,278 @@
+{
+  "schema": "WX-K100-selected-core-evidence-v3",
+  "official_score": null,
+  "rank": null,
+  "normative_complete": false,
+  "prior_v2_verified_sha256": "537317f4603f4fe6a4774213f59114d50725e143ee3cff650555338d4d817ce1",
+  "prior_matched_boolean_observations": 6,
+  "prior_matched_surfacing_requirements": 4,
+  "prior_independent_ellipse_readbacks": 3,
+  "new_selected_normal_offset": {
+    "scope": "same original stored rational circular extrusion coefficients and signed normal displacement",
+    "matched_valid_modeling_observations": 3,
+    "independently_rejected_singular_requirement_observations": 1,
+    "matched_timing": false,
+    "rows": [
+      {
+        "id": "quarter_outward",
+        "native_expected": "accept",
+        "orientation": 1,
+        "occt_offset": 0.75,
+        "source_position_gap_mm": 3.2182407402074876e-15,
+        "source_first_jet_gap_mm_per_native_parameter": 4.83278684928972e-16,
+        "source_stations": 171,
+        "occt_disposition": "accepted",
+        "valid_offset": true,
+        "offset_stations": 171,
+        "position_gap_mm": 2.828346268936465e-15,
+        "normal_angle_deg": 2.2264072846013474e-14,
+        "max_normal_step_gap_mm": 4.440892098500626e-16,
+        "signed_distance_error_mm": 3.3306690738754696e-16,
+        "min_jacobian_area_mm2_per_native_uv": 0.5250000000000001,
+        "valid_bounded_face": true
+      },
+      {
+        "id": "short_inward_reverse_u",
+        "native_expected": "accept",
+        "orientation": -1,
+        "occt_offset": 12.5,
+        "source_position_gap_mm": 1.517730100552949e-14,
+        "source_first_jet_gap_mm_per_native_parameter": 3.0042797575974614e-15,
+        "source_stations": 171,
+        "occt_disposition": "accepted",
+        "valid_offset": true,
+        "offset_stations": 171,
+        "position_gap_mm": 1.0715809139595271e-14,
+        "normal_angle_deg": 4.780761967156418e-14,
+        "max_normal_step_gap_mm": 3.972054645195637e-15,
+        "signed_distance_error_mm": 3.552713678800501e-15,
+        "min_jacobian_area_mm2_per_native_uv": 1.3125000000000004,
+        "valid_bounded_face": true
+      },
+      {
+        "id": "quarter_inward_reverse_uv",
+        "native_expected": "accept",
+        "orientation": -1,
+        "occt_offset": 1.25,
+        "source_position_gap_mm": 3.210061615366513e-15,
+        "source_first_jet_gap_mm_per_native_parameter": 6.724489418523103e-16,
+        "source_stations": 171,
+        "occt_disposition": "accepted",
+        "valid_offset": true,
+        "offset_stations": 171,
+        "position_gap_mm": 3.774758283725532e-15,
+        "normal_angle_deg": 4.45401841872808e-14,
+        "max_normal_step_gap_mm": 8.881784197001252e-16,
+        "signed_distance_error_mm": 6.661338147750939e-16,
+        "min_jacobian_area_mm2_per_native_uv": 0.24500000000000008,
+        "valid_bounded_face": true
+      }
+    ],
+    "singular_case": {
+      "id": "quarter_collapse",
+      "native_expected": "refuse",
+      "orientation": 1,
+      "occt_offset": -3.0,
+      "source_position_gap_mm": 3.2182407402074876e-15,
+      "source_first_jet_gap_mm_per_native_parameter": 4.83278684928972e-16,
+      "source_stations": 171,
+      "occt_disposition": "operator_constructed_but_singular",
+      "valid_offset": false,
+      "max_jacobian_area_mm2_per_native_uv": 3.1120378318063986e-16,
+      "max_normal_step_gap_mm": 6.280369834735101e-16,
+      "offset_stations": 171,
+      "native_refusal": "RadiusCollapse"
+    },
+    "accepted_stations": 513,
+    "singular_stations": 171,
+    "max_matched_position_gap_mm": 1.0715809139595271e-14,
+    "max_normal_angle_deg": 4.780761967156418e-14,
+    "published_input_sha256": {
+      "cases.csv": "5f90855dbcde14c45fd06f7662a8e1b93fcbc0307f0d41974c9e0544051bcff4",
+      "poles.csv": "47c3177d7cfe54a2ace9ce3c876e22370c9ac0c006e50d17215c61430cd89702",
+      "stations.csv": "f924bcd17dc1c9e4845e111f78116e84ffc184dfebd9fd50fb44b46b89d19417"
+    },
+    "provenance": {
+      "source_commit": "592e28d6b1a3e093bf4aeb64b612b1800c2a6208",
+      "independent_run": 52525806888
+    }
+  },
+  "new_selected_annular_interop": {
+    "scope": "independent readback of native annular Boolean outputs, not matched modeling operation",
+    "matched_modeling_observations": 0,
+    "actual_independent_readbacks": 4,
+    "summary": {
+      "version": "7.8.1.1",
+      "files": 4,
+      "accepted": 4,
+      "stations": 728,
+      "max_gap_mm": 1.8038988979531736e-15,
+      "min_actual_hole_exclusion_gap_mm": 0.5009743530450301,
+      "max_actual_disk_center_gap_mm": 8.673617379884035e-19,
+      "max_absolute_volume_error_mm3": 5.684341886080802e-14,
+      "max_relative_volume_error": 3.9266038836860635e-16
+    },
+    "rows": [
+      {
+        "file": "axis0-union.stp",
+        "profile": "union",
+        "inventory": [
+          1,
+          1,
+          7,
+          16,
+          12
+        ],
+        "valid": true,
+        "closed": true,
+        "wire_counts": [
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "load_diagnostics": "",
+        "transfer_diagnostics": "",
+        "stations": 182,
+        "gap_mm": 1.8038988979531736e-15,
+        "hole_center_gap_mm": 0.5009743530450302,
+        "disk_center_gap_mm": 0.0,
+        "volume_mm3": 133.431508103758,
+        "analytic_volume_mm3": 133.43150810375803,
+        "absolute_volume_error_mm3": 2.842170943040401e-14,
+        "relative_volume_error": 2.1300598212757159e-16,
+        "interval_exceedance_mm3": 0.0,
+        "integration_error": 6.159599042683009e-16
+      },
+      {
+        "file": "axis0-intersection.stp",
+        "profile": "intersection",
+        "inventory": [
+          1,
+          1,
+          7,
+          16,
+          12
+        ],
+        "valid": true,
+        "closed": true,
+        "wire_counts": [
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "load_diagnostics": "",
+        "transfer_diagnostics": "",
+        "stations": 182,
+        "gap_mm": 1.8038988979531736e-15,
+        "hole_center_gap_mm": 0.5087016413541209,
+        "disk_center_gap_mm": 0.0,
+        "volume_mm3": 121.90182522957532,
+        "analytic_volume_mm3": 121.90182522957534,
+        "absolute_volume_error_mm3": 1.4210854715202004e-14,
+        "relative_volume_error": 1.1657622589685574e-16,
+        "interval_exceedance_mm3": 0.0,
+        "integration_error": 1.2266998093478872e-15
+      },
+      {
+        "file": "axis1-union.stp",
+        "profile": "union",
+        "inventory": [
+          1,
+          1,
+          7,
+          16,
+          12
+        ],
+        "valid": true,
+        "closed": true,
+        "wire_counts": [
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "load_diagnostics": "",
+        "transfer_diagnostics": "",
+        "stations": 182,
+        "gap_mm": 1.7763568394002505e-15,
+        "hole_center_gap_mm": 0.5238162907927367,
+        "disk_center_gap_mm": 8.673617379884035e-19,
+        "volume_mm3": 144.76484143709132,
+        "analytic_volume_mm3": 144.76484143709138,
+        "absolute_volume_error_mm3": 5.684341886080802e-14,
+        "relative_volume_error": 3.9266038836860635e-16,
+        "interval_exceedance_mm3": 0.0,
+        "integration_error": 2.7799111198886452e-15
+      },
+      {
+        "file": "axis1-intersection.stp",
+        "profile": "intersection",
+        "inventory": [
+          1,
+          1,
+          7,
+          16,
+          12
+        ],
+        "valid": true,
+        "closed": true,
+        "wire_counts": [
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "load_diagnostics": "",
+        "transfer_diagnostics": "",
+        "stations": 182,
+        "gap_mm": 1.7763568394002505e-15,
+        "hole_center_gap_mm": 0.5009743530450301,
+        "disk_center_gap_mm": 0.0,
+        "volume_mm3": 133.23515856290865,
+        "analytic_volume_mm3": 133.23515856290865,
+        "absolute_volume_error_mm3": 0.0,
+        "relative_volume_error": 0.0,
+        "interval_exceedance_mm3": 0.0,
+        "integration_error": 3.2978887731606377e-15
+      }
+    ],
+    "published_input_sha256": {
+      "axis0-intersection.stp": "7d64887bdd49f0ef278c284caf6d4c26eb4b3113014aa1995fb571dbf37d1639",
+      "axis0-union.stp": "e5c49d20031b20a71e440bca6d8b1de968408c6d479a7706b6620a3a3e7f055f",
+      "axis1-intersection.stp": "8c08189341eac1e5babeb501b407fa24fb4ebb3f9162441721305c47ecfad07c",
+      "axis1-union.stp": "39718f862a97b19889aed3e9e97accbc1d1aaa0ef6bda122a55b9ecd12257207",
+      "hole-probes.csv": "d92cf9ade4d70714fe763f27c315eb0931b54095d86b8bb444be0d6ca02eb067",
+      "manifest.csv": "a7bed3c9b4ec53d07c8934f159bf1383438d24c539432077ab7f15b6c1f2bc36",
+      "samples.csv": "e191ecd76ccaf398ff130d97b714097f76dd9b1ba8d996e699e5f768ada66e3e"
+    },
+    "provenance": {
+      "source_commit": "942dcda68d1faaf6e00793c792ad201e0d769129",
+      "independent_run": 52526585079
+    }
+  },
+  "new_categories": [
+    "Blending/offsetting/trimming",
+    "Topology",
+    "Mathematical accuracy",
+    "Interoperability"
+  ],
+  "providers_unmeasured": [
+    "Parasolid",
+    "xNURBS"
+  ],
+  "scope": "selected bounded operation evidence; not comprehensive matched WX-K100 or commercial parity. Do not sum station counts as operation or score."
+}

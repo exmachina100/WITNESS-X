@@ -37,6 +37,9 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_wx_k100_core_evidence.py' -v
           python3 tools/wx_k100_core_evidence.py --output /tmp/wx-k100-selected-core-evidence-v2.json
           cmp /tmp/wx-k100-selected-core-evidence-v2.json docs/evidence/wx-k100-selected-core-evidence-v2.json
+          python3 -m unittest discover -s tests -p 'test_wx_k100_core_evidence_v3.py' -v
+          python3 tools/wx_k100_core_evidence_v3.py --output /tmp/wx-k100-selected-core-evidence-v3.json
+          cmp /tmp/wx-k100-selected-core-evidence-v3.json docs/evidence/wx-k100-selected-core-evidence-v3.json
   surfacing-adapter:
     runs-on: ubuntu-latest
     steps:

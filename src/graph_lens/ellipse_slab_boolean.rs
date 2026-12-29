@@ -52,6 +52,9 @@ impl EmbeddedEllipseSlabBoolean {
     pub fn enclosure_verified(&self) -> bool {
         true
     }
+    pub fn operation(&self) -> GraphLensBooleanOp {
+        self.operation
+    }
     pub fn projection_axes(&self) -> [usize; 3] {
         self.axes
     }
