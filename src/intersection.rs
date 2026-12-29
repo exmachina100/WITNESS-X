@@ -441,3 +441,9 @@ pub use open_partition::{
     partition_surface_pair_by_open_pcurves, OpenPartitionArcUse, OpenPartitionError,
     OpenPartitionSeamUse, OpenSurfacePartition, PairedOpenSurfacePartition,
 };
+
+mod cross_cell;
+pub use cross_cell::{
+    trace_cross_cell_intersection, CrossCellError, CrossCellEventEvidence, CrossCellIntersection,
+    CrossCellLeg,
+};
