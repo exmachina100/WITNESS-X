@@ -1181,3 +1181,11 @@ pub use protected_trim_mode::{
     ProtectedThreePanelNetworkOptions, ProtectedThreePanelNetworkPreview, ThreePanelSeamProof,
     ThreePanelSourceProof,
 };
+
+pub use network_document::{
+    PhotonProtectedOrientedNetworkDocument, PhotonProtectedOrientedNetworkProposal,
+};
+pub use protected_trim_mode::{
+    preview_protected_oriented_three_panel_network, ExactOpticalChartFrame,
+    ProtectedOrientedNetworkPreview,
+};

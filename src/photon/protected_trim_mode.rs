@@ -4332,3 +4332,449 @@ pub fn preview_protected_three_panel_network(
         middle_amplitude_mm: ticks[2] as f64 * QUANTUM,
     })
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExactOpticalChartFrame {
+    origin_mm: crate::Point,
+    /// Chart X/Y/Z axes as signed world X/Y/Z indices ±1,±2,±3.
+    axes: [i8; 3],
+}
+impl ExactOpticalChartFrame {
+    pub fn new(origin_mm: crate::Point, axes: [i8; 3]) -> R<Self> {
+        if origin_mm
+            .iter()
+            .any(|x| !finite_normal(*x) || x.abs() > 1e6)
+        {
+            return Err(ProtectedTrimModeError::InvalidRequest);
+        }
+        let mut used = [false; 3];
+        for axis in axes {
+            if !(-3..=3).contains(&axis) || axis == 0 {
+                return Err(ProtectedTrimModeError::InvalidRequest);
+            }
+            let k = axis.unsigned_abs() as usize - 1;
+            if used[k] {
+                return Err(ProtectedTrimModeError::InvalidRequest);
+            }
+            used[k] = true;
+        }
+        let f = Self { origin_mm, axes };
+        let x = f.vector_to_world([1., 0., 0.]);
+        let y = f.vector_to_world([0., 1., 0.]);
+        let z = f.vector_to_world([0., 0., 1.]);
+        if crate::cross(x, y) != z {
+            return Err(ProtectedTrimModeError::InvalidRequest);
+        }
+        Ok(f)
+    }
+    pub fn origin_mm(&self) -> crate::Point {
+        self.origin_mm
+    }
+    pub fn axes(&self) -> [i8; 3] {
+        self.axes
+    }
+    pub fn vector_to_world(&self, p: crate::Point) -> crate::Point {
+        let mut out = [0.; 3];
+        for (j, a) in self.axes.iter().enumerate() {
+            out[a.unsigned_abs() as usize - 1] = if *a > 0 { p[j] } else { -p[j] };
+        }
+        out
+    }
+    pub fn vector_to_chart(&self, p: crate::Point) -> crate::Point {
+        std::array::from_fn(|j| {
+            let a = self.axes[j];
+            let x = p[a.unsigned_abs() as usize - 1];
+            if a > 0 {
+                x
+            } else {
+                -x
+            }
+        })
+    }
+    /// Exact point transform; refuse binary64 translation rounding.
+    pub fn point_to_world(&self, p: crate::Point) -> R<crate::Point> {
+        let p = self.vector_to_world(p);
+        let mut q = [0.; 3];
+        for j in 0..3 {
+            q[j] =
+                add(p[j], self.origin_mm[j]).ok_or(ProtectedTrimModeError::UnprovedStoredMode)?;
+        }
+        Ok(q)
+    }
+    pub fn point_to_chart(&self, p: crate::Point) -> R<crate::Point> {
+        let mut q = [0.; 3];
+        for j in 0..3 {
+            q[j] =
+                sub(p[j], self.origin_mm[j]).ok_or(ProtectedTrimModeError::UnprovedStoredMode)?;
+        }
+        Ok(self.vector_to_chart(q))
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProtectedOrientedNetworkPreview {
+    pub frame: ExactOpticalChartFrame,
+    /// Actual native WORLD surfaces and world ray-hit points.
+    pub network: ProtectedThreePanelNetworkPreview,
+    pub max_world_ray_gap_mm: f64,
+    pub max_world_projection_gap_px: f64,
+}
+fn surface_in_frame(s: &Surface, frame: &ExactOpticalChartFrame, world: bool) -> R<Surface> {
+    let poles = s
+        .poles()
+        .iter()
+        .map(|p| {
+            if world {
+                frame.point_to_world(*p)
+            } else {
+                frame.point_to_chart(*p)
+            }
+        })
+        .collect::<R<Vec<_>>>()?;
+    Ok(Surface::new(
+        s.axes().0.clone(),
+        s.axes().1.clone(),
+        poles,
+        s.weights().to_vec(),
+    )?)
+}
+fn panels_in_frame(
+    panels: &[NativeTrimmedPhotonPanel],
+    frame: &ExactOpticalChartFrame,
+    world: bool,
+) -> R<Vec<NativeTrimmedPhotonPanel>> {
+    panels
+        .iter()
+        .map(|p| {
+            let s = surface_in_frame(p.region.surface(), frame, world)?;
+            let loops = p.region.loops();
+            let region = FreeTrimRegion::new(s, loops[0].clone(), loops[1..].to_vec())?;
+            if region.loops() != loops {
+                return Err(ProtectedTrimModeError::UnprovedStoredMode);
+            }
+            Ok(NativeTrimmedPhotonPanel {
+                source_id: p.source_id.clone(),
+                region,
+            })
+        })
+        .collect()
+}
+pub(super) fn validate_oriented_sources(
+    panels: &[NativeTrimmedPhotonPanel],
+    ids: &[String; 3],
+    frame: &ExactOpticalChartFrame,
+) -> R<()> {
+    let chart = panels_in_frame(panels, frame, false)?;
+    validate_three_sources(&chart, ids)?;
+    if panels_in_frame(&chart, frame, true)? != panels {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    Ok(())
+}
+pub(super) fn rebuild_oriented_panels(
+    original: &[NativeTrimmedPhotonPanel],
+    world_surfaces: &[Surface],
+    ids: &[String; 3],
+    frame: &ExactOpticalChartFrame,
+) -> R<Vec<NativeTrimmedPhotonPanel>> {
+    validate_oriented_sources(original, ids, frame)?;
+    let chart = panels_in_frame(original, frame, false)?;
+    let chart_surfaces = world_surfaces
+        .iter()
+        .map(|s| surface_in_frame(s, frame, false))
+        .collect::<R<Vec<_>>>()?;
+    let rebuilt = rebuild_three_panels(&chart, &chart_surfaces, ids)?;
+    let world = panels_in_frame(&rebuilt, frame, true)?;
+    if world
+        .iter()
+        .map(|p| p.region.surface())
+        .ne(world_surfaces.iter())
+    {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    Ok(world)
+}
+fn view_to_chart(
+    view: &super::CameraStrokeView,
+    frame: &ExactOpticalChartFrame,
+) -> R<super::CameraStrokeView> {
+    let mut out = view.clone();
+    let mut c = out.stroke.camera.calibration();
+    c.origin_mm = frame.point_to_chart(c.origin_mm)?;
+    c.right = frame.vector_to_chart(c.right);
+    c.up = frame.vector_to_chart(c.up);
+    c.forward = frame.vector_to_chart(c.forward);
+    out.stroke.camera = super::PinholeCamera::new(c)?;
+    let bar = out.stroke.bar;
+    out.stroke.bar = super::LightBar {
+        start: frame.point_to_chart(bar.start)?,
+        direction: frame.vector_to_chart(bar.direction),
+        length: bar.length,
+    };
+    Ok(out)
+}
+fn audit_world_support(
+    h: &mut super::TrimmedSupportHit,
+    panels: &[NativeTrimmedPhotonPanel],
+    frame: &ExactOpticalChartFrame,
+    req: &CameraStrokeRequest,
+    sample: usize,
+    inside: bool,
+) -> R<(f64, f64)> {
+    let panel = &panels[h.hit.panel];
+    if panel.source_id != h.source_id {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    let uv = h.hit.native_uv;
+    let loc = panel.region.classify(uv)?;
+    if (inside && loc != crate::trim::TrimLocation::Inside)
+        || (!inside && loc != crate::trim::TrimLocation::Outside)
+    {
+        return Err(ProtectedTrimModeError::VisibilityChanged { sample });
+    }
+    // Use actual world native surface evaluation, not transformed chart
+    // hit coordinates as the world geometry oracle.
+    let p = panel.region.surface().jet_ordered(uv[0], uv[1], 0)?[0][0];
+    let q = frame.vector_to_world(h.hit.point_mm);
+    let q: crate::Point = std::array::from_fn(|j| q[j] + frame.origin_mm[j]);
+    if crate::norm(std::array::from_fn(|j| p[j] - q[j])) > 1e-7 {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    let pixel = req.samples[sample].pixel;
+    let ray = req.camera.ray(pixel)?;
+    let delta = std::array::from_fn(|j| p[j] - ray.origin_mm[j]);
+    let t = super::dot(delta, ray.direction);
+    let lift = crate::norm(std::array::from_fn(|j| delta[j] - t * ray.direction[j]));
+    let projected = req.camera.project(p)?;
+    let px = (projected.pixel[0] - pixel[0]).hypot(projected.pixel[1] - pixel[1]);
+    if !lift.is_finite()
+        || lift > 1e-7
+        || !px.is_finite()
+        || px > 1e-5
+        || !(ray.distance_range_mm[0]..=ray.distance_range_mm[1]).contains(&t)
+        || (t - h.hit.ray_distance_mm).abs() > 1e-7
+        || (projected.depth_mm - h.hit.camera_depth_mm).abs() > 1e-7
+    {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    h.hit.point_mm = p;
+    h.hit.ray_distance_mm = t;
+    h.hit.camera_depth_mm = projected.depth_mm;
+    h.hit.ray_gap_mm = lift;
+    h.hit.projection_gap_px = px;
+    Ok((lift, px))
+}
+fn audit_world_hits(
+    hits: &mut [TrimmedCameraHit],
+    panels: &[NativeTrimmedPhotonPanel],
+    frame: &ExactOpticalChartFrame,
+    req: &CameraStrokeRequest,
+) -> R<(f64, f64)> {
+    let mut lift = 0.0_f64;
+    let mut px = 0.0_f64;
+    for (i, h) in hits.iter_mut().enumerate() {
+        let (a, b) = audit_world_support(&mut h.selected, panels, frame, req, i, true)?;
+        lift = lift.max(a);
+        px = px.max(b);
+        for skipped in &mut h.skipped_foreground {
+            let (a, b) = audit_world_support(skipped, panels, frame, req, i, false)?;
+            if skipped.hit.ray_distance_mm >= h.selected.hit.ray_distance_mm {
+                return Err(ProtectedTrimModeError::VisibilityChanged { sample: i });
+            }
+            lift = lift.max(a);
+            px = px.max(b);
+        }
+    }
+    Ok((lift, px))
+}
+/// Actual calibrated WORLD geometry -> exact oriented graph chart ->
+/// coupled native G2 optical edit -> exact original WORLD native net.
+pub fn preview_protected_oriented_three_panel_network(
+    world_panels: &[NativeTrimmedPhotonPanel],
+    seams: &[Seam],
+    world_views: &[super::CameraStrokeView],
+    options: &ProtectedThreePanelNetworkOptions,
+    frame: &ExactOpticalChartFrame,
+) -> R<ProtectedOrientedNetworkPreview> {
+    validate_oriented_sources(world_panels, &options.source_ids, frame)?;
+    let chart_panels = panels_in_frame(world_panels, frame, false)?;
+    let chart_views = world_views
+        .iter()
+        .map(|v| view_to_chart(v, frame))
+        .collect::<R<Vec<_>>>()?;
+    let mut network =
+        preview_protected_three_panel_network(&chart_panels, seams, &chart_views, options)?;
+    let world_candidate = panels_in_frame(&network.candidate_panels, frame, true)?;
+    if panels_in_frame(&world_candidate, frame, false)? != network.candidate_panels {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    let old = world_panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let new = world_candidate
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let indices = [
+        source_index(world_panels, &options.source_ids[0])?,
+        source_index(world_panels, &options.source_ids[1])?,
+        source_index(world_panels, &options.source_ids[2])?,
+    ];
+    for j in 0..2 {
+        prove_three_shared_rows(&old[indices[j]], &old[indices[j + 1]])?;
+        prove_three_shared_rows(&new[indices[j]], &new[indices[j + 1]])?;
+    }
+    validate_graph(&old, seams)?;
+    validate_graph(&new, seams)?;
+    // Re-prove exact cumulative original chart deltas after restoration.
+    rebuild_oriented_panels(world_panels, &new, &options.source_ids, frame)?;
+    let mut max_lift = 0.0_f64;
+    let mut max_px = 0.0_f64;
+    let mut source_audits = vec![];
+    for (view, report) in world_views.iter().zip(&mut network.views) {
+        let req = &view.stroke;
+        let (a, b) = audit_world_hits(&mut report.original_hits, world_panels, frame, req)?;
+        max_lift = max_lift.max(a);
+        max_px = max_px.max(b);
+        let (a, b) = audit_world_hits(&mut report.candidate_hits, &world_candidate, frame, req)?;
+        max_lift = max_lift.max(a);
+        max_px = max_px.max(b);
+        let old_hits = report
+            .original_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let new_hits = report
+            .candidate_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let before = screen_rms(&old, req, &old_hits)?;
+        let after = screen_rms(&new, req, &new_hits)?;
+        if (before - report.audit.screen_rms_before).abs() > 1e-9 * (1. + before)
+            || (after - report.audit.screen_rms_after).abs() > 1e-9 * (1. + after)
+        {
+            return Err(ProtectedTrimModeError::UnprovedStoredMode);
+        }
+        let mut drift = 0.0_f64;
+        for (i, h) in old_hits.iter().enumerate() {
+            let p = new[h.panel].jet_ordered(h.native_uv[0], h.native_uv[1], 0)?[0][0];
+            let px = req.camera.project(p)?.pixel;
+            let original = req.samples[i].pixel;
+            let d = (px[0] - original[0]).hypot(px[1] - original[1]);
+            if !d.is_finite() || d > req.max_material_drift_px {
+                return Err(CameraStrokeError::Drift {
+                    sample: i,
+                    gap_px: d,
+                    limit_px: req.max_material_drift_px,
+                }
+                .into());
+            }
+            drift = drift.max(d);
+        }
+        report.audit.screen_rms_before = before;
+        report.audit.screen_rms_after = after;
+        report.audit.max_material_drift_px = drift;
+        report.audit.optical_accepted =
+            required_improvement(before, after, req.min_screen_rms_reduction);
+        for (&index, id) in indices.iter().zip(&options.source_ids) {
+            let mut subreq = req.clone();
+            subreq.samples.clear();
+            let mut a = vec![];
+            let mut b = vec![];
+            for (i, (o, n)) in old_hits.iter().zip(&new_hits).enumerate() {
+                if o.panel == index {
+                    subreq.samples.push(req.samples[i]);
+                    a.push(*o);
+                    b.push(*n);
+                }
+            }
+            if !a.is_empty() {
+                let before = screen_rms(&old, &subreq, &a)?;
+                let after = screen_rms(&new, &subreq, &b)?;
+                source_audits.push(ProtectedCrossSourceViewAudit {
+                    source_id: id.clone(),
+                    view_id: view.view_id.clone(),
+                    screen_rms_before: before,
+                    screen_rms_after: after,
+                    optical_accepted: required_improvement(
+                        before,
+                        after,
+                        req.min_screen_rms_reduction,
+                    ),
+                });
+            }
+        }
+    }
+    if network.views.iter().any(|r| !r.audit.optical_accepted) {
+        return Err(ProtectedTrimModeError::ConflictingViews {
+            audits: network.views.into_iter().map(|r| r.audit).collect(),
+        });
+    }
+    if source_audits.iter().any(|a| !a.optical_accepted) {
+        return Err(ProtectedTrimModeError::ConflictingSourceViews {
+            audits: source_audits,
+        });
+    }
+    let mut hardpoint_gap = 0.0_f64;
+    for (j, &index) in indices.iter().enumerate() {
+        for &uv in &options.hardpoints[j] {
+            let a = old[index].jet_ordered(uv[0], uv[1], 0)?[0][0];
+            let b = new[index].jet_ordered(uv[0], uv[1], 0)?[0][0];
+            hardpoint_gap = hardpoint_gap.max(crate::norm(std::array::from_fn(|k| a[k] - b[k])));
+        }
+    }
+    if hardpoint_gap > 1e-8 {
+        return Err(ProtectedTrimModeError::UnprovedStoredMode);
+    }
+    network.max_hardpoint_gap_mm = hardpoint_gap;
+    network.source_view_audits = source_audits;
+    network.candidate_panels = world_candidate;
+    network.seams_after = coupled_seam_report(&new, seams)?;
+    // Independent world intrinsic differential compatibility (not merely
+    // carrying chart-space metrics through rigid transform).
+    use crate::differential::{compare_ordered, NormalAlignment};
+    for (j, proof) in network.seam_proofs.iter_mut().enumerate() {
+        let mut normal = 0.0_f64;
+        let mut shape = 0.0_f64;
+        for k in 0..=64 {
+            let v = k as f64 / 64.;
+            let a = new[indices[j]].jet_ordered(1., v, 2)?;
+            let b = new[indices[j + 1]].jet_ordered(0., v, 2)?;
+            let r = compare_ordered(&a, &b, NormalAlignment::Same, 2)?;
+            normal = normal.max(
+                r.normal_angle_deg
+                    .ok_or(ProtectedTrimModeError::UnprovedStoredMode)?,
+            );
+            shape = shape.max(
+                r.shape_operator_gap
+                    .ok_or(ProtectedTrimModeError::UnprovedStoredMode)?,
+            );
+        }
+        let a = old[indices[j]].jet_ordered(1., 0.5, 2)?;
+        let b = new[indices[j]].jet_ordered(1., 0.5, 2)?;
+        let change = compare_ordered(&a, &b, NormalAlignment::Same, 2)?
+            .shape_operator_gap
+            .ok_or(ProtectedTrimModeError::UnprovedStoredMode)?;
+        let motion = crate::norm(std::array::from_fn(|k| a[0][0][k] - b[0][0][k]));
+        if normal > 1e-7
+            || shape > 1e-8
+            || change <= 1e-8
+            || motion <= 1e-8
+            || (motion - proof.center_displacement_mm).abs() > 1e-8
+            || (change - proof.center_shape_operator_change).abs() > 1e-8
+        {
+            return Err(ProtectedTrimModeError::UnprovedStoredMode);
+        }
+        proof.max_normal_gap_deg = normal;
+        proof.max_shape_operator_gap = shape;
+        proof.center_shape_operator_change = change;
+        proof.center_displacement_mm = motion;
+    }
+    Ok(ProtectedOrientedNetworkPreview {
+        frame: frame.clone(),
+        network,
+        max_world_ray_gap_mm: max_lift,
+        max_world_projection_gap_px: max_px,
+    })
+}

@@ -3978,3 +3978,372 @@ fn three_panel_network_refuses_occlusion_conflict_and_source_sacrifice() {
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
+
+use witness_x::photon::{
+    preview_protected_three_panel_network, ExactOpticalChartFrame,
+    PhotonProtectedOrientedNetworkDocument,
+};
+fn oriented_frame() -> ExactOpticalChartFrame {
+    ExactOpticalChartFrame::new([32., -16., 8.], [2, 3, 1]).unwrap()
+}
+fn oriented_curved_network(occluder: bool) -> Vec<NativeTrimmedPhotonPanel> {
+    let frame = oriented_frame();
+    three_panel_network(occluder)
+        .into_iter()
+        .enumerate()
+        .map(|(j, p)| {
+            let source = p.region.surface();
+            let poles = source
+                .poles()
+                .iter()
+                .enumerate()
+                .map(|(k, &p)| {
+                    let mut point = p;
+                    if j < 3 {
+                        let x0 = (j * 12) as f64;
+                        let i = (k % 13) as f64;
+                        // Exact Bernstein quadratic coefficient for global
+                        // z+=11*x²/16384 on each distinct native chart.
+                        point[2] +=
+                            (11. * x0 * x0 + 22. * x0 * i + 24. * i * (i - 1.) / 2.) / 16384.;
+                    }
+                    frame.point_to_world(point).unwrap()
+                })
+                .collect();
+            let surf = Surface::new(
+                source.axes().0.clone(),
+                source.axes().1.clone(),
+                poles,
+                source.weights().to_vec(),
+            )
+            .unwrap();
+            let loops = p.region.loops();
+            NativeTrimmedPhotonPanel {
+                source_id: p.source_id,
+                region: FreeTrimRegion::new(surf, loops[0].clone(), loops[1..].to_vec()).unwrap(),
+            }
+        })
+        .collect()
+}
+fn oriented_curved_views() -> Vec<CameraStrokeView> {
+    let frame = oriented_frame();
+    [
+        ("world curved through", 1., 0.),
+        ("world curved around", 0.3, -20.),
+    ]
+    .into_iter()
+    .map(|(id, y, origin_x)| {
+        let origin = [origin_x, y, 1600.];
+        let mut cal = calibration();
+        cal.origin_mm = frame.point_to_world(origin).unwrap();
+        cal.right = frame.vector_to_world(cal.right);
+        cal.up = frame.vector_to_world(cal.up);
+        cal.forward = frame.vector_to_world(cal.forward);
+        cal.focal_px = [8000., 8000.];
+        cal.depth_range_mm = [1., 3200.];
+        let samples = (0..3)
+            .flat_map(|p| {
+                [0.9, 1.5, 2.1, 3.7, 5., 6.4, 7.9, 8.4, 9., 9.4]
+                    .into_iter()
+                    .map(move |local| {
+                        let x = 12. * p as f64 + 1.2 * local;
+                        let front = y != 1. || !(2.5..7.5).contains(&local);
+                        let z = if front {
+                            x / 8. + 11. * x * x / 16384.
+                        } else {
+                            0.
+                        };
+                        let p = [x, y, z];
+                        let n = if front {
+                            unit([-0.125 - 22. * x / 16384., 0., 1.])
+                        } else {
+                            [0., 0., 1.]
+                        };
+                        let incident = unit([p[0] - origin_x, 0., z - 1600.]);
+                        let dot = incident.iter().zip(n).map(|(a, b)| a * b).sum::<f64>();
+                        let d: [f64; 3] = std::array::from_fn(|k| incident[k] - 2. * dot * n[k]);
+                        let t = (1600. - z) / d[2];
+                        CameraStrokeSample {
+                            pixel: [500. + 8000. * (x - origin_x) / (1600. - z), 400.],
+                            desired_bar_fraction: (x + t * d[0] + 10000.) / 20000.,
+                            weight: 1.,
+                        }
+                    })
+            })
+            .collect();
+        CameraStrokeView {
+            view_id: id.into(),
+            view_weight: 1.,
+            stroke: CameraStrokeRequest {
+                camera: PinholeCamera::new(cal).unwrap(),
+                bar: LightBar::new(
+                    frame.point_to_world([-10000., y, 1600.]).unwrap(),
+                    frame.point_to_world([10000., y, 1600.]).unwrap(),
+                )
+                .unwrap(),
+                gap_scale_mm: 8.,
+                samples,
+                max_material_drift_px: 0.2,
+                min_screen_rms_reduction: 0.95,
+            },
+        }
+    })
+    .collect()
+}
+fn oriented_world_oracle(
+    surfaces: &[Surface],
+    hits: &[witness_x::photon::CameraPanelHit],
+    req: &CameraStrokeRequest,
+    bar_start: [f64; 3],
+    bar_axis: [f64; 3],
+) -> f64 {
+    let origin = req.camera.calibration().origin_mm;
+    let dot = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    let perp = |a: [f64; 3]| {
+        let d = dot(a, bar_axis);
+        std::array::from_fn(|k| a[k] - d * bar_axis[k])
+    };
+    let mut value = 0.;
+    let mut weights = 0.;
+    for (hit, sample) in hits.iter().zip(&req.samples) {
+        let j = surfaces[hit.panel]
+            .jet_ordered(hit.native_uv[0], hit.native_uv[1], 1)
+            .unwrap();
+        let p = j[0][0];
+        let a = j[1][0];
+        let b = j[0][1];
+        let n = unit([
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]);
+        let i = unit(std::array::from_fn(|k| p[k] - origin[k]));
+        let dn = dot(i, n);
+        let d = std::array::from_fn(|k| i[k] - 2. * dn * n[k]);
+        let offset = std::array::from_fn(|k| p[k] - bar_start[k]);
+        let v = perp(d);
+        let w = perp(offset);
+        let t = -dot(v, w) / dot(v, v);
+        let q = std::array::from_fn(|k| offset[k] + t * d[k]);
+        let fraction = dot(q, bar_axis) / 20000.;
+        assert!(t > 0. && (0. ..1.).contains(&fraction));
+        let gap = dot(perp(q), perp(q)).sqrt();
+        value += sample.weight
+            * ((fraction - sample.desired_bar_fraction).powi(2) + (gap / req.gap_scale_mm).powi(2));
+        weights += sample.weight;
+    }
+    (value / weights).sqrt()
+}
+#[test]
+fn oriented_world_chart_jointly_edits_curved_nonplanar_three_panel_network() {
+    let frame = oriented_frame();
+    let panels = oriented_curved_network(false);
+    let opt = three_panel_options();
+    let views = oriented_curved_views();
+    // World X is the height direction, not the old world-Z graph chart.
+    assert!(
+        preview_protected_three_panel_network(&panels, &three_panel_seams(), &views, &opt).is_err()
+    );
+    let mut doc = PhotonProtectedOrientedNetworkDocument::new(
+        panels.clone(),
+        three_panel_seams(),
+        opt.source_ids.clone(),
+        frame.clone(),
+    )
+    .unwrap();
+    let proposal = doc.preview(&views, &opt).unwrap();
+    let p = proposal.preview();
+    let preview = &p.network;
+    assert_eq!(p.frame, frame);
+    assert_eq!(preview.normal_matrix_rank, 3);
+    assert_eq!(preview.middle_amplitude_mm, -2.);
+    assert_eq!(
+        preview
+            .seam_proofs
+            .iter()
+            .map(|x| x.amplitude_mm)
+            .collect::<Vec<_>>(),
+        [-0.5, 0.375]
+    );
+    assert!(p.max_world_ray_gap_mm < 1e-7 && p.max_world_projection_gap_px < 1e-5);
+    assert_eq!(preview.source_view_audits.len(), 6);
+    assert!(preview
+        .source_view_audits
+        .iter()
+        .all(|a| a.optical_accepted));
+    assert_eq!(preview.candidate_panels[3], panels[3]);
+    let old = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let new = preview
+        .candidate_panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    // Desired physical surfaces remain curved and genuinely noncoplanar;
+    // independently compare world normals at distant original supports.
+    let ja = new[0].jet_ordered(0.5, 0.5, 2).unwrap();
+    let jb = new[2].jet_ordered(0.5, 0.5, 2).unwrap();
+    let normal_change = witness_x::differential::compare_ordered(
+        &ja,
+        &jb,
+        witness_x::differential::NormalAlignment::Same,
+        2,
+    )
+    .unwrap()
+    .normal_angle_deg
+    .unwrap();
+    assert!(normal_change > 1.);
+    for j in 0..3 {
+        assert_eq!(
+            panels[j].region.loops(),
+            preview.candidate_panels[j].region.loops()
+        );
+        // Exact transformed original world Y/Z coefficient identity;
+        // actual shape edit moves world X, not world Z.
+        assert!(old[j]
+            .poles()
+            .iter()
+            .zip(new[j].poles())
+            .all(|(a, b)| a[1..] == b[1..]));
+        assert!(old[j]
+            .poles()
+            .iter()
+            .zip(new[j].poles())
+            .any(|(a, b)| a[0] != b[0]));
+        for u in [0.09, 0.125, 0.19, 0.4, 0.81, 0.875, 0.94] {
+            for v in [0.2, 0.35, 0.5, 0.7] {
+                let a = analytic_three_basis(u, v);
+                let b = analytic_three_basis(1. - u, v);
+                let expected = match j {
+                    0 => -0.5 * a[0],
+                    1 => -0.5 * b[0] + 0.375 * a[0] - 2. * a[1],
+                    _ => 0.375 * b[0],
+                };
+                assert!(
+                    (new[j].jet_ordered(u, v, 0).unwrap()[0][0][0]
+                        - old[j].jet_ordered(u, v, 0).unwrap()[0][0][0]
+                        - expected)
+                        .abs()
+                        < 1e-10
+                );
+            }
+        }
+    }
+    for ((view, report), y) in views.iter().zip(&preview.views).zip([1., 0.3]) {
+        let a = report
+            .original_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let b = report
+            .candidate_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let start = frame.point_to_world([-10000., y, 1600.]).unwrap();
+        let axis = frame.vector_to_world([1., 0., 0.]);
+        assert!(
+            (oriented_world_oracle(&old, &a, &view.stroke, start, axis)
+                - report.audit.screen_rms_before)
+                .abs()
+                < 1e-10
+        );
+        assert!(
+            (oriented_world_oracle(&new, &b, &view.stroke, start, axis)
+                - report.audit.screen_rms_after)
+                .abs()
+                < 1e-10
+        );
+        for h in &b {
+            let point = new[h.panel]
+                .jet_ordered(h.native_uv[0], h.native_uv[1], 0)
+                .unwrap()[0][0];
+            assert_eq!(h.point_mm, point);
+        }
+        assert!(report.audit.optical_accepted);
+        eprintln!("PHOTON-017 oriented WORLD {} ray RMS {:.12e}->{:.12e}, drift {:.12e}px, lift {:.12e}mm",report.audit.view_id,report.audit.screen_rms_before,report.audit.screen_rms_after,report.audit.max_material_drift_px,b.iter().map(|h|h.ray_gap_mm).fold(0.,f64::max));
+    }
+    assert_eq!(
+        preview.views[0]
+            .original_hits
+            .iter()
+            .filter(|h| !h.skipped_foreground.is_empty())
+            .count(),
+        9
+    );
+    eprintln!("PHOTON-017 actual noncoplanar desired world supports normal difference {:.12e}deg, world ray gap {:.12e}mm projection {:.12e}px, exact differently moving world X seams {:?}, normalized coupling {:.12e}, independent source proofs {:?}",normal_change,p.max_world_ray_gap_mm,p.max_world_projection_gap_px,preview.seam_proofs,preview.initial_coupling,preview.source_proofs);
+    let expected = preview.candidate_panels.clone();
+    let stale = doc.preview(&views, &opt).unwrap();
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(
+        doc.commit(stale),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+}
+#[test]
+fn oriented_world_network_refuses_improper_frame_inexact_world_delta_and_actual_occlusion() {
+    assert!(ExactOpticalChartFrame::new([0.; 3], [1, 2, -3]).is_err());
+    let f = ExactOpticalChartFrame::new([1e6, 0., 0.], [1, 2, 3]).unwrap();
+    assert!(f.point_to_world([1e-20, 0., 0.]).is_err());
+    let opt = three_panel_options();
+    let frame = oriented_frame();
+    let views = oriented_curved_views();
+    let hidden = oriented_curved_network(true);
+    let doc = PhotonProtectedOrientedNetworkDocument::new(
+        hidden.clone(),
+        three_panel_seams(),
+        opt.source_ids.clone(),
+        frame.clone(),
+    )
+    .unwrap();
+    assert!(matches!(
+        doc.preview(&views, &opt),
+        Err(ProtectedTrimModeError::NoVisibleSource { .. })
+    ));
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), hidden);
+    let panels = oriented_curved_network(false);
+    let doc = PhotonProtectedOrientedNetworkDocument::new(
+        panels.clone(),
+        three_panel_seams(),
+        opt.source_ids.clone(),
+        frame,
+    )
+    .unwrap();
+    let mut views = views;
+    for v in &mut views {
+        v.stroke.min_screen_rms_reduction = 0.99999;
+    }
+    let mut conflict = views[0].clone();
+    conflict.view_id = "underweighted world middle conflict".into();
+    for (i, s) in conflict
+        .stroke
+        .samples
+        .iter_mut()
+        .enumerate()
+        .skip(10)
+        .take(10)
+    {
+        s.weight = 1e-8;
+        if [10, 11, 12, 16, 17, 18, 19].contains(&i) {
+            s.desired_bar_fraction += 0.015;
+        }
+    }
+    views.push(conflict);
+    let Err(ProtectedTrimModeError::ConflictingSourceViews { audits }) = doc.preview(&views, &opt)
+    else {
+        panic!("Expected world-oriented no-sacrifice refusal");
+    };
+    assert!(audits.iter().any(|a| a.source_id == "native-middle"
+        && !a.optical_accepted
+        && a.screen_rms_after > 0.014));
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}
