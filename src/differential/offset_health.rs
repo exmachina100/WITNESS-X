@@ -356,6 +356,7 @@ impl Grid {
 
 const ORDERS: [[usize; 2]; 6] = [[0, 0], [1, 0], [0, 1], [2, 0], [1, 1], [0, 2]];
 struct Jets {
+    point: [I; 3],
     du: [I; 3],
     dv: [I; 3],
     duu: [I; 3],
@@ -472,6 +473,7 @@ fn original_jets(surface: &Surface, node: Node) -> R<Jets> {
         w,
     )?;
     Ok(Jets {
+        point: add_vec(p, [I::point(origin[0])?, I::point(origin[1])?, I::point(origin[2])?])?,
         du,
         dv,
         duu,
@@ -760,4 +762,171 @@ pub fn audit_surface_offset_health(
         report.state = OffsetHealthState::Unresolved;
     }
     Ok(report)
+}
+
+/// Bounded native bilinear refit of the true constant-normal offset field.
+/// Each tile is a native polynomial surface in original UV coordinates.
+/// Tile error bounds apply on its entire closed one-sided parameter box.
+/// The tiles are not a sewn or globally injective B-rep.
+pub struct OffsetRefitTile {
+    pub uv: NativeUvBox,
+    pub surface: Surface,
+    pub max_deviation_mm: f64,
+    pub focal_factor_lower: f64,
+}
+
+pub struct OffsetRefit {
+    pub tiles: Vec<OffsetRefitTile>,
+    pub checked_boxes: usize,
+    pub max_deviation_mm: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OffsetRefitError {
+    InvalidSpec,
+    DiscontinuousNormal,
+    LocalHealth(OffsetHealthState),
+    NumericRange,
+    Unresolved { uv: NativeUvBox },
+    BudgetExhausted,
+}
+
+fn offset_interval(j: &Jets, distance: f64) -> R<([I; 3], [I; 3], [I; 3])> {
+    let cross_n = cross(j.du, j.dv)?;
+    let area = norm_square(cross_n)?.sqrt_nonnegative()?;
+    let normal = divide_vec(cross_n, area)?;
+    let normal_derivative = |a, b| {
+        let c = add_vec(cross(a, j.dv)?, cross(j.du, b)?)?;
+        // Differentiating Normalize(C): (C' - N (N dot C')) / |C|.
+        divide_vec(sub_vec(c, scaled_vec(normal, dot(normal, c)?)?)?, area)
+    };
+    let d = I::point(distance)?;
+    Ok((
+        add_vec(j.point, scaled_vec(normal, d)?)?,
+        add_vec(j.du, scaled_vec(normal_derivative(j.duu, j.duv)?, d)?)?,
+        add_vec(j.dv, scaled_vec(normal_derivative(j.duv, j.dvv)?, d)?)?,
+    ))
+}
+
+fn native_tile(
+    source: &Surface,
+    node: Node,
+    distance: f64,
+) -> R<Option<OffsetRefitTile>> {
+    let Some(health) = certify(source, node, distance)? else {
+        return Ok(None);
+    };
+    let (_, target_du, target_dv) = offset_interval(&original_jets(source, node)?, distance)?;
+    let mut poles = Vec::with_capacity(4);
+    let mut corner_error = [0.0_f64; 3];
+    for v in node.uv[1] {
+        for u in node.uv[0] {
+            let mut corner = node;
+            corner.uv = [[u, u], [v, v]];
+            let (p, _, _) = offset_interval(&original_jets(source, corner)?, distance)?;
+            let mut pole = [0.; 3];
+            for k in 0..3 {
+                pole[k] = p[k].lo + (p[k].hi - p[k].lo) * 0.5;
+                let e = p[k].sub(I::point(pole[k])?)?;
+                corner_error[k] = corner_error[k].max(e.lo.abs().max(e.hi.abs()));
+            }
+            poles.push(pole);
+        }
+    }
+    let widths = [
+        I::point(node.uv[0][1])?.sub(I::point(node.uv[0][0])?)?,
+        I::point(node.uv[1][1])?.sub(I::point(node.uv[1][0])?)?,
+    ];
+    let mut component_bounds = [I::ZERO; 3];
+    for k in 0..3 {
+        // The bilinear derivative is a convex combination of opposite
+        // one-dimensional pole differences. Every true residual derivative
+        // lies in the difference of these hulls and the original jet bounds.
+        let slope = |a: usize, b: usize, axis: usize| {
+            I::point(poles[b][k])?
+                .sub(I::point(poles[a][k])?)?
+                .div_pos(widths[axis])
+        };
+        let candidate_du = slope(0, 1, 0)?.hull(slope(2, 3, 0)?);
+        let candidate_dv = slope(0, 2, 1)?.hull(slope(1, 3, 1)?);
+        let ru = target_du[k].sub(candidate_du)?;
+        let rv = target_dv[k].sub(candidate_dv)?;
+        // Integrate from nearest corner (each coordinate distance <= half
+        // width) to get a conservative componentwise residual enclosure.
+        component_bounds[k] = I::point(corner_error[k])?
+            .add(widths[0].scale(0.5)?.scale(ru.lo.abs().max(ru.hi.abs()))?)?
+            .add(widths[1].scale(0.5)?.scale(rv.lo.abs().max(rv.hi.abs()))?)?;
+    }
+    let bound = norm_square(component_bounds)?.sqrt_nonnegative()?.hi;
+    let axis = |r: [f64; 2]| Axis::new(1, vec![r[0], r[0], r[1], r[1]]);
+    let surface = Surface::new(axis(node.uv[0])?, axis(node.uv[1])?, poles, vec![1.; 4])?;
+    Ok(Some(OffsetRefitTile {
+        uv: node.uv,
+        surface,
+        max_deviation_mm: bound,
+        focal_factor_lower: health.focal_factor_lower,
+    }))
+}
+
+/// Refit the true signed normal-offset field over the requested original UV
+/// rectangle. Every admitted tile has both a local focal certificate and
+/// an outward-rounded full-box Euclidean deviation bound. No result is
+/// returned if any box exceeds the tolerance or budget. Nominal C0
+/// interior knots are refused because their normals need not agree.
+pub fn refit_surface_normal_offset(
+    source: &Surface,
+    spec: OffsetHealthSpec,
+    tolerance_mm: f64,
+) -> Result<OffsetRefit, OffsetRefitError> {
+    if !tolerance_mm.is_finite() || tolerance_mm <= 0. {
+        return Err(OffsetRefitError::InvalidSpec);
+    }
+    let audit = audit_surface_offset_health(source, spec)
+        .map_err(|_| OffsetRefitError::InvalidSpec)?;
+    if audit.state != OffsetHealthState::CertifiedCells {
+        return Err(OffsetRefitError::LocalHealth(audit.state));
+    }
+    if audit.interior_knot_continuity.contains(&Some(0)) {
+        return Err(OffsetRefitError::DiscontinuousNormal);
+    }
+    let (u, v) = source.axes();
+    let us = axis_spans(u, audit.uv[0]);
+    let vs = axis_spans(v, audit.uv[1]);
+    let mut stack = Vec::new();
+    for &(j, vr, ve) in vs.iter().rev() {
+        for &(i, ur, ue) in us.iter().rev() {
+            stack.push(Node {
+                uv: [ur, vr],
+                span: [i, j],
+                original_extents: [ue, ve],
+                depth: 0,
+            });
+        }
+    }
+    let mut result = OffsetRefit {
+        tiles: Vec::new(),
+        checked_boxes: 0,
+        max_deviation_mm: 0.,
+    };
+    while let Some(node) = stack.pop() {
+        if result.checked_boxes == spec.max_boxes {
+            return Err(OffsetRefitError::BudgetExhausted);
+        }
+        result.checked_boxes += 1;
+        if let Ok(Some(tile)) = native_tile(source, node, spec.distance_mm) {
+            if tile.max_deviation_mm <= tolerance_mm {
+                result.max_deviation_mm = result.max_deviation_mm.max(tile.max_deviation_mm);
+                result.tiles.push(tile);
+                continue;
+            }
+        }
+        if node.depth < spec.max_depth {
+            if let Some([a, b]) = split(node) {
+                stack.extend([b, a]);
+                continue;
+            }
+        }
+        return Err(OffsetRefitError::Unresolved { uv: node.uv });
+    }
+    Ok(result)
 }
