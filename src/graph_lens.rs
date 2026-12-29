@@ -287,3 +287,6 @@ pub use height::{
     edit_graph_lens_height, GraphLensHeightEdit, GraphLensHeightEditError, GraphLensHeightReport,
     GraphLensHeightResult,
 };
+
+mod slab;
+pub use slab::{build_graph_slab, EmbeddedGraphSlab, GraphSlabError};

@@ -24,6 +24,7 @@ on:
       - experiment/x04-high-degree-step-candidate
       - experiment/x04-graph-document-candidate
       - experiment/x04-graph-height-candidate
+      - experiment/x04-graph-slab-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -74,6 +75,8 @@ on:
       - 'examples/wx_k100_step_high_degree.rs'
       - 'examples/wx_k100_graph_lens_document.rs'
       - 'examples/wx_k100_graph_lens_height.rs'
+      - 'examples/wx_k100_graph_slab.rs'
+      - 'tests/support/graph_slab.rs'
       - 'tests/support/height_edit.rs'
       - 'tests/support/high_degree_step.rs'
       - 'tools/occt_graph_lens_reference.py'
@@ -294,3 +297,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_graph_lens_height
       - name: Verify protected native height edit and STEP reimport
         run: /usr/bin/time -v target/release/examples/wx_k100_graph_lens_height
+      - name: Compile native six-face curved-solid enclosure fixture
+        run: cargo +stable build --release --example wx_k100_graph_slab
+      - name: Verify ruled-wall geometry and certified solid volumes
+        run: /usr/bin/time -v target/release/examples/wx_k100_graph_slab

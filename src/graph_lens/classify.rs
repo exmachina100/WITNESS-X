@@ -6,8 +6,9 @@ use crate::{nurbs::Surface, Point};
 pub enum GraphLensPointLocation {
     Inside,
     Outside,
-    /// Proven within the requested height-direction tolerance of a graph.
-    /// This is not a Euclidean-distance boundary band.
+    /// Proven within the requested height-direction tolerance of a graph,
+    /// or exactly on a certified slab's vertical wall. Not a Euclidean
+    /// boundary-distance band.
     Boundary,
     /// Available numerical enclosures overlap a classification threshold.
     Unresolved,
@@ -157,13 +158,6 @@ impl EmbeddedGraphLens {
         p: Point,
         tolerance_mm: f64,
     ) -> Result<GraphLensPointReport, GraphLensError> {
-        if p.iter().any(|x| !x.is_finite())
-            || !tolerance_mm.is_finite()
-            || !(0.0..=0.01).contains(&tolerance_mm)
-        {
-            return Err(GraphLensError::InvalidInput);
-        }
-        let [xd, yd, zd] = self.projection_axes();
         let lower = self
             .shell()
             .faces()
@@ -180,46 +174,73 @@ impl EmbeddedGraphLens {
             .ok_or(GraphLensError::InvalidInput)?
             .region
             .surface();
-        let nu = lower.axes().0.degree() + 1;
-        let nv = lower.axes().1.degree() + 1;
-        let x = (0..nu).map(|i| lower.poles()[i][xd]).collect::<Vec<_>>();
-        let y = (0..nv)
-            .map(|j| lower.poles()[j * nu][yd])
-            .collect::<Vec<_>>();
-        let inside_axis = |a: &[f64], value: f64| {
-            let first = a[0];
-            let last = a[a.len() - 1];
-            (first.min(last)..=first.max(last)).contains(&value)
-        };
-        if !inside_axis(&x, p[xd]) || !inside_axis(&y, p[yd]) {
-            return Ok(GraphLensPointReport {
-                location: GraphLensPointLocation::Outside,
-                normalized_uv_bounds: None,
-                lower_height_mm: None,
-                upper_height_mm: None,
-            });
-        }
-        let u = inverse(&x, p[xd])?;
-        let v = inverse(&y, p[yd])?;
-        let l = height(lower, zd, u, v)?;
-        let h = height(upper, zd, u, v)?;
-        let side = p[xd] == x[0] || p[xd] == x[nu - 1] || p[yd] == y[0] || p[yd] == y[nv - 1];
-        let z = p[zd];
-        use GraphLensPointLocation::*;
-        let location = if margin(l.lo, z) > tolerance_mm || margin(z, h.hi) > tolerance_mm {
-            Outside
-        } else if !side && margin(z, l.hi) > tolerance_mm && margin(h.lo, z) > tolerance_mm {
+        classify_graph_point(lower, upper, self.projection_axes(), p, tolerance_mm, false)
+    }
+}
+
+/// Shared outward-rounded inverse and height proof for already certified
+/// graph domains. Only the slab caller may classify an interior vertical
+/// wall point as a boundary; the lens has no positive-thickness side wall.
+pub(super) fn classify_graph_point(
+    lower: &Surface,
+    upper: &Surface,
+    axes: [usize; 3],
+    p: Point,
+    tolerance_mm: f64,
+    vertical_walls: bool,
+) -> Result<GraphLensPointReport, GraphLensError> {
+    if p.iter().any(|x| !x.is_finite())
+        || !tolerance_mm.is_finite()
+        || !(0.0..=0.01).contains(&tolerance_mm)
+    {
+        return Err(GraphLensError::InvalidInput);
+    }
+    let [xd, yd, zd] = axes;
+    let nu = lower.axes().0.degree() + 1;
+    let nv = lower.axes().1.degree() + 1;
+    let x = (0..nu).map(|i| lower.poles()[i][xd]).collect::<Vec<_>>();
+    let y = (0..nv)
+        .map(|j| lower.poles()[j * nu][yd])
+        .collect::<Vec<_>>();
+    let inside_axis = |a: &[f64], value: f64| {
+        let first = a[0];
+        let last = a[a.len() - 1];
+        (first.min(last)..=first.max(last)).contains(&value)
+    };
+    if !inside_axis(&x, p[xd]) || !inside_axis(&y, p[yd]) {
+        return Ok(GraphLensPointReport {
+            location: GraphLensPointLocation::Outside,
+            normalized_uv_bounds: None,
+            lower_height_mm: None,
+            upper_height_mm: None,
+        });
+    }
+    let u = inverse(&x, p[xd])?;
+    let v = inverse(&y, p[yd])?;
+    let l = height(lower, zd, u, v)?;
+    let h = height(upper, zd, u, v)?;
+    let side = p[xd] == x[0] || p[xd] == x[nu - 1] || p[yd] == y[0] || p[yd] == y[nv - 1];
+    let z = p[zd];
+    use GraphLensPointLocation::*;
+    let location = if margin(l.lo, z) > tolerance_mm || margin(z, h.hi) > tolerance_mm {
+        Outside
+    } else if margin(z, l.hi) > tolerance_mm && margin(h.lo, z) > tolerance_mm {
+        if !side {
             Inside
-        } else if near(z, l, tolerance_mm) || near(z, h, tolerance_mm) {
+        } else if vertical_walls {
             Boundary
         } else {
             Unresolved
-        };
-        Ok(GraphLensPointReport {
-            location,
-            normalized_uv_bounds: Some([u.bounds(), v.bounds()]),
-            lower_height_mm: Some(l.bounds()),
-            upper_height_mm: Some(h.bounds()),
-        })
-    }
+        }
+    } else if near(z, l, tolerance_mm) || near(z, h, tolerance_mm) {
+        Boundary
+    } else {
+        Unresolved
+    };
+    Ok(GraphLensPointReport {
+        location,
+        normalized_uv_bounds: Some([u.bounds(), v.bounds()]),
+        lower_height_mm: Some(l.bounds()),
+        upper_height_mm: Some(h.bounds()),
+    })
 }
