@@ -2450,7 +2450,7 @@ fn cross_protected_views() -> Vec<CameraStrokeView> {
             let t = (1600. - p[2]) / d[2];
             CameraStrokeSample {
                 pixel: [500. + 8000. * p[0] / (1600. - p[2]), 400.],
-                desired_bar_fraction: (p[0] + t * d[0] + 1000.) / 1200.,
+                desired_bar_fraction: (p[0] + t * d[0] + 10000.) / 20000.,
                 weight: 1.,
             }
         })
@@ -2460,7 +2460,7 @@ fn cross_protected_views() -> Vec<CameraStrokeView> {
             view_weight: 1.,
             stroke: CameraStrokeRequest {
                 camera: PinholeCamera::new(cal).unwrap(),
-                bar: LightBar::new([-1000., y, 1600.], [200., y, 1600.]).unwrap(),
+                bar: LightBar::new([-10000., y, 1600.], [10000., y, 1600.]).unwrap(),
                 gap_scale_mm: 8.,
                 samples,
                 max_material_drift_px: 0.2,
@@ -2586,8 +2586,8 @@ fn cross_panel_protected_modes_edit_both_original_sources_and_preserve_shared_fi
                 &a,
                 &view.stroke,
                 [0., y, 1600.],
-                [-1000., y, 1600.],
-                1200.
+                [-10000., y, 1600.],
+                20000.
             ) - report.audit.screen_rms_before)
                 .abs()
                 < 1e-12
@@ -2598,8 +2598,8 @@ fn cross_panel_protected_modes_edit_both_original_sources_and_preserve_shared_fi
                 &b,
                 &view.stroke,
                 [0., y, 1600.],
-                [-1000., y, 1600.],
-                1200.
+                [-10000., y, 1600.],
+                20000.
             ) - report.audit.screen_rms_after)
                 .abs()
                 < 1e-12
@@ -2686,6 +2686,51 @@ fn cross_panel_protected_edit_refuses_actual_occlusion_and_conflicting_view() {
     let ceiling = (audits[0].screen_rms_before + audits[2].screen_rms_before) * 0.0001;
     assert!(ceiling < 0.015);
     eprintln!("PHOTON-013 incompatible stroke ceiling sum {:.12e} vs separation .015; actual fixed foreground occluded both original sources",ceiling);
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}
+
+#[test]
+fn cross_panel_protected_source_cannot_be_hidden_by_dominant_other_source() {
+    let panels = cross_protected_panels(false);
+    let options = cross_protected_options();
+    let ids = options.clone().map(|o| o.source_id);
+    let mut views = cross_protected_views();
+    let mut conflicting = views[0].clone();
+    conflicting.view_id = "left source deliberately underweighted".into();
+    // Same original calibrated ray/bar, left edited source conflict.
+    // The view's global RMS still passes because the right samples
+    // dominate; the separately normalized left source must refuse.
+    for i in 0..10 {
+        conflicting.stroke.samples[i].weight = 1e-8;
+        if [0, 1, 2, 6, 7, 8, 9].contains(&i) {
+            conflicting.stroke.samples[i].desired_bar_fraction += 0.015;
+        }
+    }
+    views.push(conflicting);
+    let doc =
+        PhotonProtectedCrossPanelModeDocument::new(panels.clone(), cross_protected_seams(), ids)
+            .unwrap();
+    let Err(ProtectedTrimModeError::ConflictingSourceViews { audits }) =
+        doc.preview(&views, &options)
+    else {
+        panic!("Expected strict per-source conflict despite passing view totals");
+    };
+    assert_eq!(audits.len(), 6);
+    let left = audits
+        .iter()
+        .find(|a| {
+            a.source_id == "native-left" && a.view_id == "left source deliberately underweighted"
+        })
+        .unwrap();
+    assert!(!left.optical_accepted);
+    assert!(left.screen_rms_after > 0.014);
+    let good = audits
+        .iter()
+        .find(|a| a.source_id == "native-left" && a.view_id == "through both connected panels")
+        .unwrap();
+    assert!((good.screen_rms_before + left.screen_rms_before) * 0.05 < 0.015);
+    eprintln!("PHOTON-013 per-source no-sacrifice refusal: underweighted left residual {:.12e}, original {:.12e}, allowed combined ceilings {:.12e} vs .015",left.screen_rms_after,left.screen_rms_before,(good.screen_rms_before+left.screen_rms_before)*0.05);
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }

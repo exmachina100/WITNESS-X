@@ -1766,9 +1766,8 @@ pub fn preview_protected_cross_panel_modes(
         .collect::<Vec<_>>();
     validate_graph(&original, seams)?;
     let vw = multi_normalize(&views.iter().map(|v| v.view_weight).collect::<Vec<_>>())?;
-    let mut targets = vec![];
-    let mut prepared = vec![];
-    for (v, &w) in views.iter().zip(&vw) {
+    let mut ray_inputs = vec![];
+    for v in views {
         let req = &v.stroke;
         validate_stroke_inputs(
             &original,
@@ -1783,6 +1782,31 @@ pub fn preview_protected_cross_panel_modes(
         )?;
         let pixels = req.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
         let hits = map_trimmed_camera_stroke(&req.camera, panels, &pixels)?;
+        ray_inputs.push((pixels, hits));
+    }
+    // Check source visibility before evaluating any optical target on
+    // an occluder: an invisible requested source is explicitly refused.
+    for (&index, id) in indices.iter().zip(&source_ids) {
+        if !ray_inputs
+            .iter()
+            .any(|(_, hits)| hits.iter().any(|h| h.selected.hit.panel == index))
+        {
+            return Err(ProtectedTrimModeError::NoVisibleSource {
+                source_id: id.clone(),
+            });
+        }
+    }
+    if !ray_inputs.iter().any(|(_, hits)| {
+        indices
+            .iter()
+            .all(|i| hits.iter().any(|h| h.selected.hit.panel == *i))
+    }) {
+        return Err(ProtectedTrimModeError::InvalidRequest);
+    }
+    let mut targets = vec![];
+    let mut prepared = vec![];
+    for ((v, &w), (pixels, hits)) in views.iter().zip(&vw).zip(ray_inputs) {
+        let req = &v.stroke;
         let raw = hits.iter().map(|h| h.selected.hit).collect::<Vec<_>>();
         let before = screen_rms(&original, req, &raw)?;
         let sw = multi_normalize(&req.samples.iter().map(|s| s.weight).collect::<Vec<_>>())?;
@@ -1798,20 +1822,6 @@ pub fn preview_protected_cross_panel_modes(
             });
         }
         prepared.push((pixels, hits, before));
-    }
-    for (&index, id) in indices.iter().zip(&source_ids) {
-        if !targets.iter().any(|t| t.panel == index) {
-            return Err(ProtectedTrimModeError::NoVisibleSource {
-                source_id: id.clone(),
-            });
-        }
-    }
-    if !prepared.iter().any(|(_, hits, _)| {
-        indices
-            .iter()
-            .all(|i| hits.iter().any(|h| h.selected.hit.panel == *i))
-    }) {
-        return Err(ProtectedTrimModeError::InvalidRequest);
     }
     let m = protected_trim_mode_coefficients();
     let (before, _, _) = objective(&original, &targets, indices[0], &m, false)?;
@@ -1953,7 +1963,7 @@ pub fn preview_protected_cross_panel_modes(
             let mut b = vec![];
             for (i, (old, new)) in original_hits.iter().zip(&candidate_hits).enumerate() {
                 if old.selected.hit.panel == index {
-                    subreq.samples.push(req.samples[i].clone());
+                    subreq.samples.push(req.samples[i]);
                     a.push(old.selected.hit);
                     b.push(new.selected.hit);
                 }
