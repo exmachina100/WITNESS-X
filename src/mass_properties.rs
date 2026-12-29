@@ -11,7 +11,17 @@ impl MassBounds {
     fn exact(x: f64) -> Self {
         Self { lower: x, upper: x }
     }
+    fn invalid() -> Self {
+        Self {
+            lower: f64::NEG_INFINITY,
+            upper: f64::INFINITY,
+        }
+    }
     fn add(self, b: Self) -> Self {
+        if !self.finite() || !b.finite() {
+            return Self::invalid();
+        }
+
         Self {
             lower: (self.lower + b.lower).next_down(),
             upper: (self.upper + b.upper).next_up(),
@@ -27,6 +37,10 @@ impl MassBounds {
         self.add(b.neg())
     }
     fn mul(self, b: Self) -> Self {
+        if !self.finite() || !b.finite() {
+            return Self::invalid();
+        }
+
         let values = [
             self.lower * b.lower,
             self.lower * b.upper,
@@ -42,7 +56,10 @@ impl MassBounds {
         }
     }
     fn div(self, b: Self) -> Self {
-        assert!(b.lower > 0.);
+        if !self.finite() || !b.finite() || b.lower <= 0. {
+            return Self::invalid();
+        }
+
         self.mul(Self {
             lower: (1. / b.upper).next_down(),
             upper: (1. / b.lower).next_up(),
@@ -52,6 +69,10 @@ impl MassBounds {
         self.mul(Self::exact(x))
     }
     fn square(self) -> Self {
+        if !self.finite() {
+            return Self::invalid();
+        }
+
         let lo = if self.lower <= 0. && self.upper >= 0. {
             0.
         } else {
@@ -64,6 +85,10 @@ impl MassBounds {
         }
     }
     fn sqrt(self) -> Self {
+        if !self.finite() || self.upper < 0. {
+            return Self::invalid();
+        }
+
         Self {
             lower: self.lower.max(0.).sqrt().next_down().max(0.),
             upper: self.upper.max(0.).sqrt().next_up(),
@@ -500,4 +525,16 @@ pub fn graph_slab_mass_properties(
         }
     }
     unreachable!()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn interval_overflow_cannot_be_masked_by_zero_or_square() {
+        let overflow = I::exact(f64::MAX).mul(I::exact(2.));
+        assert!(!overflow.finite());
+        assert!(!overflow.mul(Z).finite());
+        assert!(!overflow.square().sqrt().finite());
+    }
 }
