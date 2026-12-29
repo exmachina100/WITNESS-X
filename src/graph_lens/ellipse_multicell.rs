@@ -289,6 +289,34 @@ fn probe(t: f64, cell: [f64; 2]) -> f64 {
         t
     }
 }
+/// Evaluate the original lifted branch jet, then eliminate parameter
+/// acceleration from its curvature vector. This permits C1 with actual
+/// curvature discontinuity without confusing gauge changes with shape.
+fn branch_tangent_curvature(
+    j: &crate::Jet,
+    d: [f64; 2],
+    dd: [f64; 2],
+) -> R<(crate::Point, crate::Point)> {
+    let t: crate::Point = std::array::from_fn(|i| j[1][0][i] * d[0] + j[0][1][i] * d[1]);
+    let a: crate::Point = std::array::from_fn(|i| {
+        j[2][0][i] * d[0] * d[0]
+            + 2. * j[1][1][i] * d[0] * d[1]
+            + j[0][2][i] * d[1] * d[1]
+            + j[1][0][i] * dd[0]
+            + j[0][1][i] * dd[1]
+    });
+    let speed = norm(t);
+    if !speed.is_finite() || speed <= 1e-10 {
+        return Err(Error::Singular.into());
+    }
+    let unit = t.map(|x| x / speed);
+    let along = unit.into_iter().zip(a).map(|(x, y)| x * y).sum::<f64>();
+    let k: crate::Point = std::array::from_fn(|i| (a[i] - unit[i] * along) / (speed * speed));
+    if k.iter().any(|x| !x.is_finite()) {
+        return Err(Error::Singular.into());
+    }
+    Ok((t, k))
+}
 /// Exact conic intersection of genuine original compatible bicubic
 /// tensor spline graphs. The common world knot basis permits a direct
 /// coefficient proof, while native parameter domains may differ.
