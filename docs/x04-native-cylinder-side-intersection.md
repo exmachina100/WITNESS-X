@@ -37,3 +37,29 @@ native lifts are certified. For an admitted transverse pair the
 two exact world lines remain distinct disconnected branches.
 No generic nonparallel axis or rational B-rep intersection
 completeness, tangent Boolean solid, or app acceptance is claimed.
+
+## Actual measured original curved intersection acceptance
+
+All three focused tests pass. Two original rational cylinders with
+centers (0,0) and (6.25,0), radii 5 and 3.75 mm, and unequal Z
+intervals [0,4] and [1,5] yield the two exact disconnected
+transverse world lines (4,-3,z) and (4,3,z), z in [1,4].
+The original radial normal crossing sine lower bound exceeds 0.99.
+Both original input orders preserve the exact same world branches
+and independently check their actual original UV lifts.
+
+Exact external and internal tangent pairs yield the single exact
+world line (5,0,z), z in [1,4], with zero radial normal crossing
+sine, two original side owners per operand and four original
+pairwise evidence records. The complete curve is not mislabeled
+as a transverse Boolean cut.
+
+252 original transverse source/paired lifts and 320 actual tangent
+source/paired lifts were independently evaluated off-grid against
+the original native supports and analytic line. The maximum observed
+transverse gap is 2.8522145930998398e-15 mm and tangent gap is
+8.881784197001252e-16 mm. Each is within its actual whole-span
+source-reference or original paired-curve bound. Disjoint, nested,
+coincident, non-overlapping, unsupported axis and nonrepresentable
+root cases are explicitly distinguished; none is counted as an
+extracted branch.
