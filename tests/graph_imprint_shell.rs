@@ -354,7 +354,28 @@ fn two_disconnected_curved_shells_sew_separately_without_false_manifold() {
     let all_regions = d.current().regions.keys().copied().collect::<Vec<_>>();
     assert!(sew_closed_imprint_component(&d, d.selected(), d.current(), &all_regions).is_err());
     assert_eq!(d.original_surfaces(), &original);
-    println!("IMPRINT SHELL two disjoint components original seams {count} gap {gap:e}");
+    let mut max_height_residual = 0.0_f64;
+    for circle in spec.circles {
+        for i in 0..5 {
+            for j in 0..5 {
+                let x = circle.center[0] - 1. + 0.5 * i as f64;
+                let y = circle.center[1] - 1. + 0.5 * j as f64;
+                let za = original[0].jet_ordered(x, y, 0).unwrap()[0][0][2];
+                let zb = original[1]
+                    .jet_ordered(28. + 0.5 * x, -4. + 0.25 * y, 0)
+                    .unwrap()[0][0][2];
+                let f = |c: GraphCircleFootprint| {
+                    (x - c.center[0]).powi(2) + (y - c.center[1]).powi(2) - c.radius_mm.powi(2)
+                };
+                let thickness =
+                    -spec.height_factor_per_mm3 * f(spec.circles[0]) * f(spec.circles[1]);
+                assert!(zb > za);
+                max_height_residual = max_height_residual.max((zb - za - thickness).abs());
+            }
+        }
+    }
+    assert!(max_height_residual < 1e-10);
+    println!("IMPRINT SHELL two disjoint components original seams {count} gap {gap:e}; independent thickness gap {max_height_residual:e}");
 }
 
 #[test]
@@ -378,13 +399,12 @@ fn swapped_original_pair_with_negative_height_has_correct_outward_shell_orientat
     let shell = sew_closed_imprint_component(&d, d.selected(), d.current(), &ids).unwrap();
     let (count, gap) = verify(&d, &shell);
     assert_eq!(count, 184);
-    let expected = spec.height_scale_mm.abs()
-        * std::f64::consts::PI
-        * spec.radii[0]
-        * spec.radii[1]
-        / 2.;
+    let expected =
+        spec.height_scale_mm.abs() * std::f64::consts::PI * spec.radii[0] * spec.radii[1] / 2.;
     let bounds = shell.volume_bounds_mm3();
     assert!(bounds[0] <= expected && expected <= bounds[1]);
     assert_eq!(d.original_surfaces(), &original);
-    println!("IMPRINT SHELL swapped negative scale original seam {count} gap {gap:e} volume {bounds:?}");
+    println!(
+        "IMPRINT SHELL swapped negative scale original seam {count} gap {gap:e} volume {bounds:?}"
+    );
 }
