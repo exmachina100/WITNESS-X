@@ -22,13 +22,16 @@ or third-party reference model.
   z=480s(1-s)t(1-t), s=x/2200,t=y/900, with x/y endpoints
   (100,250)→(1100,450)→(2100,650). The second has positive rational
   Möbius weights 0.8^i on a degree-4 source. Joint exact guide
-  solve requests C2 at the shared seam and fixes the external edges.
+  solve requests C2 at the shared seam and fixes the external edges. Equal
+  transverse seam widths are 550 in a common 1:2 coordinate (both actual
+  panel extents remain 1100 mm); this holds the native ratio exactly at 1.
 - **P003**: 1200×700 mm rolled fender graph
   z=60u²+40v²+30uv. Outer radial ellipse centered (.5,.5)
   with radii (.46,.45); inner closed wheel-aperture ellipse centered
   (.5,.42) with radii (.19,.25). Four rational quadratic arcs per
   loop with weights (1,sqrt(.5),1). Verify original source positions,
-  the exact ellipse equation and inside/outside topology.
+  the exact ellipse equation and inside/outside topology, using the
+  native topological radial-region constructor and full hull-separation proof.
 - **P004**: 1500×650 mm body-side graph
   z=50a²+20b²+15ab, a=(u-2)/6,b=(v-10)/10, native
   support [2,8]×[10,20]. Free trim quadrilateral with curved first
