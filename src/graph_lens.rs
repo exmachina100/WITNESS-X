@@ -273,3 +273,10 @@ pub use boolean::{
     graph_lens_boolean, GraphLensBooleanComponent, GraphLensBooleanError, GraphLensBooleanOp,
     GraphLensBooleanResult, GraphLensSourceFace,
 };
+
+mod document;
+pub use document::{
+    GraphLensBody, GraphLensBodyProvenance, GraphLensBodyRef, GraphLensBooleanEdit,
+    GraphLensBooleanReport, GraphLensDocument, GraphLensFaceRef, GraphLensOutputBody,
+    GraphLensOutputFace, GraphLensProposal, GraphLensTransactionError,
+};
