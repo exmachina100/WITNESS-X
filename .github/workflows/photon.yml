@@ -14,3 +14,4 @@ jobs:
       - run: rustc +stable -Vv
       - run: lscpu
       - run: cargo +stable run --release --example photon_001
+      - run: cargo +stable run --release --example photon_002
