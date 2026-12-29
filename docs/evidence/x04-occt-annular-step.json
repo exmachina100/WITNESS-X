@@ -1,0 +1,160 @@
+{
+  "summary": {
+    "version": "7.8.1.1",
+    "files": 4,
+    "accepted": 4,
+    "stations": 728,
+    "max_gap_mm": 1.8038988979531736e-15,
+    "min_actual_hole_exclusion_gap_mm": 0.5009743530450301,
+    "max_actual_disk_center_gap_mm": 8.673617379884035e-19,
+    "max_absolute_volume_error_mm3": 5.684341886080802e-14,
+    "max_relative_volume_error": 3.9266038836860635e-16
+  },
+  "cases": [
+    {
+      "file": "axis0-union.stp",
+      "profile": "union",
+      "inventory": [
+        1,
+        1,
+        7,
+        16,
+        12
+      ],
+      "valid": true,
+      "closed": true,
+      "wire_counts": [
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 182,
+      "gap_mm": 1.8038988979531736e-15,
+      "hole_center_gap_mm": 0.5009743530450302,
+      "disk_center_gap_mm": 0.0,
+      "volume_mm3": 133.431508103758,
+      "analytic_volume_mm3": 133.43150810375803,
+      "absolute_volume_error_mm3": 2.842170943040401e-14,
+      "relative_volume_error": 2.1300598212757159e-16,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 6.159599042683009e-16
+    },
+    {
+      "file": "axis0-intersection.stp",
+      "profile": "intersection",
+      "inventory": [
+        1,
+        1,
+        7,
+        16,
+        12
+      ],
+      "valid": true,
+      "closed": true,
+      "wire_counts": [
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 182,
+      "gap_mm": 1.8038988979531736e-15,
+      "hole_center_gap_mm": 0.5087016413541209,
+      "disk_center_gap_mm": 0.0,
+      "volume_mm3": 121.90182522957532,
+      "analytic_volume_mm3": 121.90182522957534,
+      "absolute_volume_error_mm3": 1.4210854715202004e-14,
+      "relative_volume_error": 1.1657622589685574e-16,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 1.2266998093478872e-15
+    },
+    {
+      "file": "axis1-union.stp",
+      "profile": "union",
+      "inventory": [
+        1,
+        1,
+        7,
+        16,
+        12
+      ],
+      "valid": true,
+      "closed": true,
+      "wire_counts": [
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 182,
+      "gap_mm": 1.7763568394002505e-15,
+      "hole_center_gap_mm": 0.5238162907927367,
+      "disk_center_gap_mm": 8.673617379884035e-19,
+      "volume_mm3": 144.76484143709132,
+      "analytic_volume_mm3": 144.76484143709138,
+      "absolute_volume_error_mm3": 5.684341886080802e-14,
+      "relative_volume_error": 3.9266038836860635e-16,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 2.7799111198886452e-15
+    },
+    {
+      "file": "axis1-intersection.stp",
+      "profile": "intersection",
+      "inventory": [
+        1,
+        1,
+        7,
+        16,
+        12
+      ],
+      "valid": true,
+      "closed": true,
+      "wire_counts": [
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "load_diagnostics": "",
+      "transfer_diagnostics": "",
+      "stations": 182,
+      "gap_mm": 1.7763568394002505e-15,
+      "hole_center_gap_mm": 0.5009743530450301,
+      "disk_center_gap_mm": 0.0,
+      "volume_mm3": 133.23515856290865,
+      "analytic_volume_mm3": 133.23515856290865,
+      "absolute_volume_error_mm3": 0.0,
+      "relative_volume_error": 0.0,
+      "interval_exceedance_mm3": 0.0,
+      "integration_error": 3.2978887731606377e-15
+    }
+  ],
+  "input_sha256": {
+    "axis0-intersection.stp": "7d64887bdd49f0ef278c284caf6d4c26eb4b3113014aa1995fb571dbf37d1639",
+    "axis0-union.stp": "e5c49d20031b20a71e440bca6d8b1de968408c6d479a7706b6620a3a3e7f055f",
+    "axis1-intersection.stp": "8c08189341eac1e5babeb501b407fa24fb4ebb3f9162441721305c47ecfad07c",
+    "axis1-union.stp": "39718f862a97b19889aed3e9e97accbc1d1aaa0ef6bda122a55b9ecd12257207",
+    "hole-probes.csv": "d92cf9ade4d70714fe763f27c315eb0931b54095d86b8bb444be0d6ca02eb067",
+    "manifest.csv": "a7bed3c9b4ec53d07c8934f159bf1383438d24c539432077ab7f15b6c1f2bc36",
+    "samples.csv": "e191ecd76ccaf398ff130d97b714097f76dd9b1ba8d996e699e5f768ada66e3e"
+  }
+}
