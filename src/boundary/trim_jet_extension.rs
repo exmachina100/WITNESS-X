@@ -211,6 +211,53 @@ fn jet_patch(
     )?)
 }
 
+/// Restrict the immutable source to the uniquely selected native knot slab
+/// for an exactly coincident trim coordinate. At a discontinuous derivative
+/// knot, the sign of the transverse UV offset selects the one-sided cell.
+/// Returning that actual slab also makes the independent original-source
+/// audit evaluate the retained side rather than the default right-hand jet.
+fn retained_knot_slab(
+    source: &Surface,
+    curve: &UvCurve,
+    offset: [f64; 2],
+) -> Result<Surface, TrimMatchError> {
+    let axes = [source.axes().0, source.axes().1];
+    let mut bounds = [axes[0].domain(), axes[1].domain()];
+    let mut restricted = false;
+    for (k, axis) in axes.into_iter().enumerate() {
+        let [min, max] = hull(curve, k);
+        let [lo, hi] = axis.domain();
+        if min != max || !(lo < min && min < hi) || !axis.knots().contains(&min) {
+            continue;
+        }
+        let extent = hi - lo;
+        let d = offset[k];
+        if d.abs() <= ROOT_TOL * extent {
+            return Err(TrimMatchError::Unsupported(
+                TrimStripIssue::DegenerateTransverse,
+            ));
+        }
+        let adjacent = axis
+            .knots()
+            .windows(2)
+            .find(|w| w[0] < w[1] && if d < 0. { w[1] == min } else { w[0] == min })
+            .ok_or_else(unsupported)?;
+        // A selected one-sided Taylor field is only claimed on a unique
+        // adjacent native slab. Do not jump another knot with this offset.
+        let end = min + d;
+        if end < adjacent[0] || end > adjacent[1] {
+            return Err(unsupported());
+        }
+        bounds[k] = [adjacent[0], adjacent[1]];
+        restricted = true;
+    }
+    if restricted {
+        Ok(restrict_surface(source, bounds)?)
+    } else {
+        Ok(source.clone())
+    }
+}
+
 pub(super) fn prepare(
     neighbor: &FreeTrimRegion,
     ring: usize,
@@ -245,7 +292,8 @@ pub(super) fn prepare(
     if span[1] < hi {
         curve = curve.split_bezier(span[1])?.0;
     }
-    let source = neighbor.surface();
+    let retained = retained_knot_slab(neighbor.surface(), &curve, offset)?;
+    let source = &retained;
     let cuts = all_cuts(source, &curve, order)?;
     let mut pieces = vec![];
     let mut remaining = curve.clone();
