@@ -522,3 +522,15 @@ transverse offset; source geometry is immutable, candidate boundary is
 locked, and original pcurve/source jets are evaluated independently.
 Record maximum position, angle and shape-operator errors. No general
 multi-cell curved pcurve or automatic nonlinear correspondence claim.
+
+## INT-TRACE001 paired native surface intersection tracing
+Forty native positive-weight rational curved sheet / transverse plane
+pairs, arbitrary axis orientation rotations, unequal native domains,
+swaps and reversals. Starting from admitted nearby seeds, correct and
+trace in both original UV domains at fixed normalized gauge progression.
+At every output station independently re-evaluate originals with
+distance <=1e-8 mm and analytic transverse coordinate. Report stations,
+maximum residual and minimum column-normalized gauge determinant, median
+and p95 of ten measured trials after three warmups. This is a local
+known-seed station trace, not guaranteed all branches, closed loops,
+continuous trim curve approximation or global intersection certification.

@@ -10,6 +10,7 @@ pub mod differential;
 pub mod enclosure;
 pub mod energy;
 pub mod exchange;
+pub mod intersection;
 pub mod network;
 pub mod nurbs;
 pub mod optimize;

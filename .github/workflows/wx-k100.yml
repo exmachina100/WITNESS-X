@@ -10,6 +10,7 @@ on:
       - integration/x04-final-consolidation
       - experiment/x04-enclosure-bounds-candidate
       - experiment/x04-boundary-surfacing
+      - experiment/x04-paired-uv-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -46,6 +47,7 @@ on:
       - 'examples/wx_k100_spatial_closed.rs'
       - 'examples/wx_k100_guides.rs'
       - 'examples/wx_k100_trim_match.rs'
+      - 'examples/wx_k100_paired_trace.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -210,3 +212,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_trim_match
       - name: Verify and measure trimmed-edge G1 G2 fixture
         run: /usr/bin/time -v target/release/examples/wx_k100_trim_match
+      - name: Compile paired native UV intersection trace fixture
+        run: cargo +stable build --release --example wx_k100_paired_trace
+      - name: Verify and measure paired native UV intersection trace fixture
+        run: /usr/bin/time -v target/release/examples/wx_k100_paired_trace
