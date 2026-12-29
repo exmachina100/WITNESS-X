@@ -9,7 +9,7 @@ export function uniformSpanRequest(n) {
             const z=i===0||i===count-1?0:0.05*(edge+1)*(1+i%3);
             return [[x,0,z],[10,x,z],[10-x,10,z],[0,10-x,z]][edge];
         });
-        return {source_id:'original-'+edge,curve:{axis:{degree:3,knots:[...knots]},poles_mm,weights:Array(count).fill(1)},continuity:'g0'};
+        return {source_id:'original-'+edge,curve:{axis:{degree:3,knots:[...knots]},poles_mm,weights:Array(count).fill(1)},continuity:'G0'};
     });
     return {schema_version:1,base_revision:'uniform-native',method:'coons_four',boundaries};
 }
