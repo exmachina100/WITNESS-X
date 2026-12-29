@@ -917,3 +917,185 @@ fn auxiliary_two_axis_trim_has_explicit_jet_only_evidence() {
     assert!(out.boundaries[0].max_neighbor_gap_mm.unwrap() <= 1e-8);
     assert!(out.boundaries[0].max_neighbor_normal_angle_deg.unwrap() <= 0.1);
 }
+
+#[test]
+fn tangent_compatible_corner_can_have_incompatible_g2_curvature() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    let axis = AxisData {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+    };
+    req.boundaries[0].continuity = Continuity::G2;
+    req.boundaries[0].neighbor = Some(NeighborData::Grid {
+        face_id: "plane".into(),
+        surface: SurfaceData {
+            u: axis.clone(),
+            v: axis.clone(),
+            poles_mm: vec![[0., -1., 0.], [3., -1., 0.], [0., 0., 0.], [3., 0., 0.]],
+            weights: vec![1.; 4],
+        },
+        edge: GridSide::VMax,
+        native_span: [0., 1.],
+        reverse: false,
+        mapping: NeighborMap::default(),
+    });
+    req.boundaries[1].continuity = Continuity::G2;
+    req.boundaries[1].neighbor = Some(NeighborData::Grid {
+        face_id: "curved".into(),
+        surface: SurfaceData {
+            u: axis,
+            v: AxisData {
+                degree: 2,
+                knots: vec![0., 0., 0., 1., 1., 1.],
+            },
+            poles_mm: vec![
+                [3., 0., 0.],
+                [3., 2., 0.],
+                [3.5, 0., 0.],
+                [3.5, 2., 0.],
+                [4., 0., 0.5],
+                [4., 2., 0.5],
+            ],
+            weights: vec![1.; 6],
+        },
+        edge: GridSide::VMin,
+        native_span: [0., 1.],
+        reverse: false,
+        mapping: NeighborMap::default(),
+    });
+    let e = fill_surface(&req).unwrap_err();
+    assert_eq!(e.code, FailureCode::ToleranceExceeded);
+    assert_eq!(e.unit.as_deref(), Some("1/mm"));
+    assert_eq!(e.target, Some(1e-7));
+    assert!(e.observed.unwrap() > 0.1);
+}
+
+#[test]
+fn mapped_and_projected_guides_share_one_native_solve() {
+    let mut req = request(FillMethod::CoonsFour, square());
+    let curve = |poles| CurveData {
+        axis: AxisData {
+            degree: 2,
+            knots: vec![0., 0., 0., 1., 1., 1.],
+        },
+        poles_mm: poles,
+        weights: vec![1.; 3],
+    };
+    req.options.guides.push(GuideInput {
+        source_id: "mapped".into(),
+        direction: GuideDirection::U,
+        fixed: 4.5,
+        span: [3.25, 5.75],
+        reverse: false,
+        curve: curve(vec![[0.75, 1., 0.15], [1.5, 1., 0.25], [2.25, 1., 0.15]]),
+    });
+    req.options.projected_guides.push(ProjectedGuideInput {
+        source_id: "projected".into(),
+        curve: curve(vec![[1.5, 0.5, 0.15], [1.5, 1., 0.25], [1.5, 1.5, 0.15]]),
+    });
+    let saved = req.clone();
+    let out = fill_surface(&req).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(req, saved);
+    assert_eq!(out.guides[0].source_id, "mapped");
+    assert_eq!(out.projected_guides[0].source_id, "projected");
+    assert!(out.guides[0].max_distance_bound_mm < 1e-8);
+    assert!(out.projected_guides[0].max_distance_bound_mm < 1e-8);
+    assert!(out.boundaries.iter().all(|b| b.max_gap_mm < 1e-8));
+    let center = out.patches[0]
+        .surface
+        .native()
+        .unwrap()
+        .jet_ordered(4.5, 4.5, 0)
+        .unwrap()[0][0];
+    assert!((center[2] - 0.2).abs() < 1e-8);
+    req.options.projected_guides[0].curve.poles_mm[1][2] += 0.1;
+    assert!(fill_surface(&req).is_err());
+}
+
+#[test]
+fn n_sided_trim_and_grid_neighbor_native_roundtrip() {
+    let points = [[2., 2., 0.], [8., 8., 0.], [2., 14., 0.], [-4., 8., 0.]];
+    let mut req = request(
+        FillMethod::ClosedLoop,
+        (0..4)
+            .map(|i| line(&format!("edge-{i}"), points[i], points[(i + 1) % 4]))
+            .collect(),
+    );
+    let a = AxisData {
+        degree: 1,
+        knots: vec![0., 0., 5., 16., 16.],
+    };
+    let support = SurfaceData {
+        u: a.clone(),
+        v: a,
+        poles_mm: [0., 5., 16.]
+            .into_iter()
+            .flat_map(|y| [0., 5., 16.].into_iter().map(move |x| [x, y, 0.]))
+            .collect(),
+        weights: vec![1.; 9],
+    };
+    let outline = [[2., 2.], [8., 8.], [8., 2.]];
+    let ring = (0..3)
+        .map(|i| TrimArcData {
+            axis: AxisData {
+                degree: 1,
+                knots: vec![-2., -2., 4., 4.],
+            },
+            poles_uv: vec![outline[i], outline[(i + 1) % 3]],
+            weights: vec![1.; 2],
+        })
+        .collect();
+    req.boundaries[0].continuity = Continuity::G2;
+    req.boundaries[0].neighbor = Some(NeighborData::Trimmed {
+        face_id: "diagonal-trim".into(),
+        surface: support,
+        rings: vec![ring],
+        ring: 0,
+        arc: 0,
+        native_span: [-2., 4.],
+        reverse: false,
+        uv_offset: [0.25, -0.25],
+        mapping: NeighborMap {
+            infer_corner_map: true,
+            ..NeighborMap::default()
+        },
+    });
+    let u = AxisData {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+    };
+    req.boundaries[1].neighbor = Some(NeighborData::Grid {
+        face_id: "grid-neighbor".into(),
+        surface: SurfaceData {
+            u: u.clone(),
+            v: u,
+            poles_mm: vec![points[1], points[2], [9., 9., 0.], [3., 15., 0.]],
+            weights: vec![1.; 4],
+        },
+        edge: GridSide::VMin,
+        native_span: [0., 1.],
+        reverse: false,
+        mapping: NeighborMap::default(),
+    });
+    let out = fill_surface(&req).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(out.patches.len(), 4);
+    let e = &out.boundaries[0];
+    assert!(e.used_auxiliary_jet_strip);
+    assert_eq!(e.segments.len(), 2);
+    assert!(
+        e.max_neighbor_gap_mm.unwrap() < 1e-8
+            && e.max_neighbor_normal_angle_deg.unwrap() < 0.1
+            && e.max_neighbor_shape_operator_gap.unwrap() < 1e-7
+    );
+    assert!(out.fan_joins.iter().all(|j| j.requested_order == 1
+        && j.max_gap_mm < 1e-8
+        && j.max_normal_angle_deg.unwrap() < 0.1));
+    let value: FillResponse =
+        serde_json::from_str(&fill_surface_json(&serde_json::to_string(&req).unwrap())).unwrap();
+    assert_eq!(
+        value,
+        FillResponse::Success {
+            result: Box::new(out)
+        }
+    );
+}

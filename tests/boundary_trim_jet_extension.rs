@@ -163,3 +163,21 @@ fn curved_rational_trim_crosses_both_genuine_knots_in_actual_g1_match() {
         r.edges[0].max_normal_angle_deg.unwrap()
     );
 }
+
+#[test]
+fn g0_slanted_knot_uses_stronger_auxiliary_preparation_without_claiming_g1() {
+    let face = fixture(3, false);
+    let saved = face.clone();
+    let span = [-1.8, 3.8];
+    let candidate = trim_edge_jet_strip(&face, 0, 0, span, [0.25, -0.25], 1).unwrap();
+    let immutable = candidate.clone();
+    let m = TrimEdgeMatch::new(Edge::VMin, &face, 0, 0, span, false, 0, [-0.25, 0.25]);
+    let r = match_trimmed_neighbors(&candidate, &[m], [0., 0., -1.]).unwrap();
+    let report = &r.edges[0];
+    assert_eq!(report.requested_order, 0);
+    assert!(report.used_auxiliary_jet_strip);
+    assert!(report.max_gap_mm < 1e-8 && r.max_protected_edge_gap_mm < 1e-8);
+    assert!(report.max_normal_angle_deg.is_none() && report.max_shape_operator_gap.is_none());
+    assert_eq!(candidate, immutable);
+    assert_eq!(face, saved);
+}

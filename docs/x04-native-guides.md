@@ -119,3 +119,40 @@ nonpositive denominators or denominator coefficient ratio below 1e-12.
 This is a bounded positive-weight rational guide profile on an admitted
 affine polynomial support, not nearest-point inference on arbitrary
 complex or folded supports. Closed paths do not imply a periodic G1/G2 curve certificate.
+
+## Joint mapped and projected chart guide constraints
+
+`fit_chart_surface_guides` accepts an ordered mixed list of
+`ChartGuide::Mapped(SurfaceGuide)` and `ChartGuide::Projected(&IsoCurve)`.
+The prior projected-only entry point delegates to this same operation.
+For an explicit guide, direction, fixed coordinate, native interval and
+reversal determine a polynomial affine UV path over the original source
+parameter domain. It is not silently replaced with a projected path.
+
+Before allowing a mapped constraint, the entire physical projected source
+curve is compared with the explicitly prescribed path. The original source
+rational in-plane numerator is degree-elevated to the same Bernstein basis
+as the prescribed linear chart path multiplied by the source denominator
+W. The maximum normalized XYZ numerator difference coefficient bounds the
+whole physical in-plane discrepancy. A bound exceeding 1e-8 mm produces
+a numeric guide conflict rather than a nearest-point interpretation.
+
+The scalar height equations use the exact prescribed path itself. For a
+nonunit-weight guide, each polynomial tensor-basis composition coefficient
+is multiplied by the original W and normalized by its positive common
+denominator coefficient to match the unchanged rational source numerator.
+Every mapped and projected source span contributes its equations to one
+rank-aware hard solve; no sequential edits or intermediate guide fits.
+Protected boundary rows and requested G1/G2 parameter jets remain fixed.
+Independent source-parameter evaluations and whole-curve coefficient
+bounds are checked at the final shared candidate.
+
+Each source report retains original input index and placement type.
+Explicit placement reports preserve direction, fixed parameter, original
+native interval and reversal, the maximum map discrepancy bound, and
+the original full affine UV path with its per-span restrictions.
+Projected placement reports retain the inferred weighted native UV path
+and span maps. Mixed constraints are admitted only on the same bounded
+affine polynomial graph support as projected guides. Explicit maps that
+conflict with the immutable in-plane chart, or heights that cannot all be
+represented jointly, fail closed.

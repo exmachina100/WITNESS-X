@@ -3,10 +3,51 @@
 use super::*;
 use crate::constraints::PivotedFactorization;
 
+/// A source guide whose chart path is either inferred from its world-space
+/// projection or explicitly prescribed by the caller through an iso map.
+#[derive(Clone, Copy, Debug)]
+pub enum ChartGuide<'a> {
+    Mapped(SurfaceGuide<'a>),
+    Projected(&'a IsoCurve),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ChartGuidePlacement {
+    Mapped {
+        direction: Direction,
+        fixed: f64,
+        span: [f64; 2],
+        reverse: bool,
+    },
+    Projected,
+}
+impl<'a> ChartGuide<'a> {
+    fn source(self) -> &'a IsoCurve {
+        match self {
+            Self::Mapped(g) => g.curve,
+            Self::Projected(c) => c,
+        }
+    }
+    fn placement(self) -> ChartGuidePlacement {
+        match self {
+            Self::Mapped(g) => ChartGuidePlacement::Mapped {
+                direction: g.direction,
+                fixed: g.fixed,
+                span: g.span,
+                reverse: g.reverse,
+            },
+            Self::Projected(_) => ChartGuidePlacement::Projected,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectedGuideReport {
     /// Input guide identity within this call; exactly one report per input.
     pub guide_index: usize,
+    pub placement: ChartGuidePlacement,
+    /// Explicit caller-map in-plane discrepancy bound, if mapped.
+    pub max_mapping_error_bound_mm: Option<f64>,
     /// Full native UV knot vector and degree. For a single polynomial
     /// span these describe the verified reduced path; multispan retains
     /// the original source axis.
@@ -204,6 +245,112 @@ fn derivative(a: &[f64], t: f64) -> f64 {
     )
 }
 
+/// Verify the common positive denominator and independently check every
+/// tensor partition identity after row normalization.
+fn normalize_composition(basis: &mut [Vec<f64>], denominator: &[f64]) -> Result<(), GuideFitError> {
+    if denominator.iter().any(|w| !w.is_finite() || *w <= 0.)
+        || basis.iter().any(|r| r.len() != denominator.len())
+    {
+        return Err(unsupported(
+            "projected invalid composition denominator or row length",
+            denominator.len() as f64,
+        ));
+    }
+    let max = denominator.iter().copied().fold(0., f64::max);
+    let min = denominator.iter().copied().fold(f64::INFINITY, f64::min);
+    if !min.is_finite() || !max.is_finite() || max <= 0. || min <= 0. || min / max < 1e-12 {
+        return Err(unsupported(
+            "projected composed denominator ratio",
+            min / max,
+        ));
+    }
+    for row in basis.iter_mut() {
+        for (x, w) in row.iter_mut().zip(denominator) {
+            *x /= w;
+            if !x.is_finite() || *x < 0. {
+                return Err(unsupported(
+                    "projected negative composition coefficient",
+                    *x,
+                ));
+            }
+        }
+    }
+    for k in 0..denominator.len() {
+        let sum: f64 = basis.iter().map(|b| b[k]).sum();
+        if !sum.is_finite() || (sum - 1.).abs() > 1e-10 {
+            return Err(unsupported(
+                "projected denominator partition residual",
+                (sum - 1.).abs(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_mapped(s: &Surface, g: SurfaceGuide<'_>) -> Result<(), GuideFitError> {
+    let [lo, hi] = axis(s, g.direction).domain();
+    let [a, b] = axis(s, other(g.direction)).domain();
+    if !(a < g.fixed && g.fixed < b) {
+        return Err(invalid("fixed interior parameter", g.fixed));
+    }
+    if !(lo <= g.span[0] && g.span[0] < g.span[1] && g.span[1] <= hi) {
+        return Err(invalid("guide native span", g.span[1] - g.span[0]));
+    }
+    Ok(())
+}
+fn prescribed_native(g: SurfaceGuide<'_>, t: f64) -> [f64; 2] {
+    let [lo, hi] = g.curve.axis().domain();
+    let f = (t - lo) / (hi - lo);
+    uv(g, mapped(g.span, if g.reverse { 1. - f } else { f }))
+}
+fn prescribed_normalized(s: &Surface, g: SurfaceGuide<'_>, t: f64) -> [f64; 2] {
+    let [u, v] = prescribed_native(g, t);
+    let [a, b] = s.axes().0.domain();
+    let [c, d] = s.axes().1.domain();
+    [(u - a) / (b - a), (v - c) / (d - c)]
+}
+
+/// The source physical in-plane curve must already correspond to the
+/// caller-selected native affine iso map. Check the entire rational
+/// discrepancy numerator in a common elevated Bernstein basis before
+/// admitting the height constraints. No nearest-point remapping.
+fn mapped_projection_bound(source: &IsoCurve, path: &[[f64; 2]; 2], chart: Chart) -> f64 {
+    let degree = source.axis().degree() + 1;
+    let w = source.weights();
+    let denominator = elevate_coefficients(w, degree);
+    let expected: Vec<_> = (0..3)
+        .map(|d| {
+            let line = path.map(|p| chart.u[d] * p[0] + chart.v[d] * p[1]);
+            multiply(&line, w)
+        })
+        .collect();
+    let actual: Vec<_> = (0..3)
+        .map(|d| {
+            let h: Vec<_> = source
+                .poles()
+                .iter()
+                .zip(w)
+                .map(|(&p, &w)| planar(sub(p, chart.origin), chart.n)[d] * w)
+                .collect();
+            elevate_coefficients(&h, degree)
+        })
+        .collect();
+    let mut bound = 0.0_f64;
+    for k in 0..=degree {
+        if !denominator[k].is_finite() || denominator[k] <= 0. {
+            return f64::INFINITY;
+        }
+        let difference: Point =
+            std::array::from_fn(|d| (actual[d][k] - expected[d][k]) / denominator[k]);
+        let magnitude = crate::norm(difference);
+        if !magnitude.is_finite() {
+            return f64::INFINITY;
+        }
+        bound = bound.max(magnitude);
+    }
+    bound
+}
+
 struct Path<'a> {
     source: &'a IsoCurve,
     uv: Vec<[f64; 2]>,
@@ -275,14 +422,6 @@ impl<'a> Path<'a> {
         } else {
             elevate_coefficients(&power(&uv_weights, p + q), degree)
         };
-        let max = denominator.iter().copied().fold(0., f64::max);
-        let min = denominator.iter().copied().fold(f64::INFINITY, f64::min);
-        if !min.is_finite() || !max.is_finite() || max <= 0. || min <= 0. || min / max < 1e-12 {
-            return Err(unsupported(
-                "projected composed denominator ratio",
-                min / max,
-            ));
-        }
         let mut basis: Vec<_> = bv
             .iter()
             .flat_map(|b| {
@@ -290,29 +429,7 @@ impl<'a> Path<'a> {
                     .map(move |a| elevate_coefficients(&multiply(a, b), degree))
             })
             .collect();
-        // Every normalized coefficient is a nonnegative convex weight in
-        // the tensor control net. Verify the independently expanded W^(p+q)
-        // denominator against the actual sum before generating hard rows.
-        for row in &mut basis {
-            for (x, w) in row.iter_mut().zip(&denominator) {
-                *x /= w;
-                if !x.is_finite() || *x < 0. {
-                    return Err(unsupported(
-                        "projected negative composition coefficient",
-                        *x,
-                    ));
-                }
-            }
-        }
-        for k in 0..=degree {
-            let sum: f64 = basis.iter().map(|b| b[k]).sum();
-            if !sum.is_finite() || (sum - 1.).abs() > 1e-10 {
-                return Err(unsupported(
-                    "projected denominator partition residual",
-                    (sum - 1.).abs(),
-                ));
-            }
-        }
+        normalize_composition(&mut basis, &denominator)?;
         // Source rational XYZ numerator is N_source/W; lift it to the
         // same denominator W^(p+q) without changing geometry. For
         // polynomial source the existing degree-elevation route applies.
@@ -331,6 +448,87 @@ impl<'a> Path<'a> {
         path.target = path.source_coefficients(&height);
         Ok(path)
     }
+    fn new_mapped(
+        source: &'a IsoCurve,
+        s: &Surface,
+        chart: Chart,
+        g: SurfaceGuide<'_>,
+        guide_index: usize,
+    ) -> Result<(Self, f64), GuideFitError> {
+        let path = source
+            .axis()
+            .domain()
+            .map(|t| prescribed_normalized(s, g, t));
+        let bound = mapped_projection_bound(source, &path, chart);
+        const MAP_TOL: f64 = 1e-8;
+        if !bound.is_finite() || bound > MAP_TOL {
+            return Err(GuideFitError::Conflict {
+                guide_a: guide_index,
+                guide_b: None,
+                max_gap_mm: bound,
+                target_mm: MAP_TOL,
+            });
+        }
+        // The actual solve follows the explicitly prescribed polynomial
+        // affine path, even if a tiny floating-point map discrepancy was
+        // admitted. For a rational source, multiply every polynomial
+        // surface-composition basis by its original W to obtain the same
+        // positive denominator as the source numerator.
+        let uv = path.to_vec();
+        let uv_weights = vec![1.; 2];
+        let u = path.map(|p| p[0]);
+        let v = path.map(|p| p[1]);
+        let p = s.axes().0.degree();
+        let q = s.axes().1.degree();
+        let rational = source.weights().iter().any(|w| *w != 1.);
+        let degree = if rational {
+            p + q + source.axis().degree()
+        } else {
+            (p + q).max(source.axis().degree())
+        };
+        if degree > 72 {
+            return Err(unsupported(
+                "mapped composition degree budget",
+                degree as f64,
+            ));
+        }
+        let bu = compose_basis(&u, &uv_weights, p);
+        let bv = compose_basis(&v, &uv_weights, q);
+        let denominator = if rational {
+            elevate_coefficients(source.weights(), degree)
+        } else {
+            vec![1.; degree + 1]
+        };
+        let mut basis: Vec<_> = bv
+            .iter()
+            .flat_map(|b| {
+                bu.iter().map(move |a| {
+                    let product = multiply(a, b);
+                    let weighted = if rational {
+                        multiply(&product, source.weights())
+                    } else {
+                        product
+                    };
+                    elevate_coefficients(&weighted, degree)
+                })
+            })
+            .collect();
+        normalize_composition(&mut basis, &denominator)?;
+        let height: Vec<_> = source.poles().iter().map(|&p| chart.height(p)).collect();
+        let mut result = Self {
+            source,
+            uv,
+            uv_weights,
+            basis,
+            target: vec![],
+            degree,
+            denominator,
+            source_multiplier: rational.then_some(vec![1.]),
+        };
+        result.target = result.source_coefficients(&height);
+        Ok((result, bound))
+    }
+
     fn source_coefficients(&self, coordinates: &[f64]) -> Vec<f64> {
         if let Some(multiplier) = &self.source_multiplier {
             let homogeneous: Vec<_> = coordinates
@@ -529,6 +727,19 @@ pub fn fit_projected_surface_guides(
     normal_direction: Point,
     options: GuideOptions,
 ) -> Result<ProjectedGuideFit, GuideFitError> {
+    let chart_guides: Vec<_> = guides.iter().map(|&c| ChartGuide::Projected(c)).collect();
+    fit_chart_surface_guides(seed, &chart_guides, normal_direction, options)
+}
+
+/// One canonical hard-constraint height solve for any mixture of
+/// explicitly mapped isoparametric guides and automatically projected
+/// polynomial or rational guides on the admitted affine chart.
+pub fn fit_chart_surface_guides(
+    seed: &Surface,
+    guides: &[ChartGuide<'_>],
+    normal_direction: Point,
+    options: GuideOptions,
+) -> Result<ProjectedGuideFit, GuideFitError> {
     validate_options(options)?;
     if guides.is_empty() || guides.len() > MAX_GUIDES {
         return Err(invalid("guide count", guides.len() as f64));
@@ -597,9 +808,14 @@ pub fn fit_projected_surface_guides(
             }
         }
     }
+    for guide in guides {
+        if let ChartGuide::Mapped(g) = *guide {
+            validate_mapped(&candidate, g)?;
+        }
+    }
     let total_spans = guides
         .iter()
-        .map(|source| native_span_domains(source).len())
+        .map(|guide| native_span_domains(guide.source()).len())
         .sum::<usize>();
     if total_spans > MAX_PROJECTED_SPANS {
         return Err(unsupported(
@@ -609,17 +825,26 @@ pub fn fit_projected_surface_guides(
     }
     let extracted: Vec<_> = guides
         .iter()
-        .map(|source| extract_guide_spans(source))
+        .map(|guide| extract_guide_spans(guide.source()))
         .collect::<Result<_, _>>()?;
     let mut paths = Vec::new();
+    let mut map_bounds = Vec::new();
     let mut initial_gap = 0.0_f64;
-    for source_spans in &extracted {
+    for (guide_index, (guide, source_spans)) in guides.iter().zip(&extracted).enumerate() {
         let mut group = Vec::new();
+        let mut max_map_bound = 0.0_f64;
         // Multispan retains each source UV Bézier basis exactly, so the
         // original native full UV mapping and its span restrictions agree.
         let allow_reduce = source_spans.len() == 1;
         for span in source_spans {
-            let path = Path::new(span, &candidate, chart, allow_reduce)?;
+            let path = match *guide {
+                ChartGuide::Projected(_) => Path::new(span, &candidate, chart, allow_reduce)?,
+                ChartGuide::Mapped(g) => {
+                    let (path, bound) = Path::new_mapped(span, &candidate, chart, g, guide_index)?;
+                    max_map_bound = max_map_bound.max(bound);
+                    path
+                }
+            };
             if terms.len() + path.degree + 1 > MAX_PROJECTED_ROWS {
                 return Err(unsupported(
                     "projected guide coefficient row budget",
@@ -641,6 +866,7 @@ pub fn fit_projected_surface_guides(
             group.push(path);
         }
         paths.push(group);
+        map_bounds.push(matches!(guide, ChartGuide::Mapped(_)).then_some(max_map_bound));
     }
     // Factor every original coefficient row with deterministic rank
     // revelation (no discarded hard equations). Only scalar height varies.
@@ -694,14 +920,24 @@ pub fn fit_projected_surface_guides(
     let mut reports = Vec::new();
     let [ulo, uhi] = surface.axes().0.domain();
     let [vlo, vhi] = surface.axes().1.domain();
-    for (i, (source, group)) in guides.iter().zip(&paths).enumerate() {
+    for (i, (guide, group)) in guides.iter().zip(&paths).enumerate() {
+        let source = guide.source();
         let spans = group
             .iter()
             .map(|path| verify_span(path, &surface, stations))
             .collect::<Result<Vec<_>, _>>()?;
         let domains: Vec<_> = spans.iter().map(|s| s.source_domain).collect();
         let [lo, hi] = source.axis().domain();
-        let (uv_degree, uv_knots, uv_poles, uv_weights) = if spans.len() == 1 {
+        let (uv_degree, uv_knots, uv_poles, uv_weights) = if let ChartGuide::Mapped(g) = *guide {
+            // Keep the full prescribed native map: one affine path over
+            // the original guide domain, regardless of source knot count.
+            (
+                1,
+                vec![lo, lo, hi, hi],
+                vec![prescribed_native(g, lo), prescribed_native(g, hi)],
+                vec![1.; 2],
+            )
+        } else if spans.len() == 1 {
             let span = &spans[0];
             let d = span.uv_degree;
             (
@@ -774,6 +1010,8 @@ pub fn fit_projected_surface_guides(
             .fold(f64::INFINITY, f64::min);
         reports.push(ProjectedGuideReport {
             guide_index: i,
+            placement: guide.placement(),
+            max_mapping_error_bound_mm: map_bounds[i],
             uv_degree,
             uv_knots,
             uv_poles,

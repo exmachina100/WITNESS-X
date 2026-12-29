@@ -31,6 +31,7 @@ on:
       - experiment/x04-surfacing-completion-candidate
       - experiment/x04-next-surfacing-candidate
       - experiment/x04-third-surfacing-candidate
+      - experiment/x04-fourth-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -334,4 +335,4 @@ jobs:
       - name: Verify mixed fan, vertical bridge, outward closure and rational projected guide features
         run: cargo +stable test --release --test boundary_fan_match --test boundary_bridge_regularity --test boundary_vertical_hermite --test boundary_concave_spatial --test boundary_projected_rational -- --nocapture
       - name: Verify inferred maps, joint multispan guides, auxiliary trim jets and G1 concave diagonals
-        run: cargo +stable test --release --test boundary_infer_map --test boundary_projected_multispan --test boundary_concave_smooth --test boundary_trim_jet_extension -- --nocapture
+        run: cargo +stable test --release --test boundary_infer_map --test boundary_projected_multispan --test boundary_concave_smooth --test boundary_trim_jet_extension --test boundary_fan_trim_match --test boundary_guide_mixed --test graph_slab_fusion --test graph_slab_split_fusion -- --nocapture

@@ -113,6 +113,13 @@ pub enum FanMatchError {
         cause: NetworkError,
         max_input_boundary_gap_mm: f64,
     },
+    CornerConflict {
+        boundary_a: usize,
+        boundary_b: usize,
+        source_gap: f64,
+        unavoidable_gap: f64,
+        curvature: bool,
+    },
     Residual {
         boundary: Option<usize>,
         half: Option<usize>,
@@ -326,6 +333,48 @@ pub fn match_corner_fan_neighbors(
             }
             max_input_boundary_gap_mm = max_input_boundary_gap_mm.max(gap);
             sources.push(s);
+        }
+    }
+    // At each original vertex two source halves belong to the same
+    // regular fan patch. At each original edge midpoint the two halves
+    // meet across a spoke; only its selected continuity constrains both.
+    use super::corner_diagnostics::{corner_mismatch, CornerMismatch};
+    let by_index = |idx| matches.iter().find(|m| m.boundary_index == idx);
+    for i in 0..n {
+        for (a, ha, b, hb, end, limit) in [
+            (i, 0, (i + n - 1) % n, 1, 0, 2),
+            (i, 0, i, 1, 1, spoke_orders[i]),
+        ] {
+            let (Some(a_match), Some(b_match)) = (by_index(a), by_index(b)) else {
+                continue;
+            };
+            let x = a_match.halves[ha];
+            let y = b_match.halves[hb];
+            let order = x.order.min(y.order).min(limit);
+            if order == 0 {
+                continue;
+            }
+            let jx = super::corner_diagnostics::edge_endpoint_jet(&x, end as f64, order)?;
+            let jy = super::corner_diagnostics::edge_endpoint_jet(&y, end as f64, order)?;
+            if let Some(conflict) = corner_mismatch(&jx, &jy, order)? {
+                let (source_gap, unavoidable_gap, curvature) = match conflict {
+                    CornerMismatch::Angular {
+                        source_gap,
+                        lower_bound,
+                    } => (source_gap, lower_bound, false),
+                    CornerMismatch::Curvature {
+                        source_gap,
+                        lower_bound,
+                    } => (source_gap, lower_bound, true),
+                };
+                return Err(FanMatchError::CornerConflict {
+                    boundary_a: a,
+                    boundary_b: b,
+                    source_gap,
+                    unavoidable_gap,
+                    curvature,
+                });
+            }
         }
     }
     for b in &fill.patches {

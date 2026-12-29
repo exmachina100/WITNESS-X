@@ -20,28 +20,28 @@ before the existing WX-K100/WX-D100 Parasolid capability gate.
 | 09 | N-sided mixed external per-edge continuity with joint internal fan solve | Integrated 47d0d5c |
 | 10 | Exact regular vertical-tangent opposite-edge bridge admission without weakening normal guard | Integrated 47d0d5c |
 | 11 | Expose region-aware N-sided mixed continuity and compiled bridge evidence through adapter | Integrated 47d0d5c |
-| 12 | Explicit per-corner diagnostic for true incompatible tangent/curvature constraints without silent downgrade | Pending generalized |
-| 13 | Trim pcurve crossing both native knot directions with exact certified per-cell partition | Local verified bounded jet extension |
-| 14 | Exact bounded slanted knot preimages with local transverse map and original seam proof | Local verified bounded auxiliary jets |
-| 15 | Variable transverse mapping/shear inference from actual original neighbor geometry | Local verified locked corners |
-| 16 | Trimmed-edge continuity across multiple boundary segments/neighbor regions in one solve | Pending |
+| 12 | Explicit per-corner diagnostic for true incompatible tangent/curvature constraints without silent downgrade | Fourth candidate: actual native/trim tangent and curvature lower bounds; adapter tested |
+| 13 | Trim pcurve crossing both native knot directions with exact certified per-cell partition | Integrated df394ab, bounded auxiliary extension |
+| 14 | Exact bounded slanted knot preimages with local transverse map and original seam proof | Integrated df394ab, bounded auxiliary jets |
+| 15 | Variable transverse mapping/shear inference from actual original neighbor geometry | Integrated df394ab |
+| 16 | Trimmed-edge continuity across multiple boundary segments/neighbor regions in one solve | Fourth candidate: native mixed fan trim half correspondence; bounded profile |
 | 17 | Curved concave loop with outward-bowed arcs using proven control-hull separation | Integrated 47d0d5c |
-| 18 | Non-star closure internal diagonal G1 with fixed original boundary | Local verified bounded polynomial |
+| 18 | Non-star closure internal diagonal G1 with fixed original boundary | Integrated df394ab, bounded polynomial |
 | 19 | Non-star closure internal diagonal G2 where feasible | Pending |
 | 20 | Multi-loop spatial closure including interior holes and checked trim topology | Pending |
 | 21 | Single closed curve with smooth neighbor correspondence across original arc splits | Pending |
 | 22 | Arbitrary projected guide path on non-affine support, with conservative inverse map | Pending |
 | 23 | Rational world-space guide correspondence and composed constraint bound | Integrated 47d0d5c |
-| 24 | Native multi-span projected polynomial/rational guide fitting in one joint solve | Local verified |
-| 25 | Joint explicitly mapped/projected guide constraints over a multi-patch N-sided surface network | Pending |
+| 24 | Native multi-span projected polynomial/rational guide fitting in one joint solve | Integrated df394ab |
+| 25 | Joint explicitly mapped/projected guide constraints over a multi-patch N-sided surface network | Fourth candidate: joint single affine support first; network remains pending |
 | 26 | Native guide-based tension/flatness and boundary-flow alternatives on multi-patch closure | Pending |
 | 27 | Constraint-aware automatic quad-patch decomposition and quality alternative ranking | Pending |
 | 28 | Geometry-aware quality refinement, tolerance evidence and bounded complexity budgets | Pending |
 | 29 | Explicit optional approximation proposal with achieved continuity and measured failures (strict mode unchanged) | Pending |
-| 30 | Revision-safe disposable app consumer with exact selected edge, source parameter map and returned patch links | Pending |
+| 30 | Revision-safe disposable app consumer with exact selected edge, source parameter map and returned patch links | Fourth candidate: disposable native transaction; actual app remains pending |
 | 31 | Actual app A/B fixture replay with identical OCCT input, independent endpoint-inclusive residuals | Pending |
-| 32 | Conformal shared-wall cell cancellation and native manifold fusion | Pending |
-| 33 | Partial shared-wall split with certified source restrictions and exact adjacency | Pending |
+| 32 | Conformal shared-wall cell cancellation and native manifold fusion | Fourth candidate: native certified conformal slabs |
+| 33 | Partial shared-wall split with certified source restrictions and exact adjacency | Fourth candidate: exact dyadic planar footprint profile |
 | 34 | General nonparallel curved crossing intersection trace and pcurve consistency | Pending |
 | 35 | Curved Boolean face partition using traced intersections | Pending |
 | 36 | Curved Boolean manifold assembly and independent enclosure/volume | Pending |

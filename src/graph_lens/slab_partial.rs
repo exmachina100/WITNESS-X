@@ -464,3 +464,26 @@ pub fn graph_slab_partial_boolean(
         volume_bounds_mm3: [total.lo, total.hi],
     })
 }
+
+/// Reuse the same independent blossom certificate for a subdivision
+/// intended for exact contact topology. No bounded nonzero error may
+/// be used to infer wall coincidence.
+pub(super) fn exact_slab_footprint(s: &EmbeddedGraphSlab) -> R<GraphSlabFootprint> {
+    Ok(projection(graph(s, false)?, s.projection_axes())?.rect)
+}
+
+pub(super) fn exact_slab_restriction(
+    s: &EmbeddedGraphSlab,
+    cell: GraphSlabFootprint,
+    tolerance_mm: f64,
+) -> R<EmbeddedGraphSlab> {
+    let map = projection(graph(s, false)?, s.projection_axes())?;
+    if !contains(map.rect, cell) {
+        return Err(GraphSlabPartialError::UnsupportedCut);
+    }
+    let r = restricted(s, map, cell, tolerance_mm)?;
+    if r.bound != 0. {
+        return Err(GraphSlabPartialError::RestrictionBound);
+    }
+    Ok(r.solid)
+}

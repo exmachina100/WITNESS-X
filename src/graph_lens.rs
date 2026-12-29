@@ -301,3 +301,15 @@ pub use slab_partial::{
     graph_slab_partial_boolean, GraphSlabCell, GraphSlabFootprint, GraphSlabPartialError,
     GraphSlabPartialResult,
 };
+
+mod slab_fusion;
+pub use slab_fusion::{
+    fuse_graph_slab_cells, fuse_graph_slabs, FusedGraphSlab, FusedSlabEdgeSource,
+    FusedSlabFaceSource, FusedSlabVertexSource, GraphSlabFusionError, RemovedSlabWallPair,
+};
+
+mod slab_split_fusion;
+pub use slab_split_fusion::{
+    fuse_split_graph_slabs, GraphSlabSplitFusionError, SplitFusedGraphSlab, SplitSlabCell,
+    SplitSlabFaceSource,
+};

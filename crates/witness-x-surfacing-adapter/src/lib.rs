@@ -7,14 +7,15 @@ use witness_x::{
     boundary::{
         bridge_two_curves, close_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
         fill_n_sided, fill_planar_boundary_curves, fill_smooth_concave_spatial_boundary_curves,
-        fill_spatial_boundary_curves, fit_projected_surface_guides, fit_surface_guides,
-        infer_edge_match_map, match_corner_fan_neighbors, match_mixed_neighbors,
-        match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
-        BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ConcaveSmoothError,
-        ConcaveSpatialFillError, EdgeMapInferenceError, EdgeMatch, FanEdgeMatch, FanMatchError,
-        GuideFitError, GuideOptions, GuideQuality, GuideTolerances, InferredEdgeMap, PlaneFrame,
-        QuadLayoutKind, SpatialFillError, SpatialRegionEdge, SurfaceGuide, TrimEdgeMatch,
-        TrimMatchError, TrimStripIssue,
+        fill_spatial_boundary_curves, fit_chart_surface_guides, fit_surface_guides,
+        infer_edge_match_map, match_corner_fan_mixed_neighbors, match_corner_fan_neighbors,
+        match_mixed_neighbors, match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
+        BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ChartGuide, ChartGuidePlacement,
+        ConcaveSmoothError, ConcaveSpatialFillError, EdgeMapInferenceError, EdgeMatch,
+        FanEdgeMatch, FanMatchError, FanTrimEdgeMatch, FanTrimMatchError, GuideFitError,
+        GuideOptions, GuideQuality, GuideTolerances, InferredEdgeMap, PlaneFrame, QuadLayoutKind,
+        SpatialFillError, SpatialRegionEdge, SurfaceGuide, TrimEdgeMatch, TrimMatchError,
+        TrimStripIssue,
     },
     differential::{certify_rational_surface_normal, compare_ordered, NormalAlignment},
     network::Edge,
@@ -761,11 +762,6 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             "guide/shape controls require a single admitted rectangular support",
         ));
     }
-    if !o.guides.is_empty() && !o.projected_guides.is_empty() {
-        return Err(Failure::unsupported(
-            "joint mapped-isoparametric and projected guide solve not yet admitted",
-        ));
-    }
     if o.concave_diagonal_continuity != Continuity::G0
         && req.method != FillMethod::ConcaveSpatialLoop
     {
@@ -1084,6 +1080,12 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                             f.message=format!("Incompatible corner {left}/{right}: immutable source tangent planes differ by {source_normal_angle_deg:.6} degrees; every regular single patch has at least {unavoidable_angle_deg:.6} degrees worst-case endpoint residual. Choose G0 or split the corner; no G1/G2 downgrade was performed.");
                             return f;
                         }
+                        TrimMatchError::CornerCurvatureConflict{first,second,source_shape_operator_gap,unavoidable_shape_operator_gap}=>{
+                            let source_for=|edge|sides.iter().position(|s|Edge::from(*s)==edge).map(|i|reports[i].source_id.as_str()).unwrap_or("corner");
+                            let left=source_for(*first); let right=source_for(*second); let mut f=Failure::tolerance(left,*unavoidable_shape_operator_gap,1e-7,"1/mm");
+                            f.message=format!("Incompatible G2 corner {left}/{right}: source shape-operator gap {source_shape_operator_gap:.6e} 1/mm, unavoidable endpoint residual {unavoidable_shape_operator_gap:.6e} 1/mm.");
+                            return f;
+                        }
                         TrimMatchError::BoundaryGap{ring,arc,gap_mm}=>return Failure::tolerance(source(*ring,*arc),*gap_mm,1e-8,"mm"),
                         TrimMatchError::Residual{ring,arc,gap_mm,normal_angle_deg,shape_operator_gap}=>{
                             let id=source(*ring,*arc);
@@ -1185,7 +1187,9 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                             .get(*guide)
                             .map(|g| g.source_id.as_str())
                             .or_else(|| {
-                                o.projected_guides.get(*guide).map(|g| g.source_id.as_str())
+                                o.projected_guides
+                                    .get(guide.saturating_sub(o.guides.len()))
+                                    .map(|g| g.source_id.as_str())
                             })
                             .unwrap_or("guide");
                         if distance_bound_mm > distance_target_mm {
@@ -1206,7 +1210,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                             .map(|g| g.source_id.as_str())
                             .or_else(|| {
                                 o.projected_guides
-                                    .get(*guide_a)
+                                    .get(guide_a.saturating_sub(o.guides.len()))
                                     .map(|g| g.source_id.as_str())
                             })
                             .unwrap_or("guide"),
@@ -1239,23 +1243,52 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         .iter()
                         .map(|g| g.curve.native())
                         .collect::<Result<Vec<_>, _>>()?;
-                    let refs = native.iter().collect::<Vec<_>>();
-                    let fit = fit_projected_surface_guides(
-                        &p.surface,
-                        &refs,
-                        o.normal_direction,
-                        options,
-                    )
-                    .map_err(guide_failure)?;
+                    let refs = guides
+                        .iter()
+                        .copied()
+                        .map(ChartGuide::Mapped)
+                        .chain(native.iter().map(ChartGuide::Projected))
+                        .collect::<Vec<_>>();
+                    let fit =
+                        fit_chart_surface_guides(&p.surface, &refs, o.normal_direction, options)
+                            .map_err(guide_failure)?;
                     p = fit.patch;
                     for r in fit.guides {
+                        if let ChartGuidePlacement::Mapped {
+                            fixed,
+                            span,
+                            reverse,
+                            ..
+                        } = r.placement
+                        {
+                            let g = o
+                                .guides
+                                .get(r.guide_index)
+                                .ok_or_else(|| Failure::kernel("invalid mapped guide identity"))?;
+                            guide_evidence.push(GuideEvidence {
+                                source_id: g.source_id.clone(),
+                                direction: g.direction,
+                                fixed,
+                                span,
+                                reverse,
+                                max_distance_bound_mm: r.max_distance_bound_mm,
+                                max_sample_distance_mm: r.max_sample_distance_mm,
+                                max_sample_tangent_angle_deg: r.max_sample_tangent_angle_deg,
+                                stations: r.stations,
+                            });
+                            continue;
+                        }
+                        let local_index = r
+                            .guide_index
+                            .checked_sub(o.guides.len())
+                            .ok_or_else(|| Failure::kernel("invalid projected guide placement"))?;
                         let g = o
                             .projected_guides
-                            .get(r.guide_index)
+                            .get(local_index)
                             .ok_or_else(|| Failure::kernel("invalid projected guide identity"))?;
                         projected_guide_evidence.push(ProjectedGuideEvidence {
                             source_id: g.source_id.clone(),
-                            guide_index: r.guide_index,
+                            guide_index: local_index,
                             uv_degree: r.uv_degree,
                             uv_knots: r.uv_knots,
                             uv_poles: r.uv_poles,
@@ -1302,18 +1335,41 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
         FillMethod::ClosedLoop if has_neighbors => {
             let n = curves.len();
             let fill = fill_n_sided(&curves, o.normal_direction).map_err(Failure::kernel)?;
-            let surfaces = req
-                .boundaries
-                .iter()
-                .map(|b| match &b.neighbor {
-                    Some(NeighborData::Grid { surface, .. }) => surface.native().map(Some),
-                    Some(NeighborData::Trimmed { .. }) => Err(Failure::unsupported(
-                        "mixed N-sided source trim matching not yet admitted",
-                    )),
-                    None => Ok(None),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let mut native_surfaces = Vec::with_capacity(req.boundaries.len());
+            let mut trimmed_regions = Vec::with_capacity(req.boundaries.len());
+            for b in &req.boundaries {
+                match &b.neighbor {
+                    Some(NeighborData::Grid { surface, .. }) => {
+                        native_surfaces.push(Some(surface.native()?));
+                        trimmed_regions.push(None);
+                    }
+                    Some(NeighborData::Trimmed { surface, rings, .. }) => {
+                        let mut loops = rings
+                            .iter()
+                            .map(|a| {
+                                a.iter()
+                                    .map(TrimArcData::native)
+                                    .collect::<Result<Vec<_>, _>>()
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if loops.is_empty() {
+                            return Err(Failure::invalid("trimmed neighbor requires outer ring"));
+                        }
+                        let outer = loops.remove(0);
+                        trimmed_regions.push(Some(
+                            FreeTrimRegion::new(surface.native()?, outer, loops)
+                                .map_err(Failure::kernel)?,
+                        ));
+                        native_surfaces.push(None);
+                    }
+                    None => {
+                        native_surfaces.push(None);
+                        trimmed_regions.push(None);
+                    }
+                }
+            }
             let mut matches = Vec::new();
+            let mut trim_matches = Vec::new();
             for (i, b) in req.boundaries.iter().enumerate() {
                 if let Some(NeighborData::Grid {
                     edge,
@@ -1330,7 +1386,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     }
                     let mut m = FanEdgeMatch::from_single_neighbor(
                         i,
-                        surfaces[i]
+                        native_surfaces[i]
                             .as_ref()
                             .ok_or_else(|| Failure::kernel("missing fan neighbor"))?,
                         (*edge).into(),
@@ -1363,6 +1419,88 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         }
                     }
                     matches.push(m);
+                } else if let Some(NeighborData::Trimmed {
+                    ring,
+                    arc,
+                    native_span,
+                    reverse,
+                    uv_offset,
+                    mapping,
+                    ..
+                }) = &b.neighbor
+                {
+                    let mut m = FanTrimEdgeMatch::from_single_neighbor(
+                        i,
+                        trimmed_regions[i]
+                            .as_ref()
+                            .ok_or_else(|| Failure::kernel("missing fan trim"))?,
+                        *ring,
+                        *arc,
+                        *native_span,
+                        *reverse,
+                        b.continuity.order(),
+                        *uv_offset,
+                    )
+                    .map_err(Failure::kernel)?;
+                    for (h, half) in m.halves.iter_mut().enumerate() {
+                        half.widths = mapping.widths;
+                        half.map = mapping.transverse();
+                        half.shear = mapping.shear;
+                        if mapping.infer_corner_map && half.order > 0 {
+                            let strip = match trim_edge_strip(
+                                half.neighbor,
+                                half.ring,
+                                half.arc,
+                                half.span,
+                                half.uv_offset,
+                            ) {
+                                Ok(x) => x,
+                                Err(TrimMatchError::Unsupported(
+                                    TrimStripIssue::OutsideSingleKnotCell,
+                                )) => trim_edge_jet_strip(
+                                    half.neighbor,
+                                    half.ring,
+                                    half.arc,
+                                    half.span,
+                                    half.uv_offset,
+                                    half.order,
+                                )
+                                .map_err(Failure::kernel)?,
+                                Err(e) => {
+                                    return Err(Failure::unsupported(format!(
+                                        "fan trim map: {e:?}"
+                                    )))
+                                }
+                            };
+                            let patch = (i + h) % n;
+                            let side = if h == 0 {
+                                GridSide::VMin
+                            } else {
+                                GridSide::UMin
+                            };
+                            let mut equivalent = EdgeMatch::new(
+                                half.candidate_edge,
+                                &strip,
+                                Edge::VMin,
+                                half.span,
+                                half.reverse,
+                                half.order,
+                            );
+                            equivalent.widths = half.widths;
+                            let inferred = infer_edge_match_map(
+                                &fill.patches[patch].surface,
+                                equivalent,
+                                [true, false],
+                            )
+                            .map_err(|e| infer_failure(&b.source_id, e))?;
+                            half.map = inferred.map;
+                            half.shear = inferred.shear;
+                            reports[i]
+                                .inferred_neighbor_maps
+                                .push(inferred_evidence(&inferred, patch, side));
+                        }
+                    }
+                    trim_matches.push(m);
                 }
             }
             let spoke_orders = if o.spoke_continuity.is_empty() {
@@ -1370,51 +1508,109 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             } else {
                 o.spoke_continuity.iter().map(|c| c.order()).collect()
             };
-            let fit =
-                match_corner_fan_neighbors(&fill, &matches, &spoke_orders, o.normal_direction)
-                    .map_err(|e| match &e {
-                        FanMatchError::BoundaryGap {
-                            boundary, gap_mm, ..
-                        } => Failure::tolerance(
-                            reports
-                                .get(*boundary)
-                                .map(|r| r.source_id.as_str())
-                                .unwrap_or("fan-edge"),
-                            *gap_mm,
-                            1e-8,
-                            "mm",
-                        ),
-                        FanMatchError::Residual {
-                            boundary,
-                            gap_mm,
-                            normal_angle_deg,
-                            shape_operator_gap,
-                            ..
-                        } => {
-                            let id = boundary
-                                .and_then(|i| reports.get(i))
-                                .map(|r| r.source_id.as_str())
-                                .unwrap_or("fan-spoke");
-                            if *gap_mm > 1e-8 {
-                                Failure::tolerance(id, *gap_mm, 1e-8, "mm")
-                            } else if let Some(a) = normal_angle_deg.filter(|&a| a > 0.1) {
-                                Failure::tolerance(id, a, 0.1, "degree")
-                            } else if let Some(c) = shape_operator_gap.filter(|&c| c > 1e-7) {
-                                Failure::tolerance(id, c, 1e-7, "1/mm")
-                            } else {
-                                Failure::kernel(e)
-                            }
+            let fan_failure = |e: FanMatchError| match &e {
+                FanMatchError::BoundaryGap {
+                    boundary, gap_mm, ..
+                } => Failure::tolerance(
+                    reports
+                        .get(*boundary)
+                        .map(|r| r.source_id.as_str())
+                        .unwrap_or("fan-edge"),
+                    *gap_mm,
+                    1e-8,
+                    "mm",
+                ),
+                FanMatchError::Residual {
+                    boundary,
+                    gap_mm,
+                    normal_angle_deg,
+                    shape_operator_gap,
+                    ..
+                } => {
+                    let id = boundary
+                        .and_then(|i| reports.get(i))
+                        .map(|r| r.source_id.as_str())
+                        .unwrap_or("fan-spoke");
+                    if *gap_mm > 1e-8 {
+                        Failure::tolerance(id, *gap_mm, 1e-8, "mm")
+                    } else if let Some(a) = normal_angle_deg.filter(|&a| a > 0.1) {
+                        Failure::tolerance(id, a, 0.1, "degree")
+                    } else if let Some(c) = shape_operator_gap.filter(|&c| c > 1e-7) {
+                        Failure::tolerance(id, c, 1e-7, "1/mm")
+                    } else {
+                        Failure::kernel(e)
+                    }
+                }
+                FanMatchError::CornerConflict {
+                    boundary_a,
+                    boundary_b,
+                    source_gap,
+                    unavoidable_gap,
+                    curvature,
+                } => {
+                    let left = reports[*boundary_a].source_id.as_str();
+                    let right = reports[*boundary_b].source_id.as_str();
+                    let (target, unit) = if *curvature {
+                        (1e-7, "1/mm")
+                    } else {
+                        (0.1, "degree")
+                    };
+                    let mut fail = Failure::tolerance(left, *unavoidable_gap, target, unit);
+                    fail.message=format!("Incompatible fan corner {left}/{right}: source gap {source_gap:.6e} {unit}; unavoidable endpoint residual {unavoidable_gap:.6e} {unit}.");
+                    fail
+                }
+                FanMatchError::Unsupported { .. } => Failure::unsupported(format!("{e:?}")),
+                _ => Failure::kernel(e),
+            };
+            let (patches, spokes) = if trim_matches.is_empty() {
+                let fit =
+                    match_corner_fan_neighbors(&fill, &matches, &spoke_orders, o.normal_direction)
+                        .map_err(fan_failure)?;
+                (fit.patches, fit.spokes)
+            } else {
+                let fit = match_corner_fan_mixed_neighbors(
+                    &fill,
+                    &matches,
+                    &trim_matches,
+                    &spoke_orders,
+                    o.normal_direction,
+                )
+                .map_err(|e| match e {
+                    FanTrimMatchError::Fan(cause) => fan_failure(cause),
+                    FanTrimMatchError::Unsupported { .. } => Failure::unsupported(format!("{e:?}")),
+                    FanTrimMatchError::MidpointConflict {
+                        boundary,
+                        gap_mm,
+                        normal_angle_deg,
+                        shape_operator_gap,
+                    } => {
+                        let id = &reports[boundary].source_id;
+                        if gap_mm > 1e-8 {
+                            Failure::tolerance(id, gap_mm, 1e-8, "mm")
+                        } else if let Some(a) = normal_angle_deg.filter(|a| *a > 0.1) {
+                            Failure::tolerance(id, a, 0.1, "degree")
+                        } else if let Some(c) = shape_operator_gap.filter(|c| *c > 1e-7) {
+                            Failure::tolerance(id, c, 1e-7, "1/mm")
+                        } else {
+                            Failure::kernel(e)
                         }
-                        FanMatchError::Unsupported { .. } => Failure::unsupported(format!("{e:?}")),
-                        _ => Failure::kernel(e),
-                    })?;
+                    }
+                    _ => Failure::kernel(e),
+                })?;
+                for r in fit.trimmed_edges {
+                    reports[r.boundary_index].used_auxiliary_jet_strip =
+                        r.halves.iter().any(|h| h.used_auxiliary_jet_strip);
+                }
+                (fit.patches, fit.spokes)
+            };
+
             for i in 0..n {
                 let span = curves[i].axis().domain();
                 let mid = fill.split_parameters[i];
                 reports[i].segments.push(grid(
                     i,
                     GridSide::VMin,
-                    &fit.patches[i].surface,
+                    &patches[i].surface,
                     [span[0], mid],
                     false,
                 ));
@@ -1422,12 +1618,12 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 reports[i].segments.push(grid(
                     j,
                     GridSide::UMin,
-                    &fit.patches[j].surface,
+                    &patches[j].surface,
                     [mid, span[1]],
                     true,
                 ));
             }
-            for s in &fit.spokes {
+            for s in &spokes {
                 if o.satisfy_tolerances && s.max_gap_mm > o.distance_tolerance_mm {
                     return Err(Failure::tolerance(
                         "fan-spoke",
@@ -1461,7 +1657,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 });
             }
             warnings.push("One joint corner-fan solve; original boundary segments and each requested spoke checked independently.".into());
-            fit.patches.iter().map(native_patch).collect()
+            patches.iter().map(native_patch).collect()
         }
         FillMethod::ClosedLoop => {
             let count = curves.len();
@@ -2065,3 +2261,12 @@ pub fn fill_surface_json(input: &str) -> String {
 pub fn fill_surface_wasm(input: &str) -> String {
     fill_surface_json(input)
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod preview_session;
+#[cfg(not(target_arch = "wasm32"))]
+pub use preview_session::{
+    BoundaryPick, CommitReceipt, CommittedFill, NativeCommittedPatch, NativeLinkTarget,
+    NativePatchId, PreviewCommand, PreviewProposal, PreviewSession, SessionError, SessionSource,
+    SourceSegmentLink,
+};

@@ -1,0 +1,755 @@
+//! Disposable typed native consumer of the surfacing adapter.
+//! This is not an existing application document or UI integration.
+use super::{
+    fill_surface, BoundaryInput, Continuity, Failure, FillMethod, FillOptions, FillRequest,
+    FillResult, GridSide, GuideInput, NeighborData, OutputLocation, ProjectedGuideInput,
+    SurfaceData, TrimArcData, SCHEMA_VERSION,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::{AtomicU64, Ordering},
+};
+use witness_x::{
+    nurbs::Surface,
+    trim::{FreeTrimRegion, UvCurve},
+};
+
+const MAX_SOURCES: usize = 1024;
+const MAX_PENDING: usize = 16;
+const MAX_COMMITTED: usize = 64;
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+
+/// Immutable source snapshot. Boundary continuity in the registered
+/// record is not used as a hidden preference; each pick requests its order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "source", rename_all = "snake_case")]
+pub enum SessionSource {
+    Boundary(Box<BoundaryInput>),
+    MappedGuide(GuideInput),
+    ProjectedGuide(ProjectedGuideInput),
+}
+impl SessionSource {
+    pub fn boundary(source: BoundaryInput) -> Self {
+        Self::Boundary(Box::new(source))
+    }
+    pub fn source_id(&self) -> &str {
+        match self {
+            Self::Boundary(x) => &x.source_id,
+            Self::MappedGuide(x) => &x.source_id,
+            Self::ProjectedGuide(x) => &x.source_id,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoundaryPick {
+    pub source_id: String,
+    pub continuity: Continuity,
+}
+/// Select stable source IDs from the immutable registry. Source geometry
+/// and pcurves are never submitted again by an untrusted preview client.
+/// Options.guides / projected_guides must be empty: select them by IDs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewCommand {
+    pub method: FillMethod,
+    pub boundaries: Vec<BoundaryPick>,
+    pub guides: Vec<String>,
+    pub projected_guides: Vec<String>,
+    pub options: FillOptions,
+}
+/// Roundtrippable untrusted preview payload. Private fields prevent
+/// accidental mutation in native consumers; deserialization is not trusted.
+/// All session, revision and issued proposal tokens are opaque strings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewProposal {
+    session_id: String,
+    proposal_id: String,
+    base_revision: String,
+    command: PreviewCommand,
+    request: FillRequest,
+    result: FillResult,
+}
+impl PreviewProposal {
+    pub fn proposal_id(&self) -> &str {
+        &self.proposal_id
+    }
+    pub fn base_revision(&self) -> &str {
+        &self.base_revision
+    }
+    pub fn command(&self) -> &PreviewCommand {
+        &self.command
+    }
+    pub fn request(&self) -> &FillRequest {
+        &self.request
+    }
+    pub fn result(&self) -> &FillResult {
+        &self.result
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NativePatchId {
+    pub fill_id: u64,
+    pub patch_index: usize,
+}
+/// Actual native geometry reconstructed from the verified replay output.
+/// Trim arcs remain separate from their rectangular support. This harness
+/// does not claim B-rep sewing or model-wide topological persistence.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeCommittedPatch {
+    id: NativePatchId,
+    surface: Surface,
+    trim_arcs: Vec<UvCurve>,
+}
+impl NativeCommittedPatch {
+    pub fn id(&self) -> NativePatchId {
+        self.id
+    }
+    pub fn surface(&self) -> &Surface {
+        &self.surface
+    }
+    pub fn trim_arcs(&self) -> &[UvCurve] {
+        &self.trim_arcs
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NativeLinkTarget {
+    Grid {
+        patch: NativePatchId,
+        side: GridSide,
+        native_span: [f64; 2],
+    },
+    Trim {
+        patch: NativePatchId,
+        arc: usize,
+        native_span: [f64; 2],
+    },
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceSegmentLink {
+    pub source_id: String,
+    pub source_span: [f64; 2],
+    pub requested_continuity: Continuity,
+    pub neighbor_face_id: Option<String>,
+    pub target: NativeLinkTarget,
+}
+/// One fill is one history entry, even if it produces many patches.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommittedFill {
+    id: u64,
+    request: FillRequest,
+    result: FillResult,
+    patches: Vec<NativeCommittedPatch>,
+    links: Vec<SourceSegmentLink>,
+}
+impl CommittedFill {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+    pub fn request(&self) -> &FillRequest {
+        &self.request
+    }
+    pub fn result(&self) -> &FillResult {
+        &self.result
+    }
+    pub fn patches(&self) -> &[NativeCommittedPatch] {
+        &self.patches
+    }
+    pub fn links(&self) -> &[SourceSegmentLink] {
+        &self.links
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommitReceipt {
+    pub fill_id: u64,
+    pub revision: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SessionError {
+    InvalidSourceId(String),
+    DuplicateSourceId(String),
+    MissingSourceId(String),
+    WrongSourceKind(String),
+    ConflictingFaceIdentity(String),
+    InvalidSourceGeometry {
+        source_id: String,
+        failure: Box<Failure>,
+    },
+    InvalidCommand(String),
+    Kernel(Box<Failure>),
+    ForeignProposal,
+    StaleProposal,
+    UnknownProposal,
+    TamperedProposal,
+    ReplayMismatch,
+    InvalidResult(String),
+    NoUndo,
+    NoRedo,
+    RevisionExhausted,
+    IdExhausted,
+    Capacity,
+}
+impl std::fmt::Display for SessionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "surfacing preview session: {self:?}")
+    }
+}
+impl std::error::Error for SessionError {}
+
+/// Session-local immutable source data and atomic native fill history.
+/// No edit/undo action mutates the original registered sources. A new
+/// source snapshot belongs to a new session; stale commands cannot silently
+/// rebind to a different source. No implicit solver fallback is provided.
+#[derive(Debug)]
+pub struct PreviewSession {
+    session_id: String,
+    revision: u64,
+    sources: BTreeMap<String, SessionSource>,
+    issued: BTreeMap<String, PreviewProposal>,
+    next_proposal: u64,
+    next_fill: u64,
+    committed: Vec<CommittedFill>,
+    redo: Vec<CommittedFill>,
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 256
+}
+fn invalid_source(id: &str, failure: Failure) -> SessionError {
+    SessionError::InvalidSourceGeometry {
+        source_id: id.into(),
+        failure: Box::new(failure),
+    }
+}
+fn kernel_error(failure: Failure) -> SessionError {
+    SessionError::Kernel(Box::new(failure))
+}
+fn finite_span(x: [f64; 2]) -> bool {
+    x.iter().all(|x| x.is_finite()) && x[1] > x[0]
+}
+fn valid_target_span(x: [f64; 2], d: [f64; 2]) -> bool {
+    x.iter().all(|x| x.is_finite() && *x >= d[0] && *x <= d[1]) && x[0] != x[1]
+}
+fn validate_neighbor(id: &str, n: &NeighborData) -> Result<(), SessionError> {
+    let (face, surface, span, mapping) = match n {
+        NeighborData::Grid {
+            face_id,
+            surface,
+            native_span,
+            mapping,
+            ..
+        }
+        | NeighborData::Trimmed {
+            face_id,
+            surface,
+            native_span,
+            mapping,
+            ..
+        } => (face_id, surface, *native_span, mapping),
+    };
+    if !valid_id(face) {
+        return Err(SessionError::InvalidSourceId(face.clone()));
+    }
+    if !finite_span(span)
+        || !mapping.widths.iter().all(|x| x.is_finite() && *x > 0.)
+        || !mapping.scale.is_finite()
+        || !mapping.acceleration.is_finite()
+        || !mapping.shear.iter().all(|x| x.is_finite())
+    {
+        return Err(invalid_source(
+            id,
+            Failure::invalid("nonfinite or invalid native neighbor mapping"),
+        ));
+    }
+    let s = surface.native().map_err(|e| invalid_source(id, e))?;
+    match n {
+        NeighborData::Grid { edge, .. } => {
+            let domain = match edge {
+                GridSide::UMin | GridSide::UMax => s.axes().1.domain(),
+                _ => s.axes().0.domain(),
+            };
+            if !valid_target_span(span, domain) {
+                return Err(invalid_source(
+                    id,
+                    Failure::invalid("selected grid span outside native support"),
+                ));
+            }
+        }
+        NeighborData::Trimmed {
+            rings,
+            ring,
+            arc,
+            uv_offset,
+            ..
+        } => {
+            if !uv_offset.iter().all(|x| x.is_finite()) {
+                return Err(invalid_source(
+                    id,
+                    Failure::invalid("invalid trim transverse offset"),
+                ));
+            }
+            let mut loops = rings
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(TrimArcData::native)
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| invalid_source(id, e))?;
+            let selected = loops
+                .get(*ring)
+                .and_then(|r| r.get(*arc))
+                .ok_or_else(|| invalid_source(id, Failure::invalid("selected trim arc missing")))?;
+            if !valid_target_span(span, selected.axis().domain()) {
+                return Err(invalid_source(
+                    id,
+                    Failure::invalid("selected trim span outside native arc"),
+                ));
+            }
+            // Validate the immutable trimmed support, not a fitted replacement.
+            if loops.is_empty() {
+                return Err(invalid_source(
+                    id,
+                    Failure::invalid("missing native trim ring"),
+                ));
+            }
+            let outer = loops.remove(0);
+            FreeTrimRegion::new(s, outer, loops)
+                .map_err(|e| invalid_source(id, Failure::kernel(e)))?;
+        }
+    }
+    Ok(())
+}
+fn validate_source(s: &SessionSource) -> Result<(), SessionError> {
+    let id = s.source_id();
+    if !valid_id(id) {
+        return Err(SessionError::InvalidSourceId(id.into()));
+    }
+    match s {
+        SessionSource::Boundary(b) => {
+            b.curve.native().map_err(|e| invalid_source(id, e))?;
+            if let Some(n) = &b.neighbor {
+                validate_neighbor(id, n)?;
+            }
+        }
+        SessionSource::MappedGuide(g) => {
+            g.curve.native().map_err(|e| invalid_source(id, e))?;
+            if !g.fixed.is_finite() || !finite_span(g.span) {
+                return Err(invalid_source(
+                    id,
+                    Failure::invalid("invalid mapped guide parameters"),
+                ));
+            }
+        }
+        SessionSource::ProjectedGuide(g) => {
+            g.curve.native().map_err(|e| invalid_source(id, e))?;
+        }
+    }
+    Ok(())
+}
+
+type FaceSnapshot<'a> = (&'a SurfaceData, Option<&'a Vec<Vec<TrimArcData>>>);
+fn validate_face_identities(sources: &BTreeMap<String, SessionSource>) -> Result<(), SessionError> {
+    let mut faces: BTreeMap<&str, FaceSnapshot<'_>> = BTreeMap::new();
+    for s in sources.values() {
+        if let SessionSource::Boundary(b) = s {
+            if let Some(n) = &b.neighbor {
+                let (face, snapshot) = match n {
+                    NeighborData::Grid {
+                        face_id, surface, ..
+                    } => (face_id, (surface, None)),
+                    NeighborData::Trimmed {
+                        face_id,
+                        surface,
+                        rings,
+                        ..
+                    } => (face_id, (surface, Some(rings))),
+                };
+                if let Some(previous) = faces.get(face.as_str()) {
+                    if !exact_typed_eq(previous, &snapshot)? {
+                        return Err(SessionError::ConflictingFaceIdentity(face.clone()));
+                    }
+                } else {
+                    faces.insert(face.as_str(), snapshot);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn allocate_session_id() -> Result<u64, SessionError> {
+    let mut id = NEXT_SESSION.load(Ordering::Relaxed);
+    loop {
+        let next = id.checked_add(1).ok_or(SessionError::IdExhausted)?;
+        match NEXT_SESSION.compare_exchange_weak(id, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return Ok(id),
+            Err(actual) => id = actual,
+        }
+    }
+}
+
+impl PreviewSession {
+    pub fn new(sources: Vec<SessionSource>) -> Result<Self, SessionError> {
+        if sources.is_empty() || sources.len() > MAX_SOURCES {
+            return Err(SessionError::Capacity);
+        }
+        let mut registry = BTreeMap::new();
+        for s in sources {
+            validate_source(&s)?;
+            let id = s.source_id().to_owned();
+            if registry.contains_key(&id) {
+                return Err(SessionError::DuplicateSourceId(id));
+            }
+            registry.insert(id, s);
+        }
+        validate_face_identities(&registry)?;
+        let id = allocate_session_id()?;
+        Ok(Self {
+            session_id: format!("wx-session:{id}"),
+            revision: 0,
+            sources: registry,
+            issued: BTreeMap::new(),
+            next_proposal: 1,
+            next_fill: 1,
+            committed: vec![],
+            redo: vec![],
+        })
+    }
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    pub fn revision_token(&self) -> String {
+        format!("{}:rev:{}", self.session_id, self.revision)
+    }
+    pub fn sources(&self) -> &BTreeMap<String, SessionSource> {
+        &self.sources
+    }
+    pub fn committed(&self) -> &[CommittedFill] {
+        &self.committed
+    }
+    fn next_revision(&self) -> Result<u64, SessionError> {
+        self.revision
+            .checked_add(1)
+            .ok_or(SessionError::RevisionExhausted)
+    }
+    fn source(&self, id: &str) -> Result<&SessionSource, SessionError> {
+        self.sources
+            .get(id)
+            .ok_or_else(|| SessionError::MissingSourceId(id.into()))
+    }
+    fn request(&self, c: &PreviewCommand) -> Result<FillRequest, SessionError> {
+        if c.boundaries.is_empty()
+            || c.boundaries.len() > 64
+            || c.guides.len() > 64
+            || c.projected_guides.len() > 64
+        {
+            return Err(SessionError::InvalidCommand(
+                "selection count outside admitted bounds".into(),
+            ));
+        }
+        if !c.options.guides.is_empty() || !c.options.projected_guides.is_empty() {
+            return Err(SessionError::InvalidCommand(
+                "embedded guide geometry is forbidden; select stable guide IDs".into(),
+            ));
+        }
+        let mut ids = BTreeSet::new();
+        let mut boundary = Vec::with_capacity(c.boundaries.len());
+        let mut options = c.options.clone();
+        for pick in &c.boundaries {
+            if !ids.insert(pick.source_id.as_str()) {
+                return Err(SessionError::DuplicateSourceId(pick.source_id.clone()));
+            }
+            let SessionSource::Boundary(b) = self.source(&pick.source_id)? else {
+                return Err(SessionError::WrongSourceKind(pick.source_id.clone()));
+            };
+            let mut b = (**b).clone();
+            b.continuity = pick.continuity;
+            boundary.push(b);
+        }
+        for id in &c.guides {
+            if !ids.insert(id.as_str()) {
+                return Err(SessionError::DuplicateSourceId(id.clone()));
+            }
+            let SessionSource::MappedGuide(g) = self.source(id)? else {
+                return Err(SessionError::WrongSourceKind(id.clone()));
+            };
+            options.guides.push(g.clone());
+        }
+        for id in &c.projected_guides {
+            if !ids.insert(id.as_str()) {
+                return Err(SessionError::DuplicateSourceId(id.clone()));
+            }
+            let SessionSource::ProjectedGuide(g) = self.source(id)? else {
+                return Err(SessionError::WrongSourceKind(id.clone()));
+            };
+            options.projected_guides.push(g.clone());
+        }
+        Ok(FillRequest {
+            schema_version: SCHEMA_VERSION,
+            base_revision: self.revision_token(),
+            method: c.method,
+            boundaries: boundary,
+            options,
+        })
+    }
+    /// Construct actual native geometry, without applying it or advancing
+    /// the source/document revision. Issued previews are bounded and kept
+    /// only so tampered wire payloads cannot become valid proposals.
+    pub fn preview(&mut self, c: &PreviewCommand) -> Result<PreviewProposal, SessionError> {
+        if self.issued.len() >= MAX_PENDING {
+            return Err(SessionError::Capacity);
+        }
+        let next = self
+            .next_proposal
+            .checked_add(1)
+            .ok_or(SessionError::IdExhausted)?;
+        let request = self.request(c)?;
+        let result = fill_surface(&request).map_err(kernel_error)?;
+        // Validate response geometry/mapping even before issuing a preview.
+        native_fill(0, request.clone(), result.clone())?;
+        let p = PreviewProposal {
+            session_id: self.session_id.clone(),
+            proposal_id: format!("p:{}", self.next_proposal),
+            base_revision: self.revision_token(),
+            command: c.clone(),
+            request,
+            result,
+        };
+        self.issued.insert(p.proposal_id.clone(), p.clone());
+        self.next_proposal = next;
+        Ok(p)
+    }
+    fn verify_ticket(&self, p: &PreviewProposal) -> Result<(), SessionError> {
+        if p.session_id != self.session_id {
+            return Err(SessionError::ForeignProposal);
+        }
+        if p.base_revision != self.revision_token() {
+            return Err(SessionError::StaleProposal);
+        }
+        let original = self
+            .issued
+            .get(&p.proposal_id)
+            .ok_or(SessionError::UnknownProposal)?;
+        if !exact_typed_eq(original, p)? {
+            return Err(SessionError::TamperedProposal);
+        }
+        Ok(())
+    }
+    pub fn discard(&mut self, p: &PreviewProposal) -> Result<(), SessionError> {
+        self.verify_ticket(p)?;
+        self.issued.remove(&p.proposal_id);
+        Ok(())
+    }
+    /// Verify issued payload, resolve same immutable source IDs, reproduce
+    /// original request and exact geometry, then apply one history entry.
+    /// No partial fill, source mutation, hidden tolerance or retry.
+    pub fn commit(&mut self, p: PreviewProposal) -> Result<CommitReceipt, SessionError> {
+        self.verify_ticket(&p)?;
+        if self.committed.len() >= MAX_COMMITTED {
+            return Err(SessionError::Capacity);
+        }
+        let revision = self.next_revision()?;
+        let next_fill = self
+            .next_fill
+            .checked_add(1)
+            .ok_or(SessionError::IdExhausted)?;
+        let request = self.request(&p.command)?;
+        if !exact_typed_eq(&request, &p.request)? {
+            return Err(SessionError::TamperedProposal);
+        }
+        let result = fill_surface(&request).map_err(kernel_error)?;
+        if !exact_typed_eq(&result, &p.result)? {
+            return Err(SessionError::ReplayMismatch);
+        }
+        let id = self.next_fill;
+        let fill = native_fill(id, request, result)?;
+        // Everything fallible has finished. Applying this fill, however
+        // many native patches it contains, is one atomic history operation.
+        self.committed.push(fill);
+        self.redo.clear();
+        self.issued.clear();
+        self.revision = revision;
+        self.next_fill = next_fill;
+        Ok(CommitReceipt {
+            fill_id: id,
+            revision,
+        })
+    }
+    pub fn undo(&mut self) -> Result<CommitReceipt, SessionError> {
+        let revision = self.next_revision()?;
+        let fill = self.committed.pop().ok_or(SessionError::NoUndo)?;
+        let id = fill.id;
+        self.redo.push(fill);
+        self.issued.clear();
+        self.revision = revision;
+        Ok(CommitReceipt {
+            fill_id: id,
+            revision,
+        })
+    }
+    pub fn redo(&mut self) -> Result<CommitReceipt, SessionError> {
+        let revision = self.next_revision()?;
+        let fill = self.redo.pop().ok_or(SessionError::NoRedo)?;
+        let id = fill.id;
+        // Redo restores the exact previously committed immutable geometry
+        // and IDs, never rebuilds or silently rebinds an old command.
+        self.committed.push(fill);
+        self.issued.clear();
+        self.revision = revision;
+        Ok(CommitReceipt {
+            fill_id: id,
+            revision,
+        })
+    }
+}
+// PartialEq alone equates +0 and -0. Canonical typed serialization
+// preserves that distinction and the roundtrip float representation. Wire
+// field order/whitespace is not part of a typed command's identity.
+fn exact_typed_eq<T: PartialEq + Serialize>(a: &T, b: &T) -> Result<bool, SessionError> {
+    if a != b {
+        return Ok(false);
+    }
+    let encode = |x: &T| {
+        serde_json::to_vec(x).map_err(|_| invalid_result("typed payload could not be serialized"))
+    };
+    Ok(encode(a)? == encode(b)?)
+}
+fn invalid_result(message: &str) -> SessionError {
+    SessionError::InvalidResult(message.into())
+}
+fn native_fill(
+    id: u64,
+    request: FillRequest,
+    result: FillResult,
+) -> Result<CommittedFill, SessionError> {
+    if result.schema_version != request.schema_version
+        || result.base_revision != request.base_revision
+        || result.boundaries.len() != request.boundaries.len()
+        || result.patches.is_empty()
+    {
+        return Err(invalid_result("schema/revision/geometry count mismatch"));
+    }
+    let mut patches = Vec::with_capacity(result.patches.len());
+    for (patch_index, p) in result.patches.iter().enumerate() {
+        let surface = p.surface.native().map_err(kernel_error)?;
+        let trim_arcs = p
+            .trim_arcs
+            .iter()
+            .map(TrimArcData::native)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(kernel_error)?;
+        patches.push(NativeCommittedPatch {
+            id: NativePatchId {
+                fill_id: id,
+                patch_index,
+            },
+            surface,
+            trim_arcs,
+        });
+    }
+    let mut links = Vec::new();
+    for (source, report) in request.boundaries.iter().zip(&result.boundaries) {
+        if source.source_id != report.source_id
+            || source.continuity != report.requested_continuity
+            || source.neighbor.as_ref().map(|n| n.face_id()) != report.neighbor_face_id.as_deref()
+            || report.segments.is_empty()
+        {
+            return Err(invalid_result(
+                "source identity/continuity mapping mismatch",
+            ));
+        }
+        let native = source.curve.native().map_err(kernel_error)?;
+        let source_domain = native.axis().domain();
+        let mut end = source_domain[0];
+        for seg in &report.segments {
+            if !finite_span(seg.source_span)
+                || seg.source_span[0] != end
+                || seg.source_span[1] > source_domain[1]
+            {
+                return Err(invalid_result("noncovering source segment mapping"));
+            }
+            end = seg.source_span[1];
+            let target = match seg.output {
+                OutputLocation::Grid {
+                    patch,
+                    side,
+                    native_span,
+                } => {
+                    let p = patches
+                        .get(patch)
+                        .ok_or_else(|| invalid_result("mapped patch missing"))?;
+                    let domain = match side {
+                        GridSide::UMin | GridSide::UMax => p.surface.axes().1.domain(),
+                        _ => p.surface.axes().0.domain(),
+                    };
+                    if !valid_target_span(native_span, domain) {
+                        return Err(invalid_result("mapped grid span outside native domain"));
+                    }
+                    NativeLinkTarget::Grid {
+                        patch: p.id,
+                        side,
+                        native_span,
+                    }
+                }
+                OutputLocation::Trim {
+                    patch,
+                    arc,
+                    native_span,
+                } => {
+                    let p = patches
+                        .get(patch)
+                        .ok_or_else(|| invalid_result("mapped trim patch missing"))?;
+                    let c = p
+                        .trim_arcs
+                        .get(arc)
+                        .ok_or_else(|| invalid_result("mapped trim arc missing"))?;
+                    if !valid_target_span(native_span, c.axis().domain()) {
+                        return Err(invalid_result("mapped trim span outside native arc"));
+                    }
+                    NativeLinkTarget::Trim {
+                        patch: p.id,
+                        arc,
+                        native_span,
+                    }
+                }
+            };
+            links.push(SourceSegmentLink {
+                source_id: source.source_id.clone(),
+                source_span: seg.source_span,
+                requested_continuity: source.continuity,
+                neighbor_face_id: report.neighbor_face_id.clone(),
+                target,
+            });
+        }
+        if end != source_domain[1] {
+            return Err(invalid_result("incomplete source segment coverage"));
+        }
+    }
+    if !request
+        .options
+        .guides
+        .iter()
+        .map(|g| g.source_id.as_str())
+        .eq(result.guides.iter().map(|g| g.source_id.as_str()))
+        || !request
+            .options
+            .projected_guides
+            .iter()
+            .map(|g| g.source_id.as_str())
+            .eq(result.projected_guides.iter().map(|g| g.source_id.as_str()))
+    {
+        return Err(invalid_result("guide source identity mapping mismatch"));
+    }
+    Ok(CommittedFill {
+        id,
+        request,
+        result,
+        patches,
+        links,
+    })
+}

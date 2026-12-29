@@ -172,6 +172,26 @@ assert.equal(auxiliary.status,'success',JSON.stringify(auxiliary));
 assert.ok(auxiliary.result.boundaries[0].used_auxiliary_jet_strip);
 assert.ok(auxiliary.result.boundaries[0].max_neighbor_gap_mm<=1e-8);
 assert.ok(auxiliary.result.boundaries[0].max_neighbor_normal_angle_deg<=.1);
+// One simultaneous chart solve with mapped and projected guide identities.
+const qcurve=poles_mm=>({axis:{degree:2,knots:[0,0,0,1,1,1]},poles_mm,weights:[1,1,1]});
+const jointGuides=fill('coons_four',lines,{guides:[{source_id:'mapped',direction:'u',fixed:4.5,span:[3.25,5.75],reverse:false,curve:qcurve([[.75,1,.15],[1.5,1,.25],[2.25,1,.15]])}],projected_guides:[{source_id:'projected',curve:qcurve([[1.5,.5,.15],[1.5,1,.25],[1.5,1.5,.15]])}]});
+assert.equal(jointGuides.status,'success',JSON.stringify(jointGuides));
+assert.equal(jointGuides.result.guides[0].source_id,'mapped');assert.equal(jointGuides.result.projected_guides[0].source_id,'projected');
+assert.ok(jointGuides.result.guides[0].max_distance_bound_mm<1e-8&&jointGuides.result.projected_guides[0].max_distance_bound_mm<1e-8);
+const curvatureCorner=lines.map(b=>({...b}));
+curvatureCorner[0].continuity='G2';curvatureCorner[0].neighbor={kind:'grid',face_id:'plane',surface:{u:axis(0,1),v:axis(0,1),poles_mm:[[0,-1,0],[3,-1,0],[0,0,0],[3,0,0]],weights:[1,1,1,1]},edge:'v_max',native_span:[0,1],reverse:false};
+curvatureCorner[1].continuity='G2';curvatureCorner[1].neighbor={kind:'grid',face_id:'curved',surface:{u:axis(0,1),v:{degree:2,knots:[0,0,0,1,1,1]},poles_mm:[[3,0,0],[3,2,0],[3.5,0,0],[3.5,2,0],[4,0,.5],[4,2,.5]],weights:Array(6).fill(1)},edge:'v_min',native_span:[0,1],reverse:false};
+const curvatureRefusal=fill('coons_four',curvatureCorner);
+assert.equal(curvatureRefusal.status,'refused',JSON.stringify(curvatureRefusal));assert.equal(curvatureRefusal.error.code,'tolerance_exceeded');assert.equal(curvatureRefusal.error.unit,'1/mm');assert.ok(curvatureRefusal.error.observed>.1);
+const trimPoints=[[2,2,0],[8,8,0],[2,14,0],[-4,8,0]],trimFan=trimPoints.map((p,i)=>line('edge-'+i,p,trimPoints[(i+1)%4]));
+const trimAxis={degree:1,knots:[0,0,5,16,16]},trimOutline=[[2,2],[8,8],[8,2]];
+trimFan[0].continuity='G2';trimFan[0].neighbor={kind:'trimmed',face_id:'diagonal-trim',surface:{u:trimAxis,v:trimAxis,poles_mm:[0,5,16].flatMap(y=>[0,5,16].map(x=>[x,y,0])),weights:Array(9).fill(1)},rings:[trimOutline.map((p,i)=>({axis:axis(-2,4),poles_uv:[p,trimOutline[(i+1)%3]],weights:[1,1]}))],ring:0,arc:0,native_span:[-2,4],reverse:false,uv_offset:[.25,-.25],mapping:{infer_corner_map:true}};
+trimFan[1].neighbor={kind:'grid',face_id:'grid-neighbor',surface:{u:axis(0,1),v:axis(0,1),poles_mm:[trimPoints[1],trimPoints[2],[9,9,0],[3,15,0]],weights:[1,1,1,1]},edge:'v_min',native_span:[0,1],reverse:false};
+const trimFanResult=fill('closed_loop',trimFan);
+assert.equal(trimFanResult.status,'success',JSON.stringify(trimFanResult));
+assert.ok(trimFanResult.result.boundaries[0].used_auxiliary_jet_strip);
+assert.ok(trimFanResult.result.boundaries[0].max_neighbor_shape_operator_gap<1e-7);
+assert.ok(trimFanResult.result.fan_joins.every(j=>j.requested_order===1&&j.max_gap_mm<1e-8&&j.max_normal_angle_deg<.1));
 runOppositeNeighborCases(fillSurfaceJson);
-return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2; inferred corner maps; native multispan guides; G1 concave seams; two-axis auxiliary trim jets.';
+return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2; inferred corner maps; native multispan guides; G1 concave seams; two-axis auxiliary trim jets; simultaneous mapped/projected guides; G2 curvature incompatibility; mixed trimmed/grid N-sided fan.';
 }

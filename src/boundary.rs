@@ -395,7 +395,8 @@ pub use concave_spatial::{
     ConcaveSpatialFillError, ConcaveSpatialRegion, SpatialDiagonalReport, SpatialRegionEdge,
 };
 pub use guides::{
-    fit_projected_surface_guides, ProjectedGuideFit, ProjectedGuideReport, ProjectedGuideSpanReport,
+    fit_chart_surface_guides, fit_projected_surface_guides, ChartGuide, ChartGuidePlacement,
+    ProjectedGuideFit, ProjectedGuideReport, ProjectedGuideSpanReport,
 };
 
 mod fan_matching;
@@ -419,4 +420,12 @@ mod concave_smooth;
 pub use concave_smooth::{
     fill_smooth_concave_spatial_boundary_curves, fill_smooth_concave_spatial_closed_curve,
     ConcaveDiagonalG1Report, ConcaveSmoothError, SmoothedConcaveSpatialClosure,
+};
+
+mod corner_diagnostics;
+
+mod fan_trim_matching;
+pub use fan_trim_matching::{
+    match_corner_fan_mixed_neighbors, FanTrimEdgeContinuityReport, FanTrimEdgeMatch,
+    FanTrimMatchError, MatchedMixedCornerFan,
 };

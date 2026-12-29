@@ -53,6 +53,12 @@ pub enum TrimMatchError {
         source_normal_angle_deg: f64,
         unavoidable_angle_deg: f64,
     },
+    CornerCurvatureConflict {
+        first: Edge,
+        second: Edge,
+        source_shape_operator_gap: f64,
+        unavoidable_shape_operator_gap: f64,
+    },
     Residual {
         ring: usize,
         arc: usize,
@@ -287,12 +293,25 @@ fn compose_cell(
     )?;
     let mut poles = vec![];
     let mut weights = vec![];
+    let polynomial =
+        cell.weights().iter().all(|w| *w == 1.) && curve.weights().iter().all(|w| *w == 1.);
     for h in homogeneous {
         if h.iter().any(|x| !x.is_finite()) || h[3] <= 0. {
             return Err(TrimMatchError::Geometry(Error::ConstraintViolation));
         }
-        poles.push([h[0] / h[3], h[1] / h[3], h[2] / h[3]]);
-        weights.push(h[3]);
+        // In polynomial-on-polynomial composition the homogeneous
+        // denominator is analytically one. Keep that exact identity
+        // after checking its computed residual, not a rational fit.
+        let w = if polynomial {
+            if (h[3] - 1.).abs() > 1e-12 {
+                return Err(TrimMatchError::Geometry(Error::ConstraintViolation));
+            }
+            1.
+        } else {
+            h[3]
+        };
+        poles.push([h[0] / w, h[1] / w, h[2] / w]);
+        weights.push(w);
     }
     let axis = |degree: usize, [lo, hi]: [f64; 2]| {
         Axis::new(
@@ -309,6 +328,61 @@ fn compose_cell(
         )?,
         cell,
     ))
+}
+
+/// Shared preparation for immutable source strips, including the
+/// explicit auxiliary boundary-jet fallback.
+pub(super) fn prepare_match_strip(
+    m: TrimEdgeMatch<'_>,
+) -> Result<(Surface, Surface, bool), TrimMatchError> {
+    let (strip, cell, used_auxiliary) =
+        match prepare_strip(m.neighbor, m.ring, m.arc, m.span, m.uv_offset) {
+            Ok((strip, cell)) => (strip, cell, false),
+            Err(TrimMatchError::Unsupported(TrimStripIssue::OutsideSingleKnotCell)) => {
+                let (strip, cell) = trim_jet_extension::prepare(
+                    m.neighbor,
+                    m.ring,
+                    m.arc,
+                    m.span,
+                    m.uv_offset,
+                    m.order.max(1),
+                )?;
+                (strip, cell, true)
+            }
+            Err(e) => return Err(e),
+        };
+    trim_multicell::require_continuity(&strip, m.order)?;
+    Ok((strip, cell, used_auxiliary))
+}
+
+/// Independently prove that the constant transverse offset enters the
+/// retained region at a regular arc point. The signed tangent cone
+/// admitted during strip preparation makes the side consistent.
+pub(super) fn validate_trim_inward(m: TrimEdgeMatch<'_>) -> Result<(), TrimMatchError> {
+    let midpoint = m.span[0] + (m.span[1] - m.span[0]) * 0.5;
+    let curve = m
+        .neighbor
+        .loops()
+        .get(m.ring)
+        .and_then(|r| r.get(m.arc))
+        .ok_or(TrimMatchError::Unsupported(
+            TrimStripIssue::InvalidArcOrInterval,
+        ))?;
+    let mid = curve.jet(midpoint)?[0];
+    let inward = (0..4).any(|k| {
+        let scale = 0.1_f64.powi(k + 1);
+        let a = std::array::from_fn(|i| mid[i] - m.uv_offset[i] * scale);
+        let b = std::array::from_fn(|i| mid[i] + m.uv_offset[i] * scale);
+        m.neighbor.clip_segment(a, b).is_ok_and(|segments| {
+            segments.len() == 1
+                && (segments[0][0] - 0.5).abs() <= 1e-6
+                && (segments[0][1] - 1.).abs() <= 1e-8
+        })
+    });
+    if !inward {
+        return Err(TrimMatchError::Unsupported(TrimStripIssue::TransverseSide));
+    }
+    Ok(())
 }
 
 fn uv(surface: &Surface, edge: Edge, f: f64) -> [f64; 2] {
@@ -333,33 +407,22 @@ fn uv(surface: &Surface, edge: Edge, f: f64) -> [f64; 2] {
 // Evaluate the immutable original source at the selected corner. For
 // composed trim entries the auxiliary strip is an exact pullback; its
 // regular tangent plane is that of the original support at the trim.
-fn endpoint_normal(
+fn endpoint_jet(
     candidate: &Surface,
     m: &EdgeMatch<'_>,
     f: f64,
-) -> Result<Option<Point>, TrimMatchError> {
+    order: usize,
+) -> Result<Option<crate::Jet>, TrimMatchError> {
     let [a, b] = uv(candidate, m.candidate_edge, f);
     let p = candidate.jet_ordered(a, b, 0)?[0][0];
-    let t = m.neighbor_span[usize::from((f == 1.) ^ m.reverse)];
-    let (u, v) = m.neighbor.axes();
-    let [a, b] = match m.neighbor_edge {
-        Edge::UMin => [u.domain()[0], t],
-        Edge::UMax => [u.domain()[1], t],
-        Edge::VMin => [t, v.domain()[0]],
-        Edge::VMax => [t, v.domain()[1]],
-    };
-    let j = m.neighbor.jet_ordered(a, b, 1)?;
-    if crate::norm(std::array::from_fn(|i| p[i] - j[0][0][i])) > 1e-8 {
+    let j = super::corner_diagnostics::edge_endpoint_jet(m, f, order)?;
+    if crate::distance(p, j[0][0]) > 1e-8 {
         return Ok(None);
     }
-    let n = crate::cross(j[1][0], j[0][1]);
-    let l = crate::norm(n);
-    if !l.is_finite() || l <= 0. {
-        return Ok(None);
-    }
-    Ok(Some(n.map(|x| x / l)))
+    Ok(Some(j))
 }
 fn check_corners(candidate: &Surface, matches: &[EdgeMatch<'_>]) -> Result<(), TrimMatchError> {
+    use super::corner_diagnostics::{corner_mismatch, CornerMismatch};
     for (first, f, second, g) in [
         (Edge::VMin, 0., Edge::UMin, 0.),
         (Edge::VMin, 1., Edge::UMax, 0.),
@@ -375,26 +438,37 @@ fn check_corners(candidate: &Surface, matches: &[EdgeMatch<'_>]) -> Result<(), T
         let (Some(a), Some(b)) = (a, b) else {
             continue;
         };
-        let (Some(na), Some(nb)) = (
-            endpoint_normal(candidate, a, f)?,
-            endpoint_normal(candidate, b, g)?,
+        let order = a.order.min(b.order);
+        let (Some(ja), Some(jb)) = (
+            endpoint_jet(candidate, a, f, order)?,
+            endpoint_jet(candidate, b, g, order)?,
         ) else {
             continue;
         };
-        let dot = na
-            .into_iter()
-            .zip(nb)
-            .map(|(x, y)| x * y)
-            .sum::<f64>()
-            .abs();
-        let angle = crate::norm(crate::cross(na, nb)).atan2(dot).to_degrees();
-        if angle > 0.2 {
-            return Err(TrimMatchError::CornerConflict {
-                first,
-                second,
-                source_normal_angle_deg: angle,
-                unavoidable_angle_deg: angle * 0.5,
-            });
+        match corner_mismatch(&ja, &jb, order)? {
+            Some(CornerMismatch::Angular {
+                source_gap,
+                lower_bound,
+            }) => {
+                return Err(TrimMatchError::CornerConflict {
+                    first,
+                    second,
+                    source_normal_angle_deg: source_gap,
+                    unavoidable_angle_deg: lower_bound,
+                })
+            }
+            Some(CornerMismatch::Curvature {
+                source_gap,
+                lower_bound,
+            }) => {
+                return Err(TrimMatchError::CornerCurvatureConflict {
+                    first,
+                    second,
+                    source_shape_operator_gap: source_gap,
+                    unavoidable_shape_operator_gap: lower_bound,
+                })
+            }
+            None => {}
         }
     }
     Ok(())
@@ -459,45 +533,9 @@ fn match_mixed_neighbors_impl(
     let mut cells = vec![];
     let mut auxiliary = vec![];
     for m in trimmed {
-        let (strip, cell, used_auxiliary) =
-            match prepare_strip(m.neighbor, m.ring, m.arc, m.span, m.uv_offset) {
-                Ok((strip, cell)) => (strip, cell, false),
-                Err(TrimMatchError::Unsupported(TrimStripIssue::OutsideSingleKnotCell))
-                    if m.order > 0 =>
-                {
-                    let (strip, cell) = trim_jet_extension::prepare(
-                        m.neighbor,
-                        m.ring,
-                        m.arc,
-                        m.span,
-                        m.uv_offset,
-                        m.order,
-                    )?;
-                    (strip, cell, true)
-                }
-                Err(e) => return Err(e),
-            };
-        trim_multicell::require_continuity(&strip, m.order)?;
-        // A single transverse segment through the arc midpoint must
-        // enter the retained trim region exactly once. The strictly signed
-        // derivative cone and nonintersecting trim topology make that side
-        // consistent along the regular interior of the selected arc.
-        let midpoint = m.span[0] + (m.span[1] - m.span[0]) * 0.5;
+        let (strip, cell, used_auxiliary) = prepare_match_strip(*m)?;
+        validate_trim_inward(*m)?;
         let curve = &m.neighbor.loops()[m.ring][m.arc];
-        let mid = curve.jet(midpoint)?[0];
-        let inward = (0..4).any(|k| {
-            let scale = 0.1_f64.powi(k + 1);
-            let a = std::array::from_fn(|i| mid[i] - m.uv_offset[i] * scale);
-            let b = std::array::from_fn(|i| mid[i] + m.uv_offset[i] * scale);
-            m.neighbor.clip_segment(a, b).is_ok_and(|segments| {
-                segments.len() == 1
-                    && (segments[0][0] - 0.5).abs() <= 1e-6
-                    && (segments[0][1] - 1.).abs() <= 1e-8
-            })
-        });
-        if !inward {
-            return Err(TrimMatchError::Unsupported(TrimStripIssue::TransverseSide));
-        }
         // Numeric preflight for an incompatible immutable boundary. This
         // permits a useful measured refusal; successful results still
         // require exact homogeneous network constraints.
