@@ -55,3 +55,29 @@ Nonidentical lower support, different projection axes, incorrect conic,
 unsupported Difference or general non-ellipse crossings are refused.
 This is a bounded native curved Boolean capability, not general trimmed
 B-rep Boolean, hole sewing arbitrary topology, or STEP interchange claim.
+
+## Measured native verification
+
+Four genuine closed 7-face/16-edge/12-vertex annular solids were built
+and independently checked at both Union and Intersection signs, with
+normal and reversed native UV and world-axis permutation:
+
+| Operation | Projection axes | Analytic volume (mm³) | Outward interval width (mm³) |
+|---|---|---:|---:|
+| Union | 0,1,2 | 133.4315081038 | 8.242295734817e-13 |
+| Intersection | 0,1,2 | 121.9018252296 | 7.105427357601e-13 |
+| Union | 1,0,2 | 144.7648414371 | 8.526512829121e-13 |
+| Intersection | 1,0,2 | 133.2351585629 | 8.242295734817e-13 |
+
+The old five exterior lower/wall faces were exactly identical to their
+source objects. All original conic UV curves are bit-value identical to
+the original B19 arcs or exact reversed Bézier objects. The actual
+annular hole excludes the center and the inner disk includes it.
+704 off-grid paired lift checks on real sewn edges independently
+measured max gap 1.884110950421e-15 mm across all outputs. Forty-eight
+analytic above/below/inside classification checks passed. Actual source
+intervals enclose the separate analytic integral, width at most
+8.526512829121e-13 mm³. In addition to invalid spec and unsupported
+Difference, unequal lower supports, flipped hole winding with correctly
+reversed arc identities, and use of the old disk-only sewer on the
+actual holed output were all explicitly refused.
