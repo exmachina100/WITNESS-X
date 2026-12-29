@@ -714,7 +714,11 @@ pub struct MultiPolePreview {
 // Variables are scaled by their displacement bounds before assembly.
 fn optical_step(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Result<Vec<f64>, Error> {
     let n = b.len();
-    let scale = a.iter().enumerate().map(|(i, row)| row[i]).fold(0.0_f64, f64::max);
+    let scale = a
+        .iter()
+        .enumerate()
+        .map(|(i, row)| row[i])
+        .fold(0.0_f64, f64::max);
     if !scale.is_finite() || scale <= 0.0 {
         return Err(Error::Singular);
     }
@@ -769,16 +773,22 @@ pub fn preview_multi_pole(
         return Err(Error::InvalidInput);
     }
     for (i, v) in edit.variables.iter().enumerate() {
-        if edit.variables[..i].iter().any(|p| p.pole_index == v.pole_index && p.axis == v.axis) {
+        if edit.variables[..i]
+            .iter()
+            .any(|p| p.pole_index == v.pole_index && p.axis == v.axis)
+        {
             return Err(Error::InvalidInput);
         }
-        validate_protected_pole(surface, &ProtectedPoleEdit {
-            pole_index: v.pole_index,
-            axis: v.axis,
-            max_displacement_mm: v.max_displacement_mm,
-            boundary_order: edit.boundary_order,
-            hardpoints: edit.hardpoints.clone(),
-        })?;
+        validate_protected_pole(
+            surface,
+            &ProtectedPoleEdit {
+                pole_index: v.pole_index,
+                axis: v.axis,
+                max_displacement_mm: v.max_displacement_mm,
+                boundary_order: edit.boundary_order,
+                hardpoints: edit.hardpoints.clone(),
+            },
+        )?;
     }
     check_sampled_regularity(surface)?;
     let before = evaluate_targets(surface, targets)?;
@@ -796,10 +806,18 @@ pub fn preview_multi_pole(
         let mut b = vec![0.0; n];
         for (target, sample) in targets.iter().zip(&after.samples) {
             let derivatives = reflection_jacobian(&current, target)?;
-            let columns: Vec<Point> = edit.variables.iter().map(|p| {
-                derivatives.iter().find(|j| j.index == p.pole_index)
-                    .map_or([0.0; 3], |j| j.columns[p.axis].map(|x| x * p.max_displacement_mm))
-            }).collect();
+            let columns: Vec<Point> = edit
+                .variables
+                .iter()
+                .map(|p| {
+                    derivatives
+                        .iter()
+                        .find(|j| j.index == p.pole_index)
+                        .map_or([0.0; 3], |j| {
+                            j.columns[p.axis].map(|x| x * p.max_displacement_mm)
+                        })
+                })
+                .collect();
             let w = target.weight / max_weight;
             for (i, row) in a.iter_mut().enumerate() {
                 b[i] -= w * dot(columns[i], sample.residual);
@@ -827,8 +845,12 @@ pub fn preview_multi_pole(
                 poles[p.pole_index][p.axis] = value;
                 actual.push(value - base);
             }
-            if actual == displacements_mm || actual.iter().zip(&edit.variables)
-                .any(|(d, p)| !d.is_finite() || d.abs() > p.max_displacement_mm) {
+            if actual == displacements_mm
+                || actual
+                    .iter()
+                    .zip(&edit.variables)
+                    .any(|(d, p)| !d.is_finite() || d.abs() > p.max_displacement_mm)
+            {
                 continue;
             }
             let candidate = Surface::new(u.clone(), v.clone(), poles, surface.weights().to_vec())?;
@@ -853,7 +875,13 @@ pub fn preview_multi_pole(
     if before.rms_chord > 1e-12 && accepted_steps == 0 {
         return Err(Error::ConstraintViolation);
     }
-    Ok(MultiPolePreview { surface: current, displacements_mm, before, after, accepted_steps })
+    Ok(MultiPolePreview {
+        surface: current,
+        displacements_mm,
+        before,
+        after,
+        accepted_steps,
+    })
 }
 
 /// Derivative columns for fraction error and the three scaled gap components.
@@ -871,8 +899,10 @@ pub fn light_bar_jacobian(
 ) -> Result<Vec<LightBarJacobian>, Error> {
     let t = target;
     let sample = evaluate_light_bar(surface, t.uv, t.camera_mm, &t.bar)?;
-    if sample.bar_fraction <= 1e-8 || sample.bar_fraction >= 1.0 - 1e-8
-        || sample.ray_distance_mm <= 1e-8 {
+    if sample.bar_fraction <= 1e-8
+        || sample.bar_fraction >= 1.0 - 1e-8
+        || sample.ray_distance_mm <= 1e-8
+    {
         return Err(Error::Singular);
     }
     let jet = surface.jet_ordered(t.uv[0], t.uv[1], 1)?;
@@ -922,13 +952,17 @@ pub fn light_bar_jacobian(
             let dt = da + dc * along + c * dl;
             column[0] = dl / t.bar.length;
             for k in 0..3 {
-                column[k + 1] = (ds[k] + dt * d[k] + distance * dd[k] - dl * bar[k]) / t.gap_scale_mm;
+                column[k + 1] =
+                    (ds[k] + dt * d[k] + distance * dd[k] - dl * bar[k]) / t.gap_scale_mm;
             }
             if !column.iter().all(|x| x.is_finite()) {
                 return Err(Error::Singular);
             }
         }
-        result.push(LightBarJacobian { index: p.index, columns });
+        result.push(LightBarJacobian {
+            index: p.index,
+            columns,
+        });
     }
     Ok(result)
 }
@@ -986,7 +1020,13 @@ impl PhotonDocument {
                 Err(actual) => id = actual,
             }
         }
-        Ok(Self { id, revision: 0, surface, undo: VecDeque::new(), redo: VecDeque::new() })
+        Ok(Self {
+            id,
+            revision: 0,
+            surface,
+            undo: VecDeque::new(),
+            redo: VecDeque::new(),
+        })
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -994,7 +1034,11 @@ impl PhotonDocument {
     pub fn surface(&self) -> &Surface {
         &self.surface
     }
-    pub fn preview(&self, targets: &[OpticalTarget], edit: &MultiPoleEdit) -> Result<PhotonProposal, Error> {
+    pub fn preview(
+        &self,
+        targets: &[OpticalTarget],
+        edit: &MultiPoleEdit,
+    ) -> Result<PhotonProposal, Error> {
         Ok(PhotonProposal {
             document_id: self.id,
             revision: self.revision,
@@ -1006,11 +1050,16 @@ impl PhotonDocument {
             return Err(Error::StaleProposal);
         }
         if proposal.preview.surface == self.surface
-            || proposal.preview.after.mean_squared_chord >= proposal.preview.before.mean_squared_chord {
+            || proposal.preview.after.mean_squared_chord
+                >= proposal.preview.before.mean_squared_chord
+        {
             return Err(Error::ConstraintViolation);
         }
         check_sampled_regularity(&proposal.preview.surface)?;
-        let rev = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let rev = self
+            .revision
+            .checked_add(1)
+            .ok_or(Error::RevisionExhausted)?;
         let old = std::mem::replace(&mut self.surface, proposal.preview.surface);
         push_history(&mut self.undo, old);
         self.redo.clear();
@@ -1018,7 +1067,10 @@ impl PhotonDocument {
         Ok(())
     }
     pub fn undo(&mut self) -> Result<(), Error> {
-        let rev = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let rev = self
+            .revision
+            .checked_add(1)
+            .ok_or(Error::RevisionExhausted)?;
         let next = self.undo.pop_back().ok_or(Error::InvalidInput)?;
         let old = std::mem::replace(&mut self.surface, next);
         push_history(&mut self.redo, old);
@@ -1026,7 +1078,10 @@ impl PhotonDocument {
         Ok(())
     }
     pub fn redo(&mut self) -> Result<(), Error> {
-        let rev = self.revision.checked_add(1).ok_or(Error::RevisionExhausted)?;
+        let rev = self
+            .revision
+            .checked_add(1)
+            .ok_or(Error::RevisionExhausted)?;
         let next = self.redo.pop_back().ok_or(Error::InvalidInput)?;
         let old = std::mem::replace(&mut self.surface, next);
         push_history(&mut self.undo, old);
