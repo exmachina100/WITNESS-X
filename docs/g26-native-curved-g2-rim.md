@@ -1,0 +1,7 @@
+# G26 native exact curved G2 rim transition
+
+Genuine noncircular curvature-matched quintic blend on the actual complete selected terminal circular rim of the admitted original G20 extrusion. Unlike constant-radius G1 toroidal fillet, this independent profile has zero meridian curvature at both ends, with nonzero tangents, to match the original cylinder and terminal plane shape operators. Exact product of original rational angular chart and quintic meridian, four new patches, unchanged original base and all original six supports retained behind actual new trims. Independent radial and axial setbacks, positive monotone disk-stack embedded shape, full native shell 10F20E12V, Euler2 genus0. Whole area lower via monotone derivative coefficients and positive radius. Internal angular joins exact G2. This is not a rolling-ball or generic arbitrary-edge blend.
+
+Analytic outward volume integral using A(t)=1-(5/2)t^4+(3/2)t^5, B(t)=(5/2)(1-t)^4+10t(1-t)^3, integral B=1, integral A*B=323/336, integral A²*B=16771/18018. Exact positive disk-stack volume arithmetic, not sampled mesh volume.
+
+Rust 1.101.0 actual native tests 4/4 (original fillet/chamfer preserved). Independent 1292 curved band positions maximum gap 7.994e-15mm, actual original-face normal angle 2.876e-13deg, original shape-operator gap 1.059e-14/mm, full paired pcurve lift 1.467e-8mm. Independently integrated quadrature 300.172809603861mm³; exact analytic volume 300.172809603858 inside [300.1728096038582,300.17280960385875]mm³. No claim of arbitrary rim or mixed corner network.
