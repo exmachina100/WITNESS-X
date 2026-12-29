@@ -25,6 +25,7 @@ pub mod section;
 pub mod sewing;
 pub mod spline_network;
 pub mod step;
+pub mod subd_conversion;
 /// Legacy strict geometry facade. Parsing and record storage now use `step::StepFile`.
 /// New callers should use the canonical STEP interface.
 pub mod step_compat;
