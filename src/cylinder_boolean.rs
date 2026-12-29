@@ -1,11 +1,12 @@
 //! Native rational cylindrical B-rep and bounded coaxial through-cylinder
 //! Boolean Difference. This is a genuine non-height-graph solid class:
-//! the result has two vertical cylindrical walls and annular cap sectors,
+//! the result has two vertical cylindrical walls and annular caps,
 //! with genus one. No tessellated or graph-slab proxy.
 use crate::{
     nurbs::{Axis, Surface},
     sewing::{
-        sew_closed_native_trim_shell, NativeSewArc, NativeSewError, NativeSewFace, NativeTrimShell,
+        sew_closed_native_circular_annulus_shell, sew_closed_native_trim_shell,
+        NativeHoledTrimShell, NativeSewArc, NativeSewError, NativeSewFace, NativeTrimShell,
     },
     trim::{FreeTrimRegion, UvCurve},
     Error,
@@ -68,7 +69,7 @@ pub enum CylinderOperand {
 pub struct CylinderSourceFace {
     pub operand: CylinderOperand,
     pub original_face_id: u64,
-    /// The original support is retained. True for a new cap-sector trim.
+    /// The original support is retained. True for a new cap hole trim.
     pub retrimmed: bool,
     /// Tool side wall is turned inward to the hole.
     pub reversed_from_source: bool,
@@ -82,7 +83,7 @@ pub struct CylinderSourceIdentity {
 pub struct EmbeddedCylinderDifference {
     target: NativeCylinderSpec,
     tool: NativeCylinderSpec,
-    shell: NativeTrimShell,
+    shell: NativeHoledTrimShell,
     volume: [f64; 2],
     faces: BTreeMap<u64, CylinderSourceFace>,
     edges: BTreeMap<u64, CylinderSourceIdentity>,
@@ -95,7 +96,7 @@ impl EmbeddedCylinderDifference {
     pub fn tool_spec(&self) -> NativeCylinderSpec {
         self.tool
     }
-    pub fn shell(&self) -> &NativeTrimShell {
+    pub fn shell(&self) -> &NativeHoledTrimShell {
         &self.shell
     }
     pub fn volume_bounds_mm3(&self) -> [f64; 2] {
@@ -107,7 +108,7 @@ impl EmbeddedCylinderDifference {
     pub fn original_face(&self, id: u64) -> Option<CylinderSourceFace> {
         self.faces.get(&id).copied()
     }
-    /// Derived radial cap seams have no original source edge.
+    /// Original edges retain explicit operand identity.
     pub fn original_edge(&self, id: u64) -> Option<CylinderSourceIdentity> {
         self.edges.get(&id).copied()
     }
@@ -315,50 +316,46 @@ fn original_face(s: &EmbeddedNativeCylinder, id: u64) -> R<&NativeSewFace> {
         .find(|f| f.id == id)
         .ok_or(CylinderBooleanError::Topology)
 }
-fn source_sector(
+fn annular_cap(
     target: &EmbeddedNativeCylinder,
     tool: &EmbeddedNativeCylinder,
-    i: usize,
     top: bool,
 ) -> R<NativeSewFace> {
-    let (outer, _) = circle_points(target.spec)?;
-    let (inner, _) = circle_points(tool.spec)?;
-    let j = (i + 1) % 4;
-    let (source, base, edge, vertex, radial) = if top {
-        (6, 200, 20, 200, 400)
-    } else {
-        (5, 100, 10, 100, 300)
-    };
-    let cap = original_face(target, source)?;
-    let original_outer = &cap.region.loops()[0][i];
-    let actual_inner = &original_face(tool, source)?.region.loops()[0][i];
-    let curves = vec![
-        original_outer.clone(),
-        line(outer[j], inner[j])?,
-        actual_inner
-            .reversed_bezier()
-            .map_err(CylinderBooleanError::Geometry)?,
-        line(inner[i], outer[i])?,
-    ];
-    let (i, j) = (i as u64, j as u64);
+    let id = if top { 6 } else { 5 };
+    let cap = original_face(target, id)?;
+    let inner = original_face(tool, id)?;
+    let outer_curves = cap.region.loops()[0].clone();
+    let mut inner_curves = Vec::with_capacity(4);
+    let mut arcs = cap.arcs.clone();
+    for (curve, a) in inner.region.loops()[0].iter().zip(&inner.arcs).rev() {
+        inner_curves.push(
+            curve
+                .reversed_bezier()
+                .map_err(CylinderBooleanError::Geometry)?,
+        );
+        arcs.push(arc(
+            a.edge_id + 1000,
+            a.vertices[1] + 1000,
+            a.vertices[0] + 1000,
+        ));
+    }
     Ok(NativeSewFace {
-        id: base + i,
-        region: FreeTrimRegion::new(cap.region.surface().clone(), curves, vec![])
-            .map_err(CylinderBooleanError::Geometry)?,
+        id,
+        region: FreeTrimRegion::new(
+            cap.region.surface().clone(),
+            outer_curves,
+            vec![inner_curves],
+        )
+        .map_err(CylinderBooleanError::Geometry)?,
         reversed: cap.reversed,
-        arcs: vec![
-            arc(edge + i, vertex + i, vertex + j),
-            arc(radial + j, vertex + j, 1000 + vertex + j),
-            arc(1000 + edge + i, 1000 + vertex + j, 1000 + vertex + i),
-            arc(radial + i, 1000 + vertex + i, vertex + i),
-        ],
+        arcs,
     })
 }
 /// Actual coaxial cylindrical through-cut. Equal original Z extent and
 /// exact common axis, strict nested radii, and Difference only. The
 /// target's outer and tool's inner original cylindrical surfaces and
-/// original target cap plane supports remain unchanged. New radial cap
-/// seams split the true annulus into four nondegenerate native sectors.
+/// original target cap plane supports remain unchanged. The exact original
+/// tool ring is retained as a true hole inside each original cap.
 pub fn cylinder_boolean(
     target: &EmbeddedNativeCylinder,
     tool: &EmbeddedNativeCylinder,
@@ -414,28 +411,26 @@ pub fn cylinder_boolean(
         faces.push(b);
     }
     for top in [false, true] {
-        for i in 0..4 {
-            let cap = source_sector(target, tool, i, top)?;
-            provenance.insert(
-                cap.id,
-                CylinderSourceFace {
-                    operand: CylinderOperand::Target,
-                    original_face_id: if top { 6 } else { 5 },
-                    retrimmed: true,
-                    reversed_from_source: false,
-                },
-            );
-            faces.push(cap);
-        }
+        let cap = annular_cap(target, tool, top)?;
+        provenance.insert(
+            cap.id,
+            CylinderSourceFace {
+                operand: CylinderOperand::Target,
+                original_face_id: cap.id,
+                retrimmed: true,
+                reversed_from_source: false,
+            },
+        );
+        faces.push(cap);
     }
-    let shell = sew_closed_native_trim_shell(&faces, tolerance_mm).map_err(Sewing)?;
+    let shell = sew_closed_native_circular_annulus_shell(&faces, tolerance_mm).map_err(Sewing)?;
     if (
         shell.faces().len(),
         shell.edges().len(),
         shell.vertex_count(),
         shell.euler_characteristic(),
         shell.genus(),
-    ) != (16, 32, 16, 0, 1)
+    ) != (10, 24, 16, 0, 1)
     {
         return Err(Topology);
     }

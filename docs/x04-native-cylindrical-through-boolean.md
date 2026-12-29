@@ -22,16 +22,23 @@ height interval, with no positive height graph approximation.
 The four original target cylindrical supports and four original
 tool cylindrical supports are retained exactly; the latter are
 oppositely oriented as the inward hole wall. Each original target
-cap plane is retained and retrimmed into four nondegenerate annular
-sector regions, using exact original outer and tool inner circular
-pcurves plus paired native radial seams. This represents the actual
-closed genus-one boundary without a collapsed center patch or
-a fabricated through-hole cap. A native disk-face shell sewer
-checks paired original pcurves, opposite face traversal, connected
-vertex links, orientation and topology, with 16F/32E/16V, Euler 0,
-genus 1. Original source face, edge and vertex IDs are retained as
-explicit operand provenance; only the eight derived radial cap
-edges have no original edge. The source operands remain immutable.
+cap plane and full original circular outer pcurve ring are retained;
+the exact original tool circular ring is reversed to a CW inner
+hole. The initial sector decomposition was refused by the existing
+strict adjacent-control-hull guard; it is not counted as accepted.
+Instead a distinct ring-aware native circular-annulus sewer admits
+only two exact concentric circular annular cap faces on positive
+identity-XY planar supports, with all other faces disks. It proves
+quarter control corners, exact rational weights, equal native centers,
+strict radius containment, and opposed ring senses. The previous
+one rectangular-hole profile remains unchanged.
+
+The native circular-annulus sewer checks paired original pcurves,
+opposite face traversal, connected vertex links, orientation and
+topology, with 10F/24E/16V, Euler 0, genus 1. Original source face,
+edge and vertex IDs are retained as explicit operand provenance;
+no artificial radial seams or collapsed center patches. The source
+operands remain immutable.
 
 Exact analytic enclosure is the strict coaxial annulus over the
 full positive original height; volume is pi times (R-r)(R+r) times

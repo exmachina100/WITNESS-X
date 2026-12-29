@@ -3,7 +3,10 @@ use witness_x::{
         build_native_cylinder, cylinder_boolean, CylinderBooleanError, CylinderBooleanOp,
         CylinderOperand, EmbeddedNativeCylinder, NativeCylinderSpec,
     },
-    sewing::{sew_closed_native_trim_shell, NativeSewError, NativeTrimShell},
+    sewing::{
+        sew_closed_native_circular_annulus_shell, sew_closed_native_holed_trim_shell,
+        NativeSewEdge, NativeSewError, NativeSewFace,
+    },
     trim::TrimLocation,
 };
 fn spec(center: [f64; 2], radius: f64, z: [f64; 2]) -> NativeCylinderSpec {
@@ -13,12 +16,12 @@ fn spec(center: [f64; 2], radius: f64, z: [f64; 2]) -> NativeCylinderSpec {
         z_mm: z,
     }
 }
-fn seam(s: &NativeTrimShell) -> (usize, f64) {
+fn seam(faces: &[NativeSewFace], edges: &[NativeSewEdge]) -> (usize, f64) {
     let mut max = 0.0_f64;
     let mut count = 0;
-    for e in s.edges() {
+    for e in edges {
         let uses = e.uses.map(|u| {
-            let f = s.faces().iter().find(|f| f.id == u.face_id).unwrap();
+            let f = faces.iter().find(|f| f.id == u.face_id).unwrap();
             (f, u.arc_index)
         });
         let reverse = uses[0].0.arcs[uses[0].1].vertices != uses[1].0.arcs[uses[1].1].vertices;
@@ -30,7 +33,7 @@ fn seam(s: &NativeTrimShell) -> (usize, f64) {
             let t = (i as f64 + 0.37) / 17.;
             let p = std::array::from_fn::<_, 2, _>(|i| {
                 let (f, j) = uses[i];
-                let c = &f.region.loops()[0][j];
+                let c = f.region.loops().iter().flatten().nth(j).unwrap();
                 let [l, h] = c.axis().domain();
                 let t = if i == 1 && reverse { 1. - t } else { t };
                 let uv = c.jet(l + (h - l) * t).unwrap()[0];
@@ -88,7 +91,7 @@ fn actual_rational_cylinder_through_cut_is_genus_one_and_preserves_original_surf
                 sh.euler_characteristic(),
                 sh.genus()
             ),
-            (16, 32, 16, 0, 1)
+            (10, 24, 16, 0, 1)
         );
         let analytic = std::f64::consts::PI * (outer * outer - inner * inner) * (z[1] - z[0]);
         let v = d.volume_bounds_mm3();
@@ -154,44 +157,48 @@ fn actual_rational_cylinder_through_cut_is_genus_one_and_preserves_original_surf
                     }
                 }
             } else {
-                // Actual original plane support with newly trimmed annular
-                // sector, not a triangle fan/disk over the cavity.
-                let i = (f.id % 100) as usize;
+                // Actual original planar annulus with one native circular hole,
+                // no fabricated radial sector or collapsed center patch.
                 let tool_cap = b
                     .shell()
                     .faces()
                     .iter()
                     .find(|p| p.id == src.original_face_id)
                     .unwrap();
-                assert_eq!(f.region.loops()[0][0], orig.region.loops()[0][i]);
-                assert_eq!(
-                    f.region.loops()[0][2],
-                    tool_cap.region.loops()[0][i].reversed_bezier().unwrap()
-                );
+                assert_eq!(f.region.loops().len(), 2);
+                assert_eq!(f.region.loops()[0], orig.region.loops()[0]);
+                let inner = tool_cap.region.loops()[0]
+                    .iter()
+                    .rev()
+                    .map(|c| c.reversed_bezier().unwrap())
+                    .collect::<Vec<_>>();
+                assert_eq!(f.region.loops()[1], inner);
                 assert_eq!(f.region.classify(center).unwrap(), TrimLocation::Outside);
-                let q = (outer + inner) * 0.25;
-                let sign = [[1., 1.], [-1., 1.], [-1., -1.], [1., -1.]][i];
-                assert_eq!(
-                    f.region
-                        .classify([center[0] + q * sign[0], center[1] + q * sign[1]])
-                        .unwrap(),
-                    TrimLocation::Inside
-                );
+                let q = (outer + b.spec().radius_mm) * 0.5;
+                for sign in [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] {
+                    assert_eq!(
+                        f.region
+                            .classify([center[0] + q * sign[0], center[1] + q * sign[1]])
+                            .unwrap(),
+                        TrimLocation::Inside
+                    );
+                }
             }
         }
         assert!(radial_gap < 1e-12);
-        let (seam_count, gap) = seam(sh);
-        assert_eq!(seam_count, 544);
+        let (seam_count, gap) = seam(sh.faces(), sh.edges());
+        assert_eq!(seam_count, 408);
         assert!(gap < 1e-11);
-        let (ca, ga) = seam(a.shell());
-        let (cb, gb) = seam(b.shell());
+        let (ca, ga) = seam(a.shell().faces(), a.shell().edges());
+        let (cb, gb) = seam(b.shell().faces(), b.shell().edges());
         assert_eq!(ca + cb, 408);
         assert!(ga.max(gb) < 1e-11);
         assert_eq!([a.clone(), b.clone()], imm);
+        assert!(sew_closed_native_holed_trim_shell(sh.faces(), 1e-7).is_err());
         let mut wrong = sh.faces().to_vec();
         wrong.iter_mut().find(|f| f.id == 1001).unwrap().reversed = false;
         assert!(matches!(
-            sew_closed_native_trim_shell(&wrong, 1e-7),
+            sew_closed_native_circular_annulus_shell(&wrong, 1e-7),
             Err(NativeSewError::Orientation { .. })
         ));
         println!("CYLINDER BOOL {center:?} radius {outer}/{inner}: volume {v:?}, {count} original cylindrical stations radial_gap {radial_gap:e}, original input seams {} gap {:e}, output seams {seam_count} gap {gap:e}",ca+cb,ga.max(gb));
