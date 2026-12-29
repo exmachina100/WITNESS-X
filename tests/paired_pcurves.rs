@@ -132,6 +132,35 @@ fn forty_automatically_traced_loops_become_continuous_paired_pcurves() {
         assert!(paired.max_lift_gap_bound_mm <= 0.01);
         assert!(paired.max_join_derivative_gap <= 1e-7);
         let partition = partition_surface_pair_by_pcurves(&a, &b, &paired, 0.01).unwrap();
+        let arcs = (0..paired.segments.len())
+            .map(|i| witness_x::sewing::NativeSewArc {
+                edge_id: i as u64 + 1,
+                vertices: [i as u64 + 1, ((i + 1) % paired.segments.len()) as u64 + 1],
+            })
+            .collect::<Vec<_>>();
+        let shell = witness_x::sewing::sew_closed_native_trim_shell(
+            &[
+                witness_x::sewing::NativeSewFace {
+                    id: 1,
+                    region: partition.a.inside.clone(),
+                    reversed: false,
+                    arcs: arcs.clone(),
+                },
+                witness_x::sewing::NativeSewFace {
+                    id: 2,
+                    region: partition.b.inside.clone(),
+                    reversed: true,
+                    arcs,
+                },
+            ],
+            0.00001,
+        )
+        .unwrap();
+        assert_eq!(shell.euler_characteristic(), 2);
+        assert_eq!(shell.vertex_count(), paired.segments.len());
+        assert_eq!(shell.edges().len(), paired.segments.len());
+        assert!(!shell.enclosure_verified());
+
         for (faces, center, corner) in [
             (&partition.a, [0.5, 3.], [-1.9, 1.1]),
             (&partition.b, [1., 1.], [0.1, -0.9]),
@@ -272,6 +301,35 @@ fn ten_nonplanar_closed_pairs_become_certified_lift_agreement_curves() {
         let paired = construct_paired_closed_pcurves(&a, &b, &r, PcurveOptions::default()).unwrap();
         assert!(paired.max_lift_gap_bound_mm <= 0.01);
         let partition = partition_surface_pair_by_pcurves(&a, &b, &paired, 0.01).unwrap();
+        let arcs = (0..paired.segments.len())
+            .map(|i| witness_x::sewing::NativeSewArc {
+                edge_id: i as u64 + 1,
+                vertices: [i as u64 + 1, ((i + 1) % paired.segments.len()) as u64 + 1],
+            })
+            .collect::<Vec<_>>();
+        let shell = witness_x::sewing::sew_closed_native_trim_shell(
+            &[
+                witness_x::sewing::NativeSewFace {
+                    id: 1,
+                    region: partition.a.inside.clone(),
+                    reversed: false,
+                    arcs: arcs.clone(),
+                },
+                witness_x::sewing::NativeSewFace {
+                    id: 2,
+                    region: partition.b.inside.clone(),
+                    reversed: true,
+                    arcs,
+                },
+            ],
+            0.00001,
+        )
+        .unwrap();
+        assert_eq!(shell.euler_characteristic(), 2);
+        assert_eq!(shell.vertex_count(), paired.segments.len());
+        assert_eq!(shell.edges().len(), paired.segments.len());
+        assert!(!shell.enclosure_verified());
+
         use witness_x::trim::TrimLocation::*;
         for (faces, center, corner) in [
             (&partition.a, [0.5, 3.], [-1.9, 1.1]),

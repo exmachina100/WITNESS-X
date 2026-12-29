@@ -15,6 +15,7 @@ on:
       - experiment/x04-closed-trace-candidate
       - experiment/x04-paired-pcurve-candidate
       - experiment/x04-paired-partition-candidate
+      - experiment/x04-native-sewing-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -56,6 +57,7 @@ on:
       - 'examples/wx_k100_closed_intersection.rs'
       - 'examples/wx_k100_paired_pcurves.rs'
       - 'examples/wx_k100_paired_partition.rs'
+      - 'examples/wx_k100_native_sewing.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
       - '.github/workflows/wx-k100.yml'
@@ -240,3 +242,7 @@ jobs:
         run: cargo +stable build --release --example wx_k100_paired_partition
       - name: Verify and measure complementary native regions
         run: /usr/bin/time -v target/release/examples/wx_k100_paired_partition
+      - name: Compile closed native curved shell topology fixture
+        run: cargo +stable build --release --example wx_k100_native_sewing
+      - name: Verify and measure native paired shell sewing
+        run: /usr/bin/time -v target/release/examples/wx_k100_native_sewing
