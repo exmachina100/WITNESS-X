@@ -82,7 +82,7 @@ fn graph() -> ClosedImprintGraph {
 fn options() -> OpenTrimMeshOptions {
     OpenTrimMeshOptions {
         boundary_divisions: 4,
-        refinement_levels: 3,
+        refinement_levels: 2,
         sampled_deviation_mm: 0.1,
     }
 }
@@ -269,6 +269,13 @@ mod tests {
             export_open_trim_mesh(m, OpenSheetExportFormat::ThreeMfModel),
             Err(OpenTrimMeshError::OpenSheetRequiresClosedSolid)
         );
+        let mut damaged = m.clone();
+        damaged.triangles.pop();
+        assert_eq!(
+            export_open_trim_mesh(&damaged, OpenSheetExportFormat::Obj),
+            Err(OpenTrimMeshError::InvalidIncidence)
+        );
+
         gap
     }
     #[test]

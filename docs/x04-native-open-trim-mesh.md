@@ -14,9 +14,12 @@ mismatched graph correspondence refuses. Shared ring joints use original
 ordered adjacency, not coordinate matching. Initial loops are individually
 validated for polygon simplicity, holes' strict nesting/disjointness and
 consistent orientation. Deterministic visibility-checked hole bridges
-precede indexed ear clipping. Conforming midpoint refinement reuses
-interior edge indices and resamples an original rational curve parameter for
-boundary midpoint nodes. Arbitrary polygon degeneracy or unresolved
+precede indexed ear clipping. Dense exact original rational boundary stations are created before clipping
+(boundary_divisions × 2^refinement_levels). Conforming interior-only
+midpoint refinement reuses indices of every split shared edge; it never
+moves a curved boundary chord after choosing triangles. Constrained local
+diagonal flips improve the weaker UV triangle quality of a convex adjacent
+pair, without moving its vertices or changing source boundary incidence. Arbitrary polygon degeneracy or unresolved
 bridge/ear/refinement refuses; this is not a general constrained Delaunay
 triangulation claim.
 
@@ -30,7 +33,9 @@ the unmodified original NURBS support; a requested sampled error beyond
 the chosen subdivision budget refuses. The render is approximate, not a
 certified unsampled deviation or exact trim reconstruction.
 
-The open OBJ exporter writes actual open triangles/normals and original
+The open OBJ exporter independently revalidates finite normals, oriented
+triangles, open incidence/Euler and original arc station order and writes
+actual open triangles/normals and original
 edge or loop groups; solid-only STL and model-type 3MF requests explicitly
 refuse. The open result cannot enter the existing closed mesh API by type.
 No arbitrary 3MF open surface convention, mesh repair or production pin

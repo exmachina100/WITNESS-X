@@ -68,6 +68,7 @@ pub struct OpenTrimMeshEvidence {
     pub mesh_euler: isize,
     pub boundary_segments: usize,
     pub max_boundary_chord_sample_mm: f64,
+    pub max_boundary_endpoint_uv_gap_normalized: f64,
     pub max_triangle_sample_mm: f64,
     pub normalized_polygon_area: f64,
     pub max_normalized_area_residual: f64,
@@ -408,9 +409,20 @@ impl Builder<'_> {
                 let uv = ring[j]
                     .jet(hi)
                     .map_err(|_| OpenTrimMeshError::SourceEvaluation)?[0];
-                if uv != self.mesh.vertices[next].uv {
+                if ring[j].poles().last() != ring[(j + 1) % ring.len()].poles().first() {
                     return Err(OpenTrimMeshError::InvalidSourceMapping);
                 }
+                let a = self.normalize(uv);
+                let b = self.normalize(self.mesh.vertices[next].uv);
+                let gap = (a[0] - b[0]).hypot(a[1] - b[1]);
+                if !gap.is_finite() || gap > EPS {
+                    return Err(OpenTrimMeshError::InvalidSourceMapping);
+                }
+                self.mesh.evidence.max_boundary_endpoint_uv_gap_normalized = self
+                    .mesh
+                    .evidence
+                    .max_boundary_endpoint_uv_gap_normalized
+                    .max(gap);
                 if let Some([_, end]) = arc.native_endpoint_ids {
                     if !matches!(self.mesh.vertices[next].source,OpenVertexSource::Boundary{native_vertex_id:Some(id),..} if id==end)
                     {
@@ -427,13 +439,85 @@ impl Builder<'_> {
         }
         Ok(rings)
     }
-    fn refine(&mut self) -> R<()> {
-        let mut boundary = BTreeMap::new();
-        for (idx, arc) in self.mesh.arcs.iter().enumerate() {
-            for (k, w) in arc.stations.windows(2).enumerate() {
-                boundary.insert(key(w[0].vertex, w[1].vertex), (idx, k));
+    fn improve(&mut self) -> R<()> {
+        // Constrained local diagonal flips: preserve all original boundary
+        // segments, improve the minimum normalized UV triangle quality of a
+        // convex adjacent pair, and never cross a real trim. No new vertices.
+        let p: Vec<_> = self
+            .mesh
+            .vertices
+            .iter()
+            .map(|v| self.normalize(v.uv))
+            .collect();
+        let quality = |t: [usize; 3]| {
+            let [a, b, c] = t.map(|i| p[i]);
+            let sq = |a: Uv, b: Uv| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2);
+            orient(a, b, c) / (sq(a, b) + sq(b, c) + sq(c, a))
+        };
+        for _ in 0..24 {
+            let mut uses = BTreeMap::<[usize; 2], Vec<(usize, [usize; 3])>>::new();
+            for (idx, t) in self.mesh.triangles.iter().enumerate() {
+                for k in 0..3 {
+                    let a = t[k];
+                    let b = t[(k + 1) % 3];
+                    let c = t[(k + 2) % 3];
+                    uses.entry(key(a, b)).or_default().push((idx, [a, b, c]));
+                }
+            }
+            let mut changed = BTreeSet::new();
+            let mut created = BTreeSet::new();
+            for adjacent in uses.values() {
+                let [(i, [a, b, c]), (j, [bb, aa, d])] = adjacent.as_slice() else {
+                    continue;
+                };
+                if a != aa
+                    || b != bb
+                    || c == d
+                    || changed.contains(i)
+                    || changed.contains(j)
+                    || uses.contains_key(&key(*c, *d))
+                    || created.contains(&key(*c, *d))
+                {
+                    continue;
+                }
+                let before = quality([*a, *b, *c]).min(quality([*b, *a, *d]));
+                let t1 = [*c, *d, *b];
+                let t2 = [*d, *c, *a];
+                let after = quality(t1).min(quality(t2));
+                if after <= before + 1e-10 || after <= 0. {
+                    continue;
+                }
+                let midpoint = lerp(p[*c], p[*d], 0.5);
+                if !self.source_inside(midpoint)? {
+                    continue;
+                }
+                self.mesh.triangles[*i] = t1;
+                self.mesh.triangles[*j] = t2;
+                changed.insert(*i);
+                changed.insert(*j);
+                created.insert(key(*c, *d));
+            }
+            if changed.is_empty() {
+                break;
             }
         }
+        Ok(())
+    }
+    fn refine(&mut self) -> R<()> {
+        // Boundary nodes are sampled at the final density before clipping;
+        // never move a curved boundary chord after choosing its triangles.
+        // Every interior edge is split once by indexed topology, including
+        // both incident triangles, so no T-junctions or position welding.
+        let boundary: BTreeSet<_> = self
+            .mesh
+            .arcs
+            .iter()
+            .flat_map(|arc| {
+                arc.stations
+                    .windows(2)
+                    .map(|w| key(w[0].vertex, w[1].vertex))
+            })
+            .collect();
         let mut midpoints = BTreeMap::new();
         let mut next = vec![];
         let old = std::mem::take(&mut self.mesh.triangles);
@@ -441,60 +525,47 @@ impl Builder<'_> {
             return Err(OpenTrimMeshError::ComplexityLimit);
         }
         for [a, b, c] in old {
-            let mut mids = [0; 3];
+            let mut mids = [None; 3];
             for (i, (x, y)) in [(a, b), (b, c), (c, a)].into_iter().enumerate() {
                 let k = key(x, y);
+                if boundary.contains(&k) {
+                    continue;
+                }
                 let idx = if let Some(&idx) = midpoints.get(&k) {
                     idx
                 } else {
-                    let idx = if let Some(&(arc_idx, seg)) = boundary.get(&k) {
-                        let arc = &self.mesh.arcs[arc_idx];
-                        let (ring, arc_index) = (arc.ring, arc.arc);
-                        let t =
-                            (arc.stations[seg].parameter + arc.stations[seg + 1].parameter) * 0.5;
-                        let id = ArcIdentity {
-                            edge: arc.native_edge_id,
-                            vertices: arc.native_endpoint_ids,
-                        };
-                        self.boundary_vertex(ring, arc_index, t, id, None)?
-                    } else {
-                        let uv = lerp(self.mesh.vertices[x].uv, self.mesh.vertices[y].uv, 0.5);
-                        if self
-                            .region
-                            .classify(uv)
-                            .map_err(|_| OpenTrimMeshError::SourceEvaluation)?
-                            != TrimLocation::Inside
-                        {
-                            return Err(OpenTrimMeshError::OutsideSource);
-                        }
-                        self.vertex(
-                            uv,
-                            OpenVertexSource::Interior {
-                                ordinal: self.mesh.vertices.len(),
-                            },
-                        )?
-                    };
+                    let uv = lerp(self.mesh.vertices[x].uv, self.mesh.vertices[y].uv, 0.5);
+                    if self
+                        .region
+                        .classify(uv)
+                        .map_err(|_| OpenTrimMeshError::SourceEvaluation)?
+                        != TrimLocation::Inside
+                    {
+                        return Err(OpenTrimMeshError::OutsideSource);
+                    }
+                    let idx = self.vertex(
+                        uv,
+                        OpenVertexSource::Interior {
+                            ordinal: self.mesh.vertices.len(),
+                        },
+                    )?;
                     midpoints.insert(k, idx);
                     idx
                 };
-                mids[i] = idx;
+                mids[i] = Some(idx);
             }
-            let [ab, bc, ca] = mids;
-            next.extend([[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]);
-        }
-        for arc in &mut self.mesh.arcs {
-            let old = std::mem::take(&mut arc.stations);
-            let mut stations = Vec::with_capacity(old.len() * 2 - 1);
-            for w in old.windows(2) {
-                stations.push(w[0]);
-                let vertex = midpoints[&key(w[0].vertex, w[1].vertex)];
-                stations.push(OpenArcStation {
-                    vertex,
-                    parameter: (w[0].parameter + w[1].parameter) * 0.5,
-                });
+            match mids {
+                [None, None, None] => next.push([a, b, c]),
+                [Some(ab), None, None] => next.extend([[a, ab, c], [ab, b, c]]),
+                [None, Some(bc), None] => next.extend([[b, bc, a], [bc, c, a]]),
+                [None, None, Some(ca)] => next.extend([[c, ca, b], [ca, a, b]]),
+                [Some(ab), Some(bc), None] => next.extend([[b, bc, ab], [a, ab, c], [ab, bc, c]]),
+                [None, Some(bc), Some(ca)] => next.extend([[c, ca, bc], [b, bc, a], [bc, ca, a]]),
+                [Some(ab), None, Some(ca)] => next.extend([[a, ab, ca], [c, ca, b], [ca, ab, b]]),
+                [Some(ab), Some(bc), Some(ca)] => {
+                    next.extend([[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]])
+                }
             }
-            stations.push(*old.last().unwrap());
-            arc.stations = stations;
         }
         self.mesh.triangles = next;
         Ok(())
@@ -650,8 +721,9 @@ fn build(
     {
         return Err(OpenTrimMeshError::InvalidOptions);
     }
+    let final_divisions = options.boundary_divisions * (1usize << options.refinement_levels);
     if region.loops().len() > 9
-        || region.loops().iter().map(Vec::len).sum::<usize>() * options.boundary_divisions > 2048
+        || region.loops().iter().map(Vec::len).sum::<usize>() * final_divisions > 2048
     {
         return Err(OpenTrimMeshError::ComplexityLimit);
     }
@@ -668,7 +740,7 @@ fn build(
             evidence: OpenTrimMeshEvidence::default(),
         },
     };
-    let mut rings = b.initial(ids, options.boundary_divisions)?;
+    let mut rings = b.initial(ids, final_divisions)?;
     let p: Vec<_> = b.mesh.vertices.iter().map(|v| b.normalize(v.uv)).collect();
     validate_rings(&rings, &p)?;
     for (i, r) in rings.iter_mut().enumerate() {
@@ -678,8 +750,10 @@ fn build(
     }
     let poly = bridge(&rings, &p, |q| b.source_inside(q))?;
     b.mesh.triangles = ear_clip(poly, &p)?;
+    b.improve()?;
     for _ in 0..options.refinement_levels {
         b.refine()?;
+        b.improve()?;
     }
     b.audit(options)?;
     Ok(b.mesh)
@@ -775,6 +849,88 @@ pub enum OpenSheetExportFormat {
     StlSolid,
     ThreeMfModel,
 }
+// Independently check the public mesh before serializing its open OBJ.
+// This is a topology/finite-coordinate check, not a source re-evaluation.
+fn validate_open_export(mesh: &OpenTrimDisplayMesh) -> R<()> {
+    if mesh.vertices.is_empty() || mesh.triangles.is_empty() {
+        return Err(OpenTrimMeshError::InvalidIncidence);
+    }
+    if mesh.vertices.iter().any(|v| {
+        v.position_mm
+            .iter()
+            .chain(&v.normal)
+            .any(|x| !x.is_finite())
+            || (norm(v.normal) - 1.).abs() > 1e-8
+    }) {
+        return Err(OpenTrimMeshError::InvalidSourceMapping);
+    }
+    let mut boundary = BTreeSet::new();
+    let mut arc_ids = BTreeSet::new();
+    for arc in &mesh.arcs {
+        if arc.stations.len() < 2
+            || !arc_ids.insert((arc.ring, arc.arc))
+            || arc
+                .stations
+                .iter()
+                .any(|s| s.vertex >= mesh.vertices.len() || !s.parameter.is_finite())
+        {
+            return Err(OpenTrimMeshError::InvalidIncidence);
+        }
+        for w in arc.stations.windows(2) {
+            if w[0].vertex == w[1].vertex
+                || w[0].parameter >= w[1].parameter
+                || !boundary.insert(key(w[0].vertex, w[1].vertex))
+            {
+                return Err(OpenTrimMeshError::InvalidIncidence);
+            }
+        }
+    }
+    let mut uses = BTreeMap::<[usize; 2], (usize, isize)>::new();
+    let mut all = BTreeSet::new();
+    for &t in &mesh.triangles {
+        if t.iter().any(|&i| i >= mesh.vertices.len())
+            || t[0] == t[1]
+            || t[1] == t[2]
+            || t[0] == t[2]
+        {
+            return Err(OpenTrimMeshError::InvalidIncidence);
+        }
+        all.extend(t);
+        let v = t.map(|i| mesh.vertices[i]);
+        let n = cross(
+            sub(v[1].position_mm, v[0].position_mm),
+            sub(v[2].position_mm, v[0].position_mm),
+        );
+        if !norm(n).is_finite() || norm(n) <= 0. || v.iter().any(|v| dot(n, v.normal) <= 0.) {
+            return Err(OpenTrimMeshError::NonRegularTriangle);
+        }
+        for k in 0..3 {
+            let a = t[k];
+            let b = t[(k + 1) % 3];
+            let use_count = uses.entry(key(a, b)).or_default();
+            use_count.0 += 1;
+            use_count.1 += if a < b { 1 } else { -1 };
+        }
+    }
+    if all.len() != mesh.vertices.len()
+        || uses.iter().any(|(e, &(n, s))| {
+            if boundary.contains(e) {
+                n != 1 || s.abs() != 1
+            } else {
+                n != 2 || s != 0
+            }
+        })
+        || boundary.iter().any(|e| !uses.contains_key(e))
+        || boundary.len() != mesh.evidence.boundary_segments
+    {
+        return Err(OpenTrimMeshError::InvalidIncidence);
+    }
+    let euler = mesh.vertices.len() as isize - uses.len() as isize + mesh.triangles.len() as isize;
+    if euler != mesh.evidence.mesh_euler || euler != 1 - mesh.evidence.hole_count as isize {
+        return Err(OpenTrimMeshError::InvalidIncidence);
+    }
+    Ok(())
+}
 /// Open OBJ is allowed; explicitly refuse solid-only formats. This does not
 /// feed an open mesh to the existing closed native mesh exporters.
 pub fn export_open_trim_mesh(
@@ -784,7 +940,11 @@ pub fn export_open_trim_mesh(
     if format != OpenSheetExportFormat::Obj {
         return Err(OpenTrimMeshError::OpenSheetRequiresClosedSolid);
     }
+    validate_open_export(mesh)?;
     let mut s = String::from("# Witness X open native trim sheet; coordinates in millimetres\n");
+    if let Some(id) = mesh.original_region_id {
+        writeln!(s, "# original_region_{id}").unwrap();
+    }
     if let Some(id) = mesh.original_face_id {
         writeln!(s, "o original_face_{id}").unwrap();
     }
