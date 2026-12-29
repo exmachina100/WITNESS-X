@@ -82,6 +82,82 @@ fn crossing(
     }
     Ok(t)
 }
+/// Subdivide an original positive-weight Bezier only when the entire
+/// coordinate hull is not yet in a native cell and its derivative
+/// control cone is not one-directional. Cell-contained leaves prove
+/// no missed knot roots. One-directional leaves have at most one root
+/// per interior native knot. Exact split timestamps are preserved as
+/// native breaks; no curve poles or knot events are snapped.
+fn subdivided_crossings(
+    axis: &Axis,
+    curve: &UvCurve,
+    k: usize,
+    depth: usize,
+    cuts: &mut Vec<f64>,
+) -> Result<(), TrimMatchError> {
+    let [lo, hi] = axis.domain();
+    let extent = hi - lo;
+    let [min, max] = hull(curve, 0., k);
+    if min < lo || max > hi || cuts.len() >= MAX_PIECES - 1 {
+        return Err(unsupported());
+    }
+    if containing_span(axis, [min, max]).is_some() {
+        return Ok(());
+    }
+    let p = curve.poles();
+    let first = p[0][k];
+    let last = p[p.len() - 1][k];
+    let forward = last > first;
+    let monotone = first != last
+        && p.windows(2).all(|w| {
+            if forward {
+                w[1][k] >= w[0][k]
+            } else {
+                w[1][k] <= w[0][k]
+            }
+        });
+    if monotone {
+        let mut knots: Vec<_> = axis
+            .knots()
+            .iter()
+            .copied()
+            .filter(|x| first.min(last) < *x && *x < first.max(last))
+            .collect();
+        knots.dedup();
+        if knots.is_empty() || cuts.len() + knots.len() >= MAX_PIECES {
+            return Err(unsupported());
+        }
+        for knot in knots {
+            cuts.push(crossing(curve, k, knot, extent, forward)?);
+        }
+        return Ok(());
+    }
+    if depth >= 6 {
+        return Err(unsupported());
+    }
+    let [a, b] = curve.axis().domain();
+    let mid = a + (b - a) * 0.5;
+    if !(a < mid && mid < b) {
+        return Err(unsupported());
+    }
+    let c = curve.jet(mid)?;
+    // Isolated tangency/contact at a support knot is not a transverse
+    // event and may carry ambiguous one-sided derivatives. Refuse it.
+    if axis
+        .knots()
+        .iter()
+        .any(|&x| lo < x && x < hi && (c[0][k] - x).abs() <= ROOT_TOL * extent)
+        && c[1][k].abs() * (b - a) <= ROOT_TOL * extent
+    {
+        return Err(unsupported());
+    }
+    let (left, right) = curve.split_bezier(mid)?;
+    subdivided_crossings(axis, &left, k, depth + 1, cuts)?;
+    cuts.push(mid);
+    subdivided_crossings(axis, &right, k, depth + 1, cuts)?;
+    Ok(())
+}
+
 pub(super) fn split_axis(
     source: &Surface,
     curve: &UvCurve,
@@ -92,15 +168,26 @@ pub(super) fn split_axis(
     let extent = domain[1] - domain[0];
     let p = curve.poles();
     let delta = p[p.len() - 1][k] - p[0][k];
-    if delta.abs() <= ROOT_TOL * extent {
-        return Err(unsupported());
-    }
     let forward = delta > 0.;
-    if p.windows(2).any(|w| {
-        let d = w[1][k] - w[0][k];
-        d.abs() <= ROOT_TOL * extent || (d > 0.) != forward
-    }) {
-        return Err(unsupported());
+    if delta.abs() <= ROOT_TOL * extent
+        || p.windows(2).any(|w| {
+            let d = w[1][k] - w[0][k];
+            d.abs() <= ROOT_TOL * extent || (d > 0.) != forward
+        })
+    {
+        let mut cuts = vec![];
+        subdivided_crossings(axis, curve, k, 0, &mut cuts)?;
+        cuts.sort_by(f64::total_cmp);
+        let [a, b] = curve.axis().domain();
+        if cuts.is_empty()
+            || cuts.len() >= MAX_PIECES
+            || cuts.windows(2).any(|w| w[1] - w[0] <= 1e-8 * (b - a))
+            || cuts[0] - a <= 1e-8 * (b - a)
+            || b - cuts[cuts.len() - 1] <= 1e-8 * (b - a)
+        {
+            return Err(unsupported());
+        }
+        return Ok(cuts);
     }
     let min = p[0][k].min(p[p.len() - 1][k]);
     let max = p[0][k].max(p[p.len() - 1][k]);
