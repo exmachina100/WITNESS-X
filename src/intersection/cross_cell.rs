@@ -33,7 +33,7 @@ pub enum CrossCellError {
     },
     Endpoint {
         leg: usize,
-        normalized_gap: f64,
+        normalized_gap: Option<f64>,
         world_gap_mm: f64,
     },
     KnotContinuity {
@@ -51,6 +51,20 @@ pub enum CrossCellError {
     Join {
         segment: usize,
         normalized_gap: f64,
+    },
+    CrossingDerivative {
+        event: usize,
+        axis: usize,
+        signed_before: f64,
+        signed_after: f64,
+    },
+    OffGrid {
+        leg: usize,
+        gap_mm: f64,
+        bound_mm: f64,
+    },
+    DiscontinuousOutput {
+        segment: usize,
     },
     Budget,
 }
@@ -285,7 +299,7 @@ pub fn trace_cross_cell_intersection(
         {
             return Err(CrossCellError::Endpoint {
                 leg: i,
-                normalized_gap: 0.,
+                normalized_gap: None,
                 world_gap_mm: gap,
             });
         }
@@ -319,7 +333,7 @@ pub fn trace_cross_cell_intersection(
         if delta > JOIN_TOL {
             return Err(CrossCellError::Endpoint {
                 leg: i,
-                normalized_gap: delta,
+                normalized_gap: Some(delta),
                 world_gap_mm: gap,
             });
         }
@@ -362,10 +376,10 @@ pub fn trace_cross_cell_intersection(
                 let v = y.jet(t)?[0];
                 let g = original_gap(a, b, [u[0], u[1], v[0], v[1]])?;
                 if g > evidence.lift_gap_bound_mm {
-                    return Err(CrossCellError::Endpoint {
+                    return Err(CrossCellError::OffGrid {
                         leg: i,
-                        normalized_gap: 0.,
-                        world_gap_mm: g,
+                        gap_mm: g,
+                        bound_mm: evidence.lift_gap_bound_mm,
                     });
                 }
                 result.max_off_grid_original_gap_mm = result.max_off_grid_original_gap_mm.max(g);
@@ -388,10 +402,7 @@ pub fn trace_cross_cell_intersection(
         {
             if x.poles().last() != y.poles().first() || x.axis().domain()[1] != y.axis().domain()[0]
             {
-                return Err(CrossCellError::Join {
-                    segment: i,
-                    normalized_gap: f64::INFINITY,
-                });
+                return Err(CrossCellError::DiscontinuousOutput { segment: i });
             }
             let u = x.jet(x.axis().domain()[1])?[1];
             let v = y.jet(y.axis().domain()[0])?[1];
@@ -430,9 +441,11 @@ pub fn trace_cross_cell_intersection(
             let dx = x.jet(x.axis().domain()[1])?[1][j % 2] / widths[j];
             let dy = y.jet(y.axis().domain()[0])?[1][j % 2] / widths[j];
             if direction * dx <= 1e-10 || direction * dy <= 1e-10 {
-                return Err(CrossCellError::Join {
-                    segment: k - 1,
-                    normalized_gap: (dx - dy).abs(),
+                return Err(CrossCellError::CrossingDerivative {
+                    event: i,
+                    axis: j,
+                    signed_before: direction * dx,
+                    signed_after: direction * dy,
                 });
             }
         }
