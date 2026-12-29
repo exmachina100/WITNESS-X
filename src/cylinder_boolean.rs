@@ -483,3 +483,10 @@ pub use stepped::{
     stepped_cylinder_boolean, EmbeddedSteppedCylinderBoolean, SteppedCylinderEdgeSource,
     SteppedCylinderShell,
 };
+
+mod intersection;
+pub use intersection::{
+    intersect_parallel_native_cylinder_sides, CylinderIntersectionError, CylinderIntersectionKind,
+    CylinderNativeLineUse, CylinderPairLineEvidence, NativeCylinderIntersection,
+    NativeCylinderIntersectionBranch,
+};
