@@ -1,6 +1,10 @@
 //! Disposable actual native curved mesh export. No existing app pin.
 use std::{env, fmt::Write, fs, path::Path};
 use witness_x::{
+    cylinder_boolean::{
+        build_native_cylinder, offset_cylinder_blind_difference,
+        offset_cylinder_through_difference, NativeCylinderSpec,
+    },
     display_mesh::{mesh_native_holed_shell, DisplayMeshOptions, NativeDisplayMesh},
     graph_lens::{
         build_graph_slab, graph_slab_ellipse_boolean, EmbeddedGraphSlab, GraphEllipseSpec,
@@ -105,15 +109,55 @@ fn native_reference(mesh: &NativeDisplayMesh) -> String {
     json.push_str("]}");
     json
 }
+fn multi_hole_fixture(blind: bool) -> NativeDisplayMesh {
+    let cylinder = |center_mm, radius_mm, z_mm| {
+        build_native_cylinder(
+            NativeCylinderSpec {
+                center_mm,
+                radius_mm,
+                z_mm,
+            },
+            1e-7,
+        )
+        .unwrap()
+    };
+    let target = cylinder([0., 0.], 5., [0., 4.]);
+    let first_z = if blind { [1., 7.] } else { [0., 4.] };
+    let second_z = if blind { [3., 5.] } else { [0., 4.] };
+    let tools = [
+        cylinder([1.5, 0.], 1., first_z),
+        cylinder([-2., 1.], 0.75, second_z),
+    ];
+    let options = DisplayMeshOptions {
+        edge_divisions: 16,
+        radial_divisions: 12,
+        ..DisplayMeshOptions::default()
+    };
+    if blind {
+        let solid = offset_cylinder_blind_difference(&target, &tools, 1e-7).unwrap();
+        mesh_native_holed_shell(solid.shell(), options).unwrap()
+    } else {
+        let solid = offset_cylinder_through_difference(&target, &tools, 1e-7).unwrap();
+        mesh_native_holed_shell(solid.shell(), options).unwrap()
+    }
+}
 fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.len() != 2 || args[0] != "--out" {
-        eprintln!("Usage: wx_native_mesh_export --out directory");
+    if !matches!(args.as_slice(), [flag, _] if flag == "--out")
+        && !matches!(args.as_slice(), [flag, _, profile, name]
+            if flag == "--out" && profile == "--profile"
+                && matches!(name.as_str(), "blind-two" | "through-two"))
+    {
+        eprintln!("Usage: wx_native_mesh_export --out directory [--profile blind-two|through-two]");
         std::process::exit(2);
     }
     let dir = Path::new(&args[1]);
     fs::create_dir_all(dir).unwrap();
-    let mesh = fixture_mesh(false);
+    let mesh = match args.get(3).map(String::as_str) {
+        Some("blind-two") => multi_hole_fixture(true),
+        Some("through-two") => multi_hole_fixture(false),
+        _ => fixture_mesh(false),
+    };
     fs::write(dir.join("native-reference.json"), native_reference(&mesh)).unwrap();
     for (fmt, name) in [
         (MeshFormat::StlBinary, "native.stl"),

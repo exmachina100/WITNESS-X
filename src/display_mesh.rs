@@ -1,7 +1,8 @@
-//! Native display tessellation for bounded convex disks and one convex annulus.
+//! Native display tessellation for bounded disks, annuli and multi-hole faces.
 //! Approximate draw geometry; original NURBS and directed shell identities stay intact.
 use crate::{
     cross, distance, norm,
+    open_trim_mesh::{mesh_open_trim_region, OpenTrimMeshError, OpenTrimMeshOptions},
     sewing::{NativeHoledTrimShell, NativeSewEdge, NativeSewFace, NativeTrimShell},
     trim::TrimLocation,
     Point,
@@ -453,6 +454,91 @@ impl FaceBuilder<'_> {
         }
         Ok(())
     }
+
+    /// Reuse the audited constrained trim triangulation on the original face.
+    /// Its boundary subdivisions must equal the shell-wide native edge stations:
+    /// no post-triangulation snapping or independent boundary refinement.
+    fn multi_hole(&mut self, outer: &[DisplayCorner]) -> Result<f64, DisplayMeshError> {
+        let n = self.build.options.edge_divisions;
+        let open = mesh_open_trim_region(
+            &self.face.region,
+            OpenTrimMeshOptions {
+                boundary_divisions: n,
+                refinement_levels: 0,
+                sampled_deviation_mm: self.build.options.sampled_deviation_mm,
+            },
+        )
+        .map_err(|error| match error {
+            OpenTrimMeshError::Tolerance {
+                measured_mm,
+                limit_mm,
+            } => DisplayMeshError::Tolerance {
+                measured_mm,
+                limit_mm,
+            },
+            OpenTrimMeshError::ComplexityLimit => DisplayMeshError::ComplexityLimit,
+            OpenTrimMeshError::SourceEvaluation => self.source_error(),
+            OpenTrimMeshError::NonRegularTriangle => DisplayMeshError::NonRegularTriangle {
+                face_id: self.face.id,
+            },
+            OpenTrimMeshError::InvalidIncidence | OpenTrimMeshError::InvalidSourceMapping => {
+                DisplayMeshError::InvalidIncidence
+            }
+            _ => self.unsupported(),
+        })?;
+        let ring_lengths: Vec<_> = self.face.region.loops().iter().map(Vec::len).collect();
+        let mut rings = vec![outer.to_vec()];
+        let mut offset = ring_lengths[0];
+        for (ring, &len) in ring_lengths.iter().enumerate().skip(1) {
+            rings.push(self.boundary(ring, offset)?);
+            offset += len;
+        }
+        let mut corners = vec![None; open.vertices.len()];
+        // Match by original loop, arc and exact ordinal. The same native
+        // edge sample index is used by its adjacent side face.
+        for arc in &open.arcs {
+            let row = rings
+                .get(arc.ring)
+                .ok_or(DisplayMeshError::InvalidIncidence)?;
+            if arc.stations.len() != n + 1 || arc.arc >= ring_lengths[arc.ring] {
+                return Err(DisplayMeshError::InvalidIncidence);
+            }
+            for (k, station) in arc.stations.iter().take(n).enumerate() {
+                let corner = row[arc.arc * n + k];
+                let src = open
+                    .vertices
+                    .get(station.vertex)
+                    .ok_or(DisplayMeshError::InvalidIncidence)?;
+                if src.uv != corner.uv || corners[station.vertex].replace(corner).is_some() {
+                    return Err(DisplayMeshError::InvalidIncidence);
+                }
+            }
+        }
+        let corners = corners
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or(DisplayMeshError::InvalidIncidence)?;
+        // The open face triangulator consistently chooses positive UV winding;
+        // the closed shell's face winding and normal orientation remain native.
+        for triangle in &open.triangles {
+            let mut c = triangle.map(|k| corners[k]);
+            if self.sign < 0. {
+                c.swap(1, 2);
+            }
+            self.emit(c)?;
+        }
+        // Independently recover the target polygon's area from the actual
+        // native boundary corner rings, not from the imported triangles.
+        let ring_area = |row: &[DisplayCorner]| {
+            signed_area(
+                &row.iter()
+                    .map(|c| self.normalized(c.uv))
+                    .collect::<Vec<_>>(),
+            )
+            .abs()
+        };
+        Ok(ring_area(&rings[0]) - rings[1..].iter().map(|r| ring_area(r)).sum::<f64>())
+    }
 }
 fn build(
     faces: &[NativeSewFace],
@@ -488,7 +574,7 @@ fn build(
     };
     for face in faces {
         let rings = face.region.loops();
-        if !(1..=2).contains(&rings.len())
+        if !(1..=9).contains(&rings.len())
             || (rings.len() == 2 && (rings[0].len() != 4 || rings[1].len() != 4))
         {
             return Err(DisplayMeshError::UnsupportedFace { face_id: face.id });
@@ -518,7 +604,11 @@ fn build(
         }
         let outer = fb.boundary(0, 0)?;
         let start = fb.build.mesh.triangles.len();
-        let target_area = if rings.len() == 2 {
+        let target_area = if rings.len() > 2 {
+            let target = fb.multi_hole(&outer)?;
+            fb.build.mesh.evidence.hole_faces += 1;
+            target
+        } else if rings.len() == 2 {
             let inner = fb.boundary(1, rings[0].len())?;
             let i: Vec<_> = inner.iter().map(|c| fb.normalized(c.uv)).collect();
             let target = signed_area(&ring_points).abs() - signed_area(&i).abs();
@@ -635,7 +725,7 @@ pub fn mesh_native_shell(
         options,
     )
 }
-/// Tessellate the admitted one-hole native shell, retaining the hole ring.
+/// Tessellate the admitted holed native shell, retaining all original hole rings.
 pub fn mesh_native_holed_shell(
     shell: &NativeHoledTrimShell,
     options: DisplayMeshOptions,
