@@ -243,3 +243,54 @@ fn wrong_selected_rim_impossible_dimensions_and_nonpositive_setbacks_refuse() {
         ));
     }
 }
+#[test]
+fn actual_curvature_matched_noncircular_quintic_terminal_rim() {
+    let original = cylinder([0, 1, 2], [1, 1], 6.);
+    let op = CircularRimOperation::CurvatureMatchedBlend {
+        radial_setback_mm: 1.,
+        axial_setback_mm: 1.5,
+    };
+    let q = edit_native_circular_terminal_rim(&original, spec(&original, op)).unwrap();
+    assert_retained(&original, &q);
+    assert!(
+        q.certificate.exact_source_curvature_g2
+            && q.certificate.exact_source_tangency_g1
+            && !q.certificate.toroidal_rolling_ball
+    );
+    let ev = q.evidence;
+    assert!(ev.max_g2_blend_shape_gap_per_mm.unwrap() < 1e-8);
+    assert!(ev.max_edited_rim_normal_angle_deg < 1e-8);
+    assert!(ev.max_fillet_shape_jump_error_per_mm.is_none());
+    let center = original.source().surface().jet_ordered(0., 0., 0).unwrap()[0][0];
+    let mut maxgap: f64 = 0.;
+    for id in q.new_transition_face_ids {
+        let s = q.shell().faces()[(id - 1) as usize].region.surface();
+        assert_eq!(s.axes().1.degree(), 5);
+        for i in 0..19 {
+            let u = s.axes().0.domain()[0] + 1.5 * (i as f64 + 0.371) / 19.;
+            for j in 0..17 {
+                let t = (j as f64 + 0.381) / 17.;
+                let v = 1. - t;
+                let p = s.jet_ordered(u, t, 0).unwrap()[0][0];
+                let rho = (p[0] - center[0]).hypot(p[1] - center[1]);
+                let z = p[2] - center[2];
+                maxgap = maxgap
+                    .max((rho - (4. - 2.5 * v * t.powi(4) - t.powi(5))).abs())
+                    .max((z - (6. - 1.5 * (v.powi(5) + 2.5 * t * v.powi(4)))).abs());
+            }
+        }
+    }
+    assert!(maxgap < 1e-10);
+    let bound = q.volume_bounds_mm3();
+    let mut vol = 16. * 4.5;
+    for i in 0..10000 {
+        let t = (i as f64 + 0.5) / 10000.;
+        let v = 1. - t;
+        let rho = 4. - 2.5 * v * t.powi(4) - t.powi(5);
+        let dz = 1.5 * (2.5 * v.powi(4) + 10. * t * v.powi(3));
+        vol += rho * rho * dz / 10000.;
+    }
+    vol *= std::f64::consts::PI;
+    assert!(bound[0] <= vol && vol <= bound[1]);
+    println!("actual G26 quintic original cylinder/plane G2 blend 1292 independent position residual {maxgap:.6e} mm; true source normal {:.6e} deg shape {:.6e}/mm, full lift {:.6e}, volume {vol:.12} enclosed {bound:?}",ev.max_edited_rim_normal_angle_deg,ev.max_g2_blend_shape_gap_per_mm.unwrap(),ev.max_paired_lift_bound_mm);
+}
