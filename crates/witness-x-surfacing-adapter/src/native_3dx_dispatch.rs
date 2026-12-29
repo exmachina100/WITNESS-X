@@ -152,6 +152,7 @@ pub enum Native3dxOperationKind {
     RankedQuads,
     GraphWedge,
     VariableOffset,
+    ClosedTrim,
 }
 fn kind(op: &Native3dxOperation) -> Native3dxOperationKind {
     match op {
@@ -160,6 +161,7 @@ fn kind(op: &Native3dxOperation) -> Native3dxOperationKind {
         Native3dxOperation::RankedQuads(_) => Native3dxOperationKind::RankedQuads,
         Native3dxOperation::GraphWedge(_) => Native3dxOperationKind::GraphWedge,
         Native3dxOperation::VariableOffset(_) => Native3dxOperationKind::VariableOffset,
+        Native3dxOperation::ClosedTrim(_) => Native3dxOperationKind::ClosedTrim,
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,6 +306,12 @@ fn operation(op: &Native3dxOperation) -> Native3dxDispatchOperation {
             Native3dxResult::GraphWedge(Box::new(w.result().clone())),
             vec![],
             vec![],
+        ),
+        Native3dxOperation::ClosedTrim(c) => (
+            Native3dxRequest::ClosedTrim(Box::new(c.request().clone())),
+            Native3dxResult::ClosedTrim(Box::new(c.result().clone())),
+            c.patches().iter().map(|p| p.id().into()).collect(),
+            c.links().iter().map(Into::into).collect(),
         ),
         Native3dxOperation::VariableOffset(v) => (
             Native3dxRequest::VariableOffset(Box::new(v.request().clone())),

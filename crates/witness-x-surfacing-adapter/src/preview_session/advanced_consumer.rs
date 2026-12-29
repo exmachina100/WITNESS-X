@@ -9,6 +9,8 @@ use crate::{
     SpatialHoleSourceMap, SpatialHolesPreviewRequest, SpatialHolesPreviewResult,
 };
 
+mod closed_trim;
+pub use closed_trim::*;
 mod graph_wedge;
 pub use graph_wedge::*;
 mod variable_offset;
@@ -48,6 +50,7 @@ pub enum Native3dxCommand {
     RankedQuads(Native3dxRankedQuadCommand),
     GraphWedge(Native3dxGraphWedgeCommand),
     VariableOffset(Native3dxVariableOffsetCommand),
+    ClosedTrim(Native3dxClosedTrimCommand),
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
@@ -56,6 +59,7 @@ pub enum Native3dxRequest {
     SpatialHoles(Box<SpatialHolesPreviewRequest>),
     GraphWedge(Box<Native3dxGraphWedgeRequest>),
     VariableOffset(Box<Native3dxVariableOffsetRequest>),
+    ClosedTrim(Box<crate::ClosedTrimPreviewRequest>),
     RankedQuads {
         request: Box<RankedQuadPreviewRequest>,
         selected_rank: usize,
@@ -69,6 +73,7 @@ pub enum Native3dxResult {
     RankedQuads(Box<RankedQuadPreviewResult>),
     GraphWedge(Box<Native3dxGraphWedgeResult>),
     VariableOffset(Box<Native3dxVariableOffsetResult>),
+    ClosedTrim(Box<crate::ClosedTrimPreviewResult>),
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -162,6 +167,7 @@ pub enum Native3dxOperation {
     RankedQuads(Box<Native3dxQuadCommit>),
     GraphWedge(Box<Native3dxGraphWedgeCommit>),
     VariableOffset(Box<Native3dxVariableOffsetCommit>),
+    ClosedTrim(Box<Native3dxClosedTrimCommit>),
 }
 impl Native3dxOperation {
     pub fn id(&self) -> u64 {
@@ -171,6 +177,7 @@ impl Native3dxOperation {
             Self::RankedQuads(q) => q.id(),
             Self::GraphWedge(w) => w.id(),
             Self::VariableOffset(v) => v.id(),
+            Self::ClosedTrim(c) => c.id(),
         }
     }
 }
@@ -238,6 +245,9 @@ impl Native3dxSession {
     fn resolve(&self, c: &Native3dxCommand) -> Result<Native3dxRequest, SessionError> {
         let revision = self.revision_token();
         match c {
+            Native3dxCommand::ClosedTrim(c) => Ok(Native3dxRequest::ClosedTrim(Box::new(
+                self.resolve_closed_trim(c)?,
+            ))),
             Native3dxCommand::VariableOffset(v) => Ok(Native3dxRequest::VariableOffset(Box::new(
                 self.resolve_variable_offset(v)?,
             ))),
@@ -499,6 +509,9 @@ impl Native3dxSession {
 }
 fn solve(req: &Native3dxRequest) -> Result<Native3dxResult, SessionError> {
     match req {
+        Native3dxRequest::ClosedTrim(req) => Ok(Native3dxResult::ClosedTrim(Box::new(
+            closed_trim::solve_closed_trim(req)?,
+        ))),
         Native3dxRequest::VariableOffset(r) => Ok(Native3dxResult::VariableOffset(Box::new(
             solve_variable_offset(r)?.1,
         ))),
@@ -535,6 +548,9 @@ fn reconstruct(
     result: &Native3dxResult,
 ) -> Result<Native3dxOperation, SessionError> {
     match (req, result) {
+        (Native3dxRequest::ClosedTrim(req), Native3dxResult::ClosedTrim(r)) => Ok(
+            Native3dxOperation::ClosedTrim(Box::new(closed_trim::native_closed_trim(id, req, r)?)),
+        ),
         (Native3dxRequest::VariableOffset(req), Native3dxResult::VariableOffset(r)) => Ok(
             Native3dxOperation::VariableOffset(Box::new(native_variable_offset(id, req, r)?)),
         ),
