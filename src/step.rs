@@ -9,6 +9,10 @@ use std::sync::Arc;
 mod analytic_edges;
 mod graph_lens;
 pub use graph_lens::{
+    export_crossing_difference_wedge, export_graph_wedge, CrossingDifferenceWedgeStepExport,
+    GraphWedgeStepImport,
+};
+pub use graph_lens::{
     export_fused_graph_slab, export_graph_lens, export_graph_slab, FusedGraphSlabStepExport,
     FusedGraphSlabStepImport, GraphLensStepExport, SlabSourceStepId,
 };
