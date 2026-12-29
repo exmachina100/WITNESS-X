@@ -5,6 +5,7 @@ on:
       - recovery/native-display-mesh-next
       - experiment/x04-*-capability-candidate
       - experiment/x04-twentysecond-capability-candidate
+      - experiment/x04-twentythird-capability-candidate
       - experiment/x04-integration
     paths:
       - src/display_mesh.rs

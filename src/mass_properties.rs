@@ -137,8 +137,16 @@ pub enum MassPropertiesError {
     InvalidInput,
     UnsupportedSupport,
     NumericRange,
-    AreaTolerance { width_mm2: f64, limit_mm2: f64 },
+    AreaTolerance {
+        width_mm2: f64,
+        limit_mm2: f64,
+    },
     NativeVolumeMismatch,
+    MomentTolerance {
+        relative_width: f64,
+        limit: f64,
+        depth: usize,
+    },
 }
 type R<T> = Result<T, MassPropertiesError>;
 fn valid_options(o: MassPropertiesOptions) -> bool {
@@ -535,5 +543,378 @@ mod tests {
         assert!(!overflow.finite());
         assert!(!overflow.mul(Z).finite());
         assert!(!overflow.square().sqrt().finite());
+    }
+}
+
+/// Enclose the exact mathematical constant pi, not just its nearest binary64.
+fn pi_i() -> I {
+    let p = std::f64::consts::PI;
+    I {
+        lower: p.next_down(),
+        upper: p.next_up(),
+    }
+}
+fn centered_analytic(
+    origin: [I; 3],
+    volume: I,
+    area: I,
+    diagonal: [I; 3],
+    native_volume: Option<[f64; 2]>,
+    o: MassPropertiesOptions,
+) -> R<NativeMassProperties> {
+    if !valid_options(o) {
+        return Err(MassPropertiesError::InvalidInput);
+    }
+    if !volume.finite()
+        || volume.lower <= 0.
+        || !area.finite()
+        || area.lower <= 0.
+        || origin.iter().any(|x| !x.finite())
+        || diagonal.iter().any(|x| !x.finite() || x.lower <= 0.)
+    {
+        return Err(MassPropertiesError::NumericRange);
+    }
+    if let Some(b) = native_volume {
+        if !overlapping(volume, b) {
+            return Err(MassPropertiesError::NativeVolumeMismatch);
+        }
+    }
+    let width = area.width().next_up();
+    if width > o.area_width_mm2 {
+        return Err(MassPropertiesError::AreaTolerance {
+            width_mm2: width,
+            limit_mm2: o.area_width_mm2,
+        });
+    }
+    Ok(NativeMassProperties {
+        volume_mm3: volume,
+        area_mm2: area,
+        centroid_mm: origin,
+        central_inertia_mm5: std::array::from_fn(|i| {
+            std::array::from_fn(|j| if i == j { diagonal[i] } else { Z })
+        }),
+        area_subdivision_depth: 0,
+    })
+}
+/// Closed-form unit-density moments of a certified native periodic ring
+/// torus, independently re-admitting the original circular rational meridian
+/// and comparing the entire result because its public fields are mutable.
+pub fn native_torus_mass_properties(
+    source: &crate::graph_lens::NativeRationalRevolve,
+    spec: crate::graph_lens::NativeRationalRevolveSpec,
+    o: MassPropertiesOptions,
+) -> R<NativeMassProperties> {
+    let original =
+        crate::graph_lens::revolve_native_closed_rational_meridian(&source.original_meridian, spec)
+            .map_err(|_| MassPropertiesError::UnsupportedSupport)?;
+    if !source.certificate.embedded_periodic_surface || original != *source {
+        return Err(MassPropertiesError::UnsupportedSupport);
+    }
+    let r = I::exact(spec.minor_radius_mm);
+    let major = I::exact(spec.major_radius_mm);
+    let pi2 = pi_i().square();
+    let volume = pi2.mul(major).mul(r.square()).scale(2.);
+    let area = pi2.mul(major).mul(r).scale(4.);
+    let radial = volume.mul(major.square().scale(0.5).add(r.square().scale(0.625)));
+    let axial = volume.mul(major.square().add(r.square().scale(0.75)));
+    let mut center = [Z; 3];
+    center[spec.axes[0]] = I::exact(spec.axis_center_mm[0]);
+    center[spec.axes[1]] = I::exact(spec.axis_center_mm[1]);
+    center[spec.axes[2]] = I::exact(spec.axial_center_mm);
+    let mut diagonal = [radial; 3];
+    diagonal[spec.axes[2]] = axial;
+    centered_analytic(center, volume, area, diagonal, None, o)
+}
+fn cylinder_mass(
+    outer: crate::cylinder_boolean::NativeCylinderSpec,
+    inner_radius: f64,
+    v: [f64; 2],
+    o: MassPropertiesOptions,
+) -> R<NativeMassProperties> {
+    let a = I::exact(outer.radius_mm);
+    let b = I::exact(inner_radius);
+    let z0 = I::exact(outer.z_mm[0]);
+    let z1 = I::exact(outer.z_mm[1]);
+    let h = z1.sub(z0);
+    let cross_area = pi_i().mul(a.sub(b)).mul(a.add(b));
+    let volume = cross_area.mul(h);
+    let area = cross_area
+        .scale(2.)
+        .add(pi_i().scale(2.).mul(a.add(b)).mul(h));
+    let radial_sum = a.square().add(b.square());
+    let radial = volume.mul(radial_sum.scale(0.25).add(h.square().div(I::exact(12.))));
+    let axial = volume.mul(radial_sum.scale(0.5));
+    centered_analytic(
+        [
+            I::exact(outer.center_mm[0]),
+            I::exact(outer.center_mm[1]),
+            z0.scale(0.5).add(z1.scale(0.5)),
+        ],
+        volume,
+        area,
+        [radial, radial, axial],
+        Some(v),
+        o,
+    )
+}
+/// Certified native solid cylinder (no mesh or fitted primitive input).
+pub fn native_cylinder_mass_properties(
+    source: &crate::cylinder_boolean::EmbeddedNativeCylinder,
+    o: MassPropertiesOptions,
+) -> R<NativeMassProperties> {
+    cylinder_mass(source.spec(), 0., source.volume_bounds_mm3(), o)
+}
+/// Certified native coaxial through-cylinder Boolean difference. Includes
+/// the inward cavity wall area and two annular cap areas.
+pub fn native_annular_cylinder_mass_properties(
+    source: &crate::cylinder_boolean::EmbeddedCylinderDifference,
+    o: MassPropertiesOptions,
+) -> R<NativeMassProperties> {
+    let a = source.target_spec();
+    let b = source.tool_spec();
+    if a.center_mm != b.center_mm
+        || a.z_mm != b.z_mm
+        || b.radius_mm <= 0.
+        || b.radius_mm >= a.radius_mm
+    {
+        return Err(MassPropertiesError::UnsupportedSupport);
+    }
+    cylinder_mass(a, b.radius_mm, source.volume_bounds_mm3(), o)
+}
+
+/// Adaptive source-curve integral precision for genuine native rational
+/// planar extrusion. Absolute area width and relative second/first moment
+/// interval widths measured relative to per-profile dimensional scales.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RationalExtrusionMassOptions {
+    pub area_width_mm2: f64,
+    pub relative_moment_width: f64,
+    pub max_subdivision_depth: usize,
+}
+impl Default for RationalExtrusionMassOptions {
+    fn default() -> Self {
+        Self {
+            area_width_mm2: 0.05,
+            relative_moment_width: 0.005,
+            max_subdivision_depth: 14,
+        }
+    }
+}
+fn hull(values: impl IntoIterator<Item = I>) -> I {
+    values.into_iter().fold(
+        I {
+            lower: f64::INFINITY,
+            upper: f64::NEG_INFINITY,
+        },
+        |a, b| I {
+            lower: a.lower.min(b.lower),
+            upper: a.upper.max(b.upper),
+        },
+    )
+}
+fn split_homogeneous(p: &[[I; 3]]) -> (Vec<[I; 3]>, Vec<[I; 3]>) {
+    let mut layer = p.to_vec();
+    let mut a = vec![layer[0]];
+    let mut b = vec![layer[layer.len() - 1]];
+    while layer.len() > 1 {
+        layer = layer
+            .windows(2)
+            .map(|q| std::array::from_fn(|k| q[0][k].add(q[1][k]).scale(0.5)))
+            .collect();
+        a.push(layer[0]);
+        b.push(layer[layer.len() - 1]);
+    }
+    b.reverse();
+    (a, b)
+}
+/// Integrals over one subdivided original rational Bezier span in local
+/// parameter [0,1]. The derivative already carries subspan scale. Hull
+/// bounds of homogeneous controls and derivative controls are valid on the
+/// entire span, including interior between all sampled stations.
+fn green_piece(p: &[[I; 3]]) -> [I; 7] {
+    let h: [I; 3] = std::array::from_fn(|k| hull(p.iter().map(|q| q[k])));
+    let d: [I; 3] = std::array::from_fn(|k| {
+        hull(
+            p.windows(2)
+                .map(|q| q[1][k].sub(q[0][k]).scale((p.len() - 1) as f64)),
+        )
+    });
+    let x = h[0].div(h[2]);
+    let y = h[1].div(h[2]);
+    let dx = d[0].sub(x.mul(d[2])).div(h[2]);
+    let dy = d[1].sub(y.mul(d[2])).div(h[2]);
+    // Green's theorem: signed area, first x/y moments, xx/xy/yy second moments.
+    [
+        x.mul(dy),
+        x.square().mul(dy).scale(0.5),
+        y.square().mul(dx).scale(-0.5),
+        x.square().mul(x).mul(dy).div(I::exact(3.)),
+        x.square().mul(y).mul(dy).scale(0.5),
+        y.square().mul(y).mul(dx).div(I::exact(3.)).neg(),
+        dx.square().add(dy.square()).sqrt(),
+    ]
+}
+fn green_at_depth(p: &[[I; 3]], depth: usize) -> [I; 7] {
+    if depth == 0 {
+        return green_piece(p);
+    }
+    let (a, b) = split_homogeneous(p);
+    let a = green_at_depth(&a, depth - 1);
+    let b = green_at_depth(&b, depth - 1);
+    std::array::from_fn(|k| a[k].add(b[k]))
+}
+fn intersect(a: I, b: I) -> R<I> {
+    let c = I {
+        lower: a.lower.max(b.lower),
+        upper: a.upper.min(b.upper),
+    };
+    if !c.finite() {
+        return Err(MassPropertiesError::NativeVolumeMismatch);
+    }
+    Ok(c)
+}
+/// Exact original G20 signed-axis extrusion, with certified rational Green
+/// integrals over the actual source trim (one native admitted star ring),
+/// and native boundary arc-length bounds. No polygonal integration.
+pub fn native_rational_extrusion_mass_properties(
+    source: &crate::graph_lens::EmbeddedNativePlanarExtrusion,
+    o: RationalExtrusionMassOptions,
+) -> R<NativeMassProperties> {
+    if !o.area_width_mm2.is_finite()
+        || o.area_width_mm2 <= 0.
+        || !o.relative_moment_width.is_finite()
+        || o.relative_moment_width <= 0.
+        || o.relative_moment_width > 0.1
+        || !(2..=16).contains(&o.max_subdivision_depth)
+    {
+        return Err(MassPropertiesError::InvalidInput);
+    }
+    let spec = source.spec();
+    let region = source.source();
+    let [ring] = region.loops() else {
+        return Err(MassPropertiesError::UnsupportedSupport);
+    };
+    let witness = spec.interior_witness_uv;
+    let mut radius = 0.0_f64;
+    let mut spans = Vec::new();
+    for c in ring {
+        if !(1..=3).contains(&c.axis().degree()) || c.poles().len() != c.axis().degree() + 1 {
+            return Err(MassPropertiesError::UnsupportedSupport);
+        }
+        let mut span = Vec::new();
+        for (p, &w) in c.poles().iter().zip(c.weights()) {
+            let x = I::exact(p[0]).sub(I::exact(witness[0]));
+            let y = I::exact(p[1]).sub(I::exact(witness[1]));
+            let h = I::exact(w);
+            if w <= 0. || !w.is_finite() {
+                return Err(MassPropertiesError::UnsupportedSupport);
+            }
+            radius = radius
+                .max(x.lower.abs())
+                .max(x.upper.abs())
+                .max(y.lower.abs())
+                .max(y.upper.abs());
+            span.push([x.mul(h), y.mul(h), h]);
+        }
+        spans.push(span);
+    }
+    let profile = source.profile_area_bounds_mm2();
+    let profile = I {
+        lower: profile[0],
+        upper: profile[1],
+    };
+    let h = I::exact(spec.signed_distance_mm.abs());
+    let signs = spec.uv_signs.map(f64::from);
+    let axes = spec.axes;
+    let s = region.surface();
+    let domains = [s.axes().0.domain(), s.axes().1.domain()];
+    let pole = s.poles()[0];
+    // Origin is first cap pole, plus exact affine source-chart offset.
+    // Carry that shift as an interval explicitly below to avoid translation loss.
+    let shift: [I; 2] = std::array::from_fn(|k| {
+        I::exact(witness[k])
+            .sub(I::exact(domains[k][0]))
+            .scale(signs[k])
+    });
+    let mut last_area = f64::INFINITY;
+    let mut last_moment = f64::INFINITY;
+    let radius2 = I::exact(radius).square();
+    if !profile.finite() || profile.lower <= 0. || !radius2.finite() || radius <= 0. {
+        return Err(MassPropertiesError::NumericRange);
+    }
+    let scales = [
+        I::exact(1.),
+        I::exact(radius),
+        I::exact(radius),
+        radius2,
+        radius2,
+        radius2,
+    ];
+    for depth in 2..=o.max_subdivision_depth {
+        let mut q = [Z; 7];
+        for p in &spans {
+            let a = green_at_depth(p, depth);
+            for k in 0..7 {
+                q[k] = q[k].add(a[k]);
+            }
+        }
+        let area2 = intersect(q[0], profile)?;
+        let area = area2.scale(2.).add(q[6].mul(h));
+        last_area = area.width().next_up();
+        if q.iter().any(|x| !x.finite()) || !area.finite() {
+            return Err(MassPropertiesError::NumericRange);
+        }
+        last_moment = (1..6)
+            .map(|k| {
+                I::exact(q[k].width().next_up())
+                    .div(I::exact(profile.lower).mul(scales[k]))
+                    .upper
+            })
+            .fold(0., f64::max);
+        if last_area > o.area_width_mm2 || last_moment > o.relative_moment_width {
+            continue;
+        }
+        let volume = area2.mul(h);
+        let native = source.volume_bounds_mm3();
+        if !overlapping(volume, native) {
+            return Err(MassPropertiesError::NativeVolumeMismatch);
+        }
+        let mut first = [Z; 3];
+        first[axes[0]] = q[1].mul(h).scale(signs[0]);
+        first[axes[1]] = q[2].mul(h).scale(signs[1]);
+        // Axial integration centered exactly at half height, independent of sign.
+        let mut second = [[Z; 3]; 3];
+        second[axes[0]][axes[0]] = q[3].mul(h);
+        second[axes[1]][axes[1]] = q[5].mul(h);
+        let xy = q[4].mul(h).scale(signs[0] * signs[1]);
+        second[axes[0]][axes[1]] = xy;
+        second[axes[1]][axes[0]] = xy;
+        second[axes[2]][axes[2]] = volume.mul(h.square()).div(I::exact(12.));
+        // Finish in witness-centered source coordinates, then translate
+        // centroid by outward interval sums; inertia is translation invariant.
+        let mut result = finish([0.; 3], volume, first, second, area, depth)?;
+        for k in 0..2 {
+            result.centroid_mm[axes[k]] = result.centroid_mm[axes[k]]
+                .add(I::exact(pole[axes[k]]))
+                .add(shift[k]);
+        }
+        result.centroid_mm[axes[2]] =
+            I::exact(pole[axes[2]]).add(I::exact(spec.signed_distance_mm).scale(0.5));
+        if result.centroid_mm.iter().any(|x| !x.finite()) {
+            return Err(MassPropertiesError::NumericRange);
+        }
+        return Ok(result);
+    }
+    if last_area > o.area_width_mm2 {
+        Err(MassPropertiesError::AreaTolerance {
+            width_mm2: last_area,
+            limit_mm2: o.area_width_mm2,
+        })
+    } else {
+        Err(MassPropertiesError::MomentTolerance {
+            relative_width: last_moment,
+            limit: o.relative_moment_width,
+            depth: o.max_subdivision_depth,
+        })
     }
 }

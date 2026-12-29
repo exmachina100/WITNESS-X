@@ -7,7 +7,7 @@ use crate::{
     bernstein_pullback::{choose, compose_bezier_homogeneous},
     differential::certify_rational_surface_normal,
     nurbs::{Axis, IsoCurve, Surface},
-    refine::bezier_cells,
+    refine::{bezier_cells, restrict_surface},
     trim::{FreeTrimRegion, UvCurve},
     Error, Point,
 };
@@ -169,7 +169,27 @@ fn validate_lift(
     } = meta;
     let source_span = c.axis().domain();
     let origin = c.jet_ordered(param(source_span, if reverse { 1. } else { 0. }), 0)?[0];
-    let bounds = [s.axes().0.domain(), s.axes().1.domain()];
+    // Admit only a native support cell containing the entire positive-weight
+    // projected control hull. The original source surface remains the
+    // independent evaluation target; no crossing is inferred from samples.
+    let mut bounds = [[0.; 2]; 2];
+    for (k, axis) in [s.axes().0, s.axes().1].into_iter().enumerate() {
+        let [min, max] = uv
+            .poles()
+            .iter()
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], p| {
+                [a.min(p[k]), b.max(p[k])]
+            });
+        bounds[k] = axis
+            .knots()
+            .windows(2)
+            .find(|w| w[0] < w[1] && w[0] <= min && max <= w[1])
+            .map(|w| [w[0], w[1]])
+            .ok_or(SpatialHolesError::Unsupported(
+                "projected source arc requires native-cell containment",
+            ))?;
+    }
+    let cell = restrict_surface(s, bounds)?;
     let normalized: Vec<_> = uv
         .poles()
         .iter()
@@ -184,7 +204,7 @@ fn validate_lift(
             "projected curve control hull outside support",
         ));
     }
-    let mut h = compose_bezier_homogeneous(s, &normalized, uv.weights(), [0.; 2], origin)?;
+    let mut h = compose_bezier_homogeneous(&cell, &normalized, uv.weights(), [0.; 2], origin)?;
     let mut g: Vec<_> = c
         .poles()
         .iter()
@@ -266,7 +286,7 @@ fn validate_lift(
         stations: STATIONS,
     })
 }
-/// Construct a native single-span polynomial Coons graph from the four unchanged outer edges, bottom/top/left/right in increasing native U/V. Native hole curves are projected by an affine chart, retaining native parameter and weights; every actual original lift is checked. No planar approximation, arbitrary non-affine support or geometric healing.
+/// Construct a bounded native multi-span polynomial Coons graph from the four unchanged outer edges, bottom/top/left/right in increasing native U/V. Native hole curves are projected by an affine chart, retaining native parameter and weights; every actual original lift is checked. No planar approximation, arbitrary non-affine support or geometric healing.
 pub fn fill_spatial_holes(
     outer: [&IsoCurve; 4],
     holes: &[Vec<IsoCurve>],
@@ -286,12 +306,12 @@ pub fn fill_spatial_holes(
         || dot(frame.u_direction, frame.v_direction).abs() > 1e-12
         || outer.iter().any(|c| {
             c.axis().degree() > 3
-                || c.axis().pole_count() != c.axis().degree() + 1
+                || c.axis().pole_count() > 15
                 || c.weights().iter().any(|w| *w != 1.)
         })
     {
         return Err(SpatialHolesError::Unsupported(
-            "bounded single-span unit-weight outer Coons graph and complete holes required",
+            "bounded multi-span unit-weight outer Coons graph and complete holes required",
         ));
     }
     let n = crate::cross(frame.u_direction, frame.v_direction);
@@ -326,14 +346,19 @@ pub fn fill_spatial_holes(
         projected_bounds,
         native_bounds,
     };
-    let nu = s.axes().0.degree();
-    let nv = s.axes().1.degree();
+    let nu = s.axes().0.pole_count();
+    let greville = |axis: &Axis, i: usize| {
+        let degree = axis.degree();
+        let [a, b] = axis.domain();
+        let native = axis.knots()[i + 1..=i + degree].iter().sum::<f64>() / degree as f64;
+        (native - a) / (b - a)
+    };
     let mut graph_gap = 0.0_f64;
     for (i, &p) in s.poles().iter().enumerate() {
         let uv = frame_uv(p, frame);
         let e = [
-            param(projected_bounds[0], (i % (nu + 1)) as f64 / nu as f64),
-            param(projected_bounds[1], (i / (nu + 1)) as f64 / nv as f64),
+            param(projected_bounds[0], greville(s.axes().0, i % nu)),
+            param(projected_bounds[1], greville(s.axes().1, i / nu)),
         ];
         let gap = (uv[0] - e[0]).hypot(uv[1] - e[1]);
         if !gap.is_finite() || gap > 1e-10 {
@@ -349,35 +374,45 @@ pub fn fill_spatial_holes(
     let mut outer_uv = Vec::new();
     for (index, reverse) in [(0, false), (3, false), (1, true), (2, true)] {
         let c = outer[index];
-        let p = c.axis().degree();
-        let mut uv: Vec<_> = (0..=p)
-            .map(|i| {
-                let f = i as f64 / p as f64;
-                match index {
-                    0 => [param(native_bounds[0], f), native_bounds[1][0]],
-                    1 => [param(native_bounds[0], f), native_bounds[1][1]],
-                    2 => [native_bounds[0][0], param(native_bounds[1], f)],
-                    _ => [native_bounds[0][1], param(native_bounds[1], f)],
-                }
-            })
-            .collect();
+        let mut spans = pieces(c)?;
         if reverse {
-            uv.reverse();
+            spans.reverse();
         }
-        let pc = UvCurve::new(c.axis().clone(), uv, c.weights().to_vec())?;
-        reports.push(validate_lift(
-            &s,
-            c,
-            c,
-            &pc,
-            SourceArcRef {
-                ring: 0,
-                index,
-                arc: outer_uv.len(),
-                reverse,
-            },
-        )?);
-        outer_uv.push(pc);
+        for piece in spans {
+            if reports.len() >= MAX_ARCS {
+                return Err(SpatialHolesError::Unsupported("native arc budget"));
+            }
+            let p = piece.axis().degree();
+            let along_span = piece.axis().domain();
+            let mut uv: Vec<_> = (0..=p)
+                .map(|i| {
+                    let t = param(along_span, i as f64 / p as f64);
+                    match index {
+                        0 => [t, native_bounds[1][0]],
+                        1 => [t, native_bounds[1][1]],
+                        2 => [native_bounds[0][0], t],
+                        _ => [native_bounds[0][1], t],
+                    }
+                })
+                .collect();
+            if reverse {
+                uv.reverse();
+            }
+            let pc = UvCurve::new(piece.axis().clone(), uv, piece.weights().to_vec())?;
+            reports.push(validate_lift(
+                &s,
+                &piece,
+                c,
+                &pc,
+                SourceArcRef {
+                    ring: 0,
+                    index,
+                    arc: outer_uv.len(),
+                    reverse,
+                },
+            )?);
+            outer_uv.push(pc);
+        }
     }
     let mut result_holes = Vec::new();
     for (hole, curves) in holes.iter().enumerate() {

@@ -5,6 +5,7 @@ on:
       - recovery/native-mass-properties-next
       - experiment/x04-*-capability-candidate
       - experiment/x04-twentysecond-capability-candidate
+      - experiment/x04-twentythird-capability-candidate
       - experiment/x04-integration
     paths:
       - src/mass_properties.rs

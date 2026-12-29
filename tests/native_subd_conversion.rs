@@ -144,3 +144,149 @@ fn extraordinary_reordered_and_degenerate_refused_and_boundary_not_claimed() {
         12
     );
 }
+
+#[test]
+fn exact_boundary_and_corner_patches_from_actual_repeated_source_subdivision() {
+    use witness_x::subd_conversion::{
+        convert_open_boundary_subd, open_boundary_subd_limit_jet, open_subd_control_vertex_limit,
+    };
+    let g = grid(6, 5);
+    let conversion = convert_open_boundary_subd(&g).unwrap();
+    assert_eq!(
+        (
+            conversion.patches.len(),
+            conversion.seams.len(),
+            conversion.original_boundary_edge_vertex_ids.len()
+        ),
+        (20, 31, 18)
+    );
+    assert!(conversion
+        .patches
+        .iter()
+        .all(|p| p.projected_cross_lower > 0.));
+    let min_proof = conversion
+        .patches
+        .iter()
+        .map(|p| p.projected_cross_lower)
+        .fold(f64::INFINITY, f64::min);
+    let original_ids = g
+        .vertices()
+        .iter()
+        .map(|p| p.id)
+        .collect::<std::collections::BTreeSet<_>>();
+    for p in &conversion.patches {
+        assert_eq!(
+            p.original_face_vertex_ids,
+            g.quads()[p.face_grid[1] * 5 + p.face_grid[0]].vertex_ids
+        );
+        for s in &p.original_stencils {
+            assert_eq!(s.iter().map(|t| t.weight).sum::<f64>(), 1.);
+            assert!(s
+                .iter()
+                .all(|t| original_ids.contains(&t.original_vertex_id)));
+        }
+    }
+    assert!(conversion.patches[0].original_stencils[0]
+        .iter()
+        .any(|t| t.weight == 4.));
+    let first = subdivide_regular_grid(&g).unwrap();
+    let refined = convert_open_boundary_subd(&first.grid).unwrap();
+    assert_eq!(refined.patches.len(), 80);
+    let mut count = 0;
+    let mut max_pos = 0.0_f64;
+    let mut max_jet = 0.0_f64;
+    for (k, child) in refined.patches.iter().enumerate() {
+        let [i, j] = child.face_grid;
+        let parent = &conversion.patches[(j / 2) * 5 + i / 2];
+        assert_eq!(first.parent_face_ids[k], parent.original_face_id);
+        let [u, v] = [
+            child.surface.axes().0.domain(),
+            child.surface.axes().1.domain(),
+        ];
+        for s in [0.019, 0.193, 0.427, 0.769, 0.981] {
+            for t in [0.031, 0.241, 0.501, 0.693, 0.957] {
+                let uv = [u[0] + (u[1] - u[0]) * s, v[0] + (v[1] - v[0]) * t];
+                let a = jet(&parent.surface, uv);
+                let b = jet(&child.surface, uv);
+                let c = open_boundary_subd_limit_jet(&g, parent.face_grid, uv).unwrap();
+                for k in 0..6 {
+                    let gap = dist(a[k], b[k]).max(dist(b[k], c[k]));
+                    if k == 0 {
+                        max_pos = max_pos.max(gap);
+                    } else {
+                        max_jet = max_jet.max(gap);
+                    }
+                }
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(count, 2000);
+    let twice = subdivide_regular_grid(&first.grid).unwrap();
+    let third = subdivide_regular_grid(&twice.grid).unwrap();
+    let mut vertex_stations = 0;
+    let mut boundary_stations = 0;
+    let mut limit_gap = 0.0_f64;
+    for y in 0..third.grid.rows() {
+        for x in 0..third.grid.columns() {
+            let original_i = (x / 8).min(4);
+            let original_j = (y / 8).min(3);
+            let p = &conversion.patches[original_j * 5 + original_i];
+            let uv = [2. + 0.5 * x as f64 / 8., -4. + 1.25 * y as f64 / 8.];
+            let native = jet(&p.surface, uv)[0];
+            let source = open_subd_control_vertex_limit(&third.grid, [x, y]).unwrap();
+            limit_gap = limit_gap.max(dist(native, source));
+            vertex_stations += 1;
+            if x == 0 || y == 0 || x + 1 == third.grid.columns() || y + 1 == third.grid.rows() {
+                boundary_stations += 1;
+            }
+        }
+    }
+    assert_eq!((vertex_stations, boundary_stations), (1353, 144));
+    assert!(limit_gap < 1e-8 && max_pos < 1e-8 && max_jet < 1e-7);
+    // True fixed original corners, open material; not a claimed closed solid.
+    for [i, j] in [[0, 0], [5, 0], [0, 4], [5, 4]] {
+        let p = &conversion.patches[j.min(3) * 5 + i.min(4)];
+        let uv = [2. + 0.5 * i as f64, -4. + 1.25 * j as f64];
+        assert!(dist(jet(&p.surface, uv)[0], g.vertices()[j * 6 + i].point) < 1e-10);
+    }
+    let seam = conversion
+        .seams
+        .iter()
+        .map(|s| s.position_coefficient_gap_mm)
+        .fold(0., f64::max);
+    let seam_jet = conversion
+        .seams
+        .iter()
+        .map(|s| {
+            s.cross_first_coefficient_gap
+                .max(s.cross_second_coefficient_gap)
+        })
+        .fold(0., f64::max);
+    assert!(seam < 1e-8 && seam_jet < 1e-7);
+    eprintln!("actual open source: {} original native patches, {} C2 seams, {} boundary edges; {} actual children, {count} source-child jet stations (max pos {max_pos:.12e} mm jet {max_jet:.12e}); {vertex_stations} independent level-three limit vertices incl {boundary_stations} boundary (max pos {limit_gap:.12e} mm); coefficient seam gap {seam:.12e} mm cross jets {seam_jet:.12e}, positive projected cross bound {min_proof:.12e}",conversion.patches.len(),conversion.seams.len(),conversion.original_boundary_edge_vertex_ids.len(),refined.patches.len());
+}
+
+#[test]
+fn open_boundary_conversion_refuses_folded_and_invalid_source() {
+    use witness_x::subd_conversion::{convert_open_boundary_subd, open_boundary_subd_limit_jet};
+    let g = grid(5, 5);
+    let mut folded = g.vertices().to_vec();
+    for (k, p) in folded.iter_mut().enumerate() {
+        p.point = [
+            if k % 5 == 0 { 30. } else { (k % 5) as f64 },
+            (k / 5) as f64,
+            0.,
+        ];
+    }
+    let bad =
+        RegularSubdGrid::new(5, 5, folded, g.quads().to_vec(), [2., -4.], [0.5, 1.25]).unwrap();
+    assert!(matches!(
+        convert_open_boundary_subd(&bad),
+        Err(SubdError::UnprovedRegularity) | Err(SubdError::Geometry)
+    ));
+    assert_eq!(
+        open_boundary_subd_limit_jet(&g, [4, 2], [2., -4.]),
+        Err(SubdError::InvalidGrid)
+    );
+}

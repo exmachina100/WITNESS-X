@@ -13,6 +13,7 @@ pub mod display_mesh;
 pub mod enclosure;
 pub mod energy;
 pub mod exchange;
+pub mod extraordinary_subd;
 pub mod graph_lens;
 pub mod iges;
 pub mod intersection;

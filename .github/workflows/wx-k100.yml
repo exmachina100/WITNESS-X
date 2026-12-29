@@ -50,6 +50,7 @@ on:
       - experiment/x04-twentieth-capability-candidate
       - experiment/x04-twentyfirst-capability-candidate
       - experiment/x04-twentysecond-capability-candidate
+      - experiment/x04-twentythird-capability-candidate
     paths:
       - 'src/step.rs'
       - 'examples/wx_k100.rs'
@@ -401,3 +402,7 @@ jobs:
         run: cargo +stable test --release --test native_cylinder_side_intersection --test native_cylinder_edit --test native_cylinder_topology_history --test native_eccentric_cylinder_boolean -- --nocapture
       - name: Verify native sphere, frustum, capped profile revolve, torus normal layer, curve tools and selected rim edit
         run: cargo +stable test --release --test native_regular_sphere --test native_cylinder_frustum --test native_capped_profile_revolve --test native_torus_normal_offset --test native_rational_curve_tools --test native_circular_rim_edit --test step_rational_torus -- --nocapture
+      - name: Verify actual mixed cylinder/box Boolean, curved-source mass and expanded SubD
+        run: cargo +stable test --release --test native_cylinder_box_boolean --test native_cylinder_box_union --test native_curved_mass --test native_extraordinary_subd --test native_subd_conversion -- --nocapture
+      - name: Verify native original two-hole trimmed IGES exchange
+        run: cargo +stable test --release --test iges_two_circle_trim -- --nocapture

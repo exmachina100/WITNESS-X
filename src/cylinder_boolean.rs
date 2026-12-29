@@ -518,3 +518,10 @@ pub use eccentric::{
     offset_cylinder_through_difference, EmbeddedOffsetCylinderDifference,
     MultiCylinderDifferenceError, MultiCylinderFaceSource, MultiCylinderSourceIdentity,
 };
+
+mod box_cut;
+pub use box_cut::{
+    cylinder_box_bisect_boolean, union_cylinder_box_bisect, CylinderBoxBoundarySource,
+    CylinderBoxError, CylinderBoxFaceSource, CylinderBoxOperand, EmbeddedCylinderBoxBoolean,
+    EmbeddedCylinderBoxUnion,
+};

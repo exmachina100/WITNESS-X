@@ -82,25 +82,144 @@ fn crossing(
     }
     Ok(t)
 }
+/// Subdivide an original positive-weight Bezier only when the entire
+/// coordinate hull is not yet in a native cell and its derivative
+/// control cone is not one-directional. Cell-contained leaves prove
+/// no missed knot roots. One-directional leaves have at most one root
+/// per interior native knot. Exact split timestamps are preserved as
+/// native breaks; no curve poles or knot events are snapped.
+fn subdivided_crossings(
+    axis: &Axis,
+    curve: &UvCurve,
+    k: usize,
+    depth: usize,
+    allow_c2_contact: bool,
+    cuts: &mut Vec<f64>,
+) -> Result<(), TrimMatchError> {
+    let [lo, hi] = axis.domain();
+    let extent = hi - lo;
+    let [min, max] = hull(curve, 0., k);
+    if min < lo || max > hi || cuts.len() >= MAX_PIECES - 1 {
+        return Err(unsupported());
+    }
+    if containing_span(axis, [min, max]).is_some() {
+        return Ok(());
+    }
+    let p = curve.poles();
+    let first = p[0][k];
+    let last = p[p.len() - 1][k];
+    let forward = last > first;
+    let monotone = first != last
+        && p.windows(2).all(|w| {
+            if forward {
+                w[1][k] >= w[0][k]
+            } else {
+                w[1][k] <= w[0][k]
+            }
+        });
+    if monotone {
+        let mut knots: Vec<_> = axis
+            .knots()
+            .iter()
+            .copied()
+            .filter(|x| first.min(last) < *x && *x < first.max(last))
+            .collect();
+        knots.dedup();
+        if knots.is_empty() || cuts.len() + knots.len() >= MAX_PIECES {
+            return Err(unsupported());
+        }
+        for knot in knots {
+            cuts.push(crossing(curve, k, knot, extent, forward)?);
+        }
+        return Ok(());
+    }
+    if depth >= 6 {
+        return Err(unsupported());
+    }
+    let [a, b] = curve.axis().domain();
+    let mid = a + (b - a) * 0.5;
+    if !(a < mid && mid < b) {
+        return Err(unsupported());
+    }
+    let c = curve.jet(mid)?;
+    let contact = axis
+        .knots()
+        .iter()
+        .copied()
+        .find(|&x| lo < x && x < hi && (c[0][k] - x).abs() <= ROOT_TOL * extent);
+    let (left, right) = curve.split_bezier(mid)?;
+    if let Some(knot) = contact.filter(|_| c[1][k].abs() * (b - a) <= ROOT_TOL * extent) {
+        // A G2 auxiliary boundary jet may include an exactly proved
+        // same-cell touch if the original support itself has C2 at
+        // that knot. Both original restricted control hulls must lie
+        // in the same native cell. No near contact is snapped, no
+        // source side is inferred from sampling, no false crossing.
+        let multiplicity = axis.knots().iter().filter(|&&x| x == knot).count();
+        let l = containing_span(axis, hull(&left, 0., k));
+        let r = containing_span(axis, hull(&right, 0., k));
+        if !allow_c2_contact
+            || c[0][k] != knot
+            || c[1][k] != 0.
+            || axis.degree() - multiplicity < 2
+            || l.is_none()
+            || l != r
+        {
+            return Err(unsupported());
+        }
+        cuts.push(mid);
+        return Ok(());
+    }
+    subdivided_crossings(axis, &left, k, depth + 1, allow_c2_contact, cuts)?;
+    cuts.push(mid);
+    subdivided_crossings(axis, &right, k, depth + 1, allow_c2_contact, cuts)?;
+    Ok(())
+}
+
 pub(super) fn split_axis(
     source: &Surface,
     curve: &UvCurve,
     k: usize,
+) -> Result<Vec<f64>, TrimMatchError> {
+    split_axis_impl(source, curve, k, false)
+}
+pub(super) fn split_axis_g2_contacts(
+    source: &Surface,
+    curve: &UvCurve,
+    k: usize,
+) -> Result<Vec<f64>, TrimMatchError> {
+    split_axis_impl(source, curve, k, true)
+}
+fn split_axis_impl(
+    source: &Surface,
+    curve: &UvCurve,
+    k: usize,
+    allow_c2_contact: bool,
 ) -> Result<Vec<f64>, TrimMatchError> {
     let axis = [source.axes().0, source.axes().1][k];
     let domain = axis.domain();
     let extent = domain[1] - domain[0];
     let p = curve.poles();
     let delta = p[p.len() - 1][k] - p[0][k];
-    if delta.abs() <= ROOT_TOL * extent {
-        return Err(unsupported());
-    }
     let forward = delta > 0.;
-    if p.windows(2).any(|w| {
-        let d = w[1][k] - w[0][k];
-        d.abs() <= ROOT_TOL * extent || (d > 0.) != forward
-    }) {
-        return Err(unsupported());
+    if delta.abs() <= ROOT_TOL * extent
+        || p.windows(2).any(|w| {
+            let d = w[1][k] - w[0][k];
+            d.abs() <= ROOT_TOL * extent || (d > 0.) != forward
+        })
+    {
+        let mut cuts = vec![];
+        subdivided_crossings(axis, curve, k, 0, allow_c2_contact, &mut cuts)?;
+        cuts.sort_by(f64::total_cmp);
+        let [a, b] = curve.axis().domain();
+        if cuts.is_empty()
+            || cuts.len() >= MAX_PIECES
+            || cuts.windows(2).any(|w| w[1] - w[0] <= 1e-8 * (b - a))
+            || cuts[0] - a <= 1e-8 * (b - a)
+            || b - cuts[cuts.len() - 1] <= 1e-8 * (b - a)
+        {
+            return Err(unsupported());
+        }
+        return Ok(cuts);
     }
     let min = p[0][k].min(p[p.len() - 1][k]);
     let max = p[0][k].max(p[p.len() - 1][k]);
