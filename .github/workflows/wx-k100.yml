@@ -20,6 +20,7 @@ on:
       - experiment/x04-graph-classification-candidate
       - experiment/x04-graph-boolean-candidate
       - experiment/x04-graph-step-candidate
+      - experiment/x04-occt-reference-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -66,6 +67,8 @@ on:
       - 'examples/wx_k100_graph_lens_classification.rs'
       - 'examples/wx_k100_graph_lens_boolean.rs'
       - 'examples/wx_k100_graph_lens_step.rs'
+      - 'examples/wx_k100_graph_lens_step_export.rs'
+      - 'tools/occt_graph_lens_reference.py'
       - 'tests/support/graph_lens_step.rs'
       - 'tests/fixtures/mixed_shell.stp'
       - 'examples/trim_benchmark.rs'
