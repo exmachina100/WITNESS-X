@@ -1490,20 +1490,26 @@ fn conic_mode_request() -> CameraStrokeRequest {
         } else {
             [0., 0., 1.]
         };
-        let i = unit([p[0], 0., p[2] - 80.]);
+        let i = unit([p[0], 0., p[2] - 400.]);
         let dot = i.iter().zip(n).map(|(a, b)| a * b).sum::<f64>();
         let d: [f64; 3] = std::array::from_fn(|k| i[k] - 2. * dot * n[k]);
-        let t = (80. - p[2]) / d[2];
+        let t = (400. - p[2]) / d[2];
         CameraStrokeSample {
-            pixel: [500. + 800. * p[0] / (80. - p[2]), 400.],
-            desired_bar_fraction: (p[0] + t * d[0] + 60.) / 100.,
+            pixel: [500. + 4000. * p[0] / (400. - p[2]), 400.],
+            desired_bar_fraction: (p[0] + t * d[0] + 200.) / 280.,
             weight: 1.,
         }
     })
     .collect();
     CameraStrokeRequest {
-        camera: camera(),
-        bar: LightBar::new([-60., 1., 80.], [40., 1., 80.]).unwrap(),
+        camera: {
+            let mut c = calibration();
+            c.origin_mm = [0., 1., 400.];
+            c.focal_px = [4000., 4000.];
+            c.depth_range_mm = [1., 800.];
+            PinholeCamera::new(c).unwrap()
+        },
+        bar: LightBar::new([-200., 1., 400.], [80., 1., 400.]).unwrap(),
         gap_scale_mm: 4.,
         samples,
         max_material_drift_px: 0.2,
@@ -1561,6 +1567,10 @@ fn exact_conic_protected_mode_edits_actual_visible_holed_panel_with_whole_trim_f
     assert_eq!(preview.proof.protected_derivative_order, 1);
     assert_eq!(preview.proof.protected_iso_u, 0.125);
     assert_eq!(preview.proof.protected_hardpoint_count, 1);
+    assert_eq!(
+        panels[0].region.classify([0.125, 0.5]).unwrap(),
+        TrimLocation::Inside
+    );
     assert!(preview.proof.changed_poles > 0 && preview.proof.max_pole_displacement_mm > 1.);
     assert!(preview.screen_rms_after <= 0.05 * preview.screen_rms_before);
     assert!(preview.max_material_drift_px <= req.max_material_drift_px);
@@ -1606,9 +1616,9 @@ fn exact_conic_protected_mode_edits_actual_visible_holed_panel_with_whole_trim_f
             &original,
             &old_hits,
             &req,
-            [0., 1., 80.],
-            [-60., 1., 80.],
-            100.
+            [0., 1., 400.],
+            [-200., 1., 400.],
+            280.
         ) - preview.screen_rms_before)
             .abs()
             < 1e-12
@@ -1618,9 +1628,9 @@ fn exact_conic_protected_mode_edits_actual_visible_holed_panel_with_whole_trim_f
             &candidate,
             &new_hits,
             &req,
-            [0., 1., 80.],
-            [-60., 1., 80.],
-            100.
+            [0., 1., 400.],
+            [-200., 1., 400.],
+            280.
         ) - preview.screen_rms_after)
             .abs()
             < 1e-12
@@ -1697,6 +1707,35 @@ fn protected_trim_mode_refuses_nonexact_conic_unprotected_hardpoint_and_replays_
         doc.preview(&req, &bad),
         Err(ProtectedTrimModeError::UnprotectedHardpoint { .. })
     ));
+    // The earlier near-camera view genuinely violates this chart's
+    // strict conservative derivative-dominance proof; no ray fallback.
+    let mut wide = req.clone();
+    wide.camera = camera();
+    assert!(matches!(
+        doc.preview(&wide, &opt),
+        Err(ProtectedTrimModeError::Trim(TrimmedStrokeError::Camera(
+            CameraStrokeError::UnresolvedRay { .. }
+        )))
+    ));
+    // An original tiny stored control value cannot receive even the
+    // smallest nonzero exact dyadic mode delta without rounding away
+    // that original value. Never accept such an approximate edit.
+    let mut rounding = panels.clone();
+    let old = rounding[0].region.surface();
+    let (u, v) = old.axes();
+    let mut poles = old.poles().to_vec();
+    let nonzero = protected_trim_mode_coefficients()
+        .iter()
+        .position(|m| *m != 0.)
+        .unwrap();
+    poles[nonzero][2] = 1e-100;
+    let changed = Surface::new(u.clone(), v.clone(), poles, old.weights().to_vec()).unwrap();
+    let loops = rounding[0].region.loops();
+    rounding[0].region =
+        FreeTrimRegion::new(changed, loops[0].clone(), loops[1..].to_vec()).unwrap();
+    assert!(
+        matches!(preview_protected_trim_mode(&rounding,&conic_mode_seams(),&req,&opt),Err(ProtectedTrimModeError::InexactControlEdit{pole}) if pole==nonzero)
+    );
     let mut tiny = req.clone();
     tiny.max_material_drift_px = 1e-6;
     assert!(matches!(

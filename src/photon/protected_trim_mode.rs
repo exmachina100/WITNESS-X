@@ -524,6 +524,8 @@ pub fn preview_protected_trim_mode(
     let max_ticks = (options.max_amplitude_mm / QUANTUM).floor() as i64;
     let mut ticks = 0_i64;
     let mut steps = 0;
+    let mut exact_refusal = None;
+    let mut tried_exact = false;
     for _ in 0..32 {
         let (_, g, h) = objective(&current, &targets, index, &mode, true)?;
         if h <= 1e-24 || g.abs() <= 1e-20 {
@@ -542,19 +544,27 @@ pub fn preview_protected_trim_mode(
             if next == ticks {
                 break;
             }
-            if let Ok(surface) = exact_candidate(&original[index], &mode, next) {
-                let mut candidate = current.clone();
-                candidate[index] = surface;
-                if let Ok((trial, _, _)) = objective(&candidate, &targets, index, &mode, false) {
-                    if trial < cost {
-                        current = candidate;
-                        ticks = next;
-                        cost = trial;
-                        steps += 1;
-                        accepted = true;
-                        break;
+            match exact_candidate(&original[index], &mode, next) {
+                Ok(surface) => {
+                    tried_exact = true;
+                    let mut candidate = current.clone();
+                    candidate[index] = surface;
+                    if let Ok((trial, _, _)) = objective(&candidate, &targets, index, &mode, false)
+                    {
+                        if trial < cost {
+                            current = candidate;
+                            ticks = next;
+                            cost = trial;
+                            steps += 1;
+                            accepted = true;
+                            break;
+                        }
                     }
                 }
+                Err(e @ ProtectedTrimModeError::InexactControlEdit { .. }) => {
+                    exact_refusal = Some(e);
+                }
+                Err(e) => return Err(e),
             }
             step *= 0.5;
         }
@@ -563,7 +573,11 @@ pub fn preview_protected_trim_mode(
         }
     }
     if ticks == 0 || steps == 0 || cost >= before {
-        return Err(ProtectedTrimModeError::NoFeasibleImprovement);
+        return Err(if tried_exact {
+            ProtectedTrimModeError::NoFeasibleImprovement
+        } else {
+            exact_refusal.unwrap_or(ProtectedTrimModeError::NoFeasibleImprovement)
+        });
     }
     if stored_ticks(&original[index], &current[index], &mode)? != ticks {
         return Err(ProtectedTrimModeError::UnprovedStoredMode);

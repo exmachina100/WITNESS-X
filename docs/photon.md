@@ -490,3 +490,29 @@ original interior iso-line/hardpoint/seam. Refuse approximate circle with
 rounded sqrt(2)/2 weight, unsupported interior hardpoint, material drift
 violation, stale/foreign revision and use of legacy unconstrained
 hole-bearing controls. Record measured native evidence and exact CI.
+
+### PHOTON-010 measured first native acceptance
+
+The 80 mm near-camera setup correctly refused the perturbed graph from
+its conservative graph-slope ray admission, rather than bypassing
+the proof. A physically different 400 mm telephoto calibration with
+4000 px focal length, the fixed studio bar at z=400 mm, and independently
+recomputed target fractions passes the exact same ray proof and geometry.
+
+Local debug acceptance: actual protected conic native mode inverse
+RMS 2.052773893532e-1 to 1.911675420678e-14, quantized amplitude
+−16 mm, 35 genuinely changed stored control poles, independent actual
+visible material point moves 1.132028410211e-1 mm, max projection drift
+2.883290124146e-2 px and actual candidate lift gap
+9.974468238540e-12 mm. Two accepted scalar steps; 20 exact zero
+homogeneous conic coefficients. Independent 264 endpoint-inclusive
+actual original rational trim and perimeter surface-jet stations,
+actual max position deviation 7.771561172376e-16 mm and max first
+partial derivative difference 5.329070518201e-15 mm. These tiny
+evaluation-roundoff measurements accompany the exact stored
+whole-locus identity proof, rather than substitute for it.
+Original native first-jet/perimeter and iso-line factors, fixed rear
+support, actual trimmed visibility path, original rings and source
+identity, protected native seam/hardpoint and revision replay/undo/redo
+passed. No general conic/arbitrary trim edit, optical image trick,
+industrial Class-A or WX-D100 score.
