@@ -38,6 +38,14 @@ pub struct NeighborFacePick {
     pub source_id: String,
     pub face_id: String,
 }
+/// Original untrimmed complete native surface, identified by its original face ID.
+/// The solid operation will reject unsupported or inconsistent geometry.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeFaceSource {
+    pub source_id: String,
+    pub surface: SurfaceData,
+}
 /// Immutable source snapshot. Boundary continuity in the registered
 /// record is not used as a hidden preference; each pick requests its order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -47,6 +55,7 @@ pub enum SessionSource {
     MultiFaceBoundary(Box<MultiFaceBoundarySource>),
     MappedGuide(GuideInput),
     ProjectedGuide(ProjectedGuideInput),
+    NativeFace(Box<NativeFaceSource>),
 }
 impl SessionSource {
     pub fn boundary(source: BoundaryInput) -> Self {
@@ -55,12 +64,16 @@ impl SessionSource {
     pub fn multi_face_boundary(source: MultiFaceBoundarySource) -> Self {
         Self::MultiFaceBoundary(Box::new(source))
     }
+    pub fn native_face(source: NativeFaceSource) -> Self {
+        Self::NativeFace(Box::new(source))
+    }
     pub fn source_id(&self) -> &str {
         match self {
             Self::Boundary(x) => &x.source_id,
             Self::MultiFaceBoundary(x) => &x.source_id,
             Self::MappedGuide(x) => &x.source_id,
             Self::ProjectedGuide(x) => &x.source_id,
+            Self::NativeFace(x) => &x.source_id,
         }
     }
 }
@@ -563,6 +576,9 @@ fn validate_source(s: &SessionSource, budget: &mut audit::AuditBudget) -> Result
         SessionSource::ProjectedGuide(g) => {
             g.curve.native().map_err(|e| invalid_source(id, e))?;
         }
+        SessionSource::NativeFace(f) => {
+            f.surface.native().map_err(|e| invalid_source(id, e))?;
+        }
     }
     Ok(())
 }
@@ -570,6 +586,11 @@ fn validate_source(s: &SessionSource, budget: &mut audit::AuditBudget) -> Result
 type FaceSnapshot<'a> = (&'a SurfaceData, Option<&'a Vec<Vec<TrimArcData>>>);
 fn validate_face_identities(sources: &BTreeMap<String, SessionSource>) -> Result<(), SessionError> {
     let mut faces: BTreeMap<&str, FaceSnapshot<'_>> = BTreeMap::new();
+    for s in sources.values() {
+        if let SessionSource::NativeFace(f) = s {
+            faces.insert(&f.source_id, (&f.surface, None));
+        }
+    }
     for s in sources.values() {
         let neighbors: &[NeighborData] = match s {
             SessionSource::Boundary(b) => b.neighbor.as_slice(),
@@ -1195,7 +1216,10 @@ fn native_fill(
 
 mod advanced_consumer;
 pub use advanced_consumer::{
-    Native3dxCommand, Native3dxLoopPick, Native3dxMultiLoopCommit, Native3dxOperation,
-    Native3dxPreview, Native3dxQuadCommit, Native3dxRankedQuadCommand, Native3dxReceipt,
-    Native3dxRequest, Native3dxResult, Native3dxSession, Native3dxSpatialHolesCommand,
+    Native3dxCommand, Native3dxGraphWedgeCommand, Native3dxGraphWedgeCommit,
+    Native3dxGraphWedgeRequest, Native3dxGraphWedgeResult, Native3dxLoopPick,
+    Native3dxMultiLoopCommit, Native3dxOperation, Native3dxPreview, Native3dxQuadCommit,
+    Native3dxRankedQuadCommand, Native3dxReceipt, Native3dxRequest, Native3dxResult,
+    Native3dxSession, Native3dxSolidArc, Native3dxSolidFace, Native3dxSourceFaceLink,
+    Native3dxSpatialHolesCommand,
 };

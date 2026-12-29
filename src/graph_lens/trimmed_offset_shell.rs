@@ -1,9 +1,9 @@
 //! Exact corner-clipped directional offset graph shell, with a retained
 //! original diagonal side support and original slab side supports.
 use super::{
-    shell_graph_surface,
+    build_graph_slab, shell_graph_surface,
     slab_partial::{exact_add, exact_mul, exact_sub},
-    GraphOffsetMode, GraphSlabOffsetError, GraphSlabOffsetSpec, Positive,
+    GraphOffsetMode, GraphSlabError, GraphSlabOffsetError, GraphSlabOffsetSpec, Positive,
 };
 use crate::{
     intersection::{
@@ -34,6 +34,9 @@ pub enum ClippedOffsetError {
     UnsupportedOriginalSide,
     InexactArithmetic,
     Offset(GraphSlabOffsetError),
+    Slab(GraphSlabError),
+    DisplacementSign { pole: usize, value_mm: f64 },
+    ConstantDisplacement,
     Trace(OpenPcurveError),
     Lift(PcurveError),
     TraceCorrespondence { gap: f64, target: f64 },
@@ -380,7 +383,37 @@ pub fn build_clipped_offset_shell(
         tol,
     )
     .map_err(Offset)?;
-    let base = slab.solid.shell();
+    let geometry = clipped_geometry(slab.solid.shell(), original_side, c, tol)?;
+    Ok(ClippedOffsetShell {
+        shell: geometry.shell,
+        spec,
+        cut_seams: geometry.cut_seams,
+        traces: geometry.traces,
+        max_trace_correspondence_gap: geometry.max_trace_correspondence_gap,
+        trace_correspondence_stations: geometry.trace_correspondence_stations,
+        projected_area: area,
+        volume: [volume.lo, volume.hi],
+    })
+}
+
+// Shared exact native topology, without any assumption of constant thickness.
+struct ClippedGeometry {
+    shell: NativeTrimShell,
+    cut_seams: [PairedPcurveSegment; 2],
+    traces: [OpenIntersectionPcurves; 2],
+    max_trace_correspondence_gap: f64,
+    trace_correspondence_stations: usize,
+}
+fn clipped_geometry(
+    base: &NativeTrimShell,
+    original_side: &Surface,
+    c: f64,
+    tol: f64,
+) -> R<ClippedGeometry> {
+    use ClippedOffsetError::*;
+    let p = [[0., 0.], [1., 0.], [1., c], [c, 1.], [0., 1.]];
+    exact_side(original_side, p[2], p[3])?;
+    let w = sub(1., c)?;
     let l = find(base, 1)?;
     let u = find(base, 2)?;
     let lower = seam(l, original_side, p[2], p[3], tol)?;
@@ -417,14 +450,232 @@ pub fn build_clipped_offset_shell(
     {
         return Err(Topology);
     }
-    Ok(ClippedOffsetShell {
+    Ok(ClippedGeometry {
         shell,
-        spec,
         cut_seams: [lower, upper],
         traces: [lt, ut],
         max_trace_correspondence_gap: lg.max(ug),
         trace_correspondence_stations: ln + un,
+    })
+}
+
+/// A separable quadratic Bernstein displacement in world +Z, not a normal
+/// offset. The actual signed field is h(u,v)=sum_i a_i B_i^2(u) +
+/// sum_j b_j B_j^2(v) on the original unit native/world XY chart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VariableClippedOffsetSpec {
+    pub cut: f64,
+    pub displacement_u_mm: [f64; 3],
+    pub displacement_v_mm: [f64; 3],
+    pub tolerance_mm: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct VariableClippedOffsetShell {
+    shell: NativeTrimShell,
+    spec: VariableClippedOffsetSpec,
+    signed_displacement: [[f64; 3]; 3],
+    min_thickness: f64,
+    max_thickness: f64,
+    projected_area: f64,
+    volume: [f64; 2],
+    pub cut_seams: [PairedPcurveSegment; 2],
+    pub traces: [OpenIntersectionPcurves; 2],
+    pub max_trace_correspondence_gap: f64,
+    pub trace_correspondence_stations: usize,
+}
+impl VariableClippedOffsetShell {
+    pub fn shell(&self) -> &NativeTrimShell {
+        &self.shell
+    }
+    pub fn spec(&self) -> VariableClippedOffsetSpec {
+        self.spec
+    }
+    pub fn enclosure_verified(&self) -> bool {
+        true
+    }
+    pub fn projected_area_mm2(&self) -> f64 {
+        self.projected_area
+    }
+    pub fn volume_bounds_mm3(&self) -> [f64; 2] {
+        self.volume
+    }
+    /// Exact signed Bernstein coefficients in V-major, U-minor order.
+    pub fn signed_displacement_coefficients_mm(&self) -> [[f64; 3]; 3] {
+        self.signed_displacement
+    }
+    /// Conservative positive lower/upper thickness bounds over the whole
+    /// original square (and hence the clipped region). Not normal distance.
+    pub fn thickness_bounds_mm(&self) -> [f64; 2] {
+        [self.min_thickness, self.max_thickness]
+    }
+    pub fn original_graph_face_id(&self) -> u64 {
+        if self.signed_displacement[0][0] > 0. {
+            1
+        } else {
+            2
+        }
+    }
+    pub fn offset_graph_face_id(&self) -> u64 {
+        if self.signed_displacement[0][0] > 0. {
+            2
+        } else {
+            1
+        }
+    }
+    pub fn original_cut_side_face_id(&self) -> u64 {
+        5
+    }
+}
+
+// Integral weights of each degree-two Bernstein basis on an admitted
+// native interval. Exact blossom restriction and outward positive terms.
+fn interval_weights(range: [f64; 2]) -> R<[Positive; 3]> {
+    let [a, b] = range;
+    let length = sub(b, a)?;
+    let mut out = [Positive::exact(0.); 3];
+    for (i, weight) in out.iter_mut().enumerate() {
+        let q = std::array::from_fn(|j| if i == j { 1. } else { 0. });
+        let r = [blossom(q, a, a)?, blossom(q, a, b)?, blossom(q, b, b)?];
+        *weight = Positive::exact(r[0])
+            .add(Positive::exact(r[1]))
+            .add(Positive::exact(r[2]))
+            .mul(Positive::exact(length))
+            .div_exact(3.);
+    }
+    Ok(out)
+}
+fn rectangle_volume(h: [[f64; 3]; 3], u: [f64; 2], v: [f64; 2]) -> R<Positive> {
+    let wu = interval_weights(u)?;
+    let wv = interval_weights(v)?;
+    let mut volume = Positive::exact(0.);
+    for (j, &v_weight) in wv.iter().enumerate() {
+        for (i, &u_weight) in wu.iter().enumerate() {
+            volume = volume.add(Positive::exact(h[j][i]).mul(u_weight).mul(v_weight));
+        }
+    }
+    Ok(volume)
+}
+// The footprint decomposes into [0,c]x[0,1], [c,1]x[0,c], and
+// the right triangle [c,c],[1,c],[c,1]. For separable h=f(u)+g(v),
+// the triangular height integral equals integral_c^1 (1-u)h(u,u)du
+// by symmetry. Restrict its positive diagonal degree-two coefficients
+// exactly, then integrate with weights 1/4, 1/6, 1/12 times (1-c)^2.
+// No cancellation from subtracting an approximate removed volume.
+fn clipped_variable_volume(h: [[f64; 3]; 3], c: f64) -> R<Positive> {
+    let rect0 = rectangle_volume(h, [0., c], [0., 1.])?;
+    let rect1 = rectangle_volume(h, [c, 1.], [0., c])?;
+    let q = [h[0][0], h[1][1], h[2][2]];
+    let r = [blossom(q, c, c)?, blossom(q, c, 1.)?, blossom(q, 1., 1.)?];
+    let w = sub(1., c)?;
+    let triangle = Positive::exact(r[0])
+        .div_exact(4.)
+        .add(Positive::exact(r[1]).div_exact(6.))
+        .add(Positive::exact(r[2]).div_exact(12.))
+        .mul(Positive::exact(mul(w, w)?));
+    Ok(rect0.add(rect1).add(triangle))
+}
+
+/// Build a genuinely variable-thickness closed seven-face clipped graph
+/// solid. Both original and displaced quadratic supports are retained,
+/// including the unchanged original diagonal cut-side support. The nine
+/// exact separable displacement coefficients must have one strict sign,
+/// making the graph intervals positive on the entire square; zero, mixed
+/// coefficient signs, constant fields, inexact operations and unsupported
+/// source/side profiles fail closed. Positive Bernstein integration
+/// establishes the nonconstant enclosed volume independently of sewing.
+/// No claim of true normal-offset geometry is made.
+pub fn build_variable_clipped_offset_shell(
+    original: &Surface,
+    original_side: &Surface,
+    spec: VariableClippedOffsetSpec,
+) -> R<VariableClippedOffsetShell> {
+    use ClippedOffsetError::*;
+    let c = spec.cut;
+    let tol = spec.tolerance_mm;
+    if !c.is_finite()
+        || !(0. < c && c < 1.)
+        || !tol.is_finite()
+        || !(0. < tol && tol <= 0.01)
+        || spec
+            .displacement_u_mm
+            .iter()
+            .chain(&spec.displacement_v_mm)
+            .any(|x| !x.is_finite())
+    {
+        return Err(InvalidInput);
+    }
+    height_coefficients(original)?;
+    exact_side(original_side, [1., c], [c, 1.])?;
+    let first = add(spec.displacement_u_mm[0], spec.displacement_v_mm[0])?;
+    if first == 0. {
+        return Err(DisplacementSign {
+            pole: 0,
+            value_mm: first,
+        });
+    }
+    let mut signed = [[0.; 3]; 3];
+    let mut positive = [[0.; 3]; 3];
+    let mut poles = original.poles().to_vec();
+    let mut min = f64::INFINITY;
+    let mut max = 0.0_f64;
+    let mut nonconstant = false;
+    for (j, &v) in spec.displacement_v_mm.iter().enumerate() {
+        for (i, &u) in spec.displacement_u_mm.iter().enumerate() {
+            let d = add(u, v)?;
+            let k = 3 * j + i;
+            if d == 0. || d.is_sign_positive() != first.is_sign_positive() {
+                return Err(DisplacementSign {
+                    pole: k,
+                    value_mm: d,
+                });
+            }
+            nonconstant |= d != first;
+            signed[j][i] = d;
+            positive[j][i] = d.abs();
+            min = min.min(d.abs());
+            max = max.max(d.abs());
+            poles[k][2] = add(poles[k][2], d)?;
+        }
+    }
+    if !nonconstant {
+        return Err(ConstantDisplacement);
+    }
+    let offset = Surface::new(
+        original.axes().0.clone(),
+        original.axes().1.clone(),
+        poles,
+        original.weights().to_vec(),
+    )?;
+    height_coefficients(&offset)?;
+    let (lower, upper) = if first > 0. {
+        (original, &offset)
+    } else {
+        (&offset, original)
+    };
+    let slab = build_graph_slab(lower, upper, [0, 1, 2], tol).map_err(Slab)?;
+    let w = sub(1., c)?;
+    let area = sub(1., mul(0.5, mul(w, w)?)?)?;
+    let volume = clipped_variable_volume(positive, c)?;
+    if area <= 0.
+        || !volume.lo.is_finite()
+        || !volume.hi.is_finite()
+        || volume.lo <= 0.
+        || volume.lo > volume.hi
+    {
+        return Err(InexactArithmetic);
+    }
+    let geometry = clipped_geometry(slab.shell(), original_side, c, tol)?;
+    Ok(VariableClippedOffsetShell {
+        shell: geometry.shell,
+        spec,
+        signed_displacement: signed,
+        min_thickness: min,
+        max_thickness: max,
         projected_area: area,
         volume: [volume.lo, volume.hi],
+        cut_seams: geometry.cut_seams,
+        traces: geometry.traces,
+        max_trace_correspondence_gap: geometry.max_trace_correspondence_gap,
+        trace_correspondence_stations: geometry.trace_correspondence_stations,
     })
 }

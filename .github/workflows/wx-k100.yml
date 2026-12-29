@@ -39,6 +39,7 @@ on:
       - experiment/x04-ninth-capability-candidate
       - experiment/x04-tenth-capability-candidate
       - experiment/x04-eleventh-capability-candidate
+      - experiment/x04-twelfth-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -365,3 +366,5 @@ jobs:
         with:
           name: wxpanel-matched-benchmark-evidence
           path: /tmp/wxpanel-v1-run/
+      - name: Verify closed native guide routing, variable offset and exact rational ellipse STEP
+        run: cargo +stable test --release --test boundary_closed_network_guide --test graph_variable_clipped_offset --test step_graph_ellipse_lens -- --nocapture

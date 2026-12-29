@@ -28,7 +28,7 @@ positive/adversarial verification, and pass the exact integration gate.
 | 14 | Native positive-thickness graph slab from paired exact offset supports | Integrated 59f765e: bounded directional/planar normal profile |
 | 15 | Independent variable-thickness bound and zero-thickness/self-intersection refusal for offset profile | Integrated 59f765e: bounded directional/planar normal profile |
 | 16 | Native offset sheet intersection and trimming against original side surfaces | Integrated fd481615: exact signed directional offset graph and original curved/planar side with paired pcurves |
-| 17 | Close a bounded trimmed offset shell with paired source pcurves and certified enclosure | eleventh candidate: exact seven-face clipped shell, 15 native seams and positive enclosed volume |
+| 17 | Close a bounded trimmed offset shell with paired source pcurves and certified enclosure | Integrated d79d8464: exact seven-face clipped shell, 15 native seams and positive enclosed volume |
 | 18 | Native Difference across transverse crossing with vanishing thickness represented as separate lens topology | Integrated 59f765e: true exact 5-face crossing wedge |
 | 19 | Closed nonparallel curved intersection with a nontrivial curved native pcurve correspondence on both surfaces | Integrated 3463011: exact closed conic on original curved graph pairs |
 | 20 | Native partition of faces with embedded closed intersection loop and preserved hole topology | Integrated 3463011: complementary native conic trim regions in bounded graph profile |
@@ -43,15 +43,15 @@ positive/adversarial verification, and pass the exact integration gate.
 | 29 | Optional bounded G1 approximation distinct from strict G2 acceptance, with measured endpoint residuals | Integrated 3463011: explicit actual G1 curvature-conflict proposal |
 | 30 | True multi-face selection and per-edge native continuity command for disposable app session | Integrated 8bbb156: explicit immutable canonical edge-to-selected-face pick and replay |
 | 31 | Atomic native multi-patch command transaction with durable source identities and undo/redo | Integrated fd481615: ordered 2–8 member all-or-nothing native replay |
-| 32 | Bind new typed operations to disposable tested 3DX consumer without production pin changes | eleventh candidate: dedicated native consumer with actual multi-loop/ranked quad/network atomic mixed session; production app pin unchanged |
+| 32 | Bind new typed operations to disposable tested 3DX consumer without production pin changes | Integrated d79d8464: dedicated native consumer with actual multi-loop/ranked quad/network atomic mixed session; production app pin unchanged |
 | 33 | Native STEP exchange of the admitted blended/offset closed solid profile | Integrated fd481615: exact true curved wedge AP242; prior G2 ridge blend roundtrip verified |
-| 34 | Additional AP203/AP214 compatibility entities with explicit units/source identity assertions | eleventh candidate: actual native product-linked legacy STEP import, explicit complex conversion unit and provenance |
+| 34 | Additional AP203/AP214 compatibility entities with explicit units/source identity assertions | Integrated d79d8464: actual native product-linked legacy STEP import, explicit complex conversion unit and provenance |
 | 35 | Independent external OCCT import/geometry comparison for new fused/blended curved solids | Integrated fd481615: actual 10 pinned OCCT external STEP reads, 2808 source stations |
 | 36 | Matched OCCT fill comparison for compatible trimmed multi-arc G1/G2 geometry and explicit failures | Integrated fd481615: independent actual matched OCP G1/G2 trimmed closed curve fixture forward/reverse |
 | 37 | Frozen representative automotive-style surface/trim/solid operation fixture matrix (authorized content only) | Integrated fd481615: frozen five synthetic native panel dispositions |
-| 38 | Reproducible matched feature operation timing, memory and failure classification runner | eleventh candidate: actual 50 debug and 50 release measured native trials, exact frozen hashes and isolated process RSS |
-| 39 | Independent repeatability/perturbation stability measurement with typed numerical uncertainty | eleventh candidate: exact frozen-input 20 actual native variant dispositions with bitwise repeat and native position/jet drift |
-| 40 | Compute benchmark category coverage/score only from the frozen matched suite, with unmeasured coverage visible | eleventh candidate: evidence audit 32 requirement/provider records across ten categories, official score/rank null until complete |
+| 38 | Reproducible matched feature operation timing, memory and failure classification runner | Integrated d79d8464: actual 50 debug and 50 release measured native trials, exact frozen hashes and isolated process RSS |
+| 39 | Independent repeatability/perturbation stability measurement with typed numerical uncertainty | Integrated d79d8464: exact frozen-input 20 actual native variant dispositions with bitwise repeat and native position/jet drift |
+| 40 | Compute benchmark category coverage/score only from the frozen matched suite, with unmeasured coverage visible | Integrated d79d8464: evidence audit 32 requirement/provider records across ten categories, official score/rank null until complete |
 
 The current accepted internal rating is provisional 97/100; formal
 WX-K100 aggregate and commercial ranking remain unavailable without

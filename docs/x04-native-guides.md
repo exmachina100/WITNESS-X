@@ -386,3 +386,29 @@ patches, native UV maps and numerical crossing evidence. Ambiguous roots,
 corners, retraces, exterior exits, repeated charts, degenerate/overlapping
 start charts and non-affine support projections refuse. The current scope
 is one original source span across 2–8 connected supports, no approximation.
+
+### Closed floating multi-span routed network guide
+
+The fit_routed_closed_network_guide API extends the single-span cross-support
+routing profile to a smooth original closed native polynomial or positive
+rational multi-span curve. Extract exact Bezier spans, certify original
+source endpoint/knot G1 directions and closure, and determine an
+unambiguous chart entrance from native Bernstein controls. A crossing may
+occur exactly at an original source knot (including the periodic endpoint)
+or inside a span by exact homogeneous subdivision at a uniquely certified
+Bernstein root. The same chart can be revisited across original spans,
+with canonical reversed seam correspondence. Preserve original span IDs,
+domains and both-sided source proof. All routed segments participate in
+one shared hard coefficient system; external edges and G1/G2 seam
+equations remain immutable.
+
+Admission is bounded: polynomial single-span affine supports,
+parallel or antiparallel projection normals, 2–8 native original spans,
+at most 8 total routed parts, genuinely cross-support floating
+closed guide. Ambiguous/tangential entrances, corner crossings, source
+corners, broken periodicity, actual exterior hull contacts, per-span
+cycles and unsupported chart profiles refuse. No fitting fallback.
+Reports include source knot/periodic residuals, chart crossings marked
+as source knots or periodic closure, whole-segment curve bounds,
+independently checked original unsplit source position/tangent stations
+and directly evaluated output periodic position and tangent discrepancy.

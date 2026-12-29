@@ -355,5 +355,6 @@ pub use offset_side_trim::{
 
 mod trimmed_offset_shell;
 pub use trimmed_offset_shell::{
-    build_clipped_offset_shell, ClippedOffsetError, ClippedOffsetShell, ClippedOffsetSpec,
+    build_clipped_offset_shell, build_variable_clipped_offset_shell, ClippedOffsetError,
+    ClippedOffsetShell, ClippedOffsetSpec, VariableClippedOffsetShell, VariableClippedOffsetSpec,
 };

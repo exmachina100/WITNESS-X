@@ -170,3 +170,9 @@ capabilities](docs/x04-next-forty-capabilities.md), preserving the prior
 queue and strict gates. Cover missing generality, not additional samples
 of already implemented functions. Later industrial benchmarks remain
 deferred until the existing capability benchmark is met.
+
+## Next distinct engineering batch C (continuation, owner 17:54 IST)
+Batch B accepted at d79d8464 with bounded profiles and verified exact gates.
+Continue actual missing geometry and interoperability via
+[batch C functional capabilities](docs/x04-capability-batch-c.md). The 99 target
+remains; no new score without full matched normative evidence.

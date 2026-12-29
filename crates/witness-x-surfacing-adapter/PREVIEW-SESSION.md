@@ -120,3 +120,21 @@ source links. Missing sources, unsupported orders, unavailable rank,
 modified result/selection and foreign or stale tickets refuse without
 partial application. This profile is an isolated native consumer, not
 a production 3DX application integration or model-wide sewing claim.
+
+### Exact graph wedge native consumer
+
+Register complete original untrimmed face snapshots under `NativeFaceSource`
+IDs (also checked against any existing neighbor face identity in the same
+registry). Select immutable lower and upper IDs explicitly using
+`Native3dxCommand::GraphWedge`, with projected axes and tolerance. The
+strict bounded native graph-wedge kernel requires compatible polynomial
+surfaces and exactly one collapsed common boundary, positive remaining
+separation and a certified embedded solid; it never swaps inputs or
+silently returns a sheet. The typed preview returns actual surface
+coefficients, oriented trim pcurves, linked native edge/vertex IDs, the
+two original source-face mappings and native topology/volume certificate.
+Commit replays the exact original request and checks the returned native
+geometry and source links before atomic mixed-operation mutation. Undo
+and redo preserve the real `EmbeddedGraphWedge`, original IDs and revision
+semantics. This is a disposable native application consumer, not a
+production UI or a general solid operation.

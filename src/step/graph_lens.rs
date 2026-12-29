@@ -13,6 +13,10 @@ use std::{
     fmt::Write,
 };
 
+mod ellipse;
+pub use ellipse::{
+    export_graph_ellipse_lens, GraphEllipseLensStepExport, GraphEllipseLensStepImport,
+};
 mod fused;
 pub use fused::{
     export_fused_graph_slab, FusedGraphSlabStepExport, FusedGraphSlabStepImport, SlabSourceStepId,
@@ -83,9 +87,31 @@ impl Writer {
         let [a, b] = knots.map(real);
         self.add(format!("B_SPLINE_CURVE_WITH_KNOTS('',{degree},({ids}),.UNSPECIFIED.,.F.,.F.,({n},{n}),({a},{b}),.UNSPECIFIED.)"))
     }
+    fn rational_curve(
+        &mut self,
+        degree: usize,
+        points: Vec<u64>,
+        knots: [f64; 2],
+        weights: &[f64],
+    ) -> u64 {
+        let ids = refs(points);
+        let n = degree + 1;
+        let [a, b] = knots.map(real);
+        let weights = weights
+            .iter()
+            .copied()
+            .map(real)
+            .collect::<Vec<_>>()
+            .join(",");
+        self.add(format!("(BOUNDED_CURVE() B_SPLINE_CURVE({degree},({ids}),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS(({n},{n}),({a},{b}),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(({weights})) REPRESENTATION_ITEM(''))"))
+    }
     fn pcurve(&mut self, support: u64, uv: &UvCurve) -> u64 {
         let points = uv.poles().iter().map(|&p| self.point(p)).collect();
-        let spline = self.curve(uv.axis().degree(), points, uv.axis().domain());
+        let spline = if uv.weights().iter().all(|w| *w == 1.) {
+            self.curve(uv.axis().degree(), points, uv.axis().domain())
+        } else {
+            self.rational_curve(uv.axis().degree(), points, uv.axis().domain(), uv.weights())
+        };
         let rep = self.add(format!("DEFINITIONAL_REPRESENTATION('',(#{spline}),#5)"));
         self.add(format!("PCURVE('',#{support},#{rep})"))
     }
@@ -279,6 +305,7 @@ fn write_graph_shell(
     native: &NativeTrimShell,
     kind: &str,
 ) -> Result<GraphLensStepExport, StepError> {
+    let ellipse = kind == "ellipse-lens";
     let kind_upper = kind.to_ascii_uppercase();
     let mut w=Writer{text:format!("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X graph {kind}'),'2;1');\nFILE_NAME('graph-{kind}.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#6)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n#5=PARAMETRIC_REPRESENTATION_CONTEXT('','');\n#6=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.00000001),#1,'distance_accuracy_value','');\n"),next:6};
 
@@ -296,12 +323,19 @@ fn write_graph_shell(
         for (arc, c) in f.arcs.iter().zip(&f.region.loops()[0]) {
             if c.axis().degree() > 3
                 || c.poles().len() != c.axis().degree() + 1
-                || c.weights().iter().any(|w| *w != 1.)
+                || (!ellipse && c.weights().iter().any(|w| *w != 1.))
             {
                 return Err(Error::InvalidInput.into());
             }
             pcurves.insert((f.id, arc.edge_id), w.pcurve(support, c));
-            let points = edge_poles(s, c)?;
+            if ellipse && f.id != 1 {
+                continue;
+            }
+            let points = if ellipse {
+                ellipse::edge_curve(s, c)?.poles().to_vec()
+            } else {
+                edge_poles(s, c)?
+            };
             for (vertex, p) in arc
                 .vertices
                 .into_iter()
@@ -321,17 +355,36 @@ fn write_graph_shell(
     let mut edges = BTreeMap::new();
     let mut directions = BTreeMap::new();
     for e in native.edges() {
-        let u = e.uses[0];
+        let u = if ellipse {
+            *e.uses
+                .iter()
+                .find(|u| u.face_id == 1)
+                .ok_or(Error::InvalidInput)?
+        } else {
+            e.uses[0]
+        };
         let f = native
             .faces()
             .iter()
             .find(|f| f.id == u.face_id)
             .ok_or(Error::InvalidInput)?;
         let arc = f.arcs[u.arc_index];
-        let points = edge_poles(f.region.surface(), &f.region.loops()[0][u.arc_index])?;
-        let degree = points.len() - 1;
-        let points = points.into_iter().map(|p| w.point(p)).collect();
-        let curve = w.curve(degree, points, [0., 1.]);
+        let c = &f.region.loops()[0][u.arc_index];
+        let curve = if ellipse {
+            let curve = ellipse::edge_curve(f.region.surface(), c)?;
+            let points = curve.poles().iter().map(|&p| w.point(p)).collect();
+            w.rational_curve(
+                curve.axis().degree(),
+                points,
+                curve.axis().domain(),
+                curve.weights(),
+            )
+        } else {
+            let points = edge_poles(f.region.surface(), c)?;
+            let degree = points.len() - 1;
+            let points = points.into_iter().map(|p| w.point(p)).collect();
+            w.curve(degree, points, [0., 1.])
+        };
         let pcs = refs(e.uses.iter().map(|u| pcurves[&(u.face_id, e.id)]));
         let wrapped = w.add(format!("SURFACE_CURVE('',#{curve},({pcs}),.CURVE_3D.)"));
         let [a, b] = arc.vertices.map(|v| vertices[&v]);
@@ -341,7 +394,11 @@ fn write_graph_shell(
     }
     let mut faces = BTreeMap::new();
     for f in native.faces() {
-        let same = native_ring_ccw(f)? != f.reversed;
+        let same = (if ellipse {
+            ellipse::ring_ccw(f)?
+        } else {
+            native_ring_ccw(f)?
+        }) != f.reversed;
         let mut oriented = Vec::new();
         for arc in &f.arcs {
             let v = if f.reversed {

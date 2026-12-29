@@ -1,0 +1,61 @@
+# X0.4 capability batch C — engineering closure, not test multiplication
+
+Base accepted `d79d8464fc8c4672574b958107dbdfdbcadba515`. Owner directed
+continuation toward WX-K100 ≥99 on 2026-12-29. Batch B's bounded rows are
+implemented and exact candidate gates passed, but full arbitrary geometry,
+matched commercial parity and the X0.4 exit are not established. No score
+credit for plans or test counts. The first four below are actual next
+implementations in the twelfth candidate; all later rows are proposed
+implementation targets, in dependency order, not promises of parity.
+
+| ID | Distinct code capability | State |
+|---|---|---|
+| C01 | Original closed smooth multi-span rational guide, automatic chart transition and periodic shared hard solve | twelfth candidate |
+| C02 | Nonconstant separable directional offset field, native clipped shell with retained source sides and enclosed volume | twelfth candidate |
+| C03 | Native AP242 rational closed ellipse lens with exact homogeneous XYZ composition and strict reimport | twelfth candidate |
+| C04 | Typed revision-safe native graph-wedge solid consumer in mixed transaction | twelfth candidate |
+| C05 | Independent actual OCCT rational ellipse-lens STEP readback, original curved supports and analytic volume | underway |
+| C06 | Nonconstant directional offset shell native STEP writer and provenance-preserving reimport | planned |
+| C07 | Native multi-loop region edit preserving original inner trim maps and shared surface source identities | planned |
+| C08 | Closed floating guide with independent nonaffine admitted chart correspondence | planned |
+| C09 | Original native guide network with multiple independently routed simultaneous curves and joint conflicts | planned |
+| C10 | Explicit selected G1/G2 constraint recovery across a rational multi-span neighboring trim support | planned |
+| C11 | Single bounded rational trim crossing an interior native knot with non-affine correspondence and retained-side derivative audit | planned |
+| C12 | Exact or bounded 3D surface-surface branch discovery for disconnected transverse components, no completeness overclaim | planned |
+| C13 | Certified local curve-surface intersections and isolated tangency with native parameter brackets | planned |
+| C14 | Preserve paired native UV correspondence through cross-span continuation where legal derivatives differ | planned |
+| C15 | Periodic closed intersection traversal across multiple native knot cells, explicit topology identity | planned |
+| C16 | General curved trim partition with two nested or disjoint original closed contours on one support | planned |
+| C17 | Native cross-surface imprint of an admitted paired closed curve with transaction-safe source links | planned |
+| C18 | Sew a mixed set of native rational-trimmed curved faces with directed topology, not sampled proxy sheets | planned |
+| C19 | Curved multi-shell point classification with distinct interior, boundary, outside and unresolved branches | planned |
+| C20 | Native curved Boolean intersection for admitted disjoint or nested closed trim partitions | planned |
+| C21 | Native curved Boolean union with actual shared edge topology and unchanged source support regions | planned |
+| C22 | Bounded curved normal offset fitting with independent deviation certificate and singularity refusal | planned |
+| C23 | Native variable-radius edge blend on admitted intersecting curved graph faces and endpoint G1 | planned |
+| C24 | Curvature-matched variable-radius blend with independent G2 source-edge shape residual | planned |
+| C25 | Native corner blend junction preserving incident faces and seam source identity | planned |
+| C26 | Native rail/section sweep on rational sections with explicit correspondence and exact protected endpoints | planned |
+| C27 | Admitted multi-section loft with tangent-continuity source constraints and bounded original-section gap | planned |
+| C28 | Native rational revolve of admitted profile with exact periodic seam and valid topology | planned |
+| C29 | Explicit closest/vector projection of a bounded rational source curve onto a native curved support with ambiguity refusal | planned |
+| C30 | Native variable-thickness shell transaction with durable source IDs and actual trim validation | planned |
+| C31 | Native ellipse-region solid transaction, STEP round-trip and exact undo/redo | planned |
+| C32 | Disposable 3DX consumer independently dispatches bounded native solid and surface workflows with typed preview/commit contracts | planned |
+| C33 | Native STEP multi-product AP242 shape/assembly placements with scoped units and explicit unsupported entity handling | planned |
+| C34 | AP203/AP214 actual curved NURBS product-linked import with original representation context and metadata | planned |
+| C35 | STEP rational multispan curve/trim output generalized beyond one canonical exact graph profile | planned |
+| C36 | Independent OCCT matched curved Boolean operation (same operands/semantics) with native surface and topology residual audit | planned |
+| C37 | Independent OCCT matched bounded offset or blend operation with source checks and honest failed alternatives | planned |
+| C38 | Frozen expanded operation suite, identical inputs and acceptance by provider; measured unsupported/unavailable distinct | planned |
+| C39 | Actual native multi-operation scaling runner preserving stable per-operation API, memory and p95, not comparative claims | planned |
+| C40 | Auditable expanded WX-K100 selected matched coverage, formal score only if complete normative criteria and comparator evidence | planned |
+
+Work on independently implementable rows in isolated recovery branches.
+Promote only exact SHA after Windows/Linux, strict lint/format, native release,
+actual browser and relevant independent reference gates. Preserve accepted
+history, production Witness 3D/3DX pin, original 15 objectives, and X0.5/X0.6
+requirements. Native kernel remains pure Rust; independent external reference
+is test-only. No normal offset claim from directional offset, no arbitrary
+STEP conformance claim from canonical bounded profile, and no Parasolid score
+from unsupported/commercial-unavailable data.
