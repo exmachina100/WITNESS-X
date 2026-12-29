@@ -352,14 +352,13 @@ impl StepFile {
             .filter(|e| e.component("APPLICATION_PROTOCOL_DEFINITION").is_some())
         {
             let a = e.simple("APPLICATION_PROTOCOL_DEFINITION", 4)?;
-            if reference(&a[3], e.id)? == app {
-                if string(&a[0], e.id)? != "international standard"
+            if reference(&a[3], e.id)? == app
+                && (string(&a[0], e.id)? != "international standard"
                     || string(&a[1], e.id)? != "ap242_managed_model_based_3d_engineering"
                     || integer(&a[2], e.id)? != 2014
-                    || protocol.replace(e.id).is_some()
-                {
-                    return Err(invalid(e.id));
-                }
+                    || protocol.replace(e.id).is_some())
+            {
+                return Err(invalid(e.id));
             }
         }
         let protocol = protocol.ok_or(invalid(app))?;

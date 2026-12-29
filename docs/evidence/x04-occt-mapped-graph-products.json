@@ -1,0 +1,58 @@
+{
+  "summary": {
+    "version": "7.8.1.1",
+    "actual_transfer_roots": 2,
+    "actual_transferred_roots": 2,
+    "actual_bodies": 2,
+    "accepted": 2,
+    "stations": 312,
+    "max_world_gap_mm": 1.9860273225978185e-15,
+    "max_volume_error_mm3": 0.0
+  },
+  "cases": [
+    {
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "valid": true,
+      "closed": true,
+      "volume": 8.5,
+      "integration_error": 1.8589780877444483e-16,
+      "product": "BODY-A",
+      "analytic_volume_mm3": 8.5,
+      "stations": 156,
+      "world_gap_mm": 1.9860273225978185e-15,
+      "absolute_volume_error_mm3": 0.0,
+      "relative_volume_error": 0.0
+    },
+    {
+      "inventory": [
+        1,
+        1,
+        6,
+        12,
+        8
+      ],
+      "valid": true,
+      "closed": true,
+      "volume": 12.5,
+      "integration_error": 4.263256414560602e-16,
+      "product": "BODY-B",
+      "analytic_volume_mm3": 12.5,
+      "stations": 156,
+      "world_gap_mm": 1.831026719408895e-15,
+      "absolute_volume_error_mm3": 0.0,
+      "relative_volume_error": 0.0
+    }
+  ],
+  "errors": [],
+  "input_sha256": {
+    "mapped-products.stp": "c7f4c34fd7d1b17abb6eec91c06d413dc3f8430b966fcfbf1ce321a5e5ad7e47",
+    "manifest.csv": "49083c030bcf3e3bced34bb00c76087bfc73543870ecbb0822b60aa6b7123021",
+    "samples.csv": "4a757e3c2932ad0398e52374951ff2a83545978622a5e313a00f60ef4bcebe33"
+  }
+}
