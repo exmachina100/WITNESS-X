@@ -478,7 +478,7 @@ pub fn edit_native_circular_terminal_rim(
     for (i, c) in ring.iter().enumerate() {
         let s = shell.faces()[6 + i].region.surface();
         for j in 0..=12 {
-            let u = param(c.axis().domain(), j, 12, 0.318);
+            let u = param(c.axis().domain(), j, 12, 0.313);
             let p = c.jet(u)?[0];
             let direction = [(p[0] - center[0]) / r, (p[1] - center[1]) / r];
             for k in 0..=12 {

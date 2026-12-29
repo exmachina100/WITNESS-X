@@ -11,6 +11,14 @@ fn axis(d: usize, lo: f64, hi: f64) -> Axis {
     Axis::new(d, [vec![lo; d + 1], vec![hi; d + 1]].concat()).unwrap()
 }
 fn cylinder(axes: [usize; 3], signs: [i8; 2], length: f64) -> EmbeddedNativePlanarExtrusion {
+    ellipse_extrusion(axes, signs, length, [4., 4.])
+}
+fn ellipse_extrusion(
+    axes: [usize; 3],
+    signs: [i8; 2],
+    length: f64,
+    radii: [f64; 2],
+) -> EmbeddedNativePlanarExtrusion {
     let spec = NativePlanarExtrusionSpec {
         axes,
         uv_signs: signs,
@@ -31,16 +39,17 @@ fn cylinder(axes: [usize; 3], signs: [i8; 2], length: f64) -> EmbeddedNativePlan
         }
     }
     let s = Surface::new(axis(1, -6., 6.), axis(1, -6., 6.), p, vec![1.; 4]).unwrap();
+    let [x, y] = radii;
     let q = [
-        [4., 0.],
-        [4., 4.],
-        [0., 4.],
-        [-4., 4.],
-        [-4., 0.],
-        [-4., -4.],
-        [0., -4.],
-        [4., -4.],
-        [4., 0.],
+        [x, 0.],
+        [x, y],
+        [0., y],
+        [-x, y],
+        [-x, 0.],
+        [-x, -y],
+        [0., -y],
+        [x, -y],
+        [x, 0.],
     ];
     let w = [0.5, 0.5, 1., 0.5, 0.5, 0.5, 1., 0.5, 0.5];
     let ring = (0..4)
@@ -118,6 +127,8 @@ fn actual_cylinder_plane_rolling_ball_fillet_with_closed_trimmed_original_faces(
     assert!(vb[0] <= analytic && analytic <= vb[1]);
     assert!(vb[1] < original.volume_bounds_mm3()[0]);
     let e = q.evidence;
+    eprintln!("native patch position {:.6e} mm, all seam gap {:.6e} mm, internal band shape gap {:.6e}/mm, normal {:.6e} deg",e.max_new_patch_position_gap_mm,e.max_seam_gap_mm,e.max_patch_meridian_shape_gap_per_mm,e.max_patch_meridian_normal_angle_deg);
+
     assert!(
         e.max_edited_rim_normal_angle_deg < 1e-8
             && e.max_fillet_shape_jump_error_per_mm.unwrap() < 1e-8
@@ -166,6 +177,8 @@ fn actual_distinct_conical_chamfer_signed_axis_and_dimensional_law() {
     assert!(vb[0] <= analytic && analytic <= vb[1]);
     assert!(vb[1] < original.volume_bounds_mm3()[0]);
     let e = q.evidence;
+    eprintln!("native patch position {:.6e} mm, all seam gap {:.6e} mm, internal band shape gap {:.6e}/mm, normal {:.6e} deg",e.max_new_patch_position_gap_mm,e.max_seam_gap_mm,e.max_patch_meridian_shape_gap_per_mm,e.max_patch_meridian_normal_angle_deg);
+
     assert!(
         e.max_edited_rim_normal_angle_deg > 20.
             && e.max_edited_rim_angle_error_deg < 1e-8
@@ -193,6 +206,17 @@ fn actual_distinct_conical_chamfer_signed_axis_and_dimensional_law() {
 #[test]
 fn wrong_selected_rim_impossible_dimensions_and_nonpositive_setbacks_refuse() {
     let original = cylinder([0, 1, 2], [1, 1], 6.);
+    let ellipse = ellipse_extrusion([0, 1, 2], [1, 1], 6., [4., 3.]);
+    assert!(matches!(
+        edit_native_circular_terminal_rim(
+            &ellipse,
+            spec(
+                &ellipse,
+                CircularRimOperation::ConstantRadiusFillet { radius_mm: 1. }
+            )
+        ),
+        Err(CircularRimEditError::UnsupportedCircularSource)
+    ));
     let mut bad = spec(
         &original,
         CircularRimOperation::ConstantRadiusFillet { radius_mm: 1. },
