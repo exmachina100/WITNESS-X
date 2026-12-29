@@ -412,3 +412,7 @@ Reports include source knot/periodic residuals, chart crossings marked
 as source knots or periodic closure, whole-segment curve bounds,
 independently checked original unsplit source position/tangent stations
 and directly evaluated output periodic position and tangent discrepancy.
+
+### Joint automatically routed original guides
+
+`fit_multiple_routed_network_guides` decomposes each supplied original independently on the immutable affine seed chart graph, then solves **all** routed Bernstein equations together with the seam and exterior locks in a single global call. It reports each original's input index, native source domains, original span identity, exact rational correspondence and independent unsplit-source stations; only explicitly closed originals receive the periodic endpoint proof. Open curves require strictly interior endpoints, crossing at least one support seam, and smooth native internal knots. Existing closed single-original API delegates to this same engine. At most eight combined routed parts, with positive-weight source curves, affine polynomial support charts and parallel projection frames; ambiguous crossings, non-smooth source knots, exterior contacts, conflicting hard constraints or unachievable station/whole-span tolerances refuse the entire operation. No sequential fitting or approximation, and no commercial feature-parity claim.

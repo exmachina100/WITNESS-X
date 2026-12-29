@@ -225,3 +225,128 @@ fn broken_periodicity_and_corner_refuse_before_any_surface() {
         }
     }
 }
+
+fn chord(delta: f64) -> IsoCurve {
+    IsoCurve::new(
+        axis(2, [20., 24.]),
+        vec![
+            [6., 5., -0.28 + delta],
+            [10., 5., 1. + delta],
+            [14., 5., -0.28 + delta],
+        ],
+        vec![1.; 3],
+    )
+    .unwrap()
+}
+
+#[test]
+fn simultaneous_independent_closed_and_open_originals() {
+    use witness_x::boundary::{fit_multiple_routed_network_guides, RoutedOriginalNetworkGuide};
+    let seeds = seeds();
+    let immutable = seeds.clone();
+    let closed = circle(std::f64::consts::FRAC_PI_2);
+    let open = chord(0.);
+    let result = fit_multiple_routed_network_guides(
+        &seeds,
+        &[seam()],
+        &[
+            RoutedOriginalNetworkGuide {
+                source: &closed,
+                closed: true,
+            },
+            RoutedOriginalNetworkGuide {
+                source: &open,
+                closed: false,
+            },
+        ],
+        &[[0., 0., 1.], [0., 0., -1.]],
+        options(),
+    )
+    .unwrap();
+    assert_eq!(result.originals.len(), 2);
+    assert_eq!(result.fit.guides.len(), 6);
+    for (i, r) in result.originals.iter().enumerate() {
+        assert_eq!(r.original_index, i);
+        assert!(r.max_original_sample_gap_mm < 1e-8 && r.max_segment_distance_bound_mm < 1e-8);
+        assert!(r.max_original_sample_tangent_angle_deg < 1e-7);
+        assert_eq!(r.output_periodic.is_some(), i == 0);
+        assert_eq!(
+            r.original_source_domain,
+            if i == 0 { [2., 12.] } else { [20., 24.] }
+        );
+    }
+    assert!(
+        result.fit.max_outer_gap_mm < 1e-8
+            && result.fit.seams[0].max_shape_operator_gap.unwrap() < 1e-7
+    );
+    let movement = result
+        .fit
+        .patches
+        .iter()
+        .zip(&seeds)
+        .flat_map(|(a, b)| {
+            a.surface
+                .poles()
+                .iter()
+                .zip(b.poles())
+                .map(|(&x, &y)| gap(x, y))
+        })
+        .fold(0., f64::max);
+    assert!(movement > 0.05);
+    for k in 0..=128 {
+        for source in [&closed, &open] {
+            let [a, b] = source.axis().domain();
+            let p = source
+                .jet_ordered(a + (b - a) * k as f64 / 128., 0)
+                .unwrap()[0];
+            let (patch, u, v) = if p[0] <= 10. {
+                (0, -2. + 4. * p[0] / 10., 10. + 2. * p[1])
+            } else {
+                (1, 4. + 4. * (p[0] - 10.) / 10., 3. - 0.6 * p[1])
+            };
+            assert!(
+                gap(
+                    result.fit.patches[patch]
+                        .surface
+                        .jet_ordered(u, v, 0)
+                        .unwrap()[0][0],
+                    p
+                ) < 1e-8
+            );
+        }
+    }
+    assert_eq!(seeds, immutable);
+    println!("MULTI-ROUTED originals=2 parts=6 movement={movement:.12e} bound={:.12e} original_gap={:.12e}",result.originals.iter().map(|r|r.max_segment_distance_bound_mm).fold(0.,f64::max),result.originals.iter().map(|r|r.max_original_sample_gap_mm).fold(0.,f64::max));
+}
+
+#[test]
+fn conflicting_routed_crossing_refuses_transaction_deterministically() {
+    use witness_x::boundary::{fit_multiple_routed_network_guides, RoutedOriginalNetworkGuide};
+    let seeds = seeds();
+    let immutable = seeds.clone();
+    let closed = circle(std::f64::consts::FRAC_PI_2);
+    let open = chord(0.1);
+    let inputs = [
+        RoutedOriginalNetworkGuide {
+            source: &closed,
+            closed: true,
+        },
+        RoutedOriginalNetworkGuide {
+            source: &open,
+            closed: false,
+        },
+    ];
+    let run = || {
+        fit_multiple_routed_network_guides(
+            &seeds,
+            &[seam()],
+            &inputs,
+            &[[0., 0., 1.], [0., 0., -1.]],
+            options(),
+        )
+    };
+    let err = run().unwrap_err();
+    assert_eq!(format!("{err:?}"), format!("{:?}", run().unwrap_err()));
+    assert_eq!(seeds, immutable);
+    println!("MULTI-ROUTED-CONFLICT {err:?}");
+}
