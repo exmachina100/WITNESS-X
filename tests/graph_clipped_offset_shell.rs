@@ -1,6 +1,7 @@
 use witness_x::{
     graph_lens::{
-        build_clipped_offset_shell, ClippedOffsetError, ClippedOffsetSpec, GraphOffsetMode,
+        build_clipped_offset_shell, shell_graph_surface, ClippedOffsetError, ClippedOffsetSpec,
+        GraphOffsetMode, GraphSlabOffsetSpec,
     },
     nurbs::{Axis, Surface},
     trim::TrimLocation,
@@ -58,6 +59,50 @@ fn real_clipped_nonplanar_offset_is_seven_face_closed_shell() {
         let face = |id| shell.faces().iter().find(|f| f.id == id).unwrap();
         assert_eq!(face(r.original_graph_face_id()).region.surface(), &g);
         assert_eq!(face(r.original_cut_side_face_id()).region.surface(), &s);
+        // Every retained rectangle-wall support is the unchanged original
+        // slab support; only its trim ring is shortened, not its control net.
+        let before_slab = shell_graph_surface(
+            &g,
+            [0, 1, 2],
+            GraphSlabOffsetSpec {
+                lower_delta_mm: delta.min(0.),
+                upper_delta_mm: delta.max(0.),
+                mode: GraphOffsetMode::ProjectionAxis,
+            },
+            1e-6,
+        )
+        .unwrap();
+        for (new_id, old_id) in [(3, 3), (4, 4), (6, 5), (7, 6)] {
+            let old = before_slab
+                .solid
+                .shell()
+                .faces()
+                .iter()
+                .find(|f| f.id == old_id)
+                .unwrap();
+            assert_eq!(face(new_id).region.surface(), old.region.surface());
+        }
+        let lower_z = r.cut_seams[0].b.jet(0.37).unwrap()[0][1];
+        let upper_z = r.cut_seams[1].b.jet(0.37).unwrap()[0][1];
+        let cut_face = face(r.original_cut_side_face_id());
+        assert_eq!(
+            cut_face
+                .region
+                .classify([0.37, (lower_z + upper_z) * 0.5])
+                .unwrap(),
+            TrimLocation::Inside
+        );
+        assert_eq!(
+            cut_face.region.classify([0.37, -0.9]).unwrap(),
+            TrimLocation::Outside
+        );
+        assert_eq!(cut_face.region.loops()[0][0], r.cut_seams[0].b);
+        assert_eq!(
+            cut_face.region.loops()[0][2],
+            r.cut_seams[1].b.reversed_bezier().unwrap()
+        );
+        assert_eq!(face(1).region.loops()[0][2], r.cut_seams[0].a);
+        assert_eq!(face(2).region.loops()[0][2], r.cut_seams[1].a);
         for id in [1, 2] {
             let f = face(id);
             assert_eq!(f.region.loops()[0].len(), 5);
