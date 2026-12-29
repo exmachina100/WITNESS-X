@@ -145,6 +145,9 @@ fn rejects_wrong_conic_and_subtolerance_rational_edge_tamper() {
     let edge = file.edge(x.edges[&10]).unwrap();
     let wrapper = line_of(edge.curve_id());
     let geom = wrapper
+        .split_once('=')
+        .unwrap()
+        .1
         .split_once('#')
         .unwrap()
         .1
