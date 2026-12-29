@@ -59,3 +59,25 @@ representation; arbitrary trimmed multi-hole source bodies,
 non-polynomial/rational support surfaces outside that profile,
 general legacy assemblies, and full AP203/AP214 conformance are
 not asserted.
+
+## Native measured verification
+
+Two actual product-linked six-face curved native solids were independently
+admitted, retaining original raw source support and declared units,
+all 6 faces/12 edges/8 vertices/24 source pcurve uses and original
+legacy product/formation/representation IDs. The native AP203 complex
+inch scale is 25.4 mm with declared diagnostic uncertainty 0.000254 mm.
+The AP214 centimetre scale is 10 mm with declared uncertainty 0.0001 mm.
+Both explicit original identity placement records are retained.
+
+| Actual source | Analytic mm³ volume | Native interval width mm³ | Max raw-to-world original source gap mm |
+|---|---:|---:|---:|
+| AP203 curved inch | 139290.044 | 7.566995918750763e-10 | 1.5888218580782548e-14 |
+| AP214 curved cm | 12500 | 6.912159733474255e-11 | 7.32410687763558e-15 |
+
+All 204 independent off-grid original support evaluations and original
+native trim parameter curves passed. Actual invalid protocol, conversion
+dimension, competing selected link, nonidentity placement and
+subtolerance XYZ edge-control damage were refused, including the latter
+even though generic shell topology admits it. The unchanged B34 old
+orthogonal importer independently refused both new curved NURBS inputs.
