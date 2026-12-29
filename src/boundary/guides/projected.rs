@@ -2508,12 +2508,77 @@ fn route_along(e: crate::network::Edge, uv: [f64; 2]) -> f64 {
         Edge::VMin | Edge::VMax => uv[0],
     }
 }
-fn chart_outside(chart: Chart, c: &IsoCurve) -> f64 {
-    c.poles()
+/// Exact inverse of a world point in the certified chart frame.
+fn route_inverse(chart: Chart, p: Point) -> [f64; 2] {
+    let [a, b] = chart.map(p);
+    if chart.transposed {
+        [a - chart.shear * b * (1. - b), b]
+    } else {
+        [a, b - chart.shear * a * (1. - a)]
+    }
+}
+/// Homogeneous Bernstein inverse. Transforming individual Cartesian controls
+/// through a nonlinear inverse is not valid; multiply Bernstein numerators
+/// and denominators instead, with no sampling or fitted roots.
+fn route_inverse_controls(
+    chart: Chart,
+    c: &IsoCurve,
+) -> Result<(Vec<[f64; 2]>, Vec<f64>), GuideFitError> {
+    let w = c.weights();
+    let affine: Vec<_> = c.poles().iter().map(|&p| chart.map(p)).collect();
+    if chart.shear == 0. {
+        return Ok((affine, w.to_vec()));
+    }
+    let a: Vec<_> = affine.iter().zip(w).map(|(p, w)| p[0] * w).collect();
+    let b: Vec<_> = affine.iter().zip(w).map(|(p, w)| p[1] * w).collect();
+    let mut au = multiply(&a, w);
+    let mut bv = multiply(&b, w);
+    let (bend, target) = if chart.transposed {
+        (
+            multiply(
+                &b,
+                &w.iter().zip(&b).map(|(w, b)| w - b).collect::<Vec<_>>(),
+            ),
+            &mut au,
+        )
+    } else {
+        (
+            multiply(
+                &a,
+                &w.iter().zip(&a).map(|(w, a)| w - a).collect::<Vec<_>>(),
+            ),
+            &mut bv,
+        )
+    };
+    for (x, y) in target.iter_mut().zip(bend) {
+        *x -= chart.shear * y;
+    }
+    let d = multiply(w, w);
+    let scale = d.iter().copied().fold(0.0_f64, f64::max);
+    if !scale.is_finite() || scale <= 0. || d.iter().any(|&x| !x.is_finite() || x / scale < 1e-12) {
+        return Err(unsupported("routed quadratic inverse denominator", scale));
+    }
+    let uv: Vec<_> = au
         .iter()
-        .flat_map(|&p| chart.map(p))
+        .zip(&bv)
+        .zip(&d)
+        .map(|((u, v), w)| [u / w, v / w])
+        .collect();
+    if uv.iter().flatten().any(|x| !x.is_finite()) {
+        return Err(unsupported(
+            "routed quadratic inverse nonfinite hull",
+            scale,
+        ));
+    }
+    Ok((uv, d.iter().map(|w| w / scale).collect()))
+}
+fn chart_outside(chart: Chart, c: &IsoCurve) -> Result<f64, GuideFitError> {
+    Ok(route_inverse_controls(chart, c)?
+        .0
+        .into_iter()
+        .flatten()
         .map(|v| (-v).max(v - 1.).max(0.))
-        .fold(0., f64::max)
+        .fold(0., f64::max))
 }
 
 /// Positive rational denominator means the numerator's Bernstein sign
@@ -2525,11 +2590,8 @@ fn route_exit(
     c: &IsoCurve,
     e: crate::network::Edge,
 ) -> Result<Option<f64>, GuideFitError> {
-    let signed: Vec<_> = c
-        .poles()
-        .iter()
-        .map(|&p| route_signed(e, chart.map(p)))
-        .collect();
+    let (uv, weights) = route_inverse_controls(chart, c)?;
+    let signed: Vec<_> = uv.iter().map(|&p| route_signed(e, p)).collect();
     if signed.iter().all(|&x| x >= -ROUTE_TOL) {
         return Ok(None);
     }
@@ -2539,11 +2601,7 @@ fn route_exit(
             signed.iter().copied().fold(0., f64::min),
         ));
     }
-    let numer: Vec<_> = signed
-        .iter()
-        .zip(c.weights())
-        .map(|(&x, &w)| x * w)
-        .collect();
+    let numer: Vec<_> = signed.iter().zip(&weights).map(|(&x, &w)| x * w).collect();
     // Ignore exact zero coefficients; numerically tiny negative values are
     // treated as negative, so near ambiguity refuses rather than hiding roots.
     let signs: Vec<_> = numer
@@ -2575,7 +2633,7 @@ fn route_exit(
     let domain = c.axis().domain();
     let t = mapped(domain, f);
     let p = c.jet_ordered(t, 0).map_err(geo("routed seam root"))?[0];
-    let residual = route_signed(e, chart.map(p)).abs();
+    let residual = route_signed(e, route_inverse(chart, p)).abs();
     if !residual.is_finite() || residual > ROUTE_TOL || !(domain[0] < t && t < domain[1]) {
         return Err(unsupported("routed seam root residual", residual));
     }
@@ -2669,7 +2727,7 @@ pub fn fit_routed_network_guide(
             .into());
         }
         let chart = charts[current];
-        let outside = chart_outside(chart, &remaining);
+        let outside = chart_outside(chart, &remaining)?;
         if outside <= ROUTE_TOL {
             parts.push((current, remaining));
             break;
@@ -2713,7 +2771,7 @@ pub fn fit_routed_network_guide(
             })
             .ok_or(unsupported("routed guide missing seam", current as f64))?;
         let (left, right) = routed_bezier_split(&remaining, t)?;
-        let left_outside = chart_outside(chart, &left);
+        let left_outside = chart_outside(chart, &left)?;
         if left_outside > ROUTE_TOL {
             return Err(unsupported("routed split outside source chart hull", left_outside).into());
         }
@@ -2883,40 +2941,38 @@ fn closed_route_start(
     use super::network_guides::EDGES;
     use crate::network::EdgeRef;
     let start = curve.poles()[0];
-    let candidates: Vec<_> = charts
-        .iter()
-        .enumerate()
-        .filter_map(|(patch, chart)| {
-            let uv = chart.map(start);
-            if uv
-                .iter()
-                .any(|&x| !x.is_finite() || !(-ROUTE_TOL..=1. + ROUTE_TOL).contains(&x))
-            {
-                return None;
-            }
-            for edge in EDGES {
-                if route_signed(edge, uv).abs() <= ROUTE_TOL {
-                    if !used.contains(&EdgeRef { patch, edge }) {
-                        return None;
-                    }
-                    let direction = curve
-                        .poles()
-                        .iter()
-                        .skip(1)
-                        .map(|&p| route_signed(edge, chart.map(p)))
-                        .find(|x| x.abs() > ROUTE_TOL)
-                        .unwrap_or(0.);
-                    if direction <= ROUTE_TOL {
-                        return None;
-                    }
+    let mut candidates = Vec::new();
+    for (patch, chart) in charts.iter().enumerate() {
+        let uv = route_inverse(*chart, start);
+        if uv
+            .iter()
+            .any(|&x| !x.is_finite() || !(-ROUTE_TOL..=1. + ROUTE_TOL).contains(&x))
+        {
+            continue;
+        }
+        let (controls, _) = route_inverse_controls(*chart, curve)?;
+        let mut admitted = true;
+        for edge in EDGES {
+            if route_signed(edge, uv).abs() <= ROUTE_TOL {
+                let direction = controls
+                    .iter()
+                    .skip(1)
+                    .map(|&p| route_signed(edge, p))
+                    .find(|x| x.abs() > ROUTE_TOL)
+                    .unwrap_or(0.);
+                if !used.contains(&EdgeRef { patch, edge }) || direction <= ROUTE_TOL {
+                    admitted = false;
+                    break;
                 }
             }
-            Some(patch)
-        })
-        .collect();
+        }
+        if admitted {
+            candidates.push(patch);
+        }
+    }
     if candidates.len() != 1 {
         return Err(unsupported(
-            "closed routed guide unique entering chart",
+            "routed original unique entering chart",
             candidates.len() as f64,
         ));
     }
@@ -2930,8 +2986,8 @@ fn closed_route_transition(
     point: Point,
     t: f64,
 ) -> Result<RoutedNetworkGuideCrossing, GuideFitError> {
-    let a = charts[from].map(point);
-    let b = charts[to].map(point);
+    let a = route_inverse(charts[from], point);
+    let b = route_inverse(charts[to], point);
     let mut found = Vec::new();
     for seam in seams {
         let (from_edge, to_edge) = if seam.a.patch == from && seam.b.patch == to {
@@ -2975,7 +3031,7 @@ fn closed_route_part_admission(
 ) -> Result<(), GuideFitError> {
     use super::network_guides::EDGES;
     use crate::network::EdgeRef;
-    let outside = chart_outside(chart, curve);
+    let outside = chart_outside(chart, curve)?;
     if outside > ROUTE_TOL {
         return Err(unsupported(
             "closed routed part outside chart hull",
@@ -2984,10 +3040,10 @@ fn closed_route_part_admission(
     }
     for edge in EDGES {
         if !used.contains(&EdgeRef { patch, edge }) {
-            let minimum = curve
-                .poles()
+            let minimum = route_inverse_controls(chart, curve)?
+                .0
                 .iter()
-                .map(|&p| route_signed(edge, chart.map(p)))
+                .map(|&p| route_signed(edge, p))
                 .fold(f64::INFINITY, f64::min);
             if minimum <= ROUTE_TOL {
                 return Err(unsupported(
@@ -3126,11 +3182,6 @@ fn prepare_routed_original(
         }
         let n = n.map(|x| x / len);
         let chart = Chart::new(s, n)?;
-        if chart.shear != 0. {
-            return Err(
-                unsupported("routed original guide requires affine chart", i as f64).into(),
-            );
-        }
         charts.push(chart);
         normals.push(n);
     }
@@ -3176,7 +3227,7 @@ fn prepare_routed_original(
                 .into());
             }
             let chart = charts[current];
-            let outside = chart_outside(chart, &remaining);
+            let outside = chart_outside(chart, &remaining)?;
             if outside <= ROUTE_TOL {
                 closed_route_part_admission(chart, &remaining, current, &used)?;
                 parts.push((span_index, current, remaining));
@@ -3266,7 +3317,7 @@ fn prepare_routed_original(
             let point = source
                 .jet_ordered(t, 0)
                 .map_err(geo("open routed endpoint"))?[0];
-            let uv = charts[patch].map(point);
+            let uv = route_inverse(charts[patch], point);
             if EDGES
                 .iter()
                 .any(|&edge| route_signed(edge, uv) <= ROUTE_TOL)

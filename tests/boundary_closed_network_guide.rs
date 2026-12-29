@@ -356,3 +356,133 @@ fn conflicting_routed_crossing_refuses_transaction_deterministically() {
     assert_eq!(seeds, immutable);
     println!("MULTI-ROUTED-CONFLICT {err:?}");
 }
+
+fn shear_seeds() -> Vec<Surface> {
+    (0..2)
+        .map(|p| {
+            let mut poles = Vec::new();
+            for j in 0..6 {
+                for i in 0..6 {
+                    let f = j as f64 / 5.;
+                    let bend = 2. * (j * (5 - j)) as f64 / 20.;
+                    let y = if p == 0 { 10. * f } else { 10. * (1. - f) };
+                    let z = if p == 0 && i == 2 && j == 2 {
+                        0.8
+                    } else if p == 1 && i == 3 && j == 2 {
+                        -0.7
+                    } else {
+                        0.
+                    };
+                    poles.push([10. * p as f64 + 2. * i as f64 + bend, y, z]);
+                }
+            }
+            Surface::new(axis(5, [-1., 3.]), axis(5, [5., 15.]), poles, vec![1.; 36]).unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn exact_rational_inverse_routes_across_a_curved_support_seam() {
+    use witness_x::boundary::{
+        fit_multiple_routed_network_guides, ProjectedChart, RoutedOriginalNetworkGuide,
+    };
+    let seeds = shear_seeds();
+    let immutable = seeds.clone();
+    let source = IsoCurve::new(
+        axis(2, [20., 30.]),
+        vec![[6., 3., 0.], [10., 4., 0.], [14., 7., 0.]],
+        vec![1., 0.8, 1.],
+    )
+    .unwrap();
+    let result = fit_multiple_routed_network_guides(
+        &seeds,
+        &[seam()],
+        &[RoutedOriginalNetworkGuide {
+            source: &source,
+            closed: false,
+        }],
+        &[[0., 0., 1.], [0., 0., -1.]],
+        options(),
+    )
+    .unwrap();
+    let r = &result.originals[0];
+    assert_eq!(r.segments.len(), 2);
+    assert_eq!(r.crossings.len(), 1);
+    assert!(result.fit.guides.iter().all(|g|matches!(g.chart,ProjectedChart::TransposedQuadraticShear{coefficient} if (coefficient-0.2).abs()<1e-10)));
+    let cross = &r.crossings[0].crossing;
+    let p = source.jet_ordered(cross.source_parameter, 0).unwrap()[0];
+    let y = p[1] / 10.;
+    assert!((p[0] - 10. - 2. * y * (1. - y)).abs() < 1e-10);
+    assert!((p[0] - 10.).abs() > 0.3);
+    assert!(cross.max_normalized_projection_error < 1e-12);
+    assert!(
+        r.max_segment_distance_bound_mm < 1e-8
+            && r.max_original_sample_gap_mm < 1e-8
+            && r.max_original_sample_tangent_angle_deg < 1e-7
+    );
+    assert!(
+        result.fit.max_outer_gap_mm < 1e-8
+            && result.fit.seams[0].max_shape_operator_gap.unwrap() < 1e-7
+    );
+    let movement = result
+        .fit
+        .patches
+        .iter()
+        .zip(&seeds)
+        .flat_map(|(a, b)| {
+            a.surface
+                .poles()
+                .iter()
+                .zip(b.poles())
+                .map(|(&x, &y)| gap(x, y))
+        })
+        .fold(0., f64::max);
+    assert!(movement > 0.05);
+    for i in 0..=128 {
+        let p = source.jet_ordered(20. + 10. * i as f64 / 128., 0).unwrap()[0];
+        let y = p[1] / 10.;
+        let x = p[0] - 2. * y * (1. - y);
+        let (patch, u, v) = if x <= 10. {
+            (0, -1. + 4. * x / 10., 5. + 10. * y)
+        } else {
+            (1, -1. + 4. * (x - 10.) / 10., 15. - 10. * y)
+        };
+        let q = result.fit.patches[patch]
+            .surface
+            .jet_ordered(u, v, 0)
+            .unwrap()[0][0];
+        assert!(gap(p, q) < 1e-8);
+    }
+    assert_eq!(seeds, immutable);
+    println!("NONAFFINE-ROUTE seam_x={:.12e} t={:.12e} movement={movement:.12e} bound={:.12e} gap={:.12e}",p[0],cross.source_parameter,r.max_segment_distance_bound_mm,r.max_original_sample_gap_mm);
+}
+
+#[test]
+fn nonaffine_retrace_or_exterior_fails_closed() {
+    use witness_x::boundary::{fit_multiple_routed_network_guides, RoutedOriginalNetworkGuide};
+    let seeds = shear_seeds();
+    let immutable = seeds.clone();
+    let source = IsoCurve::new(
+        axis(2, [0., 1.]),
+        vec![[6., 3., 0.], [20., 5., 0.], [6., 7., 0.]],
+        vec![1.; 3],
+    )
+    .unwrap();
+    let result = fit_multiple_routed_network_guides(
+        &seeds,
+        &[seam()],
+        &[RoutedOriginalNetworkGuide {
+            source: &source,
+            closed: false,
+        }],
+        &[[0., 0., 1.], [0., 0., -1.]],
+        options(),
+    );
+    assert!(matches!(
+        result,
+        Err(NetworkGuideFitError::Guide(
+            GuideFitError::Unsupported { .. }
+        ))
+    ));
+    assert_eq!(seeds, immutable);
+}
