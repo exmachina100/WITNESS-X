@@ -3,8 +3,10 @@ use super::coupled::{
     preview_coupled_panels, validate_graph, CoupledEdit, CoupledOptions, CoupledPreview,
 };
 use super::{
-    check_sampled_regularity, preview_camera_stroke, CameraStrokeControls, CameraStrokeError,
-    CameraStrokePreview, CameraStrokeRequest, HISTORY_LIMIT, NEXT_PHOTON_DOCUMENT,
+    check_sampled_regularity, preview_camera_stroke, preview_multi_view_stroke,
+    CameraStrokeControls, CameraStrokeError, CameraStrokePreview, CameraStrokeRequest,
+    CameraStrokeView, MultiViewStrokeError, MultiViewStrokePreview, HISTORY_LIMIT,
+    NEXT_PHOTON_DOCUMENT,
 };
 use crate::{network::Seam, nurbs::Surface, Error};
 use std::collections::VecDeque;
@@ -39,6 +41,21 @@ impl PhotonCameraStrokeProposal {
     }
 }
 
+/// One immutable proposal for all calibrated views on one network revision.
+#[derive(Debug)]
+pub struct PhotonMultiViewStrokeProposal {
+    id: u64,
+    revision: u64,
+    views: Vec<CameraStrokeView>,
+    controls: Vec<CameraStrokeControls>,
+    options: CoupledOptions,
+    preview: MultiViewStrokePreview,
+}
+impl PhotonMultiViewStrokeProposal {
+    pub fn preview(&self) -> &MultiViewStrokePreview {
+        &self.preview
+    }
+}
 #[derive(Debug)]
 pub struct PhotonNetworkDocument {
     id: u64,
@@ -145,6 +162,51 @@ impl PhotonNetworkDocument {
             preview: replay.coupled,
         })?;
         Ok(())
+    }
+    pub fn preview_multi_view_stroke(
+        &self,
+        views: &[CameraStrokeView],
+        controls: &[CameraStrokeControls],
+        options: CoupledOptions,
+    ) -> Result<PhotonMultiViewStrokeProposal, MultiViewStrokeError> {
+        Ok(PhotonMultiViewStrokeProposal {
+            id: self.id,
+            revision: self.revision,
+            views: views.to_vec(),
+            controls: controls.to_vec(),
+            options,
+            preview: preview_multi_view_stroke(
+                &self.surfaces,
+                &self.seams,
+                views,
+                controls,
+                options,
+            )?,
+        })
+    }
+    pub fn commit_multi_view_stroke(
+        &mut self,
+        proposal: PhotonMultiViewStrokeProposal,
+    ) -> Result<(), MultiViewStrokeError> {
+        if proposal.id != self.id || proposal.revision != self.revision {
+            return Err(MultiViewStrokeError::StaleProposal);
+        }
+        let replay = preview_multi_view_stroke(
+            &self.surfaces,
+            &self.seams,
+            &proposal.views,
+            &proposal.controls,
+            proposal.options,
+        )?;
+        if replay != proposal.preview {
+            return Err(MultiViewStrokeError::ReplayMismatch);
+        }
+        self.commit(PhotonNetworkProposal {
+            id: self.id,
+            revision: self.revision,
+            preview: replay.coupled,
+        })
+        .map_err(MultiViewStrokeError::JointSolve)
     }
     pub fn commit(&mut self, proposal: PhotonNetworkProposal) -> Result<(), Error> {
         if proposal.id != self.id || proposal.revision != self.revision {

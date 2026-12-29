@@ -2,9 +2,10 @@ use witness_x::{
     network::{Edge, EdgeRef, Seam},
     nurbs::{Axis, Surface},
     photon::{
-        map_camera_stroke, preview_camera_stroke, stroke_samples_along_bar, CameraStrokeControls,
-        CameraStrokeError, CameraStrokeRequest, CoupledOptions, LightBar, PhotonNetworkDocument,
-        PinholeCalibration, PinholeCamera, PoleVariable,
+        map_camera_stroke, preview_camera_stroke, preview_multi_view_stroke,
+        stroke_samples_along_bar, CameraStrokeControls, CameraStrokeError, CameraStrokeRequest,
+        CameraStrokeView, CoupledOptions, LightBar, MultiViewAuditPhase, MultiViewStrokeError,
+        PhotonNetworkDocument, PinholeCalibration, PinholeCamera, PoleVariable,
     },
     Error,
 };
@@ -362,4 +363,274 @@ fn stroke_document_replays_exact_revision_and_refuses_drift_or_foreign_without_m
     d.redo().unwrap();
     assert_eq!(d.surfaces(), candidate);
     assert_eq!(other.surfaces(), source);
+}
+
+fn second_camera_request() -> CameraStrokeRequest {
+    // Distinct tilted calibration + physical finite bar. Desired common
+    // flat surface z=0, stroke at y=1.25. The reflected light point at
+    // z=camera_z obeys x_light=2*x-camera_x, y_light=2*y-camera_y.
+    let c = PinholeCalibration {
+        origin_mm: [3., 5., 60.],
+        right: [1., 0., 0.],
+        up: [0., 0.96, -0.28],
+        forward: [0., -0.28, -0.96],
+        focal_px: [720., 660.],
+        principal_px: [480., 410.],
+        viewport_px: [1000, 800],
+        depth_range_mm: [1., 180.],
+    };
+    let camera = PinholeCamera::new(c).unwrap();
+    let desired_x = [-6., -3., -1., 1., 3., 6.];
+    let depth = -0.28 * (1.25 - 5.) - 0.96 * (-60.);
+    let screen_y = 410. - 660. * (0.96 * (1.25 - 5.) - 0.28 * (-60.)) / depth;
+    let pixels = desired_x.map(|x| [480. + 720. * (x - 3.) / depth, screen_y]);
+    let mut samples = stroke_samples_along_bar(&pixels, [9. / 42., 33. / 42.]).unwrap();
+    for ((sample, x), w) in samples
+        .iter_mut()
+        .zip(desired_x)
+        .zip([1., 2., 1., 3., 2., 1.])
+    {
+        let expected = (2. * x - 3. + 24.) / 42.;
+        assert!((sample.desired_bar_fraction - expected).abs() < 1e-14);
+        sample.weight = w;
+        // Independent desired flat mirror projection; no original native UV supplied.
+        assert!((camera.project([x, 1.25, 0.]).unwrap().pixel[0] - sample.pixel[0]).abs() < 1e-10);
+    }
+    CameraStrokeRequest {
+        camera,
+        bar: LightBar::new([-24., -2.5, 60.], [18., -2.5, 60.]).unwrap(),
+        gap_scale_mm: 4.,
+        samples,
+        max_material_drift_px: 0.1,
+        min_screen_rms_reduction: 0.95,
+    }
+}
+fn views() -> Vec<CameraStrokeView> {
+    vec![
+        CameraStrokeView {
+            view_id: "front-studio".into(),
+            stroke: request(),
+            view_weight: 1.,
+        },
+        CameraStrokeView {
+            view_id: "tilted-studio".into(),
+            stroke: second_camera_request(),
+            view_weight: 2.,
+        },
+    ]
+}
+// Independent finite horizontal light bar correspondence from actual
+// native surface jets, generalized to the two different calibrations.
+fn oracle_multi_rms(
+    surfaces: &[Surface],
+    hits: &[witness_x::photon::CameraPanelHit],
+    req: &CameraStrokeRequest,
+    origin: [f64; 3],
+    bar_start: [f64; 3],
+    bar_length: f64,
+) -> f64 {
+    let mut total = 0.;
+    let mut weights = 0.;
+    for (h, s) in hits.iter().zip(&req.samples) {
+        let j = surfaces[h.panel]
+            .jet_ordered(h.native_uv[0], h.native_uv[1], 1)
+            .unwrap();
+        let p = j[0][0];
+        let a = j[1][0];
+        let b = j[0][1];
+        let n = unit([
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]);
+        let i = unit(std::array::from_fn(|k| p[k] - origin[k]));
+        let dot = i.iter().zip(n).map(|(a, b)| a * b).sum::<f64>();
+        let d: [f64; 3] = std::array::from_fn(|k| i[k] - 2. * dot * n[k]);
+        let t = -((p[1] - bar_start[1]) * d[1] + (p[2] - bar_start[2]) * d[2])
+            / (d[1] * d[1] + d[2] * d[2]);
+        let fraction = (p[0] + t * d[0] - bar_start[0]) / bar_length;
+        assert!(t > 0. && (0. ..1.).contains(&fraction));
+        let gap = (p[1] + t * d[1] - bar_start[1]).hypot(p[2] + t * d[2] - bar_start[2]);
+        total += s.weight
+            * ((fraction - s.desired_bar_fraction).powi(2) + (gap / req.gap_scale_mm).powi(2));
+        weights += s.weight;
+    }
+    (total / weights).sqrt()
+}
+#[test]
+fn simultaneous_two_physical_camera_views_share_one_native_edit() {
+    let original = original();
+    let views = views();
+    let p = preview_multi_view_stroke(&original, &seams(), &views, &controls(), options()).unwrap();
+    assert_eq!(p.views.len(), 2);
+    let weights = [1. / 3., 2. / 3.];
+    let oracle = [
+        ([0., 1., 80.], [-20., 1., 80.], 40.),
+        ([3., 5., 60.], [-24., -2.5, 60.], 42.),
+    ];
+    for (i, (r, v)) in p.views.iter().zip(&views).enumerate() {
+        assert_eq!(r.audit.view_id, v.view_id);
+        assert!((r.audit.normalized_view_weight - weights[i]).abs() < 1e-15);
+        assert_eq!(r.original_hits.len(), v.stroke.samples.len());
+        assert!(
+            r.audit.optical_accepted
+                && r.audit.screen_rms_after <= 0.05 * r.audit.screen_rms_before
+        );
+        assert!(r.audit.max_material_drift_px <= v.stroke.max_material_drift_px);
+        let (origin, bar, len) = oracle[i];
+        assert!(
+            (oracle_multi_rms(&original, &r.original_hits, &v.stroke, origin, bar, len)
+                - r.audit.screen_rms_before)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (oracle_multi_rms(
+                &p.coupled.surfaces,
+                &r.candidate_hits,
+                &v.stroke,
+                origin,
+                bar,
+                len
+            ) - r.audit.screen_rms_after)
+                .abs()
+                < 1e-12
+        );
+        let max_gap = r
+            .candidate_hits
+            .iter()
+            .map(|h| h.ray_gap_mm)
+            .fold(0., f64::max);
+        assert!(max_gap < 1e-9);
+        for (a, b) in r.original_hits.iter().zip(&r.candidate_hits) {
+            assert_eq!(a.panel, b.panel);
+        }
+        eprintln!("PHOTON-007 multi-view {} samples {} normalized weight {:.12e} actual screen RMS {:.12e} -> {:.12e} drift {:.12e} px ray gap {:.12e} mm",v.view_id,r.original_hits.len(),r.audit.normalized_view_weight,r.audit.screen_rms_before,r.audit.screen_rms_after,r.audit.max_material_drift_px,max_gap);
+    }
+    let aggregate = |before: bool| {
+        p.views
+            .iter()
+            .map(|r| {
+                r.audit.normalized_view_weight
+                    * if before {
+                        r.audit.screen_rms_before.powi(2)
+                    } else {
+                        r.audit.screen_rms_after.powi(2)
+                    }
+            })
+            .sum::<f64>()
+            .sqrt()
+    };
+    assert!((aggregate(true) - p.weighted_screen_rms_before).abs() < 1e-14);
+    assert!((aggregate(false) - p.weighted_screen_rms_after).abs() < 1e-14);
+    // Joint fixed-original UV objective uses the same normalization
+    // as independently audited pre-edit rays.
+    assert!((p.coupled.before_rms - p.weighted_screen_rms_before).abs() < 1e-12);
+    assert!(p.coupled.constraint_rank >= 4 && p.coupled.accepted_steps > 0);
+    assert!(p.coupled.max_hardpoint_error_mm <= 1e-8);
+    assert!(p.coupled.seams_after.iter().flatten().all(|v| *v <= 1e-8));
+    for (i, (a, b)) in original.iter().zip(&p.coupled.surfaces).enumerate() {
+        assert_eq!(a.axes(), b.axes());
+        assert_eq!(a.weights(), b.weights());
+        for (k, (x, y)) in a.poles().iter().zip(b.poles()).enumerate() {
+            assert_eq!(x[..2], y[..2]);
+            if !controls()[i].variables.iter().any(|v| v.pole_index == k) {
+                assert_eq!(x, y);
+            }
+        }
+        let hp = controls()[i].hardpoints[0];
+        let a = a.jet_ordered(hp[0], hp[1], 0).unwrap()[0][0];
+        let b = b.jet_ordered(hp[0], hp[1], 0).unwrap()[0][0];
+        assert!((a[2] - b[2]).abs() < 1e-8);
+    }
+    let (a, b) = (&p.coupled.surfaces[0], &p.coupled.surfaces[1]);
+    for j in 0..=40 {
+        let v = 3. + 2. * j as f64 / 40.;
+        let x = a.jet_ordered(2., v, 1).unwrap();
+        let y = b.jet_ordered(10., v, 1).unwrap();
+        for k in 0..3 {
+            assert!((x[0][0][k] - y[0][0][k]).abs() < 1e-8);
+            assert!((x[1][0][k] - y[1][0][k]).abs() < 1e-8);
+            assert!((x[0][1][k] - y[0][1][k]).abs() < 1e-8);
+        }
+    }
+    eprintln!("PHOTON-007 multi-view joint independently re-raycast RMS {:.12e} -> {:.12e}, rank {}, steps {}",p.weighted_screen_rms_before,p.weighted_screen_rms_after,p.coupled.constraint_rank,p.coupled.accepted_steps);
+}
+#[test]
+fn conflicting_views_cannot_be_sacrificed_and_multi_view_ticket_is_atomic() {
+    let original = original();
+    let v = views();
+    let mut d = PhotonNetworkDocument::new(original.clone(), seams()).unwrap();
+    let mut other = PhotonNetworkDocument::new(original.clone(), seams()).unwrap();
+    // Same physical ray/bar wants incompatible fractions. Weight one view
+    // heavily to make sacrificing the other attractive to the joint
+    // optimizer; strict audit must still reject and report both losses.
+    let mut conflict = v[0].clone();
+    conflict.view_id = "incompatible".into();
+    conflict.view_weight = 1.;
+    conflict
+        .stroke
+        .samples
+        .iter_mut()
+        .for_each(|s| s.desired_bar_fraction += 0.08);
+    conflict.stroke.max_material_drift_px = 8.;
+    let mut dominant = v[0].clone();
+    dominant.view_weight = 100.;
+    dominant.stroke.max_material_drift_px = 8.;
+    let Err(MultiViewStrokeError::ConflictingViews { audits }) =
+        d.preview_multi_view_stroke(&[dominant, conflict], &controls(), options())
+    else {
+        panic!("incompatible physical views must refuse with per-view optical diagnostics");
+    };
+    assert_eq!(audits.len(), 2);
+    assert!(audits[0].optical_accepted);
+    assert!(!audits[1].optical_accepted);
+    assert!(audits[1].screen_rms_after > audits[1].screen_rms_before * 0.05);
+    assert_eq!(d.revision(), 0);
+    assert_eq!(d.surfaces(), original);
+    eprintln!("PHOTON-007 multi-view conflict: {} accepted={} {:.12e}->{:.12e}; {} accepted={} {:.12e}->{:.12e}; no mutation",audits[0].view_id,audits[0].optical_accepted,audits[0].screen_rms_before,audits[0].screen_rms_after,audits[1].view_id,audits[1].optical_accepted,audits[1].screen_rms_before,audits[1].screen_rms_after);
+    let mut strict = v.clone();
+    strict[1].stroke.max_material_drift_px = 1e-6;
+    assert!(
+        matches!(d.preview_multi_view_stroke(&strict,&controls(),options()),Err(MultiViewStrokeError::ViewRefused{view_id,phase:MultiViewAuditPhase::Candidate,cause:CameraStrokeError::Drift{..}}) if view_id=="tilted-studio")
+    );
+    let mut missing = v.clone();
+    missing[1].stroke.samples[0].pixel = [900., 400.];
+    assert!(
+        matches!(d.preview_multi_view_stroke(&missing,&controls(),options()),Err(MultiViewStrokeError::ViewRefused{view_id,phase:MultiViewAuditPhase::Original,..}) if view_id=="tilted-studio")
+    );
+    let mut invalid = v.clone();
+    invalid[1].view_id = invalid[0].view_id.clone();
+    assert!(matches!(
+        d.preview_multi_view_stroke(&invalid, &controls(), options()),
+        Err(MultiViewStrokeError::DuplicateViewId(_))
+    ));
+    assert_eq!(d.revision(), 0);
+    assert_eq!(d.surfaces(), original);
+    let p = d
+        .preview_multi_view_stroke(&v, &controls(), options())
+        .unwrap();
+    let stale = d
+        .preview_multi_view_stroke(&v, &controls(), options())
+        .unwrap();
+    let foreign = d
+        .preview_multi_view_stroke(&v, &controls(), options())
+        .unwrap();
+    assert_eq!(
+        other.commit_multi_view_stroke(foreign),
+        Err(MultiViewStrokeError::StaleProposal)
+    );
+    let candidate = p.preview().coupled.surfaces.clone();
+    d.commit_multi_view_stroke(p).unwrap();
+    assert_eq!(d.revision(), 1);
+    assert_eq!(d.surfaces(), candidate);
+    assert_eq!(
+        d.commit_multi_view_stroke(stale),
+        Err(MultiViewStrokeError::StaleProposal)
+    );
+    d.undo().unwrap();
+    assert_eq!(d.surfaces(), original);
+    d.redo().unwrap();
+    assert_eq!(d.surfaces(), candidate);
+    assert_eq!(other.surfaces(), original);
 }

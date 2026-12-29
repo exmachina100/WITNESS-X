@@ -529,6 +529,14 @@ pub struct CameraStrokePreview {
     pub max_material_drift_px: f64,
 }
 fn target(req: &CameraStrokeRequest, idx: usize, hit: &CameraPanelHit) -> R<ProjectedTarget> {
+    weighted_target(req, idx, hit, req.samples[idx].weight)
+}
+pub(super) fn weighted_target(
+    req: &CameraStrokeRequest,
+    idx: usize,
+    hit: &CameraPanelHit,
+    weight: f64,
+) -> R<ProjectedTarget> {
     let s = req.samples[idx];
     Ok(ProjectedTarget::Bar(LightBarTarget::new(
         hit.native_uv,
@@ -536,10 +544,14 @@ fn target(req: &CameraStrokeRequest, idx: usize, hit: &CameraPanelHit) -> R<Proj
         req.bar,
         s.desired_bar_fraction,
         req.gap_scale_mm,
-        s.weight,
+        weight,
     )?))
 }
-fn screen_rms(surfaces: &[Surface], req: &CameraStrokeRequest, hits: &[CameraPanelHit]) -> R<f64> {
+pub(super) fn screen_rms(
+    surfaces: &[Surface],
+    req: &CameraStrokeRequest,
+    hits: &[CameraPanelHit],
+) -> R<f64> {
     let max = req.samples.iter().map(|s| s.weight).fold(0., f64::max);
     let mut sum = 0.;
     let mut weights = 0.;
@@ -559,19 +571,11 @@ fn screen_rms(surfaces: &[Surface], req: &CameraStrokeRequest, hits: &[CameraPan
     }
     Ok(rms)
 }
-/// A complete bounded two/multi-panel inverse stroke. The stroke provides
-/// pixels and desired fractions along one actual finite studio bar,
-/// never UVs. Freeze original correspondences for one coupled solve,
-/// then re-raycast candidate pixels and reject panel swaps, material drift,
-/// ambiguous visibility or insufficient actual screen-space improvement.
-/// It is not a general dynamic-correspondence/global optical solve.
-pub fn preview_camera_stroke(
+pub(super) fn prepare_stroke(
     surfaces: &[Surface],
-    seams: &[Seam],
     req: &CameraStrokeRequest,
     controls: &[CameraStrokeControls],
-    options: CoupledOptions,
-) -> R<CameraStrokePreview> {
+) -> R<Vec<CameraPanelHit>> {
     if !(2..=8).contains(&surfaces.len())
         || controls.len() != surfaces.len()
         || !(2..=MAX_STROKE).contains(&req.samples.len())
@@ -594,7 +598,63 @@ pub fn preview_camera_stroke(
         return Err(CameraStrokeError::InvalidStroke);
     }
     let pixels = req.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
-    let original_hits = map_camera_stroke(&req.camera, surfaces, &pixels)?;
+    map_camera_stroke(&req.camera, surfaces, &pixels)
+}
+pub(super) struct StrokeAudit {
+    pub candidate_hits: Vec<CameraPanelHit>,
+    pub screen_rms_after: f64,
+    pub max_material_drift_px: f64,
+}
+pub(super) fn audit_stroke(
+    candidate: &[Surface],
+    req: &CameraStrokeRequest,
+    original_hits: &[CameraPanelHit],
+) -> R<StrokeAudit> {
+    let pixels = req.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
+    let candidate_hits = map_camera_stroke(&req.camera, candidate, &pixels)?;
+    let mut max_material_drift_px = 0.0_f64;
+    for (i, (a, b)) in original_hits.iter().zip(&candidate_hits).enumerate() {
+        if a.panel != b.panel {
+            return Err(CameraStrokeError::PanelChanged {
+                sample: i,
+                before: a.panel,
+                after: b.panel,
+            });
+        }
+        let p = candidate[a.panel].jet_ordered(a.native_uv[0], a.native_uv[1], 0)?[0][0];
+        let drift = pixel_gap(req.samples[i].pixel, req.camera.project(p)?.pixel);
+        if !drift.is_finite() || drift > req.max_material_drift_px {
+            return Err(CameraStrokeError::Drift {
+                sample: i,
+                gap_px: drift,
+                limit_px: req.max_material_drift_px,
+            });
+        }
+        max_material_drift_px = max_material_drift_px.max(drift);
+    }
+    Ok(StrokeAudit {
+        screen_rms_after: screen_rms(candidate, req, &candidate_hits)?,
+        candidate_hits,
+        max_material_drift_px,
+    })
+}
+pub(super) fn required_improvement(before: f64, after: f64, min_reduction: f64) -> bool {
+    after < before && after <= before * (1. - min_reduction)
+}
+/// A complete bounded two/multi-panel inverse stroke. The stroke provides
+/// pixels and desired fractions along one actual finite studio bar,
+/// never UVs. Freeze original correspondences for one coupled solve,
+/// then re-raycast candidate pixels and reject panel swaps, material drift,
+/// ambiguous visibility or insufficient actual screen-space improvement.
+/// It is not a general dynamic-correspondence/global optical solve.
+pub fn preview_camera_stroke(
+    surfaces: &[Surface],
+    seams: &[Seam],
+    req: &CameraStrokeRequest,
+    controls: &[CameraStrokeControls],
+    options: CoupledOptions,
+) -> R<CameraStrokePreview> {
+    let original_hits = prepare_stroke(surfaces, req, controls)?;
     if original_hits
         .iter()
         .map(|h| h.panel)
@@ -617,43 +677,24 @@ pub fn preview_camera_stroke(
     }
     let screen_rms_before = screen_rms(surfaces, req, &original_hits)?;
     let coupled = preview_coupled_panels(surfaces, seams, &edits, options)?;
-    let candidate_hits = map_camera_stroke(&req.camera, &coupled.surfaces, &pixels)?;
-    let mut max_material_drift_px = 0.0_f64;
-    for (i, (a, b)) in original_hits.iter().zip(&candidate_hits).enumerate() {
-        if a.panel != b.panel {
-            return Err(CameraStrokeError::PanelChanged {
-                sample: i,
-                before: a.panel,
-                after: b.panel,
-            });
-        }
-        let p = coupled.surfaces[a.panel].jet_ordered(a.native_uv[0], a.native_uv[1], 0)?[0][0];
-        let drift = pixel_gap(req.samples[i].pixel, req.camera.project(p)?.pixel);
-        if !drift.is_finite() || drift > req.max_material_drift_px {
-            return Err(CameraStrokeError::Drift {
-                sample: i,
-                gap_px: drift,
-                limit_px: req.max_material_drift_px,
-            });
-        }
-        max_material_drift_px = max_material_drift_px.max(drift);
-    }
-    let screen_rms_after = screen_rms(&coupled.surfaces, req, &candidate_hits)?;
-    if screen_rms_after >= screen_rms_before
-        || screen_rms_after > screen_rms_before * (1. - req.min_screen_rms_reduction)
-    {
+    let audit = audit_stroke(&coupled.surfaces, req, &original_hits)?;
+    if !required_improvement(
+        screen_rms_before,
+        audit.screen_rms_after,
+        req.min_screen_rms_reduction,
+    ) {
         return Err(CameraStrokeError::InsufficientImprovement {
             before: screen_rms_before,
-            after: screen_rms_after,
+            after: audit.screen_rms_after,
             required_reduction: req.min_screen_rms_reduction,
         });
     }
     Ok(CameraStrokePreview {
         original_hits,
-        candidate_hits,
+        candidate_hits: audit.candidate_hits,
         coupled,
         screen_rms_before,
-        screen_rms_after,
-        max_material_drift_px,
+        screen_rms_after: audit.screen_rms_after,
+        max_material_drift_px: audit.max_material_drift_px,
     })
 }

@@ -1101,7 +1101,8 @@ pub use coupled::{preview_coupled_panels, CoupledEdit, CoupledOptions, CoupledPr
 
 mod network_document;
 pub use network_document::{
-    PhotonCameraStrokeProposal, PhotonNetworkDocument, PhotonNetworkProposal,
+    PhotonCameraStrokeProposal, PhotonMultiViewStrokeProposal, PhotonNetworkDocument,
+    PhotonNetworkProposal,
 };
 
 mod camera_stroke;
@@ -1109,4 +1110,10 @@ pub use camera_stroke::{
     map_camera_stroke, preview_camera_stroke, stroke_samples_along_bar, CameraPanelHit,
     CameraProjection, CameraRay, CameraStrokeControls, CameraStrokeError, CameraStrokePreview,
     CameraStrokeRequest, CameraStrokeSample, PinholeCalibration, PinholeCamera,
+};
+
+mod multi_view_stroke;
+pub use multi_view_stroke::{
+    preview_multi_view_stroke, CameraStrokeView, MultiViewAuditPhase, MultiViewOpticalAudit,
+    MultiViewStrokeError, MultiViewStrokePreview, MultiViewStrokeReport,
 };

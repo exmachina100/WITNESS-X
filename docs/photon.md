@@ -174,3 +174,43 @@ Actual native proposal replay, stale/foreign rejection, atomic undo/redo,
 strict material drift refusal and frontmost/ambiguity/grazing/miss refusal
 all passed. Synthetic bounded chart experiment, no industrial panel,
 general visibility, Class-A fairness or benchmark score claim.
+
+### PHOTON-007 phase 2 — simultaneous multi-view calibrated inverse
+
+Accept 2–4 named physical camera/studio-bar strokes, <=256 total pixels,
+each with its own camera intrinsics/extrinsics, bar and desired longitudinal
+fractions, material drift bound and minimum actual screen-ray RMS decrease.
+No user-specified UVs. The same original graph network is ray-intersected
+independently per view. Normalize per-pixel weights within each view, then
+explicit relative view weights across the set, refusing floating underflow
+instead of silently ignoring a view or sample. Submit every actual native
+target and the original common exterior/seam/UV hardpoints to **one**
+coupled optimizer; do not sequentially optimize or restore per-view
+surfaces. Re-raycast every original pixel on that one candidate, enforce
+each view's unique same-panel visibility and material motion bound, and
+independently require each view's requested optical RMS decrease. If the
+joint solution satisfies one high-weight camera but fails another, return
+all measured per-view optical diagnostics, not candidate geometry. There
+is no sacrifice mode: relative optimizer importance cannot waive a
+mandatory acceptance gate. Unresolved candidate visibility or drift
+refuses the whole proposal with identified view and phase. Immutable
+multi-view document proposal is tied to one original revision and repeats
+all camera mapping, fitting and audits before one native atomic commit;
+stale/foreign/refused proposals do not mutate and undo/redo restore actual
+native geometry. Same bounded chart family; no general NURBS occlusion.
+
+Acceptance: two distinct camera calibrations, second tilted with different
+intrinsics and separate physical light bars, 8 and 6 pixel strokes
+independently constructed from the same desired flat mirror surface,
+original two connected curved native panels, actual interior protected
+hardpoint constraints and moving C1 seam. Each view must reduce actual
+re-raycast RMS by >=95%, seam/hardpoint <=1e-8 mm, original exterior/XY
+and weights/knots exact. Independent reciprocal mirror and finite bar
+formula checks each view, and explicit normalized view weights 1:2
+remain independent of different sample counts/weights. Deliberately
+incompatible same-camera same-bar strokes with desired fraction
+difference 0.08 and 100:1 optimizer weighting must refuse when the
+dominant view passes but the other fails, preserving both original
+surfaces/revision. Verify missing/ambiguous and drift view identification,
+foreign/stale replay and exact undo/redo. No production changes or
+benchmark-score credit; record actual release measurements and exact CI.
