@@ -20,7 +20,7 @@ fn fixture(c2: bool) -> FreeTrimRegion {
     } else {
         axis(3, vec![0., 0., 0., 0., 4., 4., 10., 10., 10., 10.])
     };
-    let v = axis(3, vec![0., 0., 0., 0., 6., 10., 10., 10., 10.]);
+    let v = axis(1, vec![0., 0., 10., 10.]);
     let greville = |a: &Axis, i: usize| {
         a.knots()[i + 1..=i + a.degree()].iter().sum::<f64>() / a.degree() as f64
     };
