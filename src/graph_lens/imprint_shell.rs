@@ -29,6 +29,7 @@ pub struct EmbeddedImprintShell {
     revision: ClosedImprintRef,
     loop_index: usize,
     volume: [f64; 2],
+    footprint: super::ImprintFootprint,
 }
 impl EmbeddedImprintShell {
     pub fn shell(&self) -> &NativeTrimShell {
@@ -50,6 +51,9 @@ impl EmbeddedImprintShell {
     }
     pub fn volume_bounds_mm3(&self) -> [f64; 2] {
         self.volume
+    }
+    pub fn footprint(&self) -> super::ImprintFootprint {
+        self.footprint
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +80,7 @@ struct Proof {
     lower_side: usize,
     volume: [f64; 2],
     tolerance_mm: f64,
+    footprint: super::ImprintFootprint,
 }
 fn pi() -> Positive {
     Positive {
@@ -146,6 +151,10 @@ fn proof(document: &ClosedImprintDocument, index: usize) -> R<Proof> {
                 lower_side: usize::from(spec.height_scale_mm < 0.),
                 volume,
                 tolerance_mm,
+                footprint: super::ImprintFootprint {
+                    center: spec.center,
+                    radii: spec.radii,
+                },
             })
         }
         ClosedImprintRecipe::TwoCircles { spec, tolerance_mm } => {
@@ -162,6 +171,10 @@ fn proof(document: &ClosedImprintDocument, index: usize) -> R<Proof> {
                 lower_side: usize::from(spec.height_factor_per_mm3 < 0.),
                 volume,
                 tolerance_mm,
+                footprint: super::ImprintFootprint {
+                    center: spec.circles[index].center,
+                    radii: [spec.circles[index].radius_mm; 2],
+                },
             })
         }
     }
@@ -300,5 +313,6 @@ pub fn sew_closed_imprint_component(
         revision: selection,
         loop_index: i,
         volume: proof.volume,
+        footprint: proof.footprint,
     })
 }

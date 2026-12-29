@@ -46,6 +46,7 @@ on:
       - experiment/x04-sixteenth-capability-candidate
       - experiment/x04-seventeenth-capability-candidate
       - experiment/x04-eighteenth-capability-candidate
+      - experiment/x04-nineteenth-capability-candidate
     paths:
       - 'src/step.rs'
       - 'examples/wx_k100.rs'

@@ -434,3 +434,16 @@ pub use rational_loft::{
     NativeRationalLoftBoundaries, NativeRationalLoftCertificate, NativeRationalLoftError,
     NativeRationalLoftEvidence, NativeRationalLoftSpec,
 };
+
+mod imprint_classify;
+pub use imprint_classify::{
+    ImprintClassifyError, ImprintFootprint, ImprintHeightEvidence, ImprintPointReport,
+    ImprintProjectionLocation,
+};
+
+mod rational_revolve;
+pub use rational_revolve::{
+    revolve_native_closed_rational_meridian, NativeRationalRevolve, NativeRationalRevolveError,
+    NativeRationalRevolveSpec, NativeRevolveCertificate, NativeRevolveEvidence,
+    NativeRevolveFaceSource,
+};

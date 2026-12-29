@@ -17,6 +17,7 @@ pub mod network;
 pub mod nurbs;
 pub mod optimize;
 pub mod orthogonal;
+pub mod projection;
 pub mod refine;
 pub mod section;
 pub mod sewing;
