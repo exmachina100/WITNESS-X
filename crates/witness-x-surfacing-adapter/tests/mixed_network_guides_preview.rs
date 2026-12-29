@@ -236,3 +236,39 @@ fn joint_network_flatness_tension_fairness_are_actual_geometry_controls() {
             && b.seams[0].max_shape_operator_gap.unwrap() < 1e-7
     );
 }
+
+#[test]
+fn actual_network_flow_modes_produce_distinct_native_shapes_with_hard_constraints() {
+    let mut req = request();
+    req.guides.remove(0);
+    req.options.shape = Some(NetworkGuideShapeInput {
+        flatness: 0.,
+        tension: 0.,
+        fairness: 0.,
+    });
+    let baseline = preview_mixed_network_guides(&req).unwrap();
+    assert!(baseline.shape.as_ref().unwrap().flow.is_none());
+    let mut seen = vec![baseline.patches];
+    for mode in [
+        BoundaryFlow::Normal,
+        BoundaryFlow::Next,
+        BoundaryFlow::Adjacent,
+    ] {
+        req.options.boundary_flow = mode;
+        let result = preview_mixed_network_guides(&req).unwrap();
+        let flow = result.shape.as_ref().unwrap().flow.as_ref().unwrap();
+        assert_eq!(flow.mode, mode);
+        assert!(flow.cross_seam_paths > 0 && flow.exterior_paths > 0 && flow.objective_rows > 0);
+        assert!(flow.after_mm2 < flow.before_mm2);
+        assert!(seen.iter().all(|p| p != &result.patches));
+        assert!(result
+            .guides
+            .iter()
+            .all(|g| g.original_gap_mm < 1e-8 && g.original_angle_deg <= 0.1));
+        assert!(
+            result.max_outer_gap_mm < 1e-8
+                && result.seams[0].max_shape_operator_gap.unwrap() < 1e-7
+        );
+        seen.push(result.patches);
+    }
+}

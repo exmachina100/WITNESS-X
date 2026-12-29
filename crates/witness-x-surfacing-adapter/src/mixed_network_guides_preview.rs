@@ -61,8 +61,19 @@ pub struct NetworkGuideShapeInput {
     pub fairness: f64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NetworkGuideFlowData {
+    pub mode: BoundaryFlow,
+    pub exterior_paths: usize,
+    pub cross_seam_paths: usize,
+    pub objective_rows: usize,
+    pub before_mm2: f64,
+    pub after_mm2: f64,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NetworkGuideShapeData {
     pub controls: NetworkGuideShapeInput,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<NetworkGuideFlowData>,
     pub objective_history: Vec<f64>,
     pub flatness_before: f64,
     pub flatness_after: f64,
@@ -83,6 +94,7 @@ pub struct NetworkGuidePreviewOptions {
     pub distance_tolerance_mm: f64,
     pub angle_tolerance_deg: f64,
     pub shape: Option<NetworkGuideShapeInput>,
+    pub boundary_flow: BoundaryFlow,
 }
 impl Default for NetworkGuidePreviewOptions {
     fn default() -> Self {
@@ -92,6 +104,7 @@ impl Default for NetworkGuidePreviewOptions {
             distance_tolerance_mm: 0.01,
             angle_tolerance_deg: 0.1,
             shape: None,
+            boundary_flow: BoundaryFlow::Natural,
         }
     }
 }
@@ -339,6 +352,12 @@ pub fn preview_mixed_network_guides(
             Quality::Max => GuideQuality::Max,
         },
         protected_continuity: o.protected_continuity.map(Continuity::order),
+        boundary_flow: match o.boundary_flow {
+            BoundaryFlow::Natural => NativeBoundaryFlow::Natural,
+            BoundaryFlow::Normal => NativeBoundaryFlow::Normal,
+            BoundaryFlow::Next => NativeBoundaryFlow::Next,
+            BoundaryFlow::Adjacent => NativeBoundaryFlow::Adjacent,
+        },
         satisfy_tolerances: true,
         tolerances: GuideTolerances {
             distance_mm: o.distance_tolerance_mm,
@@ -346,7 +365,17 @@ pub fn preview_mixed_network_guides(
         },
         ..GuideOptions::default()
     };
-    let solved = if let Some(c) = o.shape {
+    // A non-Natural flow is a real objective even if no additional shape
+    // weights were supplied. Neutral added shape weights avoid implicit
+    // changes to flatness, tension or fairness.
+    let shape = o.shape.or_else(|| {
+        (o.boundary_flow != BoundaryFlow::Natural).then_some(NetworkGuideShapeInput {
+            flatness: 0.,
+            tension: 0.,
+            fairness: 0.,
+        })
+    });
+    let solved = if let Some(c) = shape {
         fit_mixed_routed_network_guides_with_shape(
             &seeds,
             &seams,
@@ -477,6 +506,19 @@ pub fn preview_mixed_network_guides(
                 tension: s.controls.tension,
                 fairness: s.controls.fairness,
             },
+            flow: s.flow.map(|f| NetworkGuideFlowData {
+                mode: match f.mode {
+                    NativeBoundaryFlow::Natural => BoundaryFlow::Natural,
+                    NativeBoundaryFlow::Normal => BoundaryFlow::Normal,
+                    NativeBoundaryFlow::Next => BoundaryFlow::Next,
+                    NativeBoundaryFlow::Adjacent => BoundaryFlow::Adjacent,
+                },
+                exterior_paths: f.exterior_paths,
+                cross_seam_paths: f.cross_seam_paths,
+                objective_rows: f.objective_rows,
+                before_mm2: f.before_mm2,
+                after_mm2: f.after_mm2,
+            }),
             objective_history: s.objective_history,
             flatness_before: s.flatness_before,
             flatness_after: s.flatness_after,
