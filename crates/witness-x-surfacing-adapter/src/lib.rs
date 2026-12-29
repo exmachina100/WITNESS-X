@@ -158,7 +158,8 @@ pub struct NeighborMap {
     pub scale: f64,
     pub acceleration: f64,
     pub shear: [f64; 2],
-    /// Infer compatible local map from immutable corner traces instead of explicit scale/shear.
+    /// Infer compatible map from locked corner traces, or for the two-edge G1
+    /// free-rail bridge from full original native neighbor geometry.
     pub infer_corner_map: bool,
 }
 impl Default for NeighborMap {
@@ -398,6 +399,8 @@ pub struct BoundaryReport {
     /// Continuous original-edge deviation bound for canonical uniform reversal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_uniform_reverse_bound_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_bridge_map: Option<FreeBridgeMapEvidence>,
     pub sampled_stations: usize,
     /// Independent original-neighbor sampled stations, including native knots.
     #[serde(default)]
@@ -883,6 +886,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             segments: vec![],
             max_gap_mm: 0.,
             native_uniform_reverse_bound_mm: None,
+            free_bridge_map: None,
             sampled_stations: 0,
             neighbor_sampled_stations: 0,
             neighbor_face_id: b.neighbor.as_ref().map(|n| n.face_id().to_owned()),
@@ -1021,16 +1025,22 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                             m.map = mapping.transverse();
                             m.shear = mapping.shear;
                             if mapping.infer_corner_map && b.continuity != Continuity::G0 {
-                                if req.method != FillMethod::CoonsFour {
-                                    return Err(Failure::unsupported("corner map inference requires actual locked neighboring traces and G1/G2"));
+                                if req.method == FillMethod::RuledTwo {
+                                    reports[i].free_bridge_map = Some(free_bridge_map::infer(
+                                        &p.surface,
+                                        &mut m,
+                                        &b.source_id,
+                                    )?);
+                                } else {
+                                    let inferred =
+                                        infer_edge_match_map(&p.surface, m, [true, true])
+                                            .map_err(|e| infer_failure(&b.source_id, e))?;
+                                    m.map = inferred.map;
+                                    m.shear = inferred.shear;
+                                    reports[i]
+                                        .inferred_neighbor_maps
+                                        .push(inferred_evidence(&inferred, 0, sides[i]));
                                 }
-                                let inferred = infer_edge_match_map(&p.surface, m, [true, true])
-                                    .map_err(|e| infer_failure(&b.source_id, e))?;
-                                m.map = inferred.map;
-                                m.shear = inferred.shear;
-                                reports[i]
-                                    .inferred_neighbor_maps
-                                    .push(inferred_evidence(&inferred, 0, sides[i]));
                             }
                             native_matches.push(m);
                             native_indices.push(i);
@@ -2567,3 +2577,6 @@ pub use preview_session::{
 pub mod native_3dx_dispatch;
 
 mod uniform_reverse;
+
+mod free_bridge_map;
+pub use free_bridge_map::FreeBridgeMapEvidence;

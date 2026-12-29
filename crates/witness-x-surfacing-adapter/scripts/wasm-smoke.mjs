@@ -35,3 +35,6 @@ console.log(runDisposable3dxCases(Disposable3dxSession,boxFixture));
 
 import {runUniformSpanCases} from './uniform-span-cases.mjs';
 console.log(runUniformSpanCases(fillSurfaceJson));
+
+import {runFullFaceBridgeCases} from './full-face-bridge-cases.mjs';
+console.log(runFullFaceBridgeCases(fillSurfaceJson,boxFixture));
