@@ -1787,3 +1787,204 @@ fn protected_trim_mode_refuses_nonexact_conic_unprotected_hardpoint_and_replays_
     assert_eq!(doc.panels().unwrap(), expected);
     assert_eq!(foreign.panels().unwrap(), panels);
 }
+
+// Independent second physical studio view and odd/even native mode.
+fn conic_multi_mode_panels() -> Vec<NativeTrimmedPhotonPanel> {
+    let u = Axis::new(10, [vec![0.; 11], vec![1.; 11]].concat()).unwrap();
+    let v = Axis::new(9, [vec![0.; 10], vec![1.; 10]].concat()).unwrap();
+    let modes = protected_trim_multi_mode_coefficients();
+    let make = |front: bool| {
+        let poles = (0..10)
+            .flat_map(|j| {
+                let modes = &modes;
+                (0..11).map(move |i| {
+                    [
+                        i as f64,
+                        j as f64 * 0.25,
+                        if front {
+                            i as f64 / 8. + 12. * modes[0][j * 11 + i] + 8. * modes[1][j * 11 + i]
+                        } else {
+                            0.
+                        },
+                    ]
+                })
+            })
+            .collect();
+        Surface::new(u.clone(), v.clone(), poles, vec![1.; 110]).unwrap()
+    };
+    vec![
+        NativeTrimmedPhotonPanel {
+            source_id: "editable-conic-front".into(),
+            region: FreeTrimRegion::new(
+                make(true),
+                trim_rectangle(),
+                vec![exact_rational_circle(false)],
+            )
+            .unwrap(),
+        },
+        NativeTrimmedPhotonPanel {
+            source_id: "fixed-rear".into(),
+            region: FreeTrimRegion::new(make(false), trim_rectangle(), vec![]).unwrap(),
+        },
+    ]
+}
+fn conic_multi_mode_views() -> Vec<CameraStrokeView> {
+    [("lower", 0.75), ("upper", 1.5)]
+        .into_iter()
+        .map(|(id, y)| {
+            let mut stroke = conic_mode_request();
+            let mut cal = calibration();
+            cal.origin_mm = [0., y, 400.];
+            cal.focal_px = [4000., 4000.];
+            cal.depth_range_mm = [1., 800.];
+            stroke.camera = PinholeCamera::new(cal).unwrap();
+            stroke.bar = LightBar::new([-200., y, 400.], [80., y, 400.]).unwrap();
+            // Same independently constructed target plane and x coordinates,
+            // but distinct camera origins and physical studio bars.
+            CameraStrokeView {
+                view_id: id.into(),
+                stroke,
+                view_weight: 1.,
+            }
+        })
+        .collect()
+}
+#[test]
+fn protected_two_independent_modes_jointly_meet_two_physical_views() {
+    let panels = conic_multi_mode_panels();
+    let views = conic_multi_mode_views();
+    let opt = mode_options();
+    let mut doc = PhotonProtectedTrimMultiModeDocument::new(
+        panels.clone(),
+        conic_mode_seams(),
+        opt.source_id.clone(),
+    )
+    .unwrap();
+    let proposal = doc.preview(&views, &opt).unwrap();
+    let preview = proposal.preview();
+    assert_eq!(preview.normal_matrix_rank, 2);
+    assert_eq!(preview.amplitudes_mm, [-12., -8.]);
+    assert_eq!(preview.conic_zero_homogeneous_coefficients, 20);
+    assert!(preview.changed_poles > 0);
+    assert!(preview.max_hardpoint_gap_mm < 1e-8);
+    assert!(preview.seams_after.iter().flatten().all(|x| *x < 1e-8));
+    let old = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let new = preview
+        .candidate_panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    assert_eq!(panels[1], preview.candidate_panels[1]);
+    assert_eq!(
+        panels[0].region.loops(),
+        preview.candidate_panels[0].region.loops()
+    );
+    for ((report, view), y) in preview.views.iter().zip(&views).zip([0.75, 1.5]) {
+        assert!(report.audit.optical_accepted);
+        assert!(report.audit.screen_rms_after < report.audit.screen_rms_before * 0.05);
+        let old_hits = report
+            .original_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let hits = report
+            .candidate_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        assert!(report
+            .original_hits
+            .iter()
+            .any(|h| !h.skipped_foreground.is_empty()));
+        let oracle_before = oracle_multi_rms(
+            &old,
+            &old_hits,
+            &view.stroke,
+            [0., y, 400.],
+            [-200., y, 400.],
+            280.,
+        );
+        let oracle_after = oracle_multi_rms(
+            &new,
+            &hits,
+            &view.stroke,
+            [0., y, 400.],
+            [-200., y, 400.],
+            280.,
+        );
+        assert!((oracle_before - report.audit.screen_rms_before).abs() < 1e-12);
+        assert!((oracle_after - report.audit.screen_rms_after).abs() < 1e-12);
+        eprintln!(
+            "PHOTON-011 {} physical ray RMS {:.12e}->{:.12e}, drift {:.12e}px, lift {:.12e}mm",
+            report.audit.view_id,
+            report.audit.screen_rms_before,
+            report.audit.screen_rms_after,
+            report.audit.max_material_drift_px,
+            hits.iter().map(|h| h.ray_gap_mm).fold(0., f64::max)
+        );
+    }
+    let mut gap = 0.0_f64;
+    let mut jet_gap = 0.0_f64;
+    for ring in panels[0].region.loops() {
+        for arc in ring {
+            let [a, b] = arc.axis().domain();
+            for k in 0..=32 {
+                let uv = arc.jet(a + (b - a) * k as f64 / 32.).unwrap()[0];
+                let x = old[0].jet_ordered(uv[0], uv[1], 1).unwrap();
+                let y = new[0].jet_ordered(uv[0], uv[1], 1).unwrap();
+                let d =
+                    |x: [f64; 3], y: [f64; 3]| (x[0] - y[0]).hypot(x[1] - y[1]).hypot(x[2] - y[2]);
+                gap = gap.max(d(x[0][0], y[0][0]));
+                jet_gap = jet_gap.max(d(x[0][1], y[0][1])).max(d(x[1][0], y[1][0]));
+            }
+        }
+    }
+    assert!(gap < 1e-10 && jet_gap < 1e-10);
+    let material = |v: f64| {
+        old[0].jet_ordered(0.875, v, 0).unwrap()[0][0][2]
+            - new[0].jet_ordered(0.875, v, 0).unwrap()[0][0][2]
+    };
+    assert!(material(0.333) > 0.01 && material(0.667) > 0.01);
+    assert!((material(0.333) - material(0.667)).abs() > 0.01);
+    eprintln!("PHOTON-011 exact amplitudes {:?}, rank {}, changed poles {}, visible material {:.12e}/{:.12e}mm, 264 trim stations gap {:.12e}mm first jet {:.12e}mm, {} steps",preview.amplitudes_mm,preview.normal_matrix_rank,preview.changed_poles,material(0.333),material(0.667),gap,jet_gap,preview.accepted_steps);
+    let final_panels = preview.candidate_panels.clone();
+    let stale = doc.preview(&views, &opt).unwrap();
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.panels().unwrap(), final_panels);
+    assert_eq!(
+        doc.commit(stale),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), final_panels);
+}
+#[test]
+fn protected_multi_mode_refuses_conflicting_view_atomically() {
+    let panels = conic_multi_mode_panels();
+    let mut views = conic_multi_mode_views();
+    let opt = mode_options();
+    let mut conflict = views[0].clone();
+    conflict.view_id = "incompatible lower".into();
+    for s in &mut conflict.stroke.samples {
+        s.desired_bar_fraction += 0.015;
+    }
+    views.push(conflict);
+    let doc = PhotonProtectedTrimMultiModeDocument::new(
+        panels.clone(),
+        conic_mode_seams(),
+        opt.source_id.clone(),
+    )
+    .unwrap();
+    let refusal = doc.preview(&views, &opt);
+    assert!(
+        matches!(&refusal,Err(ProtectedTrimModeError::ConflictingViews{audits}) if audits.len()==3 && audits.iter().any(|a|!a.optical_accepted)),
+        "{refusal:?}"
+    );
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}

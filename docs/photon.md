@@ -516,3 +516,9 @@ support, actual trimmed visibility path, original rings and source
 identity, protected native seam/hardpoint and revision replay/undo/redo
 passed. No general conic/arbitrary trim edit, optical image trick,
 industrial Class-A or WX-D100 score.
+
+### PHOTON-011: rank-two protected conic modes (candidate)
+
+A bounded degree 10×9 unit affine XY graph with the original exact rational conic and rectangular perimeter allows two independent exact Z modes. They share the squared perimeter, conic and U=1/8 factors from PHOTON-010; the second multiplies by (2v−1). Exact integer power-to-Bernstein conversion uses LCMs 2520 and 252 and a power-of-two normalization. Both amplitudes lie on the 1/1024 mm lattice. Exact stored summed deltas and symmetric/antisymmetric coefficient-pair recovery prove cumulative whole-curve first-jet identity. No arbitrary trim or visibility claim.
+
+One rank-checked two-column native optical Gauss–Newton solve jointly fits 2–4 distinct calibrated strokes; bounded monotonic discrete backtracking only admits exact stored arithmetic. Every view re-raycasts independently and must achieve its own requested optical improvement, visibility identity and material drift bounds. Conflict yields numeric audits, no candidate. Other panels remain fixed; incident seam order ≤1 and exact mode-zero hardpoints are preserved. The separate document wrapper replays immutable source plus all views before committing, with undo/redo. PHOTON-010 scalar API remains unchanged. Candidate acceptance requires actual physical two-bar fixture, independent optical oracle, trim jets, conflict refusal, strict CI and release-optics gates.
