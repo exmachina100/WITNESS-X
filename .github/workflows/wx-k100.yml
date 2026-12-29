@@ -52,6 +52,7 @@ on:
       - experiment/x04-twentysecond-capability-candidate
       - experiment/x04-twentythird-capability-candidate
       - experiment/x04-twentyfourth-capability-candidate
+      - experiment/x04-photon-merged-capability-candidate
     paths:
       - 'src/step.rs'
       - 'examples/wx_k100.rs'

@@ -24,6 +24,7 @@ pub mod nurbs;
 pub mod open_trim_mesh;
 pub mod optimize;
 pub mod orthogonal;
+pub mod photon;
 pub mod projection;
 pub mod refine;
 pub mod section;
