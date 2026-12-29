@@ -536,3 +536,10 @@ pub use nonparallel::{
     OrthogonalCylinderEvidenceKind, OrthogonalCylinderIntersection,
     OrthogonalCylinderIntersectionError, OrthogonalCylinderTangentNode, WorldXNativeCylinder,
 };
+
+mod unequal_intersection;
+pub use unequal_intersection::{
+    intersect_orthogonal_unequal_radius_native_cylinder_sides, UnequalOrthogonalCylinderBranch,
+    UnequalOrthogonalCylinderError, UnequalOrthogonalCylinderIntersection,
+    UnequalOrthogonalCylinderSegment, UnequalOrthogonalFailure,
+};
