@@ -372,3 +372,9 @@ pub use cylinder_normal::{
     CylinderNormalOffsetError, CylinderNormalOffsetEvidence, CylinderNormalOffsetSpec,
     CylinderOffsetMetric,
 };
+
+mod ellipse_multicell;
+pub use ellipse_multicell::{
+    intersect_multicell_graph_ellipse, MultiCellEllipseError, MultiCellEllipseEvent,
+    MultiCellEllipseIntersection,
+};
