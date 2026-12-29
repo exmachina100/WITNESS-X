@@ -1,0 +1,5 @@
+# G36 native cylinder and conical frustum
+
+Genuine closed analytic right circular primitive over four rational native side patches and two planar disk trims. Equal positive end radii give cylinder, different positive radii give frustum; unsupported cone apex or zero height is explicitly refused. Exact representable source pole construction, radial/axial orientation and stable angular wrap identity. Whole side regularity and embedded positive disk-stack proof. Actual 6F/12E/8V, Euler 2, genus 0, analytic outward enclosed volume. No generic conic or STEP support claimed.
+
+Rust 1.101.0 native focused tests 2/2 and strict Clippy passed. Two actual geometries: 2584 independently checked side positions with radius law gap max 2.221e-15 mm; 408 independent seam stations max gap 2.522e-15 mm; angular seam G2 shape max 4.824e-16/mm; full paired lift bound 3.726e-9 mm. Analytic volumes 141.371669411541 and 152.367243699105 mm³ enclosed in outward bounds. Explicit singular apex and zero height refusal.
