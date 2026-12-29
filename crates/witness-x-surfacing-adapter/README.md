@@ -159,3 +159,17 @@ isolation brackets. Unresolved nonlinear crossings are disclosed in a
 warning rather than represented as complete coverage. All resulting
 boundary residual numbers are sampled evidence, not a global deviation or
 continuity certificate.
+
+The same explicit approximation endpoint also admits a bounded curvature-only
+case: two selected G2 grid edges with a common tangent plane but incompatible
+world shape tensors at their immutable corner. If an independently measured
+half shape-operator gap exceeds the hard G2 tolerance, only the implicated
+G2 edge requests may be proposed as G1. The actual lower-order strict solver
+must satisfy every original positional and remaining continuity constraint
+with unchanged mapping and geometry; if G1 fails, the proposal refuses
+without a G0 fallback. The response adds curvature-corner source IDs,
+original endpoint indices, shape-operator lower bound and measured actual
+endpoint shape-operator residuals. Unselected G0 sources without retained
+neighbor supports still have strict original-edge mappings in the returned
+geometry, but no fabricated differential measurements. All metrics are
+endpoint-inclusive sampled evidence, not global continuity certificates.
