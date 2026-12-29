@@ -1275,7 +1275,7 @@ fn double_circle_zero_coefficients(hole: &[crate::trim::UvCurve], center: f64) -
     }
     Some(count)
 }
-fn double_conic_counts(region: &FreeTrimRegion) -> Option<[usize; 2]> {
+fn double_conic_counts(region: &FreeTrimRegion) -> Option<[(usize, usize); 2]> {
     if !double_outer_rectangle(region) {
         return None;
     }
@@ -1285,7 +1285,7 @@ fn double_conic_counts(region: &FreeTrimRegion) -> Option<[usize; 2]> {
             double_circle_zero_coefficients(&loops[ordering[0]], 2.),
             double_circle_zero_coefficients(&loops[ordering[1]], 6.),
         ) {
-            return Some([left, right]);
+            return Some([(ordering[0], left), (ordering[1], right)]);
         }
     }
     None
@@ -1323,7 +1323,7 @@ fn double_mode_zero(uv: [f64; 2]) -> bool {
 pub(super) fn validate_double_source(
     panels: &[NativeTrimmedPhotonPanel],
     source_id: &str,
-) -> R<(usize, [usize; 2])> {
+) -> R<(usize, [(usize, usize); 2])> {
     validate_trimmed_panels(panels)?;
     let index = source_index(panels, source_id)?;
     let p = &panels[index];
@@ -1403,6 +1403,9 @@ pub(super) fn rebuild_double_panels(
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProtectedDoubleTrimModePreview {
+    pub source_id: String,
+    /// Original source ring indices, in left/right exact conic order.
+    pub conic_ring_indices: [usize; 2],
     pub candidate_panels: Vec<NativeTrimmedPhotonPanel>,
     pub views: Vec<ProtectedTrimMultiModeView>,
     pub amplitude_mm: f64,
@@ -1624,11 +1627,13 @@ pub fn preview_protected_double_trim_mode(
         .map(|(a, b)| (a[2] - b[2]).abs())
         .collect::<Vec<_>>();
     Ok(ProtectedDoubleTrimModePreview {
+        source_id: options.source_id.clone(),
+        conic_ring_indices: count.map(|x| x.0),
         candidate_panels,
         views: reports,
         amplitude_mm: ticks as f64 * QUANTUM,
         protected_derivative_order: 1,
-        conic_zero_homogeneous_coefficients: count,
+        conic_zero_homogeneous_coefficients: count.map(|x| x.1),
         changed_poles: gaps.iter().filter(|x| **x > 0.).count(),
         max_pole_displacement_mm: gaps.into_iter().fold(0., f64::max),
         max_hardpoint_gap_mm,

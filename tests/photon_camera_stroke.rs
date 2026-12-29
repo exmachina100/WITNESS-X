@@ -2158,6 +2158,8 @@ fn double_aperture_native_optical_edit_preserves_both_whole_original_trim_first_
     let proposal = doc.preview(&views, &opt).unwrap();
     let preview = proposal.preview();
     assert_eq!(preview.conic_zero_homogeneous_coefficients, [20, 20]);
+    assert_eq!(preview.conic_ring_indices, [2, 1]);
+    assert_eq!(preview.source_id, opt.source_id);
     assert_eq!(preview.protected_derivative_order, 1);
     assert_eq!(preview.amplitude_mm, -16.);
     assert!(preview.changed_poles > 0);
@@ -2298,6 +2300,34 @@ fn double_aperture_rejects_one_nonexact_hole_and_unprotected_hardpoint_atomicall
         doc.preview(&double_trim_views(), &bad),
         Err(ProtectedTrimModeError::UnprotectedHardpoint { .. })
     ));
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}
+#[test]
+fn double_aperture_conflicting_stroke_refuses_atomic_optical_transaction() {
+    let panels = double_trim_panels(false, false);
+    let opt = double_trim_options();
+    let mut views = double_trim_views();
+    let mut conflict = views[0].clone();
+    conflict.view_id = "incompatible same two-aperture stroke".into();
+    for s in &mut conflict.stroke.samples {
+        s.desired_bar_fraction += 0.015;
+    }
+    views.push(conflict);
+    let doc = PhotonProtectedDoubleTrimModeDocument::new(
+        panels.clone(),
+        conic_mode_seams(),
+        opt.source_id.clone(),
+    )
+    .unwrap();
+    let Err(ProtectedTrimModeError::ConflictingViews { audits }) = doc.preview(&views, &opt) else {
+        panic!("Expected strict conflicting two-aperture view refusal");
+    };
+    assert_eq!(audits.len(), 3);
+    assert!(audits.iter().any(|a| !a.optical_accepted));
+    let ceilings = (audits[0].screen_rms_before + audits[2].screen_rms_before) * 0.05;
+    assert!(ceilings < 0.015);
+    eprintln!("PHOTON-012 incompatible two-aperture stroke: required ceilings sum {:.12e}, separation 0.015, actual refused audits {:?}",ceilings,audits);
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
