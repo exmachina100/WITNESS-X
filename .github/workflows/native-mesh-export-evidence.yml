@@ -57,3 +57,11 @@ jobs:
         with:
           name: g42-native-mixed-cavity-mesh-exchange
           path: exported-mixed/
+      - name: Generate and independently decode three and four tool mixed cavity profile
+        run: |
+          cargo +1.101.0 run --release --example wx_native_mesh_export -- --out exported-multi-mixed --profile multi-mixed-cavity
+          python3 tools/native_mesh_export_reference.py exported-multi-mixed multi-mixed-cavity
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g42-native-multi-mixed-cavity-mesh-exchange
+          path: exported-multi-mixed/

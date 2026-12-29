@@ -469,8 +469,10 @@ pub use torus_normal_offset::{
 
 mod native_angled_fillet;
 pub use native_angled_fillet::{
-    fillet_native_angled_lines, fillet_native_circle_line, AngledCurveFilletSpec,
-    CircleLineFilletError, CircleLineFilletSpec, NativeAngledCurveFillet, NativeCircleLineFillet,
+    fillet_native_angled_lines, fillet_native_circle_circle, fillet_native_circle_line,
+    AngledCurveFilletSpec, CircleCircleFilletError, CircleCircleFilletSpec, CircleLineFilletError,
+    CircleLineFilletSpec, NativeAngledCurveFillet, NativeCircleCircleFillet,
+    NativeCircleLineFillet,
 };
 
 mod native_curve_tools;

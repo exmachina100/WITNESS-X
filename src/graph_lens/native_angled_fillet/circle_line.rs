@@ -106,6 +106,10 @@ fn left_source_controls(c: &IsoCurve, cut: f64, origin: Point) -> R<[[I; 4]; 3]>
 fn rational_retained_bound(original: &IsoCurve, cut: f64, output: &IsoCurve) -> R<f64> {
     let origin = original.poles()[0];
     let h = left_source_controls(original, cut, origin)?;
+    rational_restriction_bound(h, output, origin)
+}
+
+fn rational_restriction_bound(h: [[I; 4]; 3], output: &IsoCurve, origin: Point) -> R<f64> {
     let g = [
         homogeneous(output.poles()[0], output.weights()[0], origin)?,
         homogeneous(output.poles()[1], output.weights()[1], origin)?,
@@ -464,3 +468,9 @@ pub fn fillet_native_circle_line(
     }
     accepted.ok_or(failure)
 }
+
+mod circle_circle;
+pub use circle_circle::{
+    fillet_native_circle_circle, CircleCircleFilletError, CircleCircleFilletSpec,
+    NativeCircleCircleFillet,
+};

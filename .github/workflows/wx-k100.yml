@@ -55,6 +55,7 @@ on:
       - experiment/x04-photon-merged-capability-candidate
       - experiment/x04-post24-gaps-capability-candidate
       - experiment/x04-expanded-gaps-capability-candidate
+      - experiment/x04-general-geometry-capability-candidate
     paths:
       - STATUS.md
       - 'src/step.rs'
