@@ -67,10 +67,10 @@ fn curved_graph_slab_analytic_mass_and_true_area_bounds() {
             );
             assert!(report.central_inertia_mm5[axes[k]][axes[k]].width() < 1e-6);
         }
-        for i in 0..3 {
-            for j in 0..3 {
+        for (i, row) in report.central_inertia_mm5.iter().enumerate() {
+            for (j, bound) in row.iter().enumerate() {
                 if i != j {
-                    assert!(report.central_inertia_mm5[i][j].contains(0.));
+                    assert!(bound.contains(0.));
                 }
             }
         }

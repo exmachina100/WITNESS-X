@@ -435,9 +435,8 @@ fn area_cell(p: &[Poly; 3], depth: usize) -> I {
     let u = p.each_ref().map(|c| c.split(0));
     let mut value = Z;
     for i in 0..2 {
-        let v = u.each_ref().map(|c| c[i].split(1));
-        for j in 0..2 {
-            let c = std::array::from_fn(|k| v[k][j].clone());
+        let [[a0, a1], [b0, b1], [c0, c1]] = u.each_ref().map(|c| c[i].split(1));
+        for c in [[a0, b0, c0], [a1, b1, c1]] {
             value = value.add(area_cell(&c, depth - 1).scale(0.25));
         }
     }
