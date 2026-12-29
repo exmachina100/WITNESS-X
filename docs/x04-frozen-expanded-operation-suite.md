@@ -54,5 +54,29 @@ unavailable providers/operations, formal WX-K100 score and rank null.
 The eleven selected matched cases are not eleven additional capabilities
 and cannot establish full Parasolid parity.
 
-Actual measured release evidence must be recorded after the exact
-fixture run; this initial source checkpoint makes no test-pass claim.
+## Actual measured release evidence
+
+Exact source `5b7ad97c41ba6792b78bf3a7383e0d3fb047e954`,
+[CI 52537962946](https://github.com/exmachina100/WITNESS-X/actions/runs/52537962946):
+all three actual same-input operation groups succeeded. 11 matched
+operations (six C36, three C37, two genuinely new C38 cases), 2 measured
+nonmatched cases. The C38 positive cases have 966 output stations,
+176 actual topological-edge evaluations and 88 positive original-source
+stations; the measured unsupported input adds 44 original-source stations.
+
+| Source rail | Direct position gap mm | Direct first-jet gap | Normal gap deg | Actual edge curve gap mm |
+|---|---:|---:|---:|---:|
+| Nonplanar polynomial cubic | 6.526751786450488e-15 | 3.4112268649252394e-15 | 9.411397264362299e-14 | 4.0943002132167226e-15 |
+| Reversed nonplanar rational cubic | 1.5282913843594244e-11 | 2.4399616672380507e-10 | 9.986791015225502e-09 | 1.5282727817279165e-11 |
+
+Both independent OCCT outputs are valid 1F/4E/4V with exact original native
+parameter bounds. The output signed-area magnitudes sampled were at least
+0.3124784827 / 0.201246118, above their original native certified whole
+bounds 0.045 / 0.0225. OCCT reported its own approximation residual
+9.7379441e-15 / 2.0948925e-11 mm respectively. The unproved gauge case
+explicitly refused natively; the actual independent OCCT operator built
+a valid 1F/4E/4V face but that is not evidence for native admission or
+a proven full-domain embedding. It is not a matched pass.
+
+Exact source/artifact hashes are embedded in the generated provider
+reports and aggregate inventory. Formal WX-K100 score/rank remain null.
