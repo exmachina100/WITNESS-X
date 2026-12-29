@@ -67,20 +67,20 @@ impl From<GuideFitError> for NetworkGuideFitError {
     }
 }
 const MAX_NETWORK_PATCHES: usize = 8;
-const MAX_NETWORK_POLES: usize = 256;
-const EDGES: [Edge; 4] = [Edge::UMin, Edge::UMax, Edge::VMin, Edge::VMax];
+pub(super) const MAX_NETWORK_POLES: usize = 256;
+pub(super) const EDGES: [Edge; 4] = [Edge::UMin, Edge::UMax, Edge::VMin, Edge::VMax];
 
-fn solve_error(cause: NetworkError, seed_gap: f64) -> NetworkGuideFitError {
+pub(super) fn solve_error(cause: NetworkError, seed_gap: f64) -> NetworkGuideFitError {
     GuideFitError::Solve {
         cause,
         max_seed_guide_gap_mm: seed_gap,
     }
     .into()
 }
-fn external(used: &BTreeSet<EdgeRef>, patch: usize, edge: Edge) -> bool {
+pub(super) fn external(used: &BTreeSet<EdgeRef>, patch: usize, edge: Edge) -> bool {
     !used.contains(&EdgeRef { patch, edge })
 }
-fn protected_outer(
+pub(super) fn protected_outer(
     orders: [usize; 4],
     used: &BTreeSet<EdgeRef>,
     patch: usize,
@@ -95,7 +95,7 @@ fn protected_outer(
         .enumerate()
         .any(|(i, &e)| external(used, patch, e) && distances[i] <= orders[i])
 }
-fn validate_graph(count: usize, seams: &[Seam]) -> Result<BTreeSet<EdgeRef>, GuideFitError> {
+pub(super) fn validate_graph(count: usize, seams: &[Seam]) -> Result<BTreeSet<EdgeRef>, GuideFitError> {
     if !(2..=MAX_NETWORK_PATCHES).contains(&count) || seams.is_empty() || seams.len() > 2 * count {
         return Err(invalid("network patch or seam count", count as f64));
     }
@@ -148,7 +148,7 @@ fn validate_local(s: &Surface, g: SurfaceGuide<'_>) -> Result<(), GuideFitError>
     }
     Ok(())
 }
-fn prepare_patch(
+pub(super) fn prepare_patch(
     seed: &Surface,
     local: &[SurfaceGuide<'_>],
     floor: usize,
@@ -314,7 +314,7 @@ fn conflicts(
     }
     Ok(())
 }
-fn edge_uv(s: &Surface, e: Edge, t: f64) -> [f64; 2] {
+pub(super) fn edge_uv(s: &Surface, e: Edge, t: f64) -> [f64; 2] {
     let u = s.axes().0.domain();
     let v = s.axes().1.domain();
     match e {
@@ -324,7 +324,7 @@ fn edge_uv(s: &Surface, e: Edge, t: f64) -> [f64; 2] {
         Edge::VMax => [mapped(u, t), v[1]],
     }
 }
-fn verify_seam(
+pub(super) fn verify_seam(
     surfaces: &[Surface],
     seam: Seam,
     index: usize,

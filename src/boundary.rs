@@ -439,7 +439,7 @@ pub use closed_trim_ring::{
 };
 
 pub use guides::{
-    fit_network_guides, NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport,
+    fit_network_chart_guides, fit_network_chart_guides_with_shape, NetworkChartGuide, NetworkChartGuideFit, NetworkChartGuideReport, NetworkShapeControls, NetworkShapeReport, fit_network_guides, NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport,
     NetworkGuideSeamReport, NetworkSurfaceGuide,
 };
 

@@ -813,7 +813,7 @@ pub fn fit_surface_guides(
 
 mod projected;
 pub use projected::{
-    fit_chart_surface_guides, fit_projected_surface_guides, ChartGuide, ChartGuidePlacement,
+    fit_chart_surface_guides, fit_projected_surface_guides, fit_network_chart_guides, fit_network_chart_guides_with_shape, NetworkChartGuide, NetworkChartGuideFit, NetworkChartGuideReport, NetworkShapeControls, NetworkShapeReport, ChartGuide, ChartGuidePlacement,
     ProjectedChart, ProjectedGuideFit, ProjectedGuideReport, ProjectedGuideSpanReport,
 };
 
