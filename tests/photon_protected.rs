@@ -1,5 +1,7 @@
 use witness_x::nurbs::{Axis, Surface};
-use witness_x::photon::{evaluate_reflection_sample, preview_protected_pole, OpticalTarget, ProtectedPoleEdit};
+use witness_x::photon::{
+    evaluate_reflection_sample, preview_protected_pole, OpticalTarget, ProtectedPoleEdit,
+};
 use witness_x::Error;
 
 fn patch(axis: Axis, index: usize, crown: f64) -> Surface {
