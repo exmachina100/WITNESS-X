@@ -907,12 +907,15 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             "neighbor matching on selected output profile not implemented",
         ));
     }
-    if !o.spoke_continuity.is_empty() && !(has_neighbors && req.method == FillMethod::ClosedLoop) {
+    if !o.spoke_continuity.is_empty() && req.method != FillMethod::ClosedLoop {
         return Err(Failure::unsupported(
-            "spoke continuity requires a selected-neighbor corner fan",
+            "spoke continuity requires an explicit closed-loop corner fan",
         ));
     }
-    if has_neighbors && req.method == FillMethod::ClosedLoop && o.quad_sided {
+    if (has_neighbors || !o.spoke_continuity.is_empty())
+        && req.method == FillMethod::ClosedLoop
+        && o.quad_sided
+    {
         return Err(Failure::unsupported(
             "mixed-neighbor fan does not yet support reduced quad alternative",
         ));
@@ -1401,7 +1404,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             }
             vec![native_patch(&p)]
         }
-        FillMethod::ClosedLoop if has_neighbors => {
+        FillMethod::ClosedLoop if has_neighbors || !o.spoke_continuity.is_empty() => {
             let n = curves.len();
             let fill = fill_n_sided(&curves, o.normal_direction).map_err(Failure::kernel)?;
             let mut native_surfaces = Vec::with_capacity(req.boundaries.len());

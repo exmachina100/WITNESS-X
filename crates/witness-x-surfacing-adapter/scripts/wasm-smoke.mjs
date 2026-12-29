@@ -35,3 +35,6 @@ console.log(runDisposable3dxCases(Disposable3dxSession,boxFixture));
 
 import {runUniformSpanCases} from './uniform-span-cases.mjs';
 console.log(runUniformSpanCases(fillSurfaceJson));
+
+import {runFreeFanCases} from './free-fan-cases.mjs';
+console.log(runFreeFanCases(fillSurfaceJson));
