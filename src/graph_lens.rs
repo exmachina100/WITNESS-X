@@ -361,3 +361,9 @@ pub use trimmed_offset_shell::{
 pub(crate) use trimmed_offset_shell::{
     clipped_step_edge_poles, clipped_step_ring_ccw, infer_variable_clipped_step_spec,
 };
+
+mod variable_edge_blend;
+pub use variable_edge_blend::{
+    blend_variable_circular_edge, VariableEdgeBlend, VariableEdgeBlendCertificate,
+    VariableEdgeBlendError, VariableEdgeBlendEvidence, VariableEdgeBlendSpec,
+};
