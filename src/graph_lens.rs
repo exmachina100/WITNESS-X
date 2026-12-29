@@ -342,9 +342,13 @@ pub use ellipse_crossing::{
 };
 
 mod ellipse_lens;
+mod ellipse_slab_boolean;
 pub use ellipse_lens::{
     build_ellipse_graph_lens, graph_slab_ellipse_difference, EmbeddedEllipseGraphLens,
     GraphEllipseLensError,
+};
+pub use ellipse_slab_boolean::{
+    graph_slab_ellipse_boolean, EmbeddedEllipseSlabBoolean, GraphEllipseSlabBooleanError,
 };
 
 mod offset_side_trim;
