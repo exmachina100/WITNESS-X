@@ -81,15 +81,17 @@ fn columns(
             Ok(variables
                 .iter()
                 .map(|p| {
-                    jac.iter().find(|j| j.index == p.pole_index).map_or([0.0; 4], |j| {
-                        std::array::from_fn(|k| {
-                            if k < 3 {
-                                j.columns[p.axis][k] * p.max_displacement_mm
-                            } else {
-                                0.0
-                            }
+                    jac.iter()
+                        .find(|j| j.index == p.pole_index)
+                        .map_or([0.0; 4], |j| {
+                            std::array::from_fn(|k| {
+                                if k < 3 {
+                                    j.columns[p.axis][k] * p.max_displacement_mm
+                                } else {
+                                    0.0
+                                }
+                            })
                         })
-                    })
                 })
                 .collect())
         }
@@ -98,9 +100,11 @@ fn columns(
             Ok(variables
                 .iter()
                 .map(|p| {
-                    jac.iter().find(|j| j.index == p.pole_index).map_or([0.0; 4], |j| {
-                        j.columns[p.axis].map(|x| x * p.max_displacement_mm)
-                    })
+                    jac.iter()
+                        .find(|j| j.index == p.pole_index)
+                        .map_or([0.0; 4], |j| {
+                            j.columns[p.axis].map(|x| x * p.max_displacement_mm)
+                        })
                 })
                 .collect())
         }
@@ -112,8 +116,15 @@ fn objective(
     targets: &[ProjectedTarget],
     weights: &[f64],
 ) -> Result<(f64, Vec<[f64; 4]>), Error> {
-    let samples: Vec<_> = targets.iter().map(|t| residual(surface, t)).collect::<Result<_, _>>()?;
-    let value = samples.iter().zip(weights).map(|(r, w)| w * dot4(*r, *r)).sum::<f64>();
+    let samples: Vec<_> = targets
+        .iter()
+        .map(|t| residual(surface, t))
+        .collect::<Result<_, _>>()?;
+    let value = samples
+        .iter()
+        .zip(weights)
+        .map(|(r, w)| w * dot4(*r, *r))
+        .sum::<f64>();
     if !value.is_finite() {
         return Err(Error::Singular);
     }
@@ -129,21 +140,31 @@ fn project_matrix(
     for uv in &edit.hardpoints {
         let sensitivities = surface.pole_sensitivities_ordered(uv[0], uv[1], 0)?;
         for axis in 0..3 {
-            let terms: Vec<_> = edit.variables.iter().enumerate().filter_map(|(i, p)| {
-                if p.axis != axis {
-                    return None;
-                }
-                let a = sensitivities.iter().find(|j| j.index == p.pole_index)?.jet[0][0]
-                    * p.max_displacement_mm;
-                (a != 0.0).then_some((i, a))
-            }).collect();
+            let terms: Vec<_> = edit
+                .variables
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| {
+                    if p.axis != axis {
+                        return None;
+                    }
+                    let a = sensitivities.iter().find(|j| j.index == p.pole_index)?.jet[0][0]
+                        * p.max_displacement_mm;
+                    (a != 0.0).then_some((i, a))
+                })
+                .collect();
             if !terms.is_empty() {
                 rows.push(terms);
             }
         }
     }
     if rows.is_empty() {
-        return Ok(((0..n).map(|i| (0..n).map(|j| if i == j { 1.0 } else { 0.0 }).collect()).collect(), 0));
+        return Ok((
+            (0..n)
+                .map(|i| (0..n).map(|j| if i == j { 1.0 } else { 0.0 }).collect())
+                .collect(),
+            0,
+        ));
     }
     let f = Factorization::new(n, &rows).map_err(|_| Error::ConstraintViolation)?;
     let zero = vec![[0.0; 3]; rows.len()];
@@ -151,13 +172,19 @@ fn project_matrix(
     for i in 0..n {
         let mut basis = vec![[0.0; 3]; n];
         basis[i][0] = 1.0;
-        let p = f.project(&basis, &zero).map_err(|_| Error::ConstraintViolation)?;
+        let p = f
+            .project(&basis, &zero)
+            .map_err(|_| Error::ConstraintViolation)?;
         matrix.push(p.points.into_iter().map(|x| x[0]).collect());
     }
     Ok((matrix, f.rank()))
 }
 
-fn hardpoint_error(original: &Surface, candidate: &Surface, hardpoints: &[[f64; 2]]) -> Result<f64, Error> {
+fn hardpoint_error(
+    original: &Surface,
+    candidate: &Surface,
+    hardpoints: &[[f64; 2]],
+) -> Result<f64, Error> {
     let mut error = 0.0_f64;
     for uv in hardpoints {
         let a = original.jet_ordered(uv[0], uv[1], 0)?[0][0];
@@ -180,24 +207,34 @@ pub fn preview_projected_optics(
     edit: &MultiPoleEdit,
 ) -> Result<ProjectedPreview, Error> {
     let n = edit.variables.len();
-    if n == 0 || n > 16 || targets.is_empty() || targets.len() > 256 || edit.hardpoints.len() > 256 {
+    if n == 0 || n > 16 || targets.is_empty() || targets.len() > 256 || edit.hardpoints.len() > 256
+    {
         return Err(Error::InvalidInput);
     }
     for (i, v) in edit.variables.iter().enumerate() {
-        if edit.variables[..i].iter().any(|p| p.pole_index == v.pole_index && p.axis == v.axis) {
+        if edit.variables[..i]
+            .iter()
+            .any(|p| p.pole_index == v.pole_index && p.axis == v.axis)
+        {
             return Err(Error::InvalidInput);
         }
-        validate_protected_pole(surface, &ProtectedPoleEdit {
-            pole_index: v.pole_index,
-            axis: v.axis,
-            max_displacement_mm: v.max_displacement_mm,
-            boundary_order: edit.boundary_order,
-            hardpoints: Vec::new(),
-        })?;
+        validate_protected_pole(
+            surface,
+            &ProtectedPoleEdit {
+                pole_index: v.pole_index,
+                axis: v.axis,
+                max_displacement_mm: v.max_displacement_mm,
+                boundary_order: edit.boundary_order,
+                hardpoints: Vec::new(),
+            },
+        )?;
     }
     check_sampled_regularity(surface)?;
     let (p, rank) = project_matrix(surface, edit)?;
-    let max_weight = targets.iter().map(ProjectedTarget::weight).fold(0.0_f64, f64::max);
+    let max_weight = targets
+        .iter()
+        .map(ProjectedTarget::weight)
+        .fold(0.0_f64, f64::max);
     let mut weights: Vec<_> = targets.iter().map(|t| t.weight() / max_weight).collect();
     if weights.contains(&0.0) {
         return Err(Error::InvalidInput);
@@ -225,9 +262,10 @@ pub fn preview_projected_optics(
         for ((target, sample), weight) in targets.iter().zip(&samples).zip(&weights) {
             let j = columns(&current, target, &edit.variables)?;
             // p stores the projected unit vectors (columns).
-            let jp: Vec<[f64; 4]> = p.iter().map(|col| {
-                std::array::from_fn(|k| col.iter().zip(&j).map(|(x, y)| x * y[k]).sum())
-            }).collect();
+            let jp: Vec<[f64; 4]> = p
+                .iter()
+                .map(|col| std::array::from_fn(|k| col.iter().zip(&j).map(|(x, y)| x * y[k]).sum()))
+                .collect();
             for (i, row) in a.iter_mut().enumerate() {
                 b[i] -= weight * dot4(jp[i], *sample);
                 for (k, value) in row.iter_mut().enumerate() {
@@ -240,7 +278,9 @@ pub fn preview_projected_optics(
             Err(Error::Singular) if accepted_steps > 0 => break,
             Err(e) => return Err(e),
         };
-        let step: Vec<f64> = (0..n).map(|i| p.iter().zip(&raw).map(|(col, x)| col[i] * x).sum()).collect();
+        let step: Vec<f64> = (0..n)
+            .map(|i| p.iter().zip(&raw).map(|(col, x)| col[i] * x).sum())
+            .collect();
         if !step.iter().all(|x| x.is_finite()) {
             return Err(Error::Singular);
         }
@@ -271,7 +311,12 @@ pub fn preview_projected_optics(
                 poles[variable.pole_index][variable.axis] = value;
                 actual.push(value - base);
             }
-            if actual == displacements_mm || actual.iter().zip(&edit.variables).any(|(d, p)| !d.is_finite() || d.abs() > p.max_displacement_mm) {
+            if actual == displacements_mm
+                || actual
+                    .iter()
+                    .zip(&edit.variables)
+                    .any(|(d, p)| !d.is_finite() || d.abs() > p.max_displacement_mm)
+            {
                 continue;
             }
             let candidate = Surface::new(u.clone(), v.clone(), poles, surface.weights().to_vec())?;
