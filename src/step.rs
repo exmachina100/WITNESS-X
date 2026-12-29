@@ -8,6 +8,11 @@ use std::sync::Arc;
 
 mod analytic_edges;
 mod graph_lens;
+mod sweep_sheet;
+pub use sweep_sheet::{
+    export_rational_sweep_sheet_products, SweepSheetProduct, SweepSheetProductSpec,
+    SweepSheetStepExport,
+};
 pub use graph_lens::LegacyCurvedGraphProductBrep;
 pub use graph_lens::{
     export_crossing_difference_wedge, export_graph_wedge, CrossingDifferenceWedgeStepExport,

@@ -318,6 +318,10 @@ fn admit_support(s: &Surface) -> Result<bool, StepError> {
             Err(e) => e,
         }
     };
+    // Exact original C26 fixed-frame tensor-product sweep, full sides only.
+    if crate::step::sweep_sheet::fixed_sweep_full_support(s) {
+        return Ok(true);
+    }
     // A polynomial graph can use another world-axis pair. Only exact
     // separable monotone control coordinates qualify for this extension.
     let nu = u.pole_count();
