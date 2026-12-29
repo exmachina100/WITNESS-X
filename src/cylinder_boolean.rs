@@ -497,3 +497,18 @@ pub use edit::{
     CylinderDraftAnchor, CylinderEditError, CylinderEditFaceStatus, EmbeddedDraftedCylinder,
     NativeCylinderCapMove, NativeCylinderHoleRemoval,
 };
+
+mod topology;
+pub use topology::{
+    imprint_native_cylinder_side_pair, repair_native_cylinder_identity, split_native_cylinder_at_z,
+    CylinderArcIdentityRepair, CylinderImprintedSide, CylinderTopologyError,
+    NativeCylinderPairedImprint, NativeCylinderSplit, NativeCylinderSplitBody,
+    NativeCylinderTopologyRepair,
+};
+
+mod history;
+pub use history::{
+    CylinderDocumentAction, CylinderDocumentBody, CylinderDocumentEdit, CylinderDocumentError,
+    CylinderDocumentProposal, CylinderDocumentRef, CylinderDocumentSnapshot,
+    NativeCylinderDocument,
+};
