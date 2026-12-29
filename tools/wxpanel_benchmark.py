@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import platform
 import shlex
+import signal
 import statistics
 import subprocess
 import tempfile
@@ -44,7 +45,8 @@ FIELDS = (
     "cpu", "toolchain", "profile", "measurement", "environment_id",
     "artifact_sha256", "evidence", "reason",
 )
-METHOD = "process-wall-perf_counter_ns+gnu-time-maxrss-kib"
+GNU_METHOD = "process-wall-perf_counter_ns+gnu-time-maxrss-kib"
+WAIT4_METHOD = "process-wall-perf_counter_ns+linux-posix_spawn-wait4-maxrss-kib"
 STATUSES = {"measured", "failed", "unsupported", "unavailable"}
 
 def canonical(value):
@@ -145,7 +147,7 @@ def version(command):
     except (OSError, subprocess.SubprocessError):
         return "unavailable"
 
-def provenance(profile, binary, time_bin):
+def provenance(profile, binary, time_bin, rss_method):
     cpu = platform.processor() or "unreported"
     try:
         for line in Path("/proc/cpuinfo").read_text().splitlines():
@@ -157,15 +159,24 @@ def provenance(profile, binary, time_bin):
     info = {
         "os": platform.platform(), "arch": platform.machine(), "cpu": cpu,
         "toolchain": version(["rustc", "--version"]), "profile": profile,
-        "measurement": METHOD,
+        "measurement": WAIT4_METHOD if rss_method == "wait4" else GNU_METHOD,
     }
     env = {
         **info, "logical_cpus": os.cpu_count(), "python": platform.python_version(),
-        "time_version": version([time_bin, "--version"]).splitlines()[0],
+        "rss_backend": ("linux posix_spawn + wait4 per-child ru_maxrss KiB" if rss_method == "wait4" else version([time_bin, "--version"]).splitlines()[0]),
         "affinity_cpus": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
     }
     info["environment_id"] = sha(canonical(env).encode())
-    info["artifact_sha256"] = sha(binary.read_bytes()) if binary.is_file() else ""
+    # Stream the executable hash; retaining its entire binary in the
+    # launcher could inflate the child pre-exec RSS on fork-based systems.
+    if binary.is_file():
+        digest = hashlib.sha256()
+        with binary.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024*1024), b""):
+                digest.update(chunk)
+        info["artifact_sha256"] = digest.hexdigest()
+    else:
+        info["artifact_sha256"] = ""
     return info, env
 
 def blank_row(provider, provider_version, fid, input_hash, acceptance, **fields):
@@ -176,42 +187,84 @@ def blank_row(provider, provider_version, fid, input_hash, acceptance, **fields)
     result.update(fields)
     return result
 
-def run_once(binary, fid, time_bin, timeout):
-    with tempfile.TemporaryDirectory() as directory:
-        rss_path = Path(directory) / "rss"
+def run_linux_wait4(command, timeout):
+    """Reap this exact child and read its kernel peak RSS, not cumulative
+    RUSAGE_CHILDREN. Linux specifies ru_maxrss in KiB. Temporary streams
+    avoid pipe deadlock, and a process-scoped alarm enforces the deadline.
+    """
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         start = time.perf_counter_ns()
-        p = subprocess.run(
-            [time_bin, "-f", "%M", "-o", str(rss_path), str(binary), "--fixture", fid],
-            text=True, capture_output=True, timeout=timeout, check=False,
-        )
-        wall = time.perf_counter_ns() - start
-        if p.returncode:
-            raise ValueError(f"native executable exit {p.returncode}: {p.stdout[-700:]} {p.stderr[-300:]}")
-        rss = integer(rss_path.read_text().strip(), "GNU time peak RSS", 1)
-        stations, metrics = parse_native(fid, p.stdout)
-        return wall, rss, stations, metrics
+        pid = os.posix_spawn(command[0], command, os.environ, file_actions=[
+            (os.POSIX_SPAWN_DUP2, stdout.fileno(), 1),
+            (os.POSIX_SPAWN_DUP2, stderr.fileno(), 2),
+        ])
+        def alarm(_signum, _frame):
+            raise TimeoutError("native benchmark child timeout")
+        previous = signal.signal(signal.SIGALRM, alarm)
+        previous_timer = signal.setitimer(signal.ITIMER_REAL, timeout)
+        try:
+            try:
+                _, status, usage = os.wait4(pid, 0)
+            except TimeoutError:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                _, status, _ = os.wait4(pid, 0)
+                raise subprocess.TimeoutExpired(command, timeout)
+            code = os.waitstatus_to_exitcode(status)
+            wall = time.perf_counter_ns() - start
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0.)
+            signal.signal(signal.SIGALRM, previous)
+            signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+        stdout.seek(0)
+        stderr.seek(0)
+        return code, stdout.read().decode(), stderr.read().decode(), wall, int(usage.ru_maxrss)
+
+def run_once(binary, fid, time_bin, timeout, rss_method):
+    command = [str(binary), "--fixture", fid]
+    if rss_method == "wait4":
+        code, stdout, stderr, wall, rss = run_linux_wait4(command, timeout)
+    else:
+        with tempfile.TemporaryDirectory() as directory:
+            rss_path = Path(directory) / "rss"
+            start = time.perf_counter_ns()
+            p = subprocess.run(
+                [time_bin, "-f", "%M", "-o", str(rss_path), *command],
+                text=True, capture_output=True, timeout=timeout, check=False,
+            )
+            wall = time.perf_counter_ns() - start
+            code, stdout, stderr = p.returncode, p.stdout, p.stderr
+            rss = integer(rss_path.read_text().strip(), "GNU time peak RSS", 1) if code == 0 else 0
+    if code:
+        raise ValueError(f"native executable exit {code}: {stdout[-700:]} {stderr[-300:]}")
+    if rss <= 0:
+        raise ValueError("native peak RSS unavailable")
+    stations, metrics = parse_native(fid, stdout)
+    return wall, rss, stations, metrics
 
 def native_rows(args, input_hash, acceptance):
     binary = args.native_binary.resolve()
-    info, env = provenance(args.profile, binary, args.time_bin)
+    info, env = provenance(args.profile, binary, args.time_bin, args.rss_method)
     rows = []
-    time_ok = "gnu time" in env["time_version"].lower()
+    time_ok = (platform.system() == "Linux" and hasattr(os,"wait4") and hasattr(os,"posix_spawn") and hasattr(signal,"setitimer")) if args.rss_method == "wait4" else "gnu time" in env["rss_backend"].lower()
     for fid in SPECS:
         base = blank_row("witness-x-native", args.native_version, fid, input_hash, acceptance,
                          evidence="local_subprocess", **info)
         if not binary.is_file() or not time_ok:
             rows.append({**base, "trial": "0", "status": "unavailable",
-                         "reason": "native executable missing" if not binary.is_file() else "GNU time peak RSS unavailable"})
+                         "reason": "native executable missing" if not binary.is_file() else f"{args.rss_method} peak RSS unavailable"})
             continue
         try:
             for _ in range(args.warmups):
-                run_once(binary, fid, args.time_bin, args.timeout)
+                run_once(binary, fid, args.time_bin, args.timeout, args.rss_method)
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             rows.append({**base, "trial": "0", "status": "failed", "reason": f"warmup: {e}"})
             continue
         for trial in range(1, args.trials + 1):
             try:
-                wall, rss, stations, metrics = run_once(binary, fid, args.time_bin, args.timeout)
+                wall, rss, stations, metrics = run_once(binary, fid, args.time_bin, args.timeout, args.rss_method)
                 rows.append({**base, "trial": str(trial), "status": "measured", "observed": SPECS[fid][0],
                              "valid": "true", "stations": str(stations), "metrics_json": canonical(metrics),
                              "wall_ns": str(wall), "peak_rss_kib": str(rss)})
@@ -310,6 +363,7 @@ def main():
     p.add_argument("--native-version", default="unknown")
     p.add_argument("--profile", choices=["release","debug"], default="release")
     p.add_argument("--time-bin", default="/usr/bin/time")
+    p.add_argument("--rss-method", choices=["wait4","gnu-time"], default="wait4")
     p.add_argument("--warmups", type=int, default=3)
     p.add_argument("--trials", type=int, default=10)
     p.add_argument("--timeout", type=float, default=120.)
@@ -331,7 +385,7 @@ def main():
     summary = {
         "fixture_version": VERSION, "fixture_input_sha256": input_hash, "acceptance_sha256": acceptance,
         "native_environment": env, "warmups":args.warmups,"trials":args.trials,
-        "measurement_scope":"wall time of isolated executable process, including launch and output; GNU time max RSS",
+        "measurement_scope":"wall time of isolated executable process, including launch and output; per-child Linux wait4 or GNU time max RSS, as recorded",
         "comparison_policy":"No rank; external CSV data is reported as independent-provider attestations, not locally verified runtime.",
         "results":summaries(rows),
     }

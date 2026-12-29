@@ -7,7 +7,7 @@ source curves, native domains or expected refusals.
 
 ## Native benchmark
 
-On Linux with GNU time and the selected pinned Rust toolchain:
+On Linux with the selected pinned Rust toolchain:
 
     cargo build --release --example wx_k100_panel_fixture_matrix
     python3 tools/wxpanel_benchmark.py --native-binary target/release/examples/wx_k100_panel_fixture_matrix --native-version "$(git rev-parse HEAD)" --profile release --warmups 3 --trials 10 --output /tmp/wxpanel-v1-run
@@ -20,14 +20,20 @@ as measurements.
 
 Each measured trial launches an isolated fresh process. Monotonic
 perf_counter_ns measures wall-clock including launch, native fixture
-construction/operation, validation and output. GNU time -f %M measures
-peak resident set size in KiB for that native process. Compilation is
-outside timed trials. If the executable or GNU time is missing, record
+construction/operation, validation and output. Linux posix_spawn launches the process and wait4 returns the exact
+isolated child's kernel-reported peak resident set size (ru_maxrss in
+KiB), not cumulative child usage. The executable hash is streamed to
+avoid retaining a large binary in the launcher. Peak is process scope
+(including launch), not an allocator-only kernel metric.
+A process-scoped alarm enforces timeout. Optionally use
+--rss-method gnu-time for GNU time -f %M; methods are separately recorded
+and are not interchangeable. Compilation is outside timed trials.
+If the executable or chosen RSS backend is unavailable, record
 unavailability rather than infer memory. Warmups are not counted.
 Summary reports median and nearest-rank p95 wall milliseconds, maximum
 peak RSS across measured trials; a failed/inconsistent series is not
 summarized as a successful timing. Record OS, architecture, CPU, logical
-and affinity CPU count, Rust version, Python and GNU time versions,
+and affinity CPU count, Rust version, Python and RSS backend/version,
 declared build profile, binary SHA256 and environment fingerprint.
 Debug measurements are labeled debug and are not interchangeable with
 release measurements.

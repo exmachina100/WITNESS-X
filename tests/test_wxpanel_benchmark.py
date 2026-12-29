@@ -4,6 +4,10 @@ import csv
 import importlib.util
 from pathlib import Path
 import tempfile
+import os
+import platform
+import subprocess
+import sys
 import unittest
 
 MODULE = Path(__file__).resolve().parents[1] / "tools/wxpanel_benchmark.py"
@@ -71,6 +75,15 @@ class BenchmarkSchema(unittest.TestCase):
         self.assertEqual(summary["wall_median_ms"],.0055)
         rows[-1]["environment_id"]="c"*64
         self.assertIsNone(runner.summaries(rows)[0]["wall_median_ms"])
+
+    @unittest.skipUnless(platform.system()=="Linux" and hasattr(os,"wait4") and hasattr(os,"posix_spawn"),"Linux wait4")
+    def test_actual_child_rss_and_timeout(self):
+        code,stdout,stderr,wall,rss=runner.run_linux_wait4([sys.executable,"-c","print('rss')"],5.)
+        self.assertEqual((code,stdout.strip(),stderr),(0,"rss",""))
+        self.assertGreater(wall,0)
+        self.assertGreater(rss,0)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            runner.run_linux_wait4([sys.executable,"-c","import time; time.sleep(1)"],.05)
 
     def test_native_parser_rejects_incomplete_measurements(self):
         fields=(f"fixture={self.fid} operation=\"hood\" expected=accept stations=289 valid=true status=PASS")
