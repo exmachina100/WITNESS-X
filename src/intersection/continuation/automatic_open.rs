@@ -737,6 +737,119 @@ pub fn trace_regular_open_surface_pair(
         .collect::<Vec<_>>();
     stations.push(seed);
     stations.extend(forward.stations);
+    assemble(
+        base,
+        stations,
+        [back_contacts, forward_contacts],
+        budget.corrections,
+        opts,
+    )
+}
+
+/// Continue one branch into a single-cell pair from a known root lying
+/// exactly on the listed cell sides. The root is solved again on these
+/// charts with the first listed coordinate pinned; the branch must leave
+/// every listed side strictly inward. Used for knot events, where an
+/// interior seed would have to be invented.
+pub(in crate::intersection) fn trace_regular_open_from_boundary(
+    a: &Surface,
+    b: &Surface,
+    start: [f64; 4],
+    entry: &[TraceAxis],
+    mut opts: RegularOpenTraceOptions,
+) -> Result<RegularOpenBranch, RegularOpenError> {
+    validate(a, b, opts)?;
+    let domains = [
+        a.axes().0.domain(),
+        a.axes().1.domain(),
+        b.axes().0.domain(),
+        b.axes().1.domain(),
+    ];
+    let pinned = *entry.first().ok_or(RegularOpenError::InvalidInput)?;
+    if entry
+        .iter()
+        .any(|x| !domains[x.index()].contains(&start[x.index()]))
+        || start
+            .iter()
+            .zip(domains)
+            .any(|(&p, [l, h])| !(l..=h).contains(&p))
+    {
+        return Err(RegularOpenError::InvalidInput);
+    }
+    opts.trace.tolerance_mm = opts
+        .trace
+        .tolerance_mm
+        .min(opts.curves.tolerance_mm * 0.125);
+    let base = gauge_pair(a, b, domains, TraceAxis::AU);
+    let p = std::array::from_fn(|i| base.fraction(i, start[i]));
+    let (state, _) = gauge_pair(a, b, domains, pinned)
+        .correct(p, fixed_options(opts.trace), 1e-6)
+        .map_err(|s| incomplete(1, s.into(), 0))?;
+    let mut seed =
+        Station::new(&base, state, None, pinned, opts.trace).map_err(|s| incomplete(1, s, 0))?;
+    let inward = |s: &Station, i: usize| {
+        if s.state.p[i] == 0. {
+            s.t[i]
+        } else {
+            -s.t[i]
+        }
+    };
+    if inward(&seed, pinned.index()) < 0. {
+        seed.t = seed.t.map(|x| -x);
+    }
+    let mut contacts = Vec::new();
+    for (i, axis) in AXES.into_iter().enumerate() {
+        let x = seed.state.p[i];
+        let listed = entry.contains(&axis);
+        let on_side = x == 0. || x == 1.;
+        // Every side touched must be a declared entry and left inward;
+        // a merely near side is ambiguous rather than rounded onto.
+        if listed != on_side
+            || (listed && inward(&seed, i) <= MIN_EXIT_COMPONENT)
+            || (!listed && !(NEAR_BOUNDARY..=1. - NEAR_BOUNDARY).contains(&x))
+        {
+            return Err(RegularOpenError::AmbiguousBoundary {
+                direction: 1,
+                samples: 0,
+            });
+        }
+        if listed {
+            contacts.push(OpenBoundaryContact {
+                axis,
+                side: if x == 0. {
+                    BoundarySide::Lower
+                } else {
+                    BoundarySide::Upper
+                },
+                native_value: base.native(i, x),
+            });
+        }
+    }
+    let mut budget = TraceBudget {
+        corrections: 1,
+        stations: 1,
+    };
+    let forward = trace_direction(&base, &seed, 1, opts.trace, &mut budget)?;
+    let mut stations = vec![seed];
+    stations.extend(forward.stations);
+    assemble(
+        base,
+        stations,
+        [contacts, forward.contacts],
+        budget.corrections,
+        opts,
+    )
+}
+
+/// Certified paired pcurves through already corrected ordered stations.
+fn assemble(
+    base: Pair<'_>,
+    stations: Vec<Station>,
+    [back_contacts, forward_contacts]: [Vec<OpenBoundaryContact>; 2],
+    corrections: usize,
+    opts: RegularOpenTraceOptions,
+) -> Result<RegularOpenBranch, RegularOpenError> {
+    let widths = base.domains.map(|d| d[1] - d[0]);
     if norm4(sub4(stations[0].state.p, stations.last().unwrap().state.p)) <= CLOSURE_UV {
         return Err(RegularOpenError::ClosedOrRevisited {
             direction: 0,
@@ -761,7 +874,6 @@ pub fn trace_regular_open_surface_pair(
         builder.refine(&w[0], &w[1], 0)?;
     }
     let mut max_join_derivative_gap = 0.0_f64;
-    let widths = domains.map(|d| d[1] - d[0]);
     for w in builder.segments.windows(2) {
         for (side, (a, b)) in [(&w[0].a, &w[1].a), (&w[0].b, &w[1].b)]
             .into_iter()
@@ -805,7 +917,7 @@ pub fn trace_regular_open_surface_pair(
         segments: builder.segments,
         initial_trace_samples,
         refinement_samples: builder.refinements,
-        correction_attempts: budget.corrections + builder.corrections,
+        correction_attempts: corrections + builder.corrections,
         max_station_gap_mm: builder.max_station,
         min_station_crossing_angle_deg: builder.min_angle,
         max_lift_gap_bound_mm: builder.max_lift,

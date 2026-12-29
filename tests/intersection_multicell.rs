@@ -9,7 +9,11 @@ use witness_x::{
 };
 
 fn axis(d: usize, lo: f64, inner: &[f64], hi: f64) -> Axis {
-    Axis::new(d, [vec![lo; d + 1], inner.to_vec(), vec![hi; d + 1]].concat()).unwrap()
+    Axis::new(
+        d,
+        [vec![lo; d + 1], inner.to_vec(), vec![hi; d + 1]].concat(),
+    )
+    .unwrap()
 }
 fn project(p: [f64; 3]) -> ([f64; 3], f64) {
     let w = 1. + 0.25 * p[0] + 0.125 * p[1];
@@ -138,7 +142,7 @@ fn verify(
     assert!(seen.reference <= 5e-7, "reference {}", seen.reference);
     seen
 }
-fn seed_of(a: &Surface, xy: [f64; 2], p: &Surface, rev: bool) -> [f64; 4] {
+fn seed_of(a: &Surface, xy: [f64; 2], rev: bool) -> [f64; 4] {
     // Base-plane coordinates to original native parameters.
     let u = a.axes().0.domain();
     let v = a.axes().1.domain();
@@ -157,7 +161,6 @@ fn seed_of(a: &Surface, xy: [f64; 2], p: &Surface, rev: bool) -> [f64; 4] {
         }
     };
     let bu = f(xy[0], 0.35);
-    let _ = p;
     [
         u[0] + (u[1] - u[0]) * xy[0],
         v[0] + (v[1] - v[0]) * xy[1],
@@ -174,8 +177,9 @@ const NATIVE: [[f64; 2]; 2] = [[-2., 3.], [7., 9.]];
 fn open_branch_crosses_genuine_c1_knots_on_both_supports() {
     // Plane z = 0.02+0.3x+0.2y against the piecewise bowl.
     let (z0, sx, sy) = (0.02, 0.3, 0.2);
-    let field =
-        |p: [f64; 3]| spline_value(K, C, p[0]) + spline_value(K, C, p[1]) - z0 - sx * p[0] - sy * p[1];
+    let field = |p: [f64; 3]| {
+        spline_value(K, C, p[0]) + spline_value(K, C, p[1]) - z0 - sx * p[0] - sy * p[1]
+    };
     // Independent root on x=0.55 by bisection of the exact base field.
     let at = |x: f64| {
         let h = |y: f64| field([x, y, 0.]);
@@ -198,8 +202,9 @@ fn open_branch_crosses_genuine_c1_knots_on_both_supports() {
             let a = bowl(K, C, NATIVE, rational);
             let b = plane(z0, sx, sy, rational, rev);
             let originals = (a.clone(), b.clone());
-            let seed = seed_of(&a, [0.55, y], &b, rev);
-            let r = trace_multicell_surface_pair(&a, &b, seed, MulticellOptions::default()).unwrap();
+            let seed = seed_of(&a, [0.55, y], rev);
+            let r =
+                trace_multicell_surface_pair(&a, &b, seed, MulticellOptions::default()).unwrap();
             assert!(!r.closed);
             assert!(r.legs.len() >= 3, "legs {}", r.legs.len());
             assert_eq!(r.events.len(), r.legs.len() - 1);
@@ -215,8 +220,14 @@ fn open_branch_crosses_genuine_c1_knots_on_both_supports() {
             for end in [&r.start, &r.end] {
                 let end = end.as_ref().unwrap();
                 assert!(end.contacts.iter().any(|c| {
-                    let d = [a.axes().0, a.axes().1, b.axes().0, b.axes().1][c.axis.index()].domain();
-                    c.native_value == if c.side == BoundarySide::Lower { d[0] } else { d[1] }
+                    let d =
+                        [a.axes().0, a.axes().1, b.axes().0, b.axes().1][c.axis.index()].domain();
+                    c.native_value
+                        == if c.side == BoundarySide::Lower {
+                            d[0]
+                        } else {
+                            d[1]
+                        }
                 }));
             }
             let s = verify(&a, &b, &r, rational, field);
@@ -252,11 +263,17 @@ fn closed_component_crossing_knots_closes_on_its_first_event() {
         let b = plane(level, 0., 0., rational, false);
         let x = K + (level / C[1]).sqrt() * 0.6;
         let y = K + ((level - C[1] * (x - K).powi(2)) / C[1]).sqrt();
-        let seed = seed_of(&a, [x, y], &b, false);
+        let seed = seed_of(&a, [x, y], false);
         let r = trace_multicell_surface_pair(&a, &b, seed, MulticellOptions::default()).unwrap();
         assert!(r.closed && r.start.is_none() && r.end.is_none());
         assert_eq!(r.events.len(), r.legs.len());
-        assert!(r.events.iter().filter(|e| e.crossed[0] || e.crossed[1]).count() == 4);
+        assert!(
+            r.events
+                .iter()
+                .filter(|e| e.crossed[0] || e.crossed[1])
+                .count()
+                == 4
+        );
         assert!(r.closure_normalized_gap.unwrap() <= 1e-7);
         let s = verify(&a, &b, &r, rational, field);
         println!(
@@ -283,7 +300,13 @@ fn discovery_finds_two_disconnected_branches_and_reports_every_cell_pair() {
             p.push([g[i], y, f[i]]);
         }
     }
-    let a = Surface::new(axis(2, -2., &[0.], 3.), axis(1, 7., &[8.], 9.), p, vec![1.; 12]).unwrap();
+    let a = Surface::new(
+        axis(2, -2., &[0.], 3.),
+        axis(1, 7., &[8.], 9.),
+        p,
+        vec![1.; 12],
+    )
+    .unwrap();
     let b = plane(level, 0., 0., false, false);
     let d = discover_multicell_surface_pair(&a, &b, MulticellOptions::default()).unwrap();
     assert_eq!(d.status, MulticellDiscoveryStatus::BranchesFound);
@@ -336,22 +359,26 @@ fn crease_is_reported_as_a_crease_not_smoothed() {
     let r = trace_multicell_surface_pair(
         &a,
         &b,
-        seed_of(&a, [0.5, 0.2], &b, false),
+        seed_of(&a, [0.5, 0.2], false),
         MulticellOptions::default(),
     );
-    // The line reaches the crease exactly at y=0, A's own outer edge: a
-    // true domain end, so the branch must stop there and not turn back.
-    let r = r.unwrap();
-    assert!(r
-        .events
-        .iter()
-        .all(|e| !e.crossed[0] && e.native[0] != 0.4));
+    // This line meets the crease exactly on A's outer edge y=0. Rounding
+    // cannot separate the two contacts, so the end is refused by type and
+    // never continued, turned back, or rounded onto either side.
+    assert!(matches!(
+        r,
+        Err(MulticellError::Leg {
+            leg: 0,
+            source: RegularOpenError::AmbiguousBoundary { .. },
+            ..
+        })
+    ));
     // Lifted plane: the branch now truly passes over the crease.
-    let b = plane(-0.1, 0., 0.5, false, false);
+    let b = plane(-0.12, 0., 0.5, false, false);
     let r = trace_multicell_surface_pair(
         &a,
         &b,
-        seed_of(&a, [0.5, 0.4], &b, false),
+        seed_of(&a, [0.5, 0.44], false),
         MulticellOptions::default(),
     )
     .unwrap();
@@ -360,8 +387,8 @@ fn crease_is_reported_as_a_crease_not_smoothed() {
     assert_eq!(e[0].native[0], 0.4);
     assert_eq!(e[0].joint, KnotJoint::Crease);
     assert!(e[0].relative_derivative_gap > 0.1);
-    assert!((e[0].native[1] - 0.2).abs() < 1e-9);
-    verify(&a, &b, &r, false, |p| roof(p[0]) + 0.1 - 0.5 * p[1]);
+    assert!((e[0].native[1] - 0.24).abs() < 1e-9);
+    verify(&a, &b, &r, false, |p| roof(p[0]) + 0.12 - 0.5 * p[1]);
 }
 
 #[test]
@@ -373,9 +400,9 @@ fn tangency_ambiguity_and_bad_input_are_refused_with_types() {
     assert!(d.branches.is_empty());
     assert_ne!(d.status, MulticellDiscoveryStatus::Separated);
     assert!(d.unresolved_pairs > 0);
-    // A branch aimed straight at a knot corner but missing it by 1e-12.
+    // A seed on a knot has no unique owning cell.
     let b = plane(0.3, 0., 0., false, false);
-    let mut seed = seed_of(&a, [0.8, 0.8], &b, false);
+    let mut seed = seed_of(&a, [0.8, 0.8], false);
     seed[0] = 0.;
     assert_eq!(
         trace_multicell_surface_pair(&a, &b, seed, MulticellOptions::default()),
@@ -392,12 +419,50 @@ fn tangency_ambiguity_and_bad_input_are_refused_with_types() {
     assert_eq!(d.unresolved_pairs, 0);
     // Leg budget is explicit.
     let b = plane(0.02, 0.3, 0.2, false, false);
-    let mut o = MulticellOptions::default();
-    o.max_legs = 1;
-    let y = 0.4 + 0.33;
-    match trace_multicell_surface_pair(&a, &b, seed_of(&a, [0.55, y], &b, false), o) {
+    let o = MulticellOptions {
+        max_legs: 1,
+        ..MulticellOptions::default()
+    };
+    let y = 0.8208;
+    match trace_multicell_surface_pair(&a, &b, seed_of(&a, [0.55, y], false), o) {
         Err(MulticellError::LegBudget { .. }) => {}
         other => panic!("{other:?}"),
     }
-    let _ = RegularOpenError::InvalidInput;
+}
+
+#[test]
+fn exact_diagonal_crossing_enters_the_opposite_knot_cell() {
+    let line = |lo: f64, hi: f64| axis(1, lo, &[0.5 * (lo + hi)], hi);
+    let g = [0., 0.5, 1.];
+    let a = Surface::new(
+        line(0., 1.),
+        line(0., 1.),
+        g.iter().flat_map(|&y| g.map(|x| [x, y, 0.])).collect(),
+        vec![1.; 9],
+    )
+    .unwrap();
+    // Vertical plane y=1/4+x/2 through A's knot corner, one span.
+    let b = Surface::new(
+        axis(1, 0., &[], 1.),
+        axis(1, 0., &[], 1.),
+        vec![
+            [-0.25, 0.125, -1.],
+            [1.25, 0.875, -1.],
+            [-0.25, 0.125, 1.],
+            [1.25, 0.875, 1.],
+        ],
+        vec![1.; 4],
+    )
+    .unwrap();
+    let r =
+        trace_multicell_surface_pair(&a, &b, [0.2, 0.35, 0.3, 0.5], MulticellOptions::default())
+            .unwrap();
+    assert_eq!(r.legs.len(), 2);
+    assert_eq!(r.events.len(), 1);
+    assert_eq!(r.events[0].crossed, [true, true, false, false]);
+    assert_eq!(r.events[0].native, [0.5; 4]);
+    assert_eq!(r.events[0].joint, KnotJoint::Smooth);
+    verify(&a, &b, &r, false, |p| {
+        p[2].abs().max((p[1] - 0.25 - 0.5 * p[0]).abs())
+    });
 }

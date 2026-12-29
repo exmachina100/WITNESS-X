@@ -420,6 +420,7 @@ pub use seeds::{
 };
 
 mod continuation;
+use continuation::trace_regular_open_from_boundary;
 pub use continuation::{
     discover_regular_open_surface_pair, trace_regular_closed_intersection,
     trace_regular_open_surface_pair, BoundarySide, LoopTraceOptions, LoopTraceReport,
@@ -450,6 +451,19 @@ pub(crate) use open_partition::partition_open_pcurve_segments;
 pub use open_partition::{
     partition_surface_pair_by_open_pcurves, OpenPartitionArcUse, OpenPartitionError,
     OpenPartitionSeamUse, OpenSurfacePartition, PairedOpenSurfacePartition,
+};
+
+mod knot_cells;
+pub use knot_cells::{
+    native_knot_cells, screen_knot_cell_pairs, CellPairDisposition, CellPairRecord, CellPairScreen,
+    CellPairScreenOptions, CellPairScreenState, KnotCellId, NativeKnotCell,
+};
+
+mod multicell;
+pub use multicell::{
+    discover_multicell_surface_pair, trace_multicell_surface_pair, CellPairCoverage, KnotEvent,
+    KnotJoint, MulticellBranch, MulticellDiscovery, MulticellDiscoveryStatus, MulticellError,
+    MulticellFailure, MulticellLeg, MulticellOptions,
 };
 
 mod cross_cell;

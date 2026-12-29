@@ -71,6 +71,18 @@ impl SurfaceBounds {
         Ok(Self { min, max })
     }
 
+    /// Grow outward by a finite nonnegative millimetre pad on each axis.
+    pub(crate) fn padded(&self, pad: Point) -> Result<Self, Error> {
+        let min = std::array::from_fn(|i| (self.min[i] - pad[i]).next_down());
+        let max = std::array::from_fn(|i| (self.max[i] + pad[i]).next_up());
+        if pad.iter().any(|x| !x.is_finite() || *x < 0.)
+            || !min.iter().chain(&max).all(|x: &f64| x.is_finite())
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self { min, max })
+    }
+
     pub fn min(&self) -> Point {
         self.min
     }

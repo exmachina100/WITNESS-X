@@ -1,6 +1,6 @@
 //! J01: exact rational knot cells, conservative bounds, full pair coverage.
 use witness_x::{
-    enclosure::BoundsRelation,
+    enclosure::{BoundsRelation, SurfaceBounds},
     intersection::{
         native_knot_cells, screen_knot_cell_pairs, CellPairDisposition, CellPairScreenOptions,
         CellPairScreenState,
@@ -133,18 +133,23 @@ fn every_pair_has_one_disposition_and_known_contact_is_never_pruned() {
 #[test]
 fn disjoint_supports_have_complete_certified_coverage() {
     let a = source([0.; 3]);
-    // Same shape lifted: global hulls overlap, true gap is 2 mm in Z.
-    let b = source([0., 0., 2.]);
-    let r = screen_knot_cell_pairs(
-        &a,
-        &b,
-        CellPairScreenOptions {
-            node_budget: 65536,
-            max_depth: 12,
-            ..CellPairScreenOptions::default()
-        },
-    )
-    .unwrap();
+    // Same shape lifted: global hulls overlap, true gap is 6 mm in Z.
+    let b = source([0., 0., 6.]);
+    let global = |s: &Surface| SurfaceBounds::from_surface(s).unwrap();
+    assert_eq!(
+        global(&a).relation(&global(&b), 0.).unwrap(),
+        BoundsRelation::Candidate
+    );
+    let opts = CellPairScreenOptions {
+        node_budget: 65536,
+        max_depth: 12,
+        ..CellPairScreenOptions::default()
+    };
+    // At 2 mm the depth cap is too coarse: also disjoint, but not proven,
+    // so it has to stay unresolved instead of being reported apart.
+    let close = screen_knot_cell_pairs(&a, &source([0., 0., 2.]), opts).unwrap();
+    assert_eq!(close.state, CellPairScreenState::Unresolved);
+    let r = screen_knot_cell_pairs(&a, &b, opts).unwrap();
     assert_eq!(r.state, CellPairScreenState::Separated);
     assert!(r.records.iter().all(|x| matches!(
         x.disposition,
@@ -198,9 +203,7 @@ fn bounds_cover_insertion_rounding_at_source_scale_near_the_origin() {
     let u = Axis::new(3, vec![0., 0., 0., 0., 0.3, 0.7, 1., 1., 1., 1.]).unwrap();
     let v = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
     let poles = (0..2)
-        .flat_map(|j| {
-            [-9e5, 3e5, 1e-3, 2e5, -7e5, 8e5].map(|x| [x, 10. * f64::from(j), 1e-6 * x])
-        })
+        .flat_map(|j| [-9e5, 3e5, 1e-3, 2e5, -7e5, 8e5].map(|x| [x, 10. * f64::from(j), 1e-6 * x]))
         .collect();
     let s = Surface::new(u, v, poles, vec![1.; 12]).unwrap();
     for c in native_knot_cells(&s).unwrap() {
