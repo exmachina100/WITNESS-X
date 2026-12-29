@@ -1102,7 +1102,7 @@ pub use coupled::{preview_coupled_panels, CoupledEdit, CoupledOptions, CoupledPr
 mod network_document;
 pub use network_document::{
     PhotonCameraStrokeProposal, PhotonMultiViewStrokeProposal, PhotonNetworkDocument,
-    PhotonNetworkProposal,
+    PhotonNetworkProposal, PhotonTrimmedNetworkDocument, PhotonTrimmedStrokeProposal,
 };
 
 mod camera_rational_chart;
@@ -1118,4 +1118,10 @@ mod multi_view_stroke;
 pub use multi_view_stroke::{
     preview_multi_view_stroke, CameraStrokeView, MultiViewAuditPhase, MultiViewOpticalAudit,
     MultiViewStrokeError, MultiViewStrokePreview, MultiViewStrokeReport,
+};
+
+mod trimmed_stroke;
+pub use trimmed_stroke::{
+    map_trimmed_camera_stroke, preview_trimmed_camera_stroke, NativeTrimmedPhotonPanel,
+    TrimmedCameraHit, TrimmedStrokeError, TrimmedStrokePreview, TrimmedSupportHit,
 };

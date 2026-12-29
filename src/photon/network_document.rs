@@ -254,3 +254,104 @@ impl PhotonNetworkDocument {
         Ok(())
     }
 }
+
+/// Immutable original trim definitions plus one actual revision-safe network
+/// document. Visible native regions are always reconstructed from the
+/// current committed surfaces and the exact original UV ring identities.
+#[derive(Debug)]
+pub struct PhotonTrimmedNetworkDocument {
+    inner: PhotonNetworkDocument,
+    original_panels: Vec<super::NativeTrimmedPhotonPanel>,
+}
+#[derive(Debug)]
+pub struct PhotonTrimmedStrokeProposal {
+    id: u64,
+    revision: u64,
+    request: super::CameraStrokeRequest,
+    controls: Vec<super::CameraStrokeControls>,
+    options: CoupledOptions,
+    preview: super::TrimmedStrokePreview,
+}
+impl PhotonTrimmedStrokeProposal {
+    pub fn preview(&self) -> &super::TrimmedStrokePreview {
+        &self.preview
+    }
+}
+impl PhotonTrimmedNetworkDocument {
+    pub fn new(
+        panels: Vec<super::NativeTrimmedPhotonPanel>,
+        seams: Vec<Seam>,
+    ) -> Result<Self, super::TrimmedStrokeError> {
+        super::trimmed_stroke::validate_trimmed_panels(&panels)?;
+        let inner = PhotonNetworkDocument::new(
+            panels.iter().map(|p| p.region.surface().clone()).collect(),
+            seams,
+        )?;
+        Ok(Self {
+            inner,
+            original_panels: panels,
+        })
+    }
+    pub fn revision(&self) -> u64 {
+        self.inner.revision()
+    }
+    pub fn panels(
+        &self,
+    ) -> Result<Vec<super::NativeTrimmedPhotonPanel>, super::TrimmedStrokeError> {
+        super::trimmed_stroke::rebuild_trimmed_panels(&self.original_panels, &self.inner.surfaces)
+    }
+    pub fn preview(
+        &self,
+        request: &super::CameraStrokeRequest,
+        controls: &[super::CameraStrokeControls],
+        options: CoupledOptions,
+    ) -> Result<PhotonTrimmedStrokeProposal, super::TrimmedStrokeError> {
+        let preview = super::preview_trimmed_camera_stroke(
+            &self.panels()?,
+            &self.inner.seams,
+            request,
+            controls,
+            options,
+        )?;
+        Ok(PhotonTrimmedStrokeProposal {
+            id: self.inner.id,
+            revision: self.inner.revision,
+            request: request.clone(),
+            controls: controls.to_vec(),
+            options,
+            preview,
+        })
+    }
+    pub fn commit(
+        &mut self,
+        p: PhotonTrimmedStrokeProposal,
+    ) -> Result<(), super::TrimmedStrokeError> {
+        if p.id != self.inner.id || p.revision != self.inner.revision {
+            return Err(super::TrimmedStrokeError::StaleProposal);
+        }
+        let replay = super::preview_trimmed_camera_stroke(
+            &self.panels()?,
+            &self.inner.seams,
+            &p.request,
+            &p.controls,
+            p.options,
+        )?;
+        if replay != p.preview {
+            return Err(super::TrimmedStrokeError::ReplayMismatch);
+        }
+        self.inner.commit(PhotonNetworkProposal {
+            id: self.inner.id,
+            revision: self.inner.revision,
+            preview: replay.coupled,
+        })?;
+        Ok(())
+    }
+    pub fn undo(&mut self) -> Result<(), super::TrimmedStrokeError> {
+        self.inner.undo()?;
+        Ok(())
+    }
+    pub fn redo(&mut self) -> Result<(), super::TrimmedStrokeError> {
+        self.inner.redo()?;
+        Ok(())
+    }
+}

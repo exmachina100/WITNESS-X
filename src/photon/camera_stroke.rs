@@ -214,6 +214,7 @@ struct Chart {
     xy: [[f64; 2]; 2],
     domain: [[f64; 2]; 2],
     slope: [f64; 2],
+    min_speed: [f64; 2],
     rational: Option<RationalChart>,
 }
 fn affine_chart(surface: &Surface) -> Option<Chart> {
@@ -277,6 +278,7 @@ fn affine_chart(surface: &Surface) -> Option<Chart> {
         xy,
         domain: [u.domain(), v.domain()],
         slope,
+        min_speed: xy.map(|d| (d[1] - d[0]).abs()),
         rational: None,
     })
 }
@@ -289,6 +291,7 @@ fn chart(surface: &Surface) -> Option<Chart> {
         xy: c.xy,
         domain: c.domain,
         slope: c.slope,
+        min_speed: c.min_speed,
         rational: Some(c),
     })
 }
@@ -449,14 +452,43 @@ fn hit_chart(
         ray_monotone_margin: ray.direction[2].abs() - rate,
     }))
 }
-/// Intersect all supplied graph panels, select front-most unique native hit.
-/// Unsupported panel or unresolved potentially visible chart refuses the
-/// complete pixel sequence. No visibility claim for omitted geometry.
-pub fn map_camera_stroke(
+/// Original support hit and a conservative normalized UV boundary
+/// exclusion margin for native trim classification. The bound derives
+/// from actual lift residual, cell projection derivative lower bounds
+/// and strict graph ray monotonic margin, with an explicit numerical
+/// safety pad. This is not an interval certificate of every native
+/// floating-point evaluation; near or unresolved trims refuse.
+#[derive(Clone, Copy)]
+pub(super) struct CameraSupportHit {
+    pub hit: CameraPanelHit,
+    pub trim_guard: Option<f64>,
+}
+fn trim_guard(chart: &Chart, ray: &CameraRay, hit: &CameraPanelHit) -> Option<f64> {
+    let scale = ray
+        .origin_mm
+        .iter()
+        .chain(&hit.point_mm)
+        .map(|x| x.abs())
+        .fold(hit.ray_distance_mm.abs().max(1.), f64::max);
+    let spatial = (hit.ray_gap_mm + 1e-9 * scale).next_up();
+    let height = (spatial * (1. + chart.slope[0] + chart.slope[1])).next_up();
+    let along = (height / hit.ray_monotone_margin).next_up();
+    let mut guard = 1e-6_f64;
+    for k in 0..2 {
+        let d =
+            ((spatial + ray.direction[k].abs() * along).next_up() / chart.min_speed[k]).next_up();
+        if !d.is_finite() {
+            return None;
+        }
+        guard = guard.max(d + 1e-10);
+    }
+    (guard <= 0.05).then_some(guard)
+}
+pub(super) fn camera_support_hits(
     camera: &PinholeCamera,
     surfaces: &[Surface],
     pixels: &[[f64; 2]],
-) -> R<Vec<CameraPanelHit>> {
+) -> R<Vec<Vec<CameraSupportHit>>> {
     if surfaces.is_empty() || surfaces.len() > 8 || pixels.is_empty() || pixels.len() > MAX_STROKE {
         return Err(CameraStrokeError::InvalidStroke);
     }
@@ -470,29 +502,49 @@ pub fn map_camera_stroke(
         let ray = camera.ray(pixel)?;
         let mut hits = Vec::new();
         for (panel, (s, c)) in surfaces.iter().zip(&charts).enumerate() {
-            if let Some(h) = hit_chart(s, c, &ray, camera, pixel, panel)
+            if let Some(hit) = hit_chart(s, c, &ray, camera, pixel, panel)
                 .map_err(|()| CameraStrokeError::UnresolvedRay { sample, panel })?
             {
-                hits.push(h);
-            }
-        }
-        hits.sort_by(|a, b| a.ray_distance_mm.total_cmp(&b.ray_distance_mm));
-        let mut nearest = *hits.first().ok_or(CameraStrokeError::Miss { sample })?;
-        if let Some(other) = hits.get(1) {
-            let gap = other.ray_distance_mm - nearest.ray_distance_mm;
-            if gap <= DEPTH_TIE_MM {
-                return Err(CameraStrokeError::Ambiguous {
-                    sample,
-                    nearest: nearest.panel,
-                    other: other.panel,
-                    gap_mm: gap,
+                hits.push(CameraSupportHit {
+                    hit,
+                    trim_guard: trim_guard(c, &ray, &hit),
                 });
             }
-            nearest.next_hit_clearance_mm = Some(gap);
         }
-        out.push(nearest);
+        hits.sort_by(|a, b| a.hit.ray_distance_mm.total_cmp(&b.hit.ray_distance_mm));
+        out.push(hits);
     }
     Ok(out)
+}
+pub(super) fn select_frontmost(sample: usize, hits: &[CameraSupportHit]) -> R<CameraPanelHit> {
+    let mut nearest = hits.first().ok_or(CameraStrokeError::Miss { sample })?.hit;
+    if let Some(other) = hits.get(1) {
+        let gap = other.hit.ray_distance_mm - nearest.ray_distance_mm;
+        if gap <= DEPTH_TIE_MM {
+            return Err(CameraStrokeError::Ambiguous {
+                sample,
+                nearest: nearest.panel,
+                other: other.hit.panel,
+                gap_mm: gap,
+            });
+        }
+        nearest.next_hit_clearance_mm = Some(gap);
+    }
+    Ok(nearest)
+}
+/// Intersect all supplied graph supports, select front-most unique native
+/// hit. Unsupported or unresolved potentially visible chart refuses the
+/// complete pixel sequence. No visibility claim for omitted geometry.
+pub fn map_camera_stroke(
+    camera: &PinholeCamera,
+    surfaces: &[Surface],
+    pixels: &[[f64; 2]],
+) -> R<Vec<CameraPanelHit>> {
+    camera_support_hits(camera, surfaces, pixels)?
+        .iter()
+        .enumerate()
+        .map(|(sample, h)| select_frontmost(sample, h))
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -620,11 +672,11 @@ pub(super) fn screen_rms(
     }
     Ok(rms)
 }
-pub(super) fn prepare_stroke(
+pub(super) fn validate_stroke_inputs(
     surfaces: &[Surface],
     req: &CameraStrokeRequest,
     controls: &[CameraStrokeControls],
-) -> R<Vec<CameraPanelHit>> {
+) -> R<()> {
     if !(2..=8).contains(&surfaces.len())
         || controls.len() != surfaces.len()
         || !(2..=MAX_STROKE).contains(&req.samples.len())
@@ -646,6 +698,14 @@ pub(super) fn prepare_stroke(
     {
         return Err(CameraStrokeError::InvalidStroke);
     }
+    Ok(())
+}
+pub(super) fn prepare_stroke(
+    surfaces: &[Surface],
+    req: &CameraStrokeRequest,
+    controls: &[CameraStrokeControls],
+) -> R<Vec<CameraPanelHit>> {
+    validate_stroke_inputs(surfaces, req, controls)?;
     let pixels = req.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
     map_camera_stroke(&req.camera, surfaces, &pixels)
 }

@@ -334,3 +334,64 @@ debug rerun also passed all seven tests with actual joint after-RMS
 error and same drift/lift to rounding. Bounded positive rational
 graph family only, no generalized NURBS ray visibility, trims or
 industrial Class-A qualification.
+
+## PHOTON-009 — actual native trimmed visibility and protected inverse
+
+Retain PHOTON-008 certified graph-support admission/ray monotonic proof
+and actual original native UV inversion. Register original named native
+FreeTrimRegion surfaces with up to eight holes/64 original rational
+Bezier trim arcs of degree 1–8 and positive bounded weights. Intersect
+every graph support first, then classify the **actual hit in its own
+original native region**. Only Inside retained geometry occludes;
+Outside (hole or beyond outer trim) is transparent. Return all actual
+skipped foreground support hits/source IDs, original native UV and
+ray depth alongside the uniquely visible retained original panel.
+Boundary, near-boundary, grazing/unresolved graph chart, tied retained
+depth and unsupported trim/weight/region refuse the entire stroke.
+Do not silently select a farther panel when a foreground trim is
+numerically ambiguous.
+
+Before native FreeTrimRegion classification, require separation of a
+conservative normalized UV guard square from every original trim arc.
+Guard derives from actual ray lift residual, positive graph monotonic
+margin, per-cell physical projection derivative lower bounds and an
+explicit conservative floating numerical floor. Outward homogeneous
+interval de Casteljau subdivision of the original positive rational
+Bezier control hulls proves exclusion of the guard square (bounded
+recursion/budget; unresolved refuses). Native floating root evaluation
+is not an exact arbitrary surface intersection certificate. This is
+real rational UV trim geometry, not a polygonal hole approximation.
+
+First protected trimmed inverse intentionally locks all supports with
+holes or non-full original rectangular trim, preserving the complete
+lifted aperture geometry. Complete rectangular supports may move only
+interior world-Z control coordinates, never any original boundary pole
+even at seams. Exact original native pcurve rings, weights, knots and
+physical trim boundary positions are preserved. Original trimmed ray
+correspondences enter one existing coupled constrained finite-bar solve;
+rebuild actual native regions from unchanged original rational UV arcs,
+re-raycast same pixels, require same visible original source and same
+skipped foreground identities, material projection drift and actual
+optical RMS gate. Existing seam/exterior/interior native hardpoints
+remain locked. Disposable PhotonTrimmedNetworkDocument wraps the atomic
+network transaction, retains immutable original named rational trim
+rings, replays actual solve and visibility evidence before commit;
+stale/foreign/refused edit leaves whole geometry unchanged. Exact undo/
+redo reconstruct the native regions with the original UV rings.
+
+Acceptance: two actual overlapping projected graph panels joined along a
+real common G0 edge; front slanted retained surface with four positive
+rational Bezier aperture arcs, rear curved panel with full rectangular
+trim and one actual protected interior hardpoint. One calibrated camera
+and one physical horizontal finite light bar; desired front/back
+reflection targets independently computed from known surface geometry,
+six actual camera pixels yielding front/rear/rear/rear/rear/front.
+Four foreground support hits are outside actual native hole; untrimmed
+visibility incorrectly selects front support for the same pixels. Exact
+hole boundary, same-depth true retained duplicate and grazing ray
+explicitly fail. Actual rear coupled optical edit >=95% true re-raycast
+RMS decrease, front complete native aperture unchanged, actual rear trim
+boundaries and protected hardpoint/seam <=1e-8 mm, exact original trim
+rings/source identities; no arbitrary trim deformation or generalized
+NURBS visibility claim, no production change. Record actual evidence
+and exact CI, no unverified benchmark-score credit.

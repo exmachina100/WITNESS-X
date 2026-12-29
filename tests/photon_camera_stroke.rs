@@ -2,12 +2,13 @@ use witness_x::{
     network::{Edge, EdgeRef, Seam},
     nurbs::{Axis, Surface},
     photon::{
-        map_camera_stroke, preview_camera_stroke, preview_multi_view_stroke,
-        stroke_samples_along_bar, CameraGraphChartKind, CameraStrokeControls, CameraStrokeError,
-        CameraStrokeRequest, CameraStrokeView, CoupledOptions, LightBar, MultiViewAuditPhase,
-        MultiViewStrokeError, PhotonNetworkDocument, PinholeCalibration, PinholeCamera,
-        PoleVariable,
+        map_camera_stroke, map_trimmed_camera_stroke, preview_camera_stroke,
+        preview_multi_view_stroke, preview_trimmed_camera_stroke, stroke_samples_along_bar,
+        CameraGraphChartKind, CameraStrokeControls, CameraStrokeError, CameraStrokeRequest,
+        CameraStrokeView, CoupledOptions, LightBar, MultiViewAuditPhase, MultiViewStrokeError,
+        PhotonNetworkDocument, PinholeCalibration, PinholeCamera, PoleVariable,
     },
+    trim::{FreeTrimRegion, TrimLocation, UvCurve},
     Error,
 };
 
@@ -946,4 +947,390 @@ fn rational_multispan_calibrated_two_view_inverse_preserves_native_seam_and_hard
     assert_eq!(document.surfaces(), original);
     document.redo().unwrap();
     assert_eq!(document.surfaces(), candidate);
+}
+
+fn trim_line(a: [f64; 2], b: [f64; 2]) -> UvCurve {
+    UvCurve::new(
+        Axis::new(1, vec![0., 0., 1., 1.]).unwrap(),
+        vec![a, b],
+        vec![1.; 2],
+    )
+    .unwrap()
+}
+fn trim_rectangle() -> Vec<UvCurve> {
+    let p = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    (0..4).map(|i| trim_line(p[i], p[(i + 1) % 4])).collect()
+}
+fn rational_aperture() -> Vec<UvCurve> {
+    let center = [0.5, 0.5];
+    let radius = [0.25, 0.35];
+    let p = [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]];
+    let axis = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+    let q = |x: [f64; 2]| [center[0] + radius[0] * x[0], center[1] + radius[1] * x[1]];
+    (0..4)
+        .map(|i| {
+            let a = p[i];
+            let b = p[(i + 1) % 4];
+            UvCurve::new(
+                axis.clone(),
+                vec![q(a), q([a[0] + b[0], a[1] + b[1]]), q(b)],
+                vec![1., std::f64::consts::FRAC_1_SQRT_2, 1.],
+            )
+            .unwrap()
+        })
+        .collect()
+}
+fn aperture_panels() -> Vec<NativeTrimmedPhotonPanel> {
+    let u = Axis::new(4, [vec![0.; 5], vec![1.; 5]].concat()).unwrap();
+    let v = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+    let graph = |front: bool| {
+        Surface::new(
+            u.clone(),
+            v.clone(),
+            (0..3)
+                .flat_map(|j| {
+                    (0..5).map(move |i| {
+                        let x = 2. * i as f64;
+                        let z = if front {
+                            x / 8.
+                        } else if j == 1 {
+                            match i {
+                                1 | 3 => 0.09375,
+                                2 => -0.125,
+                                _ => 0.,
+                            }
+                        } else {
+                            0.
+                        };
+                        [x, j as f64, z]
+                    })
+                })
+                .collect(),
+            vec![1.; 15],
+        )
+        .unwrap()
+    };
+    vec![
+        NativeTrimmedPhotonPanel {
+            source_id: "front-aperture".into(),
+            region: FreeTrimRegion::new(graph(true), trim_rectangle(), vec![rational_aperture()])
+                .unwrap(),
+        },
+        NativeTrimmedPhotonPanel {
+            source_id: "rear-protected".into(),
+            region: FreeTrimRegion::new(graph(false), trim_rectangle(), vec![]).unwrap(),
+        },
+    ]
+}
+fn aperture_seam() -> Vec<Seam> {
+    // Two physically joined graph surfaces overlap in projected XY and
+    // share x=0. The actual joined edge is G0; no fake G1 fold claim.
+    vec![Seam {
+        a: EdgeRef {
+            patch: 0,
+            edge: Edge::UMin,
+        },
+        b: EdgeRef {
+            patch: 1,
+            edge: Edge::UMin,
+        },
+        reverse: false,
+        order: 0,
+        widths: [8., 8.],
+    }]
+}
+fn aperture_controls() -> Vec<CameraStrokeControls> {
+    vec![
+        CameraStrokeControls {
+            variables: vec![],
+            hardpoints: vec![],
+        },
+        CameraStrokeControls {
+            variables: (6..=8)
+                .map(|pole_index| PoleVariable {
+                    pole_index,
+                    axis: 2,
+                    max_displacement_mm: 0.5,
+                })
+                .collect(),
+            // The original interior hardpoint zeroes exactly:
+            // B1+B3=8/16, B2=6/16; 8*.09375-6*.125=0.
+            hardpoints: vec![[0.5, 0.5]],
+        },
+    ]
+}
+fn aperture_request() -> CameraStrokeRequest {
+    let samples = [
+        (1., true),
+        (3., false),
+        (3.5, false),
+        (4.5, false),
+        (5., false),
+        (7., true),
+    ]
+    .into_iter()
+    .map(|(x, front)| {
+        let p = [x, 1., if front { x / 8. } else { 0. }];
+        let n = if front {
+            unit([-0.125, 0., 1.])
+        } else {
+            [0., 0., 1.]
+        };
+        let i = unit([p[0], 0., p[2] - 80.]);
+        let a = i.iter().zip(n).map(|(x, y)| x * y).sum::<f64>();
+        let d: [f64; 3] = std::array::from_fn(|k| i[k] - 2. * a * n[k]);
+        let t = (80. - p[2]) / d[2];
+        // Fixed physical finite light bar, exact independent target
+        // along its X centerline for desired front/back material.
+        let frac = (p[0] + t * d[0] + 60.) / 100.;
+        CameraStrokeSample {
+            pixel: [500. + 800. * p[0] / (80. - p[2]), 400.],
+            desired_bar_fraction: frac,
+            weight: 1.,
+        }
+    })
+    .collect();
+    CameraStrokeRequest {
+        camera: camera(),
+        bar: LightBar::new([-60., 1., 80.], [40., 1., 80.]).unwrap(),
+        gap_scale_mm: 4.,
+        samples,
+        max_material_drift_px: 0.1,
+        min_screen_rms_reduction: 0.95,
+    }
+}
+#[test]
+fn native_trimmed_aperture_visibility_uses_actual_rational_uv_and_refuses_edges() {
+    let panels = aperture_panels();
+    let request = aperture_request();
+    assert_eq!(panels[0].region.loops().len(), 2);
+    assert!(panels[0].region.loops()[1]
+        .iter()
+        .all(|arc| arc.axis().degree() == 2 && arc.weights()[1] < 1.));
+    let pixels = request.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
+    let actual = map_trimmed_camera_stroke(&request.camera, &panels, &pixels).unwrap();
+    assert_eq!(
+        actual
+            .iter()
+            .map(|h| h.selected.source_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![
+            "front-aperture",
+            "rear-protected",
+            "rear-protected",
+            "rear-protected",
+            "rear-protected",
+            "front-aperture"
+        ]
+    );
+    let mut min_aperture_depth = f64::INFINITY;
+    let mut max_lift = 0.0_f64;
+    for (i, h) in actual.iter().enumerate() {
+        let selected = h.selected.hit;
+        assert_eq!(
+            panels[selected.panel]
+                .region
+                .classify(selected.native_uv)
+                .unwrap(),
+            TrimLocation::Inside
+        );
+        max_lift = max_lift.max(selected.ray_gap_mm);
+        assert!(selected.ray_gap_mm < 1e-9 && h.selected.trim_guard >= 1e-6);
+        if (1..=4).contains(&i) {
+            assert_eq!(h.skipped_foreground.len(), 1);
+            let front = &h.skipped_foreground[0];
+            assert_eq!(front.source_id, "front-aperture");
+            assert_eq!(
+                panels[0].region.classify(front.hit.native_uv).unwrap(),
+                TrimLocation::Outside
+            );
+            assert!(front.hit.ray_distance_mm < selected.ray_distance_mm);
+            min_aperture_depth =
+                min_aperture_depth.min(selected.ray_distance_mm - front.hit.ray_distance_mm);
+        } else {
+            assert!(h.skipped_foreground.is_empty());
+        }
+    }
+    // Same camera with untrimmed supports falsely occludes aperture;
+    // new visibility must genuinely select the farther retained panel.
+    let untrimmed = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let before = map_camera_stroke(&camera(), &untrimmed, &pixels).unwrap();
+    assert!(before.iter().all(|h| h.panel == 0));
+    // Exact hole east pole U=.75,V=.5 (front x=6,z=.75).
+    let boundary_pixel = [500. + 800. * 6. / (80. - 0.75), 400.];
+    assert!(
+        matches!(map_trimmed_camera_stroke(&camera(),&panels,&[boundary_pixel]),Err(TrimmedStrokeError::Boundary{source_id,..}) if source_id=="front-aperture")
+    );
+    // Two actual retained equal-depth sheets are ambiguous.
+    let mut copy = panels[1].clone();
+    copy.source_id = "duplicate-rear".into();
+    assert!(matches!(
+        map_trimmed_camera_stroke(&camera(), &[panels[1].clone(), copy], &[[540., 400.]]),
+        Err(TrimmedStrokeError::Camera(
+            CameraStrokeError::Ambiguous { .. }
+        ))
+    ));
+    let mut grazing = calibration();
+    grazing.origin_mm = [-20., 1., 0.2];
+    grazing.forward = [1., 0., 0.];
+    grazing.right = [0., -1., 0.];
+    grazing.up = [0., 0., 1.];
+    assert!(matches!(
+        map_trimmed_camera_stroke(
+            &PinholeCamera::new(grazing).unwrap(),
+            &panels,
+            &[[500., 400.]]
+        ),
+        Err(TrimmedStrokeError::Camera(
+            CameraStrokeError::UnresolvedRay { .. }
+        ))
+    ));
+    eprintln!("PHOTON-009 rational aperture: six calibrated rays, four actual removed foreground support hits, minimum depth separation {:.12e} mm, max selected actual lift {:.12e} mm",min_aperture_depth,max_lift);
+}
+#[test]
+fn native_trimmed_aperture_inverse_preserves_original_loops_physical_aperture_and_replays() {
+    let panels = aperture_panels();
+    let request = aperture_request();
+    let controls = aperture_controls();
+    let seams = aperture_seam();
+    let p = preview_trimmed_camera_stroke(&panels, &seams, &request, &controls, options()).unwrap();
+    assert!(p.screen_rms_after <= 0.05 * p.screen_rms_before);
+    assert!(p.max_material_drift_px <= request.max_material_drift_px);
+    let original = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let old_hits = p
+        .original_hits
+        .iter()
+        .map(|h| h.selected.hit)
+        .collect::<Vec<_>>();
+    let new_hits = p
+        .candidate_hits
+        .iter()
+        .map(|h| h.selected.hit)
+        .collect::<Vec<_>>();
+    assert!(
+        (oracle_multi_rms(
+            &original,
+            &old_hits,
+            &request,
+            [0., 1., 80.],
+            [-60., 1., 80.],
+            100.
+        ) - p.screen_rms_before)
+            .abs()
+            < 1e-12
+    );
+    assert!(
+        (oracle_multi_rms(
+            &p.coupled.surfaces,
+            &new_hits,
+            &request,
+            [0., 1., 80.],
+            [-60., 1., 80.],
+            100.
+        ) - p.screen_rms_after)
+            .abs()
+            < 1e-12
+    );
+    assert_eq!(p.candidate_panels[0], panels[0]);
+    assert_eq!(p.candidate_panels[1].source_id, panels[1].source_id);
+    assert_eq!(
+        p.candidate_panels[1].region.loops(),
+        panels[1].region.loops()
+    );
+    assert_ne!(
+        p.candidate_panels[1].region.surface(),
+        panels[1].region.surface()
+    );
+    assert!(p.coupled.seams_after.iter().flatten().all(|x| *x <= 1e-8));
+    assert!(p.coupled.max_hardpoint_error_mm <= 1e-8);
+    let mut max_aperture_gap = 0.0_f64;
+    let mut max_rear_trim_gap = 0.0_f64;
+    for (i, (old, new)) in panels.iter().zip(&p.candidate_panels).enumerate() {
+        for (ring, arcs) in old.region.loops().iter().enumerate() {
+            for (arc, c) in arcs.iter().enumerate() {
+                let [a, b] = c.axis().domain();
+                for j in 0..=16 {
+                    let t = a + (b - a) * j as f64 / 16.;
+                    let x = old.region.boundary_jet(ring, arc, t).unwrap()[0];
+                    let y = new.region.boundary_jet(ring, arc, t).unwrap()[0];
+                    let g = (x[0] - y[0]).hypot(x[1] - y[1]).hypot(x[2] - y[2]);
+                    if i == 0 {
+                        max_aperture_gap = max_aperture_gap.max(g);
+                    } else {
+                        max_rear_trim_gap = max_rear_trim_gap.max(g);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(max_aperture_gap, 0.);
+    assert!(max_rear_trim_gap < 1e-10);
+    assert_eq!(
+        p.original_hits
+            .iter()
+            .map(|h| &h.selected.source_id)
+            .collect::<Vec<_>>(),
+        p.candidate_hits
+            .iter()
+            .map(|h| &h.selected.source_id)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        p.candidate_hits
+            .iter()
+            .filter(|h| !h.skipped_foreground.is_empty())
+            .count(),
+        4
+    );
+    let max_lift = p
+        .candidate_hits
+        .iter()
+        .map(|h| h.selected.hit.ray_gap_mm)
+        .fold(0., f64::max);
+    eprintln!("PHOTON-009 protected native aperture inverse: actual screen-ray RMS {:.12e}->{:.12e}, drift {:.12e} px, candidate lift {:.12e} mm, physical front aperture gap {:.12e}, rear trim gap {:.12e}, rank{}, steps{}",p.screen_rms_before,p.screen_rms_after,p.max_material_drift_px,max_lift,max_aperture_gap,max_rear_trim_gap,p.coupled.constraint_rank,p.coupled.accepted_steps);
+    let mut doc = PhotonTrimmedNetworkDocument::new(panels.clone(), seams.clone()).unwrap();
+    let mut other = PhotonTrimmedNetworkDocument::new(panels.clone(), seams).unwrap();
+    let mut bad = controls.clone();
+    bad[0].variables.push(PoleVariable {
+        pole_index: 7,
+        axis: 2,
+        max_displacement_mm: 0.5,
+    });
+    assert!(
+        matches!(doc.preview(&request,&bad,options()),Err(TrimmedStrokeError::ProtectedTrim{source_id}) if source_id=="front-aperture")
+    );
+    let mut boundary = controls.clone();
+    boundary[1].variables.push(PoleVariable {
+        pole_index: 5,
+        axis: 2,
+        max_displacement_mm: 0.5,
+    });
+    assert!(
+        matches!(doc.preview(&request,&boundary,options()),Err(TrimmedStrokeError::BoundaryVariable{source_id,..}) if source_id=="rear-protected")
+    );
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+    let candidate = doc.preview(&request, &controls, options()).unwrap();
+    let stale = doc.preview(&request, &controls, options()).unwrap();
+    let foreign = doc.preview(&request, &controls, options()).unwrap();
+    assert_eq!(
+        other.commit(foreign),
+        Err(TrimmedStrokeError::StaleProposal)
+    );
+    let expected = candidate.preview().candidate_panels.clone();
+    doc.commit(candidate).unwrap();
+    assert_eq!(doc.revision(), 1);
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(doc.commit(stale), Err(TrimmedStrokeError::StaleProposal));
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(other.panels().unwrap(), panels);
 }

@@ -265,7 +265,7 @@ fn choose(n: usize, k: usize) -> usize {
 /// Positive coefficients certify strict projected Y derivative sign;
 /// Z derivative numerator has the same denominator W², so Y's lower
 /// coefficient bound divides Z's upper to bound physical dz/dy.
-fn cell_slopes(cell: &[H], pu: usize, pv: usize, sign: [f64; 2]) -> Option<[f64; 2]> {
+fn cell_slopes(cell: &[H], pu: usize, pv: usize, sign: [f64; 2]) -> Option<([f64; 2], [f64; 2])> {
     let nu = pu + 1;
     let nv = pv + 1;
     let x = (0..nu)
@@ -330,12 +330,21 @@ fn cell_slopes(cell: &[H], pu: usize, pv: usize, sign: [f64; 2]) -> Option<[f64;
     if !(lo > 0. && minw > 0. && min_dx > 0.) || !slope_u.is_finite() || !slope_v.is_finite() {
         return None;
     }
-    Some([slope_u, slope_v])
+    // Lower physical projected derivative per local normalized knot cell.
+    // A global normalized domain derivative is at least this lower bound
+    // since every cell's native domain is no larger than the full axis.
+    let maxw = w.iter().copied().fold(0., f64::max);
+    let min_dy = (lo / (maxw * maxw).next_up()).next_down();
+    if !min_dy.is_finite() || min_dy <= 0. {
+        return None;
+    }
+    Some(([slope_u, slope_v], [min_dx, min_dy]))
 }
 pub(super) struct RationalChart {
     pub xy: [[f64; 2]; 2],
     pub domain: [[f64; 2]; 2],
     pub slope: [f64; 2],
+    pub min_speed: [f64; 2],
     pub cells: usize,
     // Original native boundary curves; no generated cell UV replaces
     // the true surface parameters, and every hit is evaluated on source.
@@ -391,6 +400,7 @@ pub(super) fn certify_rational_chart(s: &Surface) -> Option<RationalChart> {
         return None;
     }
     let mut slope = [0.0_f64; 2];
+    let mut min_speed = [f64::INFINITY; 2];
     for cv in 0..net.v.cells() {
         for cu in 0..net.u.cells() {
             let mut cell = Vec::with_capacity((pu + 1) * (pv + 1));
@@ -398,9 +408,10 @@ pub(super) fn certify_rational_chart(s: &Surface) -> Option<RationalChart> {
                 let k = (cv * pv + j) * nr + cu * pu;
                 cell.extend_from_slice(&net.poles[k..k + pu + 1]);
             }
-            let b = cell_slopes(&cell, pu, pv, sign)?;
+            let (b, speed) = cell_slopes(&cell, pu, pv, sign)?;
             for k in 0..2 {
                 slope[k] = slope[k].max(b[k]);
+                min_speed[k] = min_speed[k].min(speed[k]);
             }
         }
     }
@@ -417,6 +428,7 @@ pub(super) fn certify_rational_chart(s: &Surface) -> Option<RationalChart> {
         xy,
         domain: [u.domain(), v.domain()],
         slope,
+        min_speed,
         cells,
         curves: [cu, cv],
     })
