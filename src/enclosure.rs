@@ -689,7 +689,9 @@ pub fn refine_surface_set(
     };
     for i in 0..surfaces.len() {
         for j in i + 1..surfaces.len() {
-            let total = counts[i].checked_mul(counts[j]).ok_or(Error::InvalidInput)?;
+            let total = counts[i]
+                .checked_mul(counts[j])
+                .ok_or(Error::InvalidInput)?;
             let screening = if bounds[i].relation(&bounds[j], tolerance_mm)?
                 == BoundsRelation::Separated
             {
