@@ -153,6 +153,7 @@ fn actual_circular_extrusion_true_outward_and_inward_normal_at_original_paramete
         assert!(max < 1e-10 && signed < 1e-10);
         assert!(e.max_signed_normal_position_gap_mm < 1e-10);
         assert!(e.max_normal_change_angle_deg < 1e-8);
+        eprintln!("whole-cell source/output Jacobian lower bounds {:?} mm²/native-UV, axial lower {:.12e} mm/native-v, source/output halfplane {:?}, measured source/offset radius error {:.6e}/{:.6e} mm, observed signed normal step {:.6e} mm, normal change {:.6e} deg",cert.jacobian_area_lower_bound_mm2_per_native_uv,cert.axial_derivative_lower_bound_mm_per_native_v,cert.open_half_plane_directions,e.max_source_radius_error_mm,e.max_offset_radius_error_mm,e.max_signed_normal_distance_error_mm,e.max_normal_change_angle_deg);
         eprintln!("true normal circular extrusion radius {radius} -> {}, outward param normal {outward}, {stations} independent position stations gap {max:.6e} mm signed {signed:.6e} mm, source angular min {actual_min:.6e} rad/native-u, certificate {:?}, original/output normal angle {:.6e}/{:.6e} deg",radius+d,cert.angular_derivative_lower_bound_rad_per_native_u,e.max_source_normal_angle_deg,e.max_offset_normal_angle_deg);
     }
 }
