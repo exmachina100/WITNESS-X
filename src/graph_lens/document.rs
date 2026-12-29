@@ -3,7 +3,8 @@
 //! owns immutable independently certified solids; overlap between distinct
 //! bodies is allowed, and contact flags are preserved rather than fused.
 use super::{
-    graph_lens_boolean, EmbeddedGraphLens, GraphLensBooleanError, GraphLensBooleanOp,
+    edit_graph_lens_height, graph_lens_boolean, EmbeddedGraphLens, GraphLensBooleanError,
+    GraphLensBooleanOp, GraphLensHeightEdit, GraphLensHeightEditError, GraphLensHeightReport,
     GraphLensSourceFace,
 };
 use crate::sewing::NativeSewFace;
@@ -88,13 +89,19 @@ pub struct GraphLensBodyProvenance {
 pub struct GraphLensBody {
     solid: Arc<EmbeddedGraphLens>,
     provenance: Option<GraphLensBodyProvenance>,
+    last_height_edit: Option<GraphLensDocumentHeightReport>,
 }
 impl GraphLensBody {
     pub fn solid(&self) -> &EmbeddedGraphLens {
         &self.solid
     }
+    /// Historical Boolean creation provenance, not an assertion that a later
+    /// height-edited face still equals the original source surface.
     pub fn provenance(&self) -> Option<&GraphLensBodyProvenance> {
         self.provenance.as_ref()
+    }
+    pub fn last_height_edit(&self) -> Option<&GraphLensDocumentHeightReport> {
+        self.last_height_edit.as_ref()
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -122,10 +129,16 @@ pub enum GraphLensTransactionError {
     NoUndo,
     NoRedo,
     Boolean(GraphLensBooleanError),
+    Height(GraphLensHeightEditError),
 }
 impl From<GraphLensBooleanError> for GraphLensTransactionError {
     fn from(e: GraphLensBooleanError) -> Self {
         Self::Boolean(e)
+    }
+}
+impl From<GraphLensHeightEditError> for GraphLensTransactionError {
+    fn from(e: GraphLensHeightEditError) -> Self {
+        Self::Height(e)
     }
 }
 type R<T> = Result<T, GraphLensTransactionError>;
@@ -148,6 +161,36 @@ impl GraphLensProposal {
         &self.candidate
     }
     pub fn report(&self) -> &GraphLensBooleanReport {
+        &self.report
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GraphLensDocumentHeightEdit {
+    pub target: GraphLensFaceRef,
+    pub geometry: GraphLensHeightEdit,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GraphLensDocumentHeightReport {
+    pub target: GraphLensFaceRef,
+    pub geometry: GraphLensHeightReport,
+}
+#[derive(Debug)]
+pub struct GraphLensHeightProposal {
+    document_id: u64,
+    base_revision: u64,
+    edit: GraphLensDocumentHeightEdit,
+    candidate: Bodies,
+    report: GraphLensDocumentHeightReport,
+}
+impl GraphLensHeightProposal {
+    pub fn base_revision(&self) -> u64 {
+        self.base_revision
+    }
+    pub fn candidate(&self) -> &BTreeMap<u64, GraphLensBody> {
+        &self.candidate
+    }
+    pub fn report(&self) -> &GraphLensDocumentHeightReport {
         &self.report
     }
 }
@@ -201,6 +244,7 @@ impl GraphLensDocument {
                     GraphLensBody {
                         solid: Arc::new(solid),
                         provenance: None,
+                        last_height_edit: None,
                     },
                 )
             })
@@ -339,6 +383,7 @@ impl GraphLensDocument {
                             upper: out.upper,
                             boundary_contact_possible: result.boundary_contact_possible,
                         }),
+                        last_height_edit: None,
                     },
                 );
             }
@@ -389,6 +434,10 @@ impl GraphLensDocument {
         if !report.changed {
             return Ok(report);
         }
+        self.commit_snapshot(candidate, next)?;
+        Ok(report)
+    }
+    fn commit_snapshot(&mut self, candidate: Bodies, next: u64) -> R<()> {
         let revision = self
             .revision
             .checked_add(1)
@@ -400,6 +449,66 @@ impl GraphLensDocument {
         self.redo.clear();
         self.next_body_id = next;
         self.revision = revision;
+        Ok(())
+    }
+    fn evaluate_height(
+        &self,
+        edit: GraphLensDocumentHeightEdit,
+    ) -> R<(Bodies, GraphLensDocumentHeightReport)> {
+        self.resolve_face(edit.target)?;
+        if edit.target.face_id != edit.geometry.face_id {
+            return Err(GraphLensTransactionError::InvalidInput);
+        }
+        let body_id = edit.target.body.body_id;
+        if self.protected.contains(&body_id) {
+            return Err(GraphLensTransactionError::ProtectedBody(body_id));
+        }
+        let source = self.resolve_body(edit.target.body)?;
+        let result = edit_graph_lens_height(&source.solid, edit.geometry)?;
+        let report = GraphLensDocumentHeightReport {
+            target: edit.target,
+            geometry: result.report,
+        };
+        let mut candidate = self.bodies.clone();
+        if report.geometry.changed {
+            candidate.insert(
+                body_id,
+                GraphLensBody {
+                    solid: Arc::new(result.solid),
+                    provenance: source.provenance,
+                    last_height_edit: Some(report),
+                },
+            );
+        }
+        Ok((candidate, report))
+    }
+    /// Immutable preview for an actual native height edit. Same topology,
+    /// body/face identities, original untouched geometry and shared history.
+    pub fn preview_height(&self, edit: GraphLensDocumentHeightEdit) -> R<GraphLensHeightProposal> {
+        let (candidate, report) = self.evaluate_height(edit)?;
+        Ok(GraphLensHeightProposal {
+            document_id: self.id,
+            base_revision: self.revision,
+            edit,
+            candidate,
+            report,
+        })
+    }
+    /// Replay the exact height recipe before replacing the live snapshot.
+    pub fn commit_height(
+        &mut self,
+        proposal: GraphLensHeightProposal,
+    ) -> R<GraphLensDocumentHeightReport> {
+        if proposal.document_id != self.id || proposal.base_revision != self.revision {
+            return Err(GraphLensTransactionError::StaleProposal);
+        }
+        let (candidate, report) = self.evaluate_height(proposal.edit)?;
+        if candidate != proposal.candidate || report != proposal.report {
+            return Err(GraphLensTransactionError::ReplayMismatch);
+        }
+        if report.geometry.changed {
+            self.commit_snapshot(candidate, self.next_body_id)?;
+        }
         Ok(report)
     }
     pub fn undo(&mut self) -> R<()> {
@@ -573,5 +682,47 @@ mod tests {
         assert_eq!(d.bodies, final_state);
         assert!(Arc::ptr_eq(&shared, &d.bodies[&protected].solid));
         assert!(matches!(d.redo(), Err(GraphLensTransactionError::NoRedo)));
+    }
+    #[test]
+    fn height_tampered_report_candidate_and_revision_exhaustion_are_atomic() {
+        let mut d = GraphLensDocument::new(vec![lens(0., 5.)], &[]).unwrap();
+        let before = d.bodies.clone();
+        let make = |doc: &GraphLensDocument| {
+            let id = doc.bodies[&1].solid.upper_face_id();
+            GraphLensDocumentHeightEdit {
+                target: doc.face_ref(doc.body_ref(1).unwrap(), id).unwrap(),
+                geometry: GraphLensHeightEdit {
+                    face_id: id,
+                    u: 1,
+                    v: 1,
+                    displacement_mm: 0.25,
+                    locked_order: 0,
+                    tolerance_mm: 0.001,
+                },
+            }
+        };
+        let mut p = d.preview_height(make(&d)).unwrap();
+        p.report.geometry.actual_displacement_mm = 0.;
+        assert_eq!(
+            d.commit_height(p),
+            Err(GraphLensTransactionError::ReplayMismatch)
+        );
+        let mut p = d.preview_height(make(&d)).unwrap();
+        p.candidate.clear();
+        assert_eq!(
+            d.commit_height(p),
+            Err(GraphLensTransactionError::ReplayMismatch)
+        );
+        assert_eq!(d.bodies, before);
+        assert_eq!(d.revision, 0);
+        d.revision = u64::MAX;
+        let p = d.preview_height(make(&d)).unwrap();
+        assert_eq!(
+            d.commit_height(p),
+            Err(GraphLensTransactionError::RevisionExhausted)
+        );
+        assert_eq!(d.bodies, before);
+        assert_eq!(d.next_body_id, 2);
+        assert!(d.undo.is_empty() && d.redo.is_empty());
     }
 }

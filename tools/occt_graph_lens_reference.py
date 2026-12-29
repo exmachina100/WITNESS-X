@@ -18,12 +18,13 @@ from OCP.TopAbs import TopAbs_SOLID,TopAbs_SHELL,TopAbs_FACE,TopAbs_EDGE,TopAbs_
 from OCP.TopoDS import TopoDS
 from OCP.BRep import BRep_Tool
 import OCP
-if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != '--higher-degree'):
-    raise SystemExit("usage: python tools/occt_graph_lens_reference.py OUTPUT_DIRECTORY [--higher-degree]")
+if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ('--higher-degree', '--height-edit')):
+    raise SystemExit("usage: python tools/occt_graph_lens_reference.py OUTPUT_DIRECTORY [--higher-degree | --height-edit]")
 root=Path(sys.argv[1])
-higher_degree = len(sys.argv) == 3
-expected_files = 40 if higher_degree else 112
-fixture = 'STEP-DEG-OCCT001' if higher_degree else 'STEP-OCCT001'
+mode = sys.argv[2] if len(sys.argv) == 3 else '--boolean'
+expected_files = 112 if mode == '--boolean' else 40
+fixture = {'--boolean': 'STEP-OCCT001', '--higher-degree': 'STEP-DEG-OCCT001', '--height-edit': 'SOLID-EDIT-OCCT001'}[mode]
+expected_operation = {'--higher-degree': 'high-degree', '--height-edit': 'height-edit'}.get(mode)
 results=[]
 samples=defaultdict(lambda:defaultdict(list))
 for row in csv.DictReader((root/'samples.csv').open()):
@@ -55,7 +56,7 @@ def maps(shape,kind):
     TopExp.MapShapes_s(shape,kind,m)
     return m
 manifest = list(csv.DictReader((root/'manifest.csv').open()))
-if len(manifest) != expected_files or len({r['file'] for r in manifest}) != expected_files or len({int(r['case']) for r in manifest}) != 40 or set(samples) != {r['file'] for r in manifest} or (higher_degree and any(r['operation'] != 'high-degree' for r in manifest)):
+if len(manifest) != expected_files or len({r['file'] for r in manifest}) != expected_files or len({int(r['case']) for r in manifest}) != 40 or set(samples) != {r['file'] for r in manifest} or (expected_operation and any(r['operation'] != expected_operation for r in manifest)):
     raise SystemExit('incomplete 40-pair fixture manifest')
 for row in manifest:
     t=time.monotonic()

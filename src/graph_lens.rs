@@ -277,6 +277,13 @@ pub use boolean::{
 mod document;
 pub use document::{
     GraphLensBody, GraphLensBodyProvenance, GraphLensBodyRef, GraphLensBooleanEdit,
-    GraphLensBooleanReport, GraphLensDocument, GraphLensFaceRef, GraphLensOutputBody,
+    GraphLensBooleanReport, GraphLensDocument, GraphLensDocumentHeightEdit,
+    GraphLensDocumentHeightReport, GraphLensFaceRef, GraphLensHeightProposal, GraphLensOutputBody,
     GraphLensOutputFace, GraphLensProposal, GraphLensTransactionError,
+};
+
+mod height;
+pub use height::{
+    edit_graph_lens_height, GraphLensHeightEdit, GraphLensHeightEditError, GraphLensHeightReport,
+    GraphLensHeightResult,
 };
