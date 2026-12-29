@@ -295,3 +295,6 @@ pub fn cylinder_box_bisect_boolean(
         sources,
     })
 }
+
+mod union;
+pub use union::{union_cylinder_box_bisect, CylinderBoxBoundarySource, EmbeddedCylinderBoxUnion};

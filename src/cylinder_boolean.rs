@@ -515,6 +515,7 @@ pub use history::{
 
 mod box_cut;
 pub use box_cut::{
-    cylinder_box_bisect_boolean, CylinderBoxError, CylinderBoxFaceSource, CylinderBoxOperand,
-    EmbeddedCylinderBoxBoolean,
+    cylinder_box_bisect_boolean, union_cylinder_box_bisect, CylinderBoxBoundarySource,
+    CylinderBoxError, CylinderBoxFaceSource, CylinderBoxOperand, EmbeddedCylinderBoxBoolean,
+    EmbeddedCylinderBoxUnion,
 };
