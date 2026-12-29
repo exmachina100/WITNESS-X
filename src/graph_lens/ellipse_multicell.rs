@@ -69,6 +69,12 @@ pub enum MultiCellEllipseError {
         segment: usize,
         cause: PcurveError,
     },
+    BranchEvent {
+        join: usize,
+        side: usize,
+        position_gap_mm: f64,
+        relative_tangent_gap: f64,
+    },
     Geometry(Error),
     InsufficientCrossings,
 }
@@ -83,10 +89,19 @@ pub struct MultiCellEllipseEvent {
     pub join_index: usize,
     pub periodic_closure: bool,
     pub evidence: CrossCellEventEvidence,
+    /// Independent original one-sided world position and lifted tangent.
+    pub max_one_sided_position_gap_mm: f64,
+    pub max_relative_branch_tangent_gap: f64,
+    /// Measured support second-jet jump even when only C1 was requested.
+    /// This is observation, not a C2 acceptance claim.
+    pub observed_relative_second_jet_jump: f64,
+    /// Parameter-invariant world curvature-vector difference per mm.
+    pub observed_branch_curvature_jump_per_mm: f64,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct MultiCellEllipseIntersection {
     pub paired: PairedPcurveLoop,
+    pub required_support_order: usize,
     /// Exact original nonzero native cells for each segment: AU,AV,BU,BV.
     pub segment_cells: Vec<[[f64; 2]; 4]>,
     pub events: Vec<MultiCellEllipseEvent>,
@@ -286,6 +301,28 @@ pub fn intersect_multicell_graph_ellipse(
     spec: GraphEllipseSpec,
     tolerance_mm: f64,
 ) -> R<MultiCellEllipseIntersection> {
+    intersect_multicell_graph_ellipse_impl(a, b, spec, tolerance_mm, 2)
+}
+
+/// Explicit C1 continuation of the same exact native closed intersection.
+/// Retains C1 original support knots even if their second derivatives
+/// genuinely differ. Requires actual one-sided world position and lifted
+/// tangent agreement; reports second-jet and curvature jumps separately.
+pub fn intersect_multicell_graph_ellipse_c1(
+    a: &Surface,
+    b: &Surface,
+    spec: GraphEllipseSpec,
+    tolerance_mm: f64,
+) -> R<MultiCellEllipseIntersection> {
+    intersect_multicell_graph_ellipse_impl(a, b, spec, tolerance_mm, 1)
+}
+fn intersect_multicell_graph_ellipse_impl(
+    a: &Surface,
+    b: &Surface,
+    spec: GraphEllipseSpec,
+    tolerance_mm: f64,
+    required_support_order: usize,
+) -> R<MultiCellEllipseIntersection> {
     use MultiCellEllipseError::*;
     if spec.center.iter().any(|x| !x.is_finite())
         || spec.radii.iter().any(|x| !x.is_finite() || *x <= 0.)
@@ -456,6 +493,8 @@ pub fn intersect_multicell_graph_ellipse(
         let mut native = [0.; 4];
         let mut ld = [0.; 4];
         let mut rd = [0.; 4];
+        let mut ldd = [0.; 4];
+        let mut rdd = [0.; 4];
         for (side, (lc, rc, ch)) in [(&l.a, &r.a, &pa), (&l.b, &r.b, &pb)]
             .into_iter()
             .enumerate()
@@ -482,6 +521,8 @@ pub fn intersect_multicell_graph_ellipse(
                 native[2 * side + k] = lc.poles()[2][k];
                 ld[2 * side + k] = x[1][k];
                 rd[2 * side + k] = y[1][k];
+                ldd[2 * side + k] = x[2][k];
+                rdd[2 * side + k] = y[2][k];
             }
         }
         let crossed = std::array::from_fn(|k| cells[i][k] != cells[j][k]);
@@ -515,17 +556,20 @@ pub fn intersect_multicell_graph_ellipse(
             }
             let multiplicity = axes[k].knots().iter().filter(|&&x| x == p).count();
             let available = axes[k].degree().saturating_sub(multiplicity);
-            if available < 2 {
+            if available < required_support_order {
                 return Err(KnotContinuity {
                     join: i,
                     axis: k,
-                    required: 2,
+                    required: required_support_order,
                     available,
                 });
             }
         }
         let mut max_first = 0.0_f64;
         let mut max_second = 0.0_f64;
+        let mut max_position = 0.0_f64;
+        let mut max_tangent = 0.0_f64;
+        let mut max_curvature = 0.0_f64;
         for (side, s) in [a, b].into_iter().enumerate() {
             let k = side * 2;
             let l = s.jet_ordered(
@@ -538,13 +582,34 @@ pub fn intersect_multicell_graph_ellipse(
                 probe(native[k + 1], cells[j][k + 1]),
                 2,
             )?;
+            let position = distance(l[0][0], r[0][0]);
+            let (lt, lk) = branch_tangent_curvature(&l, [ld[k], ld[k + 1]], [ldd[k], ldd[k + 1]])?;
+            let (rt, rk) = branch_tangent_curvature(&r, [rd[k], rd[k + 1]], [rdd[k], rdd[k + 1]])?;
+            let tangent = distance(lt, rt) / norm(lt).max(norm(rt)).max(1.);
+            let curvature = distance(lk, rk);
+            if !position.is_finite()
+                || position > 1e-8
+                || !tangent.is_finite()
+                || tangent > 1e-7
+                || !curvature.is_finite()
+            {
+                return Err(BranchEvent {
+                    join: i,
+                    side,
+                    position_gap_mm: position,
+                    relative_tangent_gap: tangent,
+                });
+            }
+            max_position = max_position.max(position);
+            max_tangent = max_tangent.max(tangent);
+            max_curvature = max_curvature.max(curvature);
             for order in 1..=2 {
                 for (du, row) in l.iter().enumerate().take(order + 1) {
                     let dv = order - du;
                     let x = row[dv];
                     let y = r[du][dv];
                     let gap = distance(x, y) / norm(x).max(norm(y)).max(1.);
-                    if !gap.is_finite() || gap > 1e-7 {
+                    if !gap.is_finite() || (order <= required_support_order && gap > 1e-7) {
                         return Err(EventJet {
                             join: i,
                             side,
@@ -567,8 +632,12 @@ pub fn intersect_multicell_graph_ellipse(
                 native,
                 crossed_axes: crossed,
                 max_relative_first_jet_gap: max_first,
-                max_relative_second_jet_gap: Some(max_second),
+                max_relative_second_jet_gap: (required_support_order == 2).then_some(max_second),
             },
+            max_one_sided_position_gap_mm: max_position,
+            max_relative_branch_tangent_gap: max_tangent,
+            observed_relative_second_jet_jump: max_second,
+            observed_branch_curvature_jump_per_mm: max_curvature,
         });
     }
     if events.len() < 2 {
@@ -590,6 +659,7 @@ pub fn intersect_multicell_graph_ellipse(
     };
     Ok(MultiCellEllipseIntersection {
         paired,
+        required_support_order,
         segment_cells: cells,
         events,
         transverse_gradient_lower_bound: gradient,

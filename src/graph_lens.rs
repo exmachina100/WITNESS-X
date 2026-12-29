@@ -375,8 +375,8 @@ pub use cylinder_normal::{
 
 mod ellipse_multicell;
 pub use ellipse_multicell::{
-    intersect_multicell_graph_ellipse, MultiCellEllipseError, MultiCellEllipseEvent,
-    MultiCellEllipseIntersection,
+    intersect_multicell_graph_ellipse, intersect_multicell_graph_ellipse_c1, MultiCellEllipseError,
+    MultiCellEllipseEvent, MultiCellEllipseIntersection,
 };
 
 mod two_circle_partition;
