@@ -1164,3 +1164,11 @@ pub use protected_trim_mode::{
     moving_seam_mode_coefficients, preview_protected_moving_seam_modes,
     ProtectedMovingSeamModePreview,
 };
+
+pub use network_document::{
+    PhotonProtectedG2MovingSeamModeDocument, PhotonProtectedG2MovingSeamModeProposal,
+};
+pub use protected_trim_mode::{
+    g2_moving_seam_mode_coefficients, preview_protected_g2_moving_seam_modes,
+    ProtectedG2MovingSeamModePreview,
+};

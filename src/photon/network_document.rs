@@ -930,3 +930,120 @@ impl PhotonProtectedMovingSeamModeDocument {
         Ok(())
     }
 }
+
+/// Separate protected-conic document. The original locked-region API is
+/// unchanged. Cumulative stored net differences are re-proved against
+/// immutable source templates on every read/commit/undo/redo.
+#[derive(Debug)]
+pub struct PhotonProtectedG2MovingSeamModeDocument {
+    inner: PhotonNetworkDocument,
+    original_panels: Vec<super::NativeTrimmedPhotonPanel>,
+    source_ids: [String; 2],
+}
+#[derive(Debug)]
+pub struct PhotonProtectedG2MovingSeamModeProposal {
+    id: u64,
+    revision: u64,
+    request: Vec<super::CameraStrokeView>,
+    options: [super::ProtectedTrimModeOptions; 2],
+    max_seam_amplitude_mm: f64,
+    preview: super::ProtectedG2MovingSeamModePreview,
+}
+impl PhotonProtectedG2MovingSeamModeProposal {
+    pub fn preview(&self) -> &super::ProtectedG2MovingSeamModePreview {
+        &self.preview
+    }
+}
+impl PhotonProtectedG2MovingSeamModeDocument {
+    pub fn new(
+        panels: Vec<super::NativeTrimmedPhotonPanel>,
+        seams: Vec<Seam>,
+        source_ids: [String; 2],
+    ) -> Result<Self, super::ProtectedTrimModeError> {
+        super::protected_trim_mode::validate_g2_moving_sources(&panels, &source_ids)?;
+        let inner = PhotonNetworkDocument::new(
+            panels.iter().map(|p| p.region.surface().clone()).collect(),
+            seams,
+        )?;
+        Ok(Self {
+            inner,
+            original_panels: panels,
+            source_ids,
+        })
+    }
+    pub fn revision(&self) -> u64 {
+        self.inner.revision()
+    }
+    pub fn panels(
+        &self,
+    ) -> Result<Vec<super::NativeTrimmedPhotonPanel>, super::ProtectedTrimModeError> {
+        super::protected_trim_mode::rebuild_g2_moving_panels(
+            &self.original_panels,
+            &self.inner.surfaces,
+            &self.source_ids,
+        )
+    }
+    pub fn preview(
+        &self,
+        request: &[super::CameraStrokeView],
+        options: &[super::ProtectedTrimModeOptions; 2],
+        max_seam_amplitude_mm: f64,
+    ) -> Result<PhotonProtectedG2MovingSeamModeProposal, super::ProtectedTrimModeError> {
+        if (*options).clone().map(|o| o.source_id) != self.source_ids {
+            return Err(super::ProtectedTrimModeError::InvalidRequest);
+        }
+        let preview = super::preview_protected_g2_moving_seam_modes(
+            &self.panels()?,
+            &self.inner.seams,
+            request,
+            options,
+            max_seam_amplitude_mm,
+        )?;
+        let surfaces = preview
+            .candidate_panels
+            .iter()
+            .map(|p| p.region.surface().clone())
+            .collect::<Vec<_>>();
+        super::protected_trim_mode::rebuild_g2_moving_panels(
+            &self.original_panels,
+            &surfaces,
+            &self.source_ids,
+        )?;
+        Ok(PhotonProtectedG2MovingSeamModeProposal {
+            id: self.inner.id,
+            revision: self.inner.revision,
+            request: request.to_vec(),
+            options: options.clone(),
+            max_seam_amplitude_mm,
+            preview,
+        })
+    }
+    pub fn commit(
+        &mut self,
+        p: PhotonProtectedG2MovingSeamModeProposal,
+    ) -> Result<(), super::ProtectedTrimModeError> {
+        if p.id != self.inner.id || p.revision != self.inner.revision {
+            return Err(super::ProtectedTrimModeError::StaleProposal);
+        }
+        let replay = self.preview(&p.request, &p.options, p.max_seam_amplitude_mm)?;
+        if replay.preview != p.preview {
+            return Err(super::ProtectedTrimModeError::ReplayMismatch);
+        }
+        let surfaces = replay
+            .preview
+            .candidate_panels
+            .into_iter()
+            .map(|p| p.region.surface().clone())
+            .collect::<Vec<_>>();
+        self.inner.apply_verified_surfaces(surfaces)?;
+        Ok(())
+    }
+    pub fn undo(&mut self) -> Result<(), super::ProtectedTrimModeError> {
+        self.inner.undo()?;
+        Ok(())
+    }
+    pub fn redo(&mut self) -> Result<(), super::ProtectedTrimModeError> {
+        self.inner.redo()?;
+        Ok(())
+    }
+}
