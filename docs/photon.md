@@ -395,3 +395,31 @@ boundaries and protected hardpoint/seam <=1e-8 mm, exact original trim
 rings/source identities; no arbitrary trim deformation or generalized
 NURBS visibility claim, no production change. Record actual evidence
 and exact CI, no unverified benchmark-score credit.
+
+### PHOTON-009 measured first acceptance
+
+Local native debug acceptance of code candidate
+1556b7e09c299de3ce72f2a1e29f796e83cfdd3a: all nine calibrated stroke
+tests passed (prior single/multi-view and rational multispan regressions
+included). Actual six camera rays, four real nearer support hits
+classified Outside the original rational aperture, selected farther
+native retained rear panel; minimum actual removed-foreground-to-rear
+depth separation 3.707636971887e-1 mm, maximum selected actual ray
+lift gap 8.981045074297e-12 mm. The same hole mapping and boundary
+refusal also pass on PHOTON-008's actual rational multispan supports with
+nonunit original UV domains (not only the affine support fast path).
+
+Protected aperture inverse actual re-raycast RMS
+5.427196958423e-3 to 1.396369721520e-6 (99.974271% reduction), max
+material projection drift 1.716860509418e-3 px and candidate actual ray
+lift gap 6.269313498305e-12 mm. Rank 1, three accepted coupled steps.
+Independent mirror/bar oracle agrees within 1e-12. Actual native
+front aperture support remained bitwise identical; front aperture and
+rear lifted trim positions at 17 endpoint-inclusive stations on every
+original rational UV arc had exactly zero gap. Original native rings
+and source IDs retained, original protected interior point and native
+G0 seam within 1e-8 mm. Exact same selected panel and four skipped
+foreground identities after re-raycast. Boundary/grazing/tied retained
+depth and locked hole-bearing support/boundary-control edit refusals,
+foreign/stale proposal and exact replay/undo/redo passed. No industrial
+Class-A, generalized NURBS visibility or score claim.

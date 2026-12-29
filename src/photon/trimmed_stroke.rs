@@ -214,7 +214,7 @@ fn trim_clear(region: &FreeTrimRegion, uv: [f64; 2], guard: f64) -> Option<bool>
                 return Some(false);
             }
             if depth >= 36 {
-                return Some(false);
+                return None;
             }
             let (l, r) = split(p);
             stack.push((r, depth + 1));
@@ -361,7 +361,11 @@ fn boundary_pole(surface: &Surface, k: usize) -> bool {
     let (u, v) = surface.axes();
     let nu = u.pole_count();
     let nv = v.pole_count();
-    k >= surface.poles().len() || k % nu == 0 || k % nu == nu - 1 || k / nu == 0 || k / nu == nv - 1
+    k >= surface.poles().len()
+        || k.is_multiple_of(nu)
+        || k % nu == nu - 1
+        || k / nu == 0
+        || k / nu == nv - 1
 }
 pub(super) fn rebuild_trimmed_panels(
     panels: &[NativeTrimmedPhotonPanel],

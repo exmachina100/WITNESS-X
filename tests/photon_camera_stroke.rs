@@ -1190,6 +1190,68 @@ fn native_trimmed_aperture_visibility_uses_actual_rational_uv_and_refuses_edges(
             CameraStrokeError::UnresolvedRay { .. }
         ))
     ));
+    // Combine the actual rational UV aperture with PHOTON-008's
+    // genuinely rational multispan *support*, not just the affine fast path.
+    let transform = |ring: Vec<UvCurve>| {
+        ring.into_iter()
+            .map(|a| {
+                UvCurve::new(
+                    a.axis().clone(),
+                    a.poles()
+                        .iter()
+                        .map(|p| [-2. + 4. * p[0], 3. + 2. * p[1]])
+                        .collect(),
+                    a.weights().to_vec(),
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let rational_front = NativeTrimmedPhotonPanel {
+        source_id: "rational-front-aperture".into(),
+        region: FreeTrimRegion::new(
+            rational_panel(0, 0., 2.),
+            transform(trim_rectangle()),
+            vec![transform(rational_aperture())],
+        )
+        .unwrap(),
+    };
+    let rational_back = NativeTrimmedPhotonPanel {
+        source_id: "rational-back".into(),
+        region: FreeTrimRegion::new(
+            rational_panel(0, 0., 0.),
+            transform(trim_rectangle()),
+            vec![],
+        )
+        .unwrap(),
+    };
+    let edge = rational_front
+        .region
+        .surface()
+        .jet_ordered(1., 4., 0)
+        .unwrap()[0][0];
+    let edge_pixel = [
+        500. + 800. * edge[0] / (80. - edge[2]),
+        400. - 800. * (edge[1] - 1.) / (80. - edge[2]),
+    ];
+    let rational_panels = [rational_front, rational_back];
+    let h = map_trimmed_camera_stroke(&camera(), &rational_panels, &[[460., 400.], [430., 400.]])
+        .unwrap();
+    assert_eq!(h[0].selected.source_id, "rational-back");
+    assert_eq!(
+        h[0].skipped_foreground[0].source_id,
+        "rational-front-aperture"
+    );
+    assert_eq!(
+        h[0].selected.hit.graph_chart,
+        CameraGraphChartKind::SeparableRationalSpline
+    );
+    assert_eq!(h[0].selected.hit.proven_chart_cells, 4);
+    assert_eq!(h[1].selected.source_id, "rational-front-aperture");
+    assert!(h[1].skipped_foreground.is_empty());
+    assert!(
+        matches!(map_trimmed_camera_stroke(&camera(),&rational_panels,&[edge_pixel]),Err(TrimmedStrokeError::Boundary{source_id,..}) if source_id=="rational-front-aperture")
+    );
     eprintln!("PHOTON-009 rational aperture: six calibrated rays, four actual removed foreground support hits, minimum depth separation {:.12e} mm, max selected actual lift {:.12e} mm",min_aperture_depth,max_lift);
 }
 #[test]
