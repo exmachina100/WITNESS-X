@@ -62,7 +62,7 @@ type R<T> = Result<T, GraphSlabPartialError>;
 // Error-free transform for bounded normal binary64 arithmetic. Refuse
 // the subnormal regime rather than treating an underflowed residual as a
 // proof. Zero operands are exact. Used for projection and native cuts.
-fn exact_add(a: f64, b: f64) -> Option<f64> {
+pub(super) fn exact_add(a: f64, b: f64) -> Option<f64> {
     let s = a + b;
     if !s.is_finite() || [a, b, s].iter().any(|v| *v != 0. && v.abs() < 1e-200) {
         return None;
@@ -71,10 +71,10 @@ fn exact_add(a: f64, b: f64) -> Option<f64> {
     let e = (a - (s - bp)) + (b - bp);
     (e == 0.).then_some(s)
 }
-fn exact_sub(a: f64, b: f64) -> Option<f64> {
+pub(super) fn exact_sub(a: f64, b: f64) -> Option<f64> {
     exact_add(a, -b)
 }
-fn exact_mul(a: f64, b: f64) -> Option<f64> {
+pub(super) fn exact_mul(a: f64, b: f64) -> Option<f64> {
     let p = a * b;
     if !p.is_finite() {
         return None;

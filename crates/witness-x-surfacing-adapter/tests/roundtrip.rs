@@ -1172,3 +1172,51 @@ fn projected_guide_on_curved_coons_chart_keeps_native_inverse() {
         }
     );
 }
+
+#[test]
+fn projected_guide_on_transposed_quadratic_chart() {
+    let mut boundaries = vec![
+        line("bottom", [0., 0., 0.], [10., 0., 0.]),
+        line("right", [10., 0., 0.], [10., 12., 0.]),
+        line("top", [10., 12., 0.], [0., 12., 0.]),
+        line("left", [0., 12., 0.], [0., 0., 0.]),
+    ];
+    for (i, mid) in [(1, [11.25, 6., 0.]), (3, [1.25, 6., 0.])] {
+        boundaries[i].curve.axis = AxisData {
+            degree: 2,
+            knots: vec![2., 2., 2., 7., 7., 7.],
+        };
+        boundaries[i].curve.poles_mm.insert(1, mid);
+        boundaries[i].curve.weights = vec![1.; 3];
+    }
+    let mut req = request(FillMethod::CoonsFour, boundaries);
+    req.options.projected_guides.push(ProjectedGuideInput {
+        source_id: "transposed-inverse".into(),
+        curve: CurveData {
+            axis: AxisData {
+                degree: 2,
+                knots: vec![4., 4., 4., 9., 9., 9.],
+            },
+            poles_mm: vec![
+                [3.125, 6., 0.28125],
+                [5.625, 6., 0.46875],
+                [8.125, 6., 0.28125],
+            ],
+            weights: vec![1.; 3],
+        },
+    });
+    let result = fill_surface(&req).unwrap_or_else(|e| panic!("{e:?}"));
+    let report = &result.projected_guides[0];
+    assert!(
+        matches!(report.chart,ProjectedChartEvidence::TransposedQuadraticShear{coefficient} if (coefficient-0.25).abs()<1e-12)
+    );
+    assert!(report.max_distance_bound_mm < 1e-8);
+    assert!(result.boundaries.iter().all(|r| r.max_gap_mm < 1e-8));
+    let center = result.patches[0]
+        .surface
+        .native()
+        .unwrap()
+        .jet_ordered(4.5, 4.5, 0)
+        .unwrap()[0][0];
+    assert!((center[2] - 0.375).abs() < 1e-8);
+}

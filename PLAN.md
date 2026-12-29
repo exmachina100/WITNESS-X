@@ -163,3 +163,10 @@ meaningful code change and the minimum sufficient positive, adversarial
 and regression verification. Tests remain mandatory; their count is not
 the task score. See [40-task capability closure queue](docs/x04-forty-functional-tasks.md).
 Current Parasolid/WX-K100 gate remains first; industrial acceptance follows.
+
+## Next distinct engineering batch B (owner, 16:06 IST)
+Continue monotonically from accepted 050ddb5. Use the [next 40 functional
+capabilities](docs/x04-next-forty-capabilities.md), preserving the prior
+queue and strict gates. Cover missing generality, not additional samples
+of already implemented functions. Later industrial benchmarks remain
+deferred until the existing capability benchmark is met.

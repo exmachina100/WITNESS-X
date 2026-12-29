@@ -420,3 +420,10 @@ pub fn close_boundary_loop(
         recommended_index,
     })
 }
+
+mod alternatives;
+pub use alternatives::{
+    rank_quad_layouts, QuadAlternativeError, QuadAlternativeOptions, QuadDiagonalLink,
+    QuadEdgeSegment, QuadSourceLink, QuadSpokeLink, RankedQuadAlternatives,
+    VerifiedQuadAlternative,
+};

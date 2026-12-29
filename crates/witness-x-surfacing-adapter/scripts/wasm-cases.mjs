@@ -208,6 +208,15 @@ assert.equal(shearFill.status,'success',JSON.stringify(shearFill));
 const shearMap=shearFill.result.projected_guides[0];
 assert.equal(shearMap.chart.kind,'triangular_quadratic_shear');assert.ok(Math.abs(shearMap.chart.coefficient-.25)<1e-12);
 assert.ok(shearMap.max_distance_bound_mm<1e-8 && shearFill.result.boundaries.every(b=>b.max_gap_mm<1e-8));
+// Orthogonal quadratic shear has its own verified exact native inverse.
+const transposeEdges=[line('bottom',[0,0,0],[10,0,0]),line('right',[10,0,0],[10,12,0]),line('top',[10,12,0],[0,12,0]),line('left',[0,12,0],[0,0,0])];
+for(const [i,mid] of [[1,[11.25,6,0]],[3,[1.25,6,0]]]){
+ transposeEdges[i].curve.axis={degree:2,knots:[2,2,2,7,7,7]};
+ transposeEdges[i].curve.poles_mm.splice(1,0,mid);transposeEdges[i].curve.weights=[1,1,1];
+}
+const transposeFill=fill('coons_four',transposeEdges,{projected_guides:[{source_id:'transposed-inverse',curve:{axis:{degree:2,knots:[4,4,4,9,9,9]},poles_mm:[[3.125,6,.28125],[5.625,6,.46875],[8.125,6,.28125]],weights:[1,1,1]}}]});
+assert.equal(transposeFill.status,'success',JSON.stringify(transposeFill));assert.equal(transposeFill.result.projected_guides[0].chart.kind,'transposed_quadratic_shear');
+assert.ok(transposeFill.result.projected_guides[0].max_distance_bound_mm<1e-8);
 runOppositeNeighborCases(fillSurfaceJson);
-return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2; inferred corner maps; native multispan guides; G1 concave seams; two-axis auxiliary trim jets; simultaneous mapped/projected guides; G2 curvature incompatibility; mixed trimmed/grid N-sided fan; exact non-affine quadratic inverse chart; strict G2 concave diagonal solve.';
+return 'PASS: 40 bilinear fills; 8 opposite G1/G2 bridges; N-loop; planar trim; ruled bridge; spatial cap; floating guide; mixed grid/trim G0/G1/G2; projected polynomial/rational guides and four flow modes; concave spatial loop; numerical corner refusal; N-sided mixed continuity; vertical-wall G1/G2; inferred corner maps; native multispan guides; G1 concave seams; two-axis auxiliary trim jets; simultaneous mapped/projected guides; G2 curvature incompatibility; mixed trimmed/grid N-sided fan; exact non-affine quadratic inverse chart; strict G2 concave diagonal solve; transposed quadratic inverse chart.';
 }

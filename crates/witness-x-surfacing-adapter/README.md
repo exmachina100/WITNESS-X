@@ -140,3 +140,22 @@ surface has a small sampled angle, it is not represented as higher-order
 success. The strict preview session does not accept this proposal as a
 successful original command. Commit requires a separately explicit revised
 lower-order request through the normal revision-safe session API.
+
+### Final original-source tolerance audit
+
+The final adapter audit retains uniform quality stations and now includes
+all mapped source/output/neighbor grid or pcurve knot spans, exact knots
+and adjacent representable left/right samples, including reversed spans.
+Per-span density scales with spline degree and quality. Intervals near
+thresholds or with significant sampled variation receive at most two
+additional bisection levels; the hard original tolerances are unchanged.
+Requests exceeding explicit station or control-visit budgets refuse rather
+than silently skipping samples. Independent neighbor station counts appear
+in each boundary report.
+
+For trim-support knot crossings, rational linear pcurves supply direct
+crossing stations; admitted simple Bezier crossings supply bounded native
+isolation brackets. Unresolved nonlinear crossings are disclosed in a
+warning rather than represented as complete coverage. All resulting
+boundary residual numbers are sampled evidence, not a global deviation or
+continuity certificate.

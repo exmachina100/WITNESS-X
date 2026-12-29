@@ -431,3 +431,20 @@ pub use fan_trim_matching::{
     match_corner_fan_mixed_neighbors, FanTrimEdgeContinuityReport, FanTrimEdgeMatch,
     FanTrimMatchError, MatchedMixedCornerFan,
 };
+
+mod closed_trim_ring;
+pub use closed_trim_ring::{
+    fill_closed_trim_ring_g2, ClosedTrimArc, ClosedTrimRingError, ClosedTrimRingReport,
+    MatchedClosedTrimRing,
+};
+
+pub use guides::{
+    fit_network_guides, NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport,
+    NetworkGuideSeamReport, NetworkSurfaceGuide,
+};
+
+pub use layout::{
+    rank_quad_layouts, QuadAlternativeError, QuadAlternativeOptions, QuadDiagonalLink,
+    QuadEdgeSegment, QuadSourceLink, QuadSpokeLink, RankedQuadAlternatives,
+    VerifiedQuadAlternative,
+};

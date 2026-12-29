@@ -816,3 +816,9 @@ pub use projected::{
     fit_chart_surface_guides, fit_projected_surface_guides, ChartGuide, ChartGuidePlacement,
     ProjectedChart, ProjectedGuideFit, ProjectedGuideReport, ProjectedGuideSpanReport,
 };
+
+mod network_guides;
+pub use network_guides::{
+    fit_network_guides, NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport,
+    NetworkGuideSeamReport, NetworkSurfaceGuide,
+};

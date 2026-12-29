@@ -92,6 +92,10 @@ pub enum ProjectedChart {
     TriangularQuadraticShear {
         coefficient: f64,
     },
+    /// Transposed profile a=u+k*v*(1-v), b=v in the same positive frame.
+    TransposedQuadraticShear {
+        coefficient: f64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +117,7 @@ struct Chart {
     gram: [f64; 3],
     det: f64,
     shear: f64,
+    transposed: bool,
 }
 fn sub(a: Point, b: Point) -> Point {
     std::array::from_fn(|d| a[d] - b[d])
@@ -146,24 +151,34 @@ impl Chart {
             gram,
             det,
             shear: 0.,
+            transposed: false,
         };
         // Unit weights and single clamped spans are checked by the caller.
         // A coefficient identity certifies the entire polynomial projected
         // chart. First try the preexisting affine profile.
         let p = nu - 1;
         let q = nv - 1;
-        let chart_gap = |k: f64| -> f64 {
+        let chart_gap = |k: f64, transpose: bool| -> f64 {
             let mut max_gap = 0.0_f64;
             for j in 0..nv {
                 for i in 0..nu {
-                    let a = i as f64 / p as f64;
-                    // Exact Bernstein degree-p coefficients of u(1-u).
-                    let shape = if p >= 2 {
-                        (i * (p - i)) as f64 / (p * (p - 1)) as f64
+                    let mut a = i as f64 / p as f64;
+                    let mut b = j as f64 / q as f64;
+                    if transpose {
+                        let shape = if q >= 2 {
+                            (j * (q - j)) as f64 / (q * (q - 1)) as f64
+                        } else {
+                            0.
+                        };
+                        a += k * shape;
                     } else {
-                        0.
-                    };
-                    let b = j as f64 / q as f64 + k * shape;
+                        let shape = if p >= 2 {
+                            (i * (p - i)) as f64 / (p * (p - 1)) as f64
+                        } else {
+                            0.
+                        };
+                        b += k * shape;
+                    }
                     let actual = planar(sub(s.poles()[j * nu + i], origin), n);
                     let expected = std::array::from_fn(|d| u[d] * a + v[d] * b);
                     let error = gap(actual, expected);
@@ -175,37 +190,50 @@ impl Chart {
             }
             max_gap
         };
-        let affine_gap = chart_gap(0.);
+        let affine_gap = chart_gap(0., false);
         if affine_gap <= 1e-8 {
             return Ok(chart);
         }
-        // Bounded non-affine profile: triangular quadratic shear.
-        // The corner frame is unchanged; the (1,0) projected control
-        // gives k/p. Verify *every* control, not just this fit parameter.
-        // Analytic inverse b-k*a*(1-a) exists everywhere, determinant 1.
-        if p < 2 {
-            return Err(unsupported(
-                "projected chart control deviation mm",
-                affine_gap,
-            ));
+        // The two triangular quadratic profiles are distinct orientations
+        // in the same positively oriented corner frame, not a UV swap.
+        // a=u,b=v+k*u*(1-u) or a=u+k*v*(1-v),b=v.
+        // Each has determinant 1 and a unique analytic inverse. Infer the
+        // coefficient from the appropriate first border control, then
+        // certify every projected Bernstein control in world units.
+        let mut best_gap = affine_gap;
+        for transpose in [false, true] {
+            let degree = if transpose { q } else { p };
+            if degree < 2 {
+                continue;
+            }
+            let k = if transpose {
+                chart.map(s.poles()[nu])[0] * q as f64
+            } else {
+                chart.map(s.poles()[1])[1] * p as f64
+            };
+            if !k.is_finite() || k.abs() > 0.5 || k.abs() <= 1e-12 {
+                continue;
+            }
+            let residual = chart_gap(k, transpose);
+            best_gap = best_gap.min(residual);
+            if residual <= 1e-8 {
+                chart.shear = k;
+                chart.transposed = transpose;
+                return Ok(chart);
+            }
         }
-        let k = chart.map(s.poles()[1])[1] * p as f64;
-        if !k.is_finite() || k.abs() > 0.5 || k.abs() <= 1e-12 {
-            return Err(unsupported("projected quadratic shear coefficient", k));
-        }
-        let residual = chart_gap(k);
-        if residual > 1e-8 {
-            return Err(unsupported(
-                "projected quadratic chart control deviation mm",
-                residual,
-            ));
-        }
-        chart.shear = k;
-        Ok(chart)
+        Err(unsupported(
+            "projected quadratic chart control deviation mm",
+            best_gap,
+        ))
     }
     fn kind(self) -> ProjectedChart {
         if self.shear == 0. {
             ProjectedChart::Affine
+        } else if self.transposed {
+            ProjectedChart::TransposedQuadraticShear {
+                coefficient: self.shear,
+            }
         } else {
             ProjectedChart::TriangularQuadraticShear {
                 coefficient: self.shear,
@@ -383,6 +411,16 @@ fn mapped_projection_bound(source: &IsoCurve, path: &[[f64; 2]; 2], chart: Chart
     let v = path.map(|p| p[1]);
     let (a, b) = if chart.shear == 0. {
         (u.to_vec(), v.to_vec())
+    } else if chart.transposed {
+        let q = multiply(&v, &v.map(|x| 1. - x));
+        let ue = elevate_coefficients(&u, 2);
+        (
+            ue.into_iter()
+                .zip(q)
+                .map(|(x, y)| x + chart.shear * y)
+                .collect(),
+            elevate_coefficients(&v, 2),
+        )
     } else {
         let q = multiply(&u, &u.map(|x| 1. - x));
         let ve = elevate_coefficients(&v, 2);
@@ -538,6 +576,7 @@ impl<'a> Path<'a> {
     /// World-space projected coordinates a=A/W, b=B/W yield
     /// u=A/W and v=B/W-k*(A/W)*(1-A/W). Form homogeneous UV controls
     /// U=A*W, V=B*W-k*A*(W-A), D=W^2 by Bernstein multiplication.
+    /// The transposed chart instead uses U=A*W-k*B*(W-B), V=B*W.
     fn new_sheared(
         source: &'a IsoCurve,
         s: &Surface,
@@ -550,15 +589,31 @@ impl<'a> Path<'a> {
         let affine_uv: Vec<_> = source.poles().iter().map(|&p| chart.map(p)).collect();
         let a: Vec<_> = affine_uv.iter().zip(w).map(|(uv, w)| uv[0] * w).collect();
         let b: Vec<_> = affine_uv.iter().zip(w).map(|(uv, w)| uv[1] * w).collect();
-        let complement: Vec<_> = w.iter().zip(&a).map(|(w, a)| w - a).collect();
-        let au = multiply(&a, w);
-        let ab = multiply(&b, w);
-        let bend = multiply(&a, &complement);
-        let bv: Vec<_> = ab
-            .iter()
-            .zip(&bend)
-            .map(|(x, y)| x - chart.shear * y)
-            .collect();
+        let aw = multiply(&a, w);
+        let bw = multiply(&b, w);
+        // In the transposed profile u=a-k*b*(1-b), v=b.
+        // Both orientations share the same exact positive denominator W².
+        let (au, bv) = if chart.transposed {
+            let complement: Vec<_> = w.iter().zip(&b).map(|(w, b)| w - b).collect();
+            let bend = multiply(&b, &complement);
+            (
+                aw.iter()
+                    .zip(&bend)
+                    .map(|(x, y)| x - chart.shear * y)
+                    .collect::<Vec<_>>(),
+                bw,
+            )
+        } else {
+            let complement: Vec<_> = w.iter().zip(&a).map(|(w, a)| w - a).collect();
+            let bend = multiply(&a, &complement);
+            (
+                aw,
+                bw.iter()
+                    .zip(&bend)
+                    .map(|(x, y)| x - chart.shear * y)
+                    .collect::<Vec<_>>(),
+            )
+        };
         let d = if polynomial {
             vec![1.; 2 * source.axis().degree() + 1]
         } else {

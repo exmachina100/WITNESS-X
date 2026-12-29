@@ -318,3 +318,8 @@ mod slab_crossing_boolean;
 pub use slab_crossing_boolean::{
     graph_slab_crossing_boolean, CrossingGraphSlabBoolean, GraphSlabCrossingError,
 };
+
+mod slab_ridge_blend;
+pub use slab_ridge_blend::{
+    blend_graph_slab_ridge, GraphSlabRidgeBlend, GraphSlabRidgeBlendError, RidgeBlendContinuity,
+};

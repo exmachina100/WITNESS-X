@@ -8,7 +8,10 @@ use std::sync::Arc;
 
 mod analytic_edges;
 mod graph_lens;
-pub use graph_lens::{export_graph_lens, export_graph_slab, GraphLensStepExport};
+pub use graph_lens::{
+    export_fused_graph_slab, export_graph_lens, export_graph_slab, FusedGraphSlabStepExport,
+    FusedGraphSlabStepImport, GraphLensStepExport, SlabSourceStepId,
+};
 mod selection;
 mod unified;
 pub use analytic_edges::{

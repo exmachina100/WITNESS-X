@@ -250,3 +250,68 @@ The earlier affine mixed and multispan profiles remain available.
 
 Arbitrary non-affine/folded/rational support maps, over-budget paths or
 inverse control hulls outside the domain are not approximated.
+
+### Transposed quadratic chart
+
+The second certified non-affine orientation is
+`a=u+k*v*(1-v), b=v`, with the same bounded coefficient |k|<=0.5 and
+positive corner frame. This is not a swap of the caller's UV parameters.
+The coefficient is inferred from the first V-direction border control;
+the degree-q Bernstein coefficients of `v*(1-v)` are
+`j*(q-j)/(q*(q-1))`. Every projected seed control must agree with this
+chart within 1e-8 mm. The normalized Jacobian determinant remains one.
+
+For world projected homogeneous coordinates A,B,W, its exact analytic
+inverse is `U=A*W-k*B*(W-B), V=B*W, D=W^2`. Thus the inverse guide has
+the original native parameterization and a positive rational denominator.
+The same homogeneous composition, span extraction/joining, independent
+original station evidence, and joint hard solve apply. The explicit
+mapped paths are forward-composed through this transposed chart for the
+strict source in-plane numerator check; the actual caller U/V mapping
+and reversal remain unchanged. Both orientations are separately reported
+as `TriangularQuadraticShear` or `TransposedQuadraticShear`.
+A chart with simultaneous nonzero cross-shears that matches neither
+single triangular orientation is refused rather than treated as either
+one. Protected jets and positive projected-normal admission remain
+mandatory.
+
+## Connected multipatch mapped guide network
+
+`fit_network_guides` accepts a bounded connected set of native supports,
+explicit full-edge compatible `Seam` equations and ordered
+`NetworkSurfaceGuide { patch, guide }` inputs. Each mapped guide retains
+its original per-patch direction, fixed parameter, native span and
+reversal. The guide curve itself may be polynomial or compatible
+fixed-weight rational. A source guide segment may terminate on an
+internal seam, allowing another patch's guide segment to continue it.
+
+Local native guide refinement is performed first; exact mixed-degree and
+knot alignment propagates through the connected seam graph before locking
+any control indices. External (non-seam) edge rows are hard locked,
+including the requested exterior G1/G2 parametric jet rows. Internal
+seam controls remain free to move under the specified simultaneous
+affine parametric C0/C1/C2 equations and immutable original guide sources.
+One `SplineNetwork` solves all compatible seam, protected pole and guide
+collocation equations together, not a sequence of separate patch edits.
+The full rational curve coefficient discrepancy bound and source tangent
+station checks remain mandatory for every guide. Opposite native edge
+orientations and unequal native domains are retained.
+
+Mapped guide endpoints aimed at the same oriented seam station must
+prescribe one physical point. A mismatch is a numeric guide conflict,
+as are conflicting crossing guides within a patch or targets on fixed
+external boundary endpoints. The geometry remains unchanged on refusal.
+
+The result includes per-guide original input/patch identity, whole-curve
+bounds, independent seam position/normal/shape-operator measurements,
+global seam residual, protected pole displacement, independent exterior
+position and requested derivative jet residual, and positive projected
+normal certificates per patch. Original exterior supports are compared
+independently from the solved surfaces in their native parameter domains.
+
+Scope is a connected graph of 2–8 supports, at most eight mapped guides,
+256 globally aligned poles, compatible full native edges with affine
+orientation/width and C0–C2 seam order, positive denominator compatibility,
+and admitted projected-normal bounds. Free-form trimmed seams, arbitrary
+nonlinear seam maps, automatic world-guide placement across multiple
+patches and closed iso guides explicitly remain outside this entry point.

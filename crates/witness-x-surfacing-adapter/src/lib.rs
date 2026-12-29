@@ -396,6 +396,9 @@ pub struct BoundaryReport {
     pub segments: Vec<BoundarySegment>,
     pub max_gap_mm: f64,
     pub sampled_stations: usize,
+    /// Independent original-neighbor sampled stations, including native knots.
+    #[serde(default)]
+    pub neighbor_sampled_stations: usize,
     pub neighbor_face_id: Option<String>,
     pub max_neighbor_gap_mm: Option<f64>,
     pub max_neighbor_normal_angle_deg: Option<f64>,
@@ -454,6 +457,9 @@ pub enum ProjectedChartEvidence {
     #[default]
     Affine,
     TriangularQuadraticShear {
+        coefficient: f64,
+    },
+    TransposedQuadraticShear {
         coefficient: f64,
     },
 }
@@ -848,6 +854,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             segments: vec![],
             max_gap_mm: 0.,
             sampled_stations: 0,
+            neighbor_sampled_stations: 0,
             neighbor_face_id: b.neighbor.as_ref().map(|n| n.face_id().to_owned()),
             max_neighbor_gap_mm: None,
             max_neighbor_normal_angle_deg: None,
@@ -1275,6 +1282,9 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                         ProjectedChart::Affine => ProjectedChartEvidence::Affine,
                         ProjectedChart::TriangularQuadraticShear { coefficient } => {
                             ProjectedChartEvidence::TriangularQuadraticShear { coefficient }
+                        }
+                        ProjectedChart::TransposedQuadraticShear { coefficient } => {
+                            ProjectedChartEvidence::TransposedQuadraticShear { coefficient }
                         }
                     };
                     p = fit.patch;
@@ -2073,6 +2083,8 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
         .iter()
         .map(|p| p.surface.native())
         .collect::<Result<Vec<_>, _>>()?;
+    let mut audit_budget = audit::AuditBudget::default();
+    let mut incomplete_trim_crossing_audit = false;
     for (i, r) in reports.iter_mut().enumerate() {
         if r.segments.is_empty() {
             return Err(Failure::kernel("missing source mapping"));
@@ -2091,39 +2103,78 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 }
                 _ => None,
             };
-            for j in 0..o.quality.stations() {
-                let f = j as f64 / (o.quality.stations() - 1) as f64;
-                let src = curves[i]
-                    .jet_ordered(interp(seg.source_span, f), 0)
-                    .map_err(Failure::kernel)?[0];
-                let dst = match seg.output {
-                    OutputLocation::Grid {
-                        patch,
-                        side,
-                        native_span,
-                    } => {
-                        let [u, v] = uv(&native[patch], side, interp(native_span, f));
-                        native[patch]
-                            .jet_ordered(u, v, 0)
-                            .map_err(Failure::kernel)?[0][0]
-                    }
-                    OutputLocation::Trim {
-                        patch, native_span, ..
-                    } => trim
-                        .as_ref()
+            let source_map = audit::SpanMap {
+                axis: curves[i].axis(),
+                span: seg.source_span,
+            };
+            let (output_axis, output_span, output_controls) = match seg.output {
+                OutputLocation::Grid {
+                    patch,
+                    side,
+                    native_span,
+                } => (
+                    audit::grid_axis(&native[patch], side),
+                    native_span,
+                    native[patch].poles().len(),
+                ),
+                OutputLocation::Trim {
+                    patch, native_span, ..
+                } => (
+                    trim.as_ref()
                         .ok_or_else(|| Failure::kernel("missing trim"))?
-                        .lifted_jet(&native[patch], interp(native_span, f))
-                        .map_err(Failure::kernel)?[0],
-                };
-                let d = (src[0] - dst[0])
-                    .hypot(src[1] - dst[1])
-                    .hypot(src[2] - dst[2]);
-                if !d.is_finite() {
-                    return Err(Failure::kernel("nonfinite residual"));
-                }
-                r.max_gap_mm = r.max_gap_mm.max(d);
-                r.sampled_stations += 1;
-            }
+                        .axis(),
+                    native_span,
+                    native[patch].poles().len(),
+                ),
+            };
+            let output_map = audit::SpanMap {
+                axis: output_axis,
+                span: output_span,
+            };
+            let stations = if let OutputLocation::Trim { patch, .. } = seg.output {
+                let (cuts, complete) = audit::trim_support_cuts(
+                    trim.as_ref()
+                        .ok_or_else(|| Failure::kernel("missing trim"))?,
+                    &native[patch],
+                    output_map,
+                );
+                incomplete_trim_crossing_audit |= !complete;
+                audit::stations_with_cuts(&[source_map, output_map], o.quality, &cuts)?
+            } else {
+                audit::stations(&[source_map, output_map], o.quality)?
+            };
+            audit::run(
+                stations,
+                &mut audit_budget,
+                curves[i].poles().len() + output_controls,
+                |station| {
+                    let src = curves[i]
+                        .jet_ordered(source_map.parameter(station), 0)
+                        .map_err(Failure::kernel)?[0];
+                    let dst = match seg.output {
+                        OutputLocation::Grid { patch, side, .. } => {
+                            let [u, v] = uv(&native[patch], side, output_map.parameter(station));
+                            native[patch]
+                                .jet_ordered(u, v, 0)
+                                .map_err(Failure::kernel)?[0][0]
+                        }
+                        OutputLocation::Trim { patch, .. } => trim
+                            .as_ref()
+                            .ok_or_else(|| Failure::kernel("missing trim"))?
+                            .lifted_jet(&native[patch], output_map.parameter(station))
+                            .map_err(Failure::kernel)?[0],
+                    };
+                    let d = (src[0] - dst[0])
+                        .hypot(src[1] - dst[1])
+                        .hypot(src[2] - dst[2]);
+                    if !d.is_finite() {
+                        return Err(Failure::kernel("nonfinite residual"));
+                    }
+                    r.max_gap_mm = r.max_gap_mm.max(d);
+                    r.sampled_stations += 1;
+                    Ok(d / o.distance_tolerance_mm.min(1e-8))
+                },
+            )?;
         }
         if end != curves[i].axis().domain()[1] {
             return Err(Failure::kernel("incomplete source domain"));
@@ -2175,58 +2226,102 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 else {
                     return Err(Failure::kernel("neighbor mapping requires grid output"));
                 };
-                for j in 0..o.quality.stations() {
-                    let f = j as f64 / (o.quality.stations() - 1) as f64;
-                    let [u, v] = uv(&native[patch], side, interp(native_span, f));
-                    let source_t = interp(segment.source_span, f);
-                    let original_fraction = if source_t == original_domain[0] {
+                let original_fraction = |t: f64| {
+                    if t == original_domain[0] {
                         0.
-                    } else if source_t == original_domain[1] {
+                    } else if t == original_domain[1] {
                         1.
                     } else {
-                        (source_t - original_domain[0]) / (original_domain[1] - original_domain[0])
-                    };
-                    let t = interp(
-                        span,
-                        if reverse {
-                            1. - original_fraction
+                        (t - original_domain[0]) / (original_domain[1] - original_domain[0])
+                    }
+                };
+                let neighbor_span = segment.source_span.map(|t| {
+                    let f = original_fraction(t);
+                    interp(span, if reverse { 1. - f } else { f })
+                });
+                let neighbor_axis = match (edge, &trim) {
+                    (Some(e), None) => audit::grid_axis(&face, e),
+                    (None, Some(c)) => c.axis(),
+                    _ => return Err(Failure::kernel("neighbor domain not mapped")),
+                };
+                let source_map = audit::SpanMap {
+                    axis: curves[i].axis(),
+                    span: segment.source_span,
+                };
+                let candidate_map = audit::SpanMap {
+                    axis: audit::grid_axis(&native[patch], side),
+                    span: native_span,
+                };
+                let neighbor_map = audit::SpanMap {
+                    axis: neighbor_axis,
+                    span: neighbor_span,
+                };
+                let stations = if let Some(c) = &trim {
+                    let (cuts, complete) = audit::trim_support_cuts(c, &face, neighbor_map);
+                    incomplete_trim_crossing_audit |= !complete;
+                    audit::stations_with_cuts(
+                        &[source_map, candidate_map, neighbor_map],
+                        o.quality,
+                        &cuts,
+                    )?
+                } else {
+                    audit::stations(&[source_map, candidate_map, neighbor_map], o.quality)?
+                };
+                audit::run(
+                    stations,
+                    &mut audit_budget,
+                    native[patch].poles().len() + face.poles().len(),
+                    |station| {
+                        let [u, v] = uv(
+                            &native[patch],
+                            side,
+                            candidate_map.parameter_for_jet(station, order),
+                        );
+                        let t = neighbor_map.parameter_for_jet(station, order);
+                        let [x, y] = match (edge, &trim) {
+                            (Some(e), None) => uv(&face, e, t),
+                            (None, Some(c)) => c.jet(t).map_err(Failure::kernel)?[0],
+                            _ => return Err(Failure::kernel("neighbor domain not mapped")),
+                        };
+                        let a = native[patch]
+                            .jet_ordered(u, v, order)
+                            .map_err(Failure::kernel)?;
+                        let b = face.jet_ordered(x, y, order).map_err(Failure::kernel)?;
+                        let cross = |x: Point, y: Point| {
+                            [
+                                x[1] * y[2] - x[2] * y[1],
+                                x[2] * y[0] - x[0] * y[2],
+                                x[0] * y[1] - x[1] * y[0],
+                            ]
+                        };
+                        let alignment = if order > 0
+                            && cross(a[1][0], a[0][1])
+                                .into_iter()
+                                .zip(cross(b[1][0], b[0][1]))
+                                .map(|(x, y)| x * y)
+                                .sum::<f64>()
+                                < 0.
+                        {
+                            NormalAlignment::Opposite
                         } else {
-                            original_fraction
-                        },
-                    );
-                    let [x, y] = match (edge, &trim) {
-                        (Some(e), None) => uv(&face, e, t),
-                        (None, Some(c)) => c.jet(t).map_err(Failure::kernel)?[0],
-                        _ => return Err(Failure::kernel("neighbor domain not mapped")),
-                    };
-                    let a = native[patch]
-                        .jet_ordered(u, v, order)
-                        .map_err(Failure::kernel)?;
-                    let b = face.jet_ordered(x, y, order).map_err(Failure::kernel)?;
-                    let cross = |x: Point, y: Point| {
-                        [
-                            x[1] * y[2] - x[2] * y[1],
-                            x[2] * y[0] - x[0] * y[2],
-                            x[0] * y[1] - x[1] * y[0],
-                        ]
-                    };
-                    let alignment = if order > 0
-                        && cross(a[1][0], a[0][1])
-                            .into_iter()
-                            .zip(cross(b[1][0], b[0][1]))
-                            .map(|(x, y)| x * y)
-                            .sum::<f64>()
-                            < 0.
-                    {
-                        NormalAlignment::Opposite
-                    } else {
-                        NormalAlignment::Same
-                    };
-                    let q = compare_ordered(&a, &b, alignment, order).map_err(Failure::kernel)?;
-                    ngap = ngap.max(q.position_gap_mm);
-                    angle = angle.max(q.normal_angle_deg.unwrap_or(0.));
-                    shape = shape.max(q.shape_operator_gap.unwrap_or(0.));
-                }
+                            NormalAlignment::Same
+                        };
+                        let q =
+                            compare_ordered(&a, &b, alignment, order).map_err(Failure::kernel)?;
+                        ngap = ngap.max(q.position_gap_mm);
+                        angle = angle.max(q.normal_angle_deg.unwrap_or(0.));
+                        shape = shape.max(q.shape_operator_gap.unwrap_or(0.));
+                        r.neighbor_sampled_stations += 1;
+                        let angle_target = if o.satisfy_tolerances {
+                            o.angle_tolerance_deg
+                        } else {
+                            0.1
+                        };
+                        Ok((q.position_gap_mm / o.distance_tolerance_mm.min(1e-8))
+                            .max(q.normal_angle_deg.unwrap_or(0.) / angle_target)
+                            .max(q.shape_operator_gap.unwrap_or(0.) / 1e-7))
+                    },
+                )?;
             }
             r.max_neighbor_gap_mm = Some(ngap);
             r.max_neighbor_normal_angle_deg = (order > 0).then_some(angle);
@@ -2255,6 +2350,10 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 return Err(Failure::tolerance(&r.source_id, a, angle, "degree"));
             }
         }
+    }
+    warnings.push("Boundary residuals are sampled evidence: native knot spans, one-sided adjacent stations, and bounded residual refinement; not a global continuity/deviation certificate.".into());
+    if incomplete_trim_crossing_audit {
+        warnings.push("Some nonlinear trim/support knot-line intersections could not be isolated; pcurve-knot and bounded sample evidence only, not complete support-crossing coverage.".into());
     }
     Ok(FillResult {
         schema_version: SCHEMA_VERSION,
@@ -2308,4 +2407,13 @@ mod approximation;
 pub use approximation::{
     propose_corner_approximation, propose_corner_approximation_json, ApproximateEdgeResidual,
     CornerApproximationProposal, CornerApproximationResponse, CornerLowerBound,
+};
+
+mod audit;
+
+mod closed_trim_preview;
+pub use closed_trim_preview::{
+    preview_closed_trim_ring, preview_closed_trim_ring_json, ClosedTrimArcInput, ClosedTrimCapLink,
+    ClosedTrimPreviewRequest, ClosedTrimPreviewResponse, ClosedTrimPreviewResult,
+    ClosedTrimSegmentEvidence,
 };

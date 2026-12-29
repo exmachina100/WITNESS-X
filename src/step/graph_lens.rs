@@ -13,6 +13,11 @@ use std::{
     fmt::Write,
 };
 
+mod fused;
+pub use fused::{
+    export_fused_graph_slab, FusedGraphSlabStepExport, FusedGraphSlabStepImport, SlabSourceStepId,
+};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraphLensStepExport {
     pub text: String,
