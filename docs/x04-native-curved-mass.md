@@ -15,3 +15,17 @@ cargo fmt --all -- --check
 ```
 
 The tests construct actual native torus/cylinder/annulus and rational ellipse/rounded rectangle extrusions, independently check analytic area/volume and inertia, test reversed axes and signed charts and verify explicit refusal when target intervals cannot be justified. The ellipse perimeter reference is separate dense numerical quadrature, not a new certificate.
+
+Local evidence on the accepted candidate-20 source (pinned Rust 1.101.0): actual release test entry points passed 3 curved tests plus 2 predecessor regression tests. Final tightened numerical diagnostic source passed an optimized direct harness linking the compiled native source library with the real immutable extrusion spec getter: **6/6**, including the internal interval overflow guard. Final focused Clippy with `-D warnings` passed. Full hosted geometry gate is separate and must complete before promotion.
+
+| Native fixture | Volume enclosure mm³ | Boundary area enclosure mm² |
+|---|---:|---:|
+| Torus R5 r1.5 | [222.06609902451032, 222.06609902451078] | [296.08813203268045, 296.088132032681] |
+| Reversed/permuted torus R7 r2 | [552.6978464610033, 552.6978464610047] | [552.6978464610035, 552.6978464610046] |
+| Cylinder R3 h5 | [141.37166941154052, 141.37166941154086] | [150.7964473723099, 150.79644737231024] |
+| Actual annular Boolean R3/r1.25 h5 | [116.8279768053703, 116.82797680537057] | [180.24887849971415, 180.2488784997146] |
+| Ellipse extrusion | [94.23068980520667, 94.26486951611825] | [117.00684942901283, 117.04577088385265] |
+| Reversed rounded rectangle extrusion | [164.98640709850716, 165.00460322408262] | [186.25636011953722, 186.29223264587492] |
+| Offset sheared rational ellipse, reflected world chart | [75.38309440298985, 75.41308227530834] | [105.24887056424959, 105.28788104469878] |
+
+The asymmetric sheared source's nonzero world product inertia `I_yz` is enclosed in [84.68222470199635, 84.9639648190281] mm⁵ and agrees with independent affine disk moments. All three rational extrusion area widths are below the original caller-specified 0.05 mm² target using depth 13. No benchmark score change is implied.

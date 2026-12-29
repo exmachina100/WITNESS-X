@@ -137,9 +137,16 @@ pub enum MassPropertiesError {
     InvalidInput,
     UnsupportedSupport,
     NumericRange,
-    AreaTolerance { width_mm2: f64, limit_mm2: f64 },
+    AreaTolerance {
+        width_mm2: f64,
+        limit_mm2: f64,
+    },
     NativeVolumeMismatch,
-    MomentTolerance,
+    MomentTolerance {
+        relative_width: f64,
+        limit: f64,
+        depth: usize,
+    },
 }
 type R<T> = Result<T, MassPropertiesError>;
 fn valid_options(o: MassPropertiesOptions) -> bool {
@@ -822,7 +829,6 @@ pub fn native_rational_extrusion_mass_properties(
     let s = region.surface();
     let domains = [s.axes().0.domain(), s.axes().1.domain()];
     let pole = s.poles()[0];
-    let mut origin = pole;
     // Origin is first cap pole, plus exact affine source-chart offset.
     // Carry that shift as an interval explicitly below to avoid translation loss.
     let shift: [I; 2] = std::array::from_fn(|k| {
@@ -831,6 +837,19 @@ pub fn native_rational_extrusion_mass_properties(
             .scale(signs[k])
     });
     let mut last_area = f64::INFINITY;
+    let mut last_moment = f64::INFINITY;
+    let radius2 = I::exact(radius).square();
+    if !profile.finite() || profile.lower <= 0. || !radius2.finite() || radius <= 0. {
+        return Err(MassPropertiesError::NumericRange);
+    }
+    let scales = [
+        I::exact(1.),
+        I::exact(radius),
+        I::exact(radius),
+        radius2,
+        radius2,
+        radius2,
+    ];
     for depth in 2..=o.max_subdivision_depth {
         let mut q = [Z; 7];
         for p in &spans {
@@ -842,19 +861,17 @@ pub fn native_rational_extrusion_mass_properties(
         let area2 = intersect(q[0], profile)?;
         let area = area2.scale(2.).add(q[6].mul(h));
         last_area = area.width().next_up();
-        let scales = [
-            1.,
-            radius,
-            radius,
-            radius * radius,
-            radius * radius,
-            radius * radius,
-        ];
-        if last_area > o.area_width_mm2
-            || (1..6).any(|k| {
-                q[k].width().next_up() > o.relative_moment_width * profile.lower * scales[k]
+        if q.iter().any(|x| !x.finite()) || !area.finite() {
+            return Err(MassPropertiesError::NumericRange);
+        }
+        last_moment = (1..6)
+            .map(|k| {
+                I::exact(q[k].width().next_up())
+                    .div(I::exact(profile.lower).mul(scales[k]))
+                    .upper
             })
-        {
+            .fold(0., f64::max);
+        if last_area > o.area_width_mm2 || last_moment > o.relative_moment_width {
             continue;
         }
         let volume = area2.mul(h);
@@ -875,8 +892,7 @@ pub fn native_rational_extrusion_mass_properties(
         second[axes[2]][axes[2]] = volume.mul(h.square()).div(I::exact(12.));
         // Finish in witness-centered source coordinates, then translate
         // centroid by outward interval sums; inertia is translation invariant.
-        origin.fill(0.);
-        let mut result = finish(origin, volume, first, second, area, depth)?;
+        let mut result = finish([0.; 3], volume, first, second, area, depth)?;
         for k in 0..2 {
             result.centroid_mm[axes[k]] = result.centroid_mm[axes[k]]
                 .add(I::exact(pole[axes[k]]))
@@ -895,6 +911,10 @@ pub fn native_rational_extrusion_mass_properties(
             limit_mm2: o.area_width_mm2,
         })
     } else {
-        Err(MassPropertiesError::MomentTolerance)
+        Err(MassPropertiesError::MomentTolerance {
+            relative_width: last_moment,
+            limit: o.relative_moment_width,
+            depth: o.max_subdivision_depth,
+        })
     }
 }

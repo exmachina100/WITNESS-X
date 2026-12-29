@@ -286,10 +286,10 @@ fn actual_native_rational_extrusion_green_integrals_and_refusal() {
                 3.,
             );
         }
-        for i in 0..3 {
-            for j in 0..3 {
+        for (i, row) in m.central_inertia_mm5.iter().enumerate() {
+            for (j, &moment) in row.iter().enumerate() {
                 if i != j {
-                    assert_tight(m.central_inertia_mm5[i][j], 0., 3.);
+                    assert_tight(moment, 0., 3.);
                 }
             }
         }
@@ -309,4 +309,69 @@ fn actual_native_rational_extrusion_green_integrals_and_refusal() {
             original.loops()[0].len()
         );
     }
+}
+
+#[test]
+fn sheared_translated_original_rational_profile_has_nonzero_product_inertia() {
+    let s = spec([1, 2, 0], [-1, 1], -4.);
+    let base = ellipse(s);
+    let ring = base.loops()[0]
+        .iter()
+        .map(|c| {
+            UvCurve::new(
+                c.axis().clone(),
+                c.poles()
+                    .iter()
+                    .map(|p| [p[0] + 0.5 * p[1] + 0.5, p[1] - 0.5])
+                    .collect(),
+                c.weights().to_vec(),
+            )
+            .unwrap()
+        })
+        .collect();
+    let original = FreeTrimRegion::new(plane(s), ring, vec![]).unwrap();
+    let source = extrude_native_planar_region(&original, s).unwrap();
+    let m =
+        native_rational_extrusion_mass_properties(&source, RationalExtrusionMassOptions::default())
+            .unwrap();
+    let pi = std::f64::consts::PI;
+    let h = 4.;
+    let area = 6. * pi;
+    let xx = 6. * pi + 0.25 * 13.5 * pi;
+    let xy = 0.5 * 13.5 * pi;
+    let yy = 13.5 * pi;
+    let n = 20000;
+    let dt = 2. * pi / n as f64;
+    let perimeter = (0..n)
+        .map(|i| {
+            let t = (i as f64 + 0.5) * dt;
+            (-2. * t.sin() + 1.5 * t.cos()).hypot(3. * t.cos()) * dt
+        })
+        .sum::<f64>();
+    assert_tight(m.volume_mm3, area * h, 0.1);
+    assert_tight(m.area_mm2, 2. * area + h * perimeter, 0.05);
+    let mut center = original.surface().jet_ordered(0.5, -0.5, 0).unwrap()[0][0];
+    center[s.axes[2]] += s.signed_distance_mm / 2.;
+    for (i, v) in center.into_iter().enumerate() {
+        assert_tight(m.centroid_mm[i], v, 0.03);
+    }
+    assert_tight(
+        m.central_inertia_mm5[s.axes[0]][s.axes[0]],
+        h * yy + area * h.powi(3) / 12.,
+        3.,
+    );
+    assert_tight(
+        m.central_inertia_mm5[s.axes[1]][s.axes[1]],
+        h * xx + area * h.powi(3) / 12.,
+        3.,
+    );
+    // World U reflection flips product moment sign; inertia uses negative covariance.
+    assert_tight(m.central_inertia_mm5[s.axes[0]][s.axes[1]], h * xy, 3.);
+    assert!(m.central_inertia_mm5[s.axes[0]][s.axes[1]].lower > 0.);
+    assert_tight(
+        m.central_inertia_mm5[s.axes[2]][s.axes[2]],
+        h * (xx + yy),
+        3.,
+    );
+    eprintln!("asymmetric reflected original profile: {m:?}");
 }
