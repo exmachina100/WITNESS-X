@@ -105,3 +105,13 @@ Rust kernel WASM target and the WITNESS 3DX adapter in S08, preserving
 the native desktop product. Original tolerances, X0.4 through X0.6 and
 all 15 research objectives remain mandatory. Do not substitute sampled
 meshes for mathematical surfaces or claim third-party parity prematurely.
+
+## Owner-requested industrial capability gap audit (2026-12-29)
+The [public-source industrial capability gap matrix](docs/industrial-capability-gap-audit.md)
+adds explicit acceptance for variational constraints, general topology,
+loft/sweep/blend/offset, projection/imprint, repair, local editing,
+analysis and long-term hybrid geometry. xNURBS's own variational layer
+and Parasolid's documented modeling functions are separate functional
+targets. Preserve the native Rust implementation and existing priority
+order, numerical thresholds, original 15 objectives, matched evidence
+requirements and all release gates.

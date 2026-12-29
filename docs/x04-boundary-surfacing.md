@@ -178,3 +178,24 @@ trial. Full cross-platform and release CI pending. Next generalize
 G1/G2 across arbitrary selected full and partial boundary edges, then
 smooth internal N-sided seams; no guide, closed curve, arbitrary trim,
 or xNURBS parity claim.
+
+### S03/S04 internal corner-fan smoothing (first admitted scope)
+Use the canonical spline network's variable-shear constraints rather
+than a separate solver. Elevate polynomial patches to at least quintic,
+derive constant transverse scale and affine tangential shear from the
+projected geometry, lock original outer control rows and center, and
+solve all seams simultaneously. Independently check seam position,
+normal angle, G2 shape operator where requested, protected boundaries
+and projected normal regularity on every resulting patch.
+
+Expected missing-API red observed. Five focused tests passed locally:
+40 nonplanar G1 fans (3/4/5/6/8 sided), 40 nonplanar G2 fans (4/5/6/8
+sided), planar G2, unchanged input and explicit nonplanar three-way
+G2 rejection while G1 succeeds. Original boundary and center retained
+within existing 1e-8 mm numerical tolerance; each G1 fixture reduces
+initial sampled crease by at least 99%. No hidden fallback. Scope is
+unit-weight polynomial corner fans with compatible projected seam maps;
+rational weight variation, general extraordinary vertices, arbitrary
+quad-region networks and trimmed joins remain open. BOUNDARY-S001
+measures 8 G1 and 8 G2 fan solves. Full CI pending. See the owner-requested
+[industrial capability gap audit](industrial-capability-gap-audit.md).
