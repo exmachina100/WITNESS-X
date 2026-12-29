@@ -15,7 +15,10 @@ variable upper cut seam can turn in native height V; the exact diagonal
 original-side chart instead uses the same monotonicity and hull-separation
 proof along native U, with correctly swapped ray winding parity. Its
 original quadratic pcurve is preserved as one arc, not split or repaired.
-The public default V-monotone loop constructor retains its old guard. New graph
+The public default V-monotone loop constructor retains its old guard. STEP
+first attempts that unchanged V-ray admission; only an InvalidInput refusal
+on the exact diagonal chart triggers the equivalent U-ray proof, preserving
+all previously accepted V-monotone diagonal loops. New graph
 shell writer/matcher profile callbacks isolate the new exact clipped edge
 coefficient and winding rules from existing slab/fused/wedge behavior.
 

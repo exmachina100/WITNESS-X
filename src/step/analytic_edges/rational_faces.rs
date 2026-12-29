@@ -897,10 +897,15 @@ impl StepFile {
             if full_side && partial_ruled_profile(&support) && !affine_subrectangle(&curves) {
                 return Err(invalid(bid));
             }
-            let domain = if diagonal_original_chart(&support) {
-                MonotoneTrimLoop::new_with_ray_axis(bounds, curves, 0)?
-            } else {
-                MonotoneTrimLoop::new(bounds, curves)?
+            // Preserve every previously admitted V-ray loop. Only when
+            // that monotonicity admission refuses on the exact original
+            // diagonal chart may the identical U-ray proof be attempted.
+            let domain = match MonotoneTrimLoop::new(bounds, curves.clone()) {
+                Ok(domain) => domain,
+                Err(Error::InvalidInput) if diagonal_original_chart(&support) => {
+                    MonotoneTrimLoop::new_with_ray_axis(bounds, curves, 0)?
+                }
+                Err(e) => return Err(e.into()),
             };
             if ccw(&domain)? != (outer == same_sense) {
                 return Err(invalid(bid));
