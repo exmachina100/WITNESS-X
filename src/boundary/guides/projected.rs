@@ -1458,8 +1458,18 @@ pub struct NetworkShapeControls {
     pub fairness: f64,
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct NetworkFlowReport {
+    pub mode: BoundaryFlow,
+    pub exterior_paths: usize,
+    pub cross_seam_paths: usize,
+    pub objective_rows: usize,
+    pub before_mm2: f64,
+    pub after_mm2: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct NetworkShapeReport {
     pub controls: NetworkShapeControls,
+    pub flow: Option<NetworkFlowReport>,
     pub objective_history: Vec<f64>,
     pub flatness_before: f64,
     pub flatness_after: f64,
@@ -1483,7 +1493,7 @@ pub fn fit_network_chart_guides(
     normal_directions: &[Point],
     options: GuideOptions,
 ) -> Result<NetworkChartGuideFit, NetworkGuideFitError> {
-    fit_network_chart_guides_impl(seeds, seams, guides, normal_directions, options, None)
+    fit_network_chart_guides_impl(seeds, seams, guides, normal_directions, options, None, None)
 }
 /// Add explicit joint normal-height, second/third-difference shape controls.
 pub fn fit_network_chart_guides_with_shape(
@@ -1510,6 +1520,7 @@ pub fn fit_network_chart_guides_with_shape(
         normal_directions,
         options,
         Some(shape),
+        None,
     )
 }
 fn fit_network_chart_guides_impl(
@@ -1519,6 +1530,7 @@ fn fit_network_chart_guides_impl(
     normal_directions: &[Point],
     options: GuideOptions,
     shape: Option<NetworkShapeControls>,
+    trial: Option<(usize, usize, usize)>,
 ) -> Result<NetworkChartGuideFit, NetworkGuideFitError> {
     use super::network_guides::*;
     use crate::constraints::Constraint;
@@ -1540,6 +1552,7 @@ fn fit_network_chart_guides_impl(
         GuideQuality::High => (4, 33),
         GuideQuality::Max => (5, 65),
     };
+    let (floor, degree_budget, pole_budget) = trial.unwrap_or((floor, 6, MAX_NETWORK_POLES));
     let mut normals = Vec::new();
     let mut charts = Vec::new();
     let mut candidates = Vec::new();
@@ -1570,10 +1583,13 @@ fn fit_network_chart_guides_impl(
     let candidates =
         crate::refine::align_mixed_network(&candidates, seams).map_err(|e| solve_error(e, 0.))?;
     let total = candidates.iter().map(|s| s.poles().len()).sum::<usize>();
-    if total > MAX_NETWORK_POLES
-        || candidates
-            .iter()
-            .any(|s| !unit_bezier(s.axes().0, s.weights()) || !unit_bezier(s.axes().1, s.weights()))
+    if total > pole_budget
+        || candidates.iter().any(|s| {
+            !unit_bezier(s.axes().0, s.weights())
+                || !unit_bezier(s.axes().1, s.weights())
+                || s.axes().0.degree() > degree_budget
+                || s.axes().1.degree() > degree_budget
+        })
     {
         return Err(unsupported("network projected aligned support budget", total as f64).into());
     }
@@ -1597,7 +1613,15 @@ fn fit_network_chart_guides_impl(
                 }
             }
         }
-        let bias = reference_bias(s, normals[patch], options)?;
+        let bias_options = if shape.is_some() {
+            GuideOptions {
+                boundary_flow: BoundaryFlow::Natural,
+                ..options
+            }
+        } else {
+            options
+        };
+        let bias = reference_bias(s, normals[patch], bias_options)?;
         let n = normals[patch];
         let poles = s
             .poles()
@@ -1742,7 +1766,7 @@ fn fit_network_chart_guides_impl(
             return Err(unsupported("joint shape requires parallel projection frames", 1.).into());
         }
         let design = shape_rows(&candidates, &normals);
-        let objectives = design
+        let mut objectives = design
             .iter()
             .zip([controls.flatness, controls.tension, controls.fairness])
             .flat_map(|(rows, w)| {
@@ -1754,15 +1778,34 @@ fn fit_network_chart_guides_impl(
                     })
             })
             .collect::<Vec<_>>();
+        let (flow_rows, exterior_paths, cross_seam_paths) =
+            network_flow_rows(&candidates, seams, &used, &normals, options.boundary_flow)?;
+        objectives.extend(flow_rows.iter().map(|r| crate::constraints::Objective {
+            row: r.clone(),
+            weight: 20.,
+        }));
         let (baseline, next, history) = network
             .propose_coefficient_shape(&edits, &rows, &objectives)
             .map_err(|e| solve_error(e, seed_gap))?;
         let before = shape_metrics(&baseline.surfaces, &design)?;
         let after = shape_metrics(&next.surfaces, &design)?;
+        let flow = if options.boundary_flow == BoundaryFlow::Natural {
+            None
+        } else {
+            Some(NetworkFlowReport {
+                mode: options.boundary_flow,
+                exterior_paths,
+                cross_seam_paths,
+                objective_rows: flow_rows.len(),
+                before_mm2: flow_metric(&baseline.surfaces, &flow_rows),
+                after_mm2: flow_metric(&next.surfaces, &flow_rows),
+            })
+        };
         (
             next,
             Some(NetworkShapeReport {
                 controls,
+                flow,
                 objective_history: history,
                 flatness_before: before[0],
                 flatness_after: after[0],
@@ -1963,4 +2006,412 @@ fn shape_metrics(
         out[4] += energy.variation;
     }
     Ok(out)
+}
+
+type FlowRows = (Vec<crate::constraints::Constraint>, usize, usize);
+/// Preferences are built along complete real exterior-to-exterior native
+/// control strips. Canonical shared seam orientation maps the along index.
+fn network_flow_rows(
+    surfaces: &[Surface],
+    seams: &[crate::network::Seam],
+    used: &std::collections::BTreeSet<crate::network::EdgeRef>,
+    normals: &[Point],
+    mode: BoundaryFlow,
+) -> Result<FlowRows, GuideFitError> {
+    use super::network_guides::{external, EDGES};
+    use crate::{
+        constraints::Constraint,
+        network::{Edge, EdgeRef},
+    };
+    if mode == BoundaryFlow::Natural {
+        return Ok((Vec::new(), 0, 0));
+    }
+    let opposite = |e| match e {
+        Edge::UMin => Edge::UMax,
+        Edge::UMax => Edge::UMin,
+        Edge::VMin => Edge::VMax,
+        Edge::VMax => Edge::VMin,
+    };
+    let dims = |s: &Surface, e| match e {
+        Edge::UMin | Edge::UMax => (
+            s.axes().1.pole_count(),
+            s.axes().0.pole_count(),
+            Direction::U,
+        ),
+        Edge::VMin | Edge::VMax => (
+            s.axes().0.pole_count(),
+            s.axes().1.pole_count(),
+            Direction::V,
+        ),
+    };
+    let index = |s: &Surface, e, along, depth| {
+        let nu = s.axes().0.pole_count();
+        let nv = s.axes().1.pole_count();
+        match e {
+            Edge::UMin => along * nu + depth,
+            Edge::UMax => along * nu + nu - 1 - depth,
+            Edge::VMin => depth * nu + along,
+            Edge::VMax => (nv - 1 - depth) * nu + along,
+        }
+    };
+    let mut offsets = Vec::new();
+    let mut total = 0;
+    for s in surfaces {
+        offsets.push(total);
+        total += s.poles().len();
+    }
+    let mut targets = vec![[0.; 3]; total];
+    let mut weights = vec![0.; total];
+    let mut paths = 0;
+    let mut cross_paths = 0;
+    for (patch, s) in surfaces.iter().enumerate() {
+        for edge in EDGES {
+            if !external(used, patch, edge) {
+                continue;
+            }
+            let (along_count, _, _) = dims(s, edge);
+            for along in 1..along_count - 1 {
+                let begin = s.poles()[index(s, edge, along, 0)];
+                let near = s.poles()[index(s, edge, along - 1, 0)];
+                let far = s.poles()[index(s, edge, along + 1, 0)];
+                let tangent = sub(far, near);
+                let tangent_norm = dot(tangent, tangent);
+                let first = s.poles()[index(s, edge, along, 1)];
+                let mut path = Vec::new();
+                let mut current = EdgeRef { patch, edge };
+                let mut column = along;
+                let mut length = 0.;
+                let mut visited = std::collections::BTreeSet::new();
+                let mut first_station = 0.;
+                let end = loop {
+                    if !visited.insert(current) || visited.len() > surfaces.len() {
+                        return Err(unsupported(
+                            "cyclic network flow strip",
+                            visited.len() as f64,
+                        ));
+                    }
+                    let p = &surfaces[current.patch];
+                    let (count, depth_count, dir) = dims(p, current.edge);
+                    if column >= count {
+                        return Err(unsupported("network flow aligned column", column as f64));
+                    }
+                    let entry = p.poles()[index(p, current.edge, column, 0)];
+                    let exit = p.poles()[index(p, current.edge, column, depth_count - 1)];
+                    let span = gap(entry, exit);
+                    if !span.is_finite() || span <= 1e-10 {
+                        return Err(unsupported("network flow transverse chord mm", span));
+                    }
+                    for d in 0..depth_count {
+                        let i = index(p, current.edge, column, d);
+                        let axis = axis(p, dir);
+                        let f = if matches!(current.edge, Edge::UMin | Edge::VMin) {
+                            greville_normalized(axis, d)
+                        } else {
+                            1. - greville_normalized(axis, depth_count - 1 - d)
+                        };
+                        let station = length + span * f;
+                        if visited.len() == 1 && d == 1 {
+                            first_station = station;
+                        }
+                        path.push((current.patch, i, station));
+                    }
+                    length += span;
+                    let outgoing = EdgeRef {
+                        patch: current.patch,
+                        edge: opposite(current.edge),
+                    };
+                    if external(used, outgoing.patch, outgoing.edge) {
+                        break exit;
+                    }
+                    let (next, reverse) = seams
+                        .iter()
+                        .find_map(|seam| {
+                            if seam.a == outgoing {
+                                Some((seam.b, seam.reverse))
+                            } else if seam.b == outgoing {
+                                Some((seam.a, seam.reverse))
+                            } else {
+                                None
+                            }
+                        })
+                        .ok_or(unsupported(
+                            "network flow missing seam",
+                            current.patch as f64,
+                        ))?;
+                    let (next_count, _, _) = dims(&surfaces[next.patch], next.edge);
+                    if next_count != count {
+                        return Err(unsupported(
+                            "network flow incompatible along count",
+                            next_count as f64,
+                        ));
+                    }
+                    if reverse {
+                        column = count - 1 - column;
+                    }
+                    current = next;
+                };
+                if !first_station.is_finite() || first_station <= 1e-12 || tangent_norm <= 1e-24 {
+                    return Err(unsupported(
+                        "network flow degenerate external direction",
+                        first_station,
+                    ));
+                }
+                paths += 1;
+                if visited.len() > 1 {
+                    cross_paths += 1;
+                }
+                for (p, i, station) in path {
+                    if station <= 1e-12 || length - station <= 1e-12 {
+                        continue;
+                    }
+                    let old = surfaces[p].poles()[i];
+                    let t = station / length;
+                    let preferred: Point = match mode {
+                        BoundaryFlow::Natural => old,
+                        BoundaryFlow::Normal => {
+                            let shear = dot(sub(old, begin), tangent) / tangent_norm;
+                            std::array::from_fn(|d| old[d] - shear * tangent[d])
+                        }
+                        BoundaryFlow::Next => {
+                            std::array::from_fn(|d| begin[d] + t * (end[d] - begin[d]))
+                        }
+                        BoundaryFlow::Adjacent => std::array::from_fn(|d| {
+                            begin[d] + station / first_station * (first[d] - begin[d])
+                        }),
+                    };
+                    let h = dot(sub(preferred, old), normals[p]);
+                    let k = offsets[p] + i;
+                    let w = 1. / t.max(0.05).powi(2);
+                    for (d, a) in targets[k].iter_mut().enumerate() {
+                        *a += w * (old[d] + h * normals[p][d]);
+                    }
+                    weights[k] += w;
+                }
+            }
+        }
+    }
+    let rows = targets
+        .into_iter()
+        .zip(weights)
+        .enumerate()
+        .filter(|(_, (_, w))| *w > 0.)
+        .map(|(i, (target, w))| Constraint {
+            terms: vec![(i, 1.)],
+            target: target.map(|x| x / w),
+        })
+        .collect::<Vec<_>>();
+    if rows.is_empty() || cross_paths == 0 {
+        return Err(unsupported(
+            "network flow requires complete cross-seam exterior strips",
+            cross_paths as f64,
+        ));
+    }
+    Ok((rows, paths, cross_paths))
+}
+fn flow_metric(surfaces: &[Surface], rows: &[crate::constraints::Constraint]) -> f64 {
+    let points = surfaces
+        .iter()
+        .flat_map(|s| s.poles())
+        .copied()
+        .collect::<Vec<_>>();
+    rows.iter()
+        .map(|r| gap(points[r.terms[0].0], r.target).powi(2))
+        .sum()
+}
+
+/// Explicit bounded refinement search. Degree elevations are exact; each
+/// alternative is solved from the original support, with the same locks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkQualityBudget {
+    pub max_degree: usize,
+    pub max_attempts: usize,
+    pub max_total_poles: usize,
+}
+impl Default for NetworkQualityBudget {
+    fn default() -> Self {
+        Self {
+            max_degree: 6,
+            max_attempts: 4,
+            max_total_poles: 256,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkQualityMetrics {
+    pub total_poles: usize,
+    pub max_actual_degree: usize,
+    /// Maximum residual divided by its corresponding admission tolerance.
+    pub max_normalized_residual: f64,
+    pub bending: f64,
+    pub curvature_variation: f64,
+    /// Integrated bending plus 1 mm² times integrated curvature variation.
+    pub geometric_objective: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetworkQualityOutcome {
+    Feasible(NetworkQualityMetrics),
+    Refused(NetworkGuideFitError),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkQualityAttempt {
+    pub degree_floor: usize,
+    pub outcome: NetworkQualityOutcome,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkAdaptiveQualityFit {
+    pub selected: NetworkChartGuideFit,
+    pub selected_attempt: usize,
+    /// Ordered native refinement alternatives, including precise refusals.
+    pub attempts: Vec<NetworkQualityAttempt>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetworkAdaptiveQualityError {
+    InvalidBudget(NetworkQualityBudget),
+    InvalidShape(GuideFitError),
+    NoFeasible {
+        attempts: Vec<NetworkQualityAttempt>,
+    },
+}
+
+fn network_quality_metrics(
+    fit: &NetworkChartGuideFit,
+    opt: GuideOptions,
+) -> Result<NetworkQualityMetrics, NetworkGuideFitError> {
+    let tolerance = if opt.satisfy_tolerances {
+        opt.tolerances
+    } else {
+        GuideTolerances::default()
+    };
+    let mut residual = (fit.max_outer_gap_mm / 1e-8)
+        .max(fit.max_outer_jet_gap / 1e-7)
+        .max(fit.max_projected_chart_pole_gap_mm / 1e-8);
+    for g in &fit.guides {
+        residual = residual
+            .max(g.path.max_distance_bound_mm / tolerance.distance_mm)
+            .max(g.path.max_sample_tangent_angle_deg / tolerance.angle_deg);
+    }
+    for s in &fit.seams {
+        residual = residual.max(s.max_gap_mm / 1e-8);
+        if let Some(a) = s.max_normal_angle_deg {
+            residual = residual.max(a / 0.1);
+        }
+        if let Some(a) = s.max_shape_operator_gap {
+            residual = residual.max(a / 1e-7);
+        }
+    }
+    let mut total_poles = 0;
+    let mut max_degree = 0;
+    let mut bending = 0.;
+    let mut variation = 0.;
+    for p in &fit.patches {
+        total_poles += p.surface.poles().len();
+        max_degree = max_degree
+            .max(p.surface.axes().0.degree())
+            .max(p.surface.axes().1.degree());
+        let e = crate::energy::surface_energy(&p.surface, 2)
+            .map_err(geo("adaptive network independent curvature energy"))?;
+        bending += e.bending;
+        variation += e.variation;
+    }
+    let geometric_objective = bending + variation;
+    if !residual.is_finite() || !geometric_objective.is_finite() {
+        return Err(unsupported("adaptive network nonfinite ranking metric", residual).into());
+    }
+    Ok(NetworkQualityMetrics {
+        total_poles,
+        max_actual_degree: max_degree,
+        max_normalized_residual: residual,
+        bending,
+        curvature_variation: variation,
+        geometric_objective,
+    })
+}
+/// Residuals below one millionth of their tolerance are rounding-equivalent.
+/// Then compare physical geometric objective and complexity, rather than
+/// inventing rankings from differences in machine-precision hard residuals.
+fn compare_quality(a: &NetworkQualityMetrics, b: &NetworkQualityMetrics) -> std::cmp::Ordering {
+    let bucket = |x: f64| (x / 1e-6).floor();
+    bucket(a.max_normalized_residual)
+        .total_cmp(&bucket(b.max_normalized_residual))
+        .then_with(|| a.geometric_objective.total_cmp(&b.geometric_objective))
+        .then_with(|| a.total_poles.cmp(&b.total_poles))
+        .then_with(|| a.max_actual_degree.cmp(&b.max_actual_degree))
+}
+
+/// Ordered exact degree-elevation search for the bounded connected chart
+/// profile. A larger degree can resolve an infeasible lower-degree system;
+/// each attempted surface is independently verified from the original seed,
+/// never from a previous trial's modified candidate. All failure reasons
+/// are retained, and an exhausted search does not return an approximation.
+pub fn fit_adaptive_network_chart_guides(
+    seeds: &[Surface],
+    seams: &[crate::network::Seam],
+    guides: &[NetworkChartGuide<'_>],
+    normal_directions: &[Point],
+    options: GuideOptions,
+    shape: Option<NetworkShapeControls>,
+    budget: NetworkQualityBudget,
+) -> Result<NetworkAdaptiveQualityFit, NetworkAdaptiveQualityError> {
+    let minimum = match options.quality {
+        GuideQuality::Auto => 3,
+        GuideQuality::High => 4,
+        GuideQuality::Max => 5,
+    };
+    if !(minimum..=6).contains(&budget.max_degree)
+        || !(1..=4).contains(&budget.max_attempts)
+        || !(1..=256).contains(&budget.max_total_poles)
+    {
+        return Err(NetworkAdaptiveQualityError::InvalidBudget(budget));
+    }
+    if let Some(shape) = shape {
+        for (name, value) in [
+            ("network flatness", shape.flatness),
+            ("network tension", shape.tension),
+            ("network fairness", shape.fairness),
+        ] {
+            if !(0.0..=1.0).contains(&value) {
+                return Err(NetworkAdaptiveQualityError::InvalidShape(invalid(
+                    name, value,
+                )));
+            }
+        }
+    }
+    let mut attempts = Vec::new();
+    let mut selected: Option<(usize, NetworkChartGuideFit, NetworkQualityMetrics)> = None;
+    for floor in (minimum..=budget.max_degree).take(budget.max_attempts) {
+        let candidate = fit_network_chart_guides_impl(
+            seeds,
+            seams,
+            guides,
+            normal_directions,
+            options,
+            shape,
+            Some((floor, budget.max_degree, budget.max_total_poles)),
+        )
+        .and_then(|fit| network_quality_metrics(&fit, options).map(|m| (fit, m)));
+        let outcome = match candidate {
+            Ok((fit, m)) => {
+                if selected
+                    .as_ref()
+                    .is_none_or(|(_, _, old)| compare_quality(&m, old).is_lt())
+                {
+                    selected = Some((attempts.len(), fit, m.clone()));
+                }
+                NetworkQualityOutcome::Feasible(m)
+            }
+            Err(e) => NetworkQualityOutcome::Refused(e),
+        };
+        attempts.push(NetworkQualityAttempt {
+            degree_floor: floor,
+            outcome,
+        });
+    }
+    match selected {
+        Some((selected_attempt, selected, _)) => Ok(NetworkAdaptiveQualityFit {
+            selected,
+            selected_attempt,
+            attempts,
+        }),
+        None => Err(NetworkAdaptiveQualityError::NoFeasible { attempts }),
+    }
 }

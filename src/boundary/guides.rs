@@ -813,10 +813,13 @@ pub fn fit_surface_guides(
 
 mod projected;
 pub use projected::{
-    fit_chart_surface_guides, fit_network_chart_guides, fit_network_chart_guides_with_shape,
-    fit_projected_surface_guides, ChartGuide, ChartGuidePlacement, NetworkChartGuide,
-    NetworkChartGuideFit, NetworkChartGuideReport, NetworkShapeControls, NetworkShapeReport,
-    ProjectedChart, ProjectedGuideFit, ProjectedGuideReport, ProjectedGuideSpanReport,
+    fit_adaptive_network_chart_guides, fit_chart_surface_guides, fit_network_chart_guides,
+    fit_network_chart_guides_with_shape, fit_projected_surface_guides, ChartGuide,
+    ChartGuidePlacement, NetworkAdaptiveQualityError, NetworkAdaptiveQualityFit, NetworkChartGuide,
+    NetworkChartGuideFit, NetworkChartGuideReport, NetworkFlowReport, NetworkQualityAttempt,
+    NetworkQualityBudget, NetworkQualityMetrics, NetworkQualityOutcome, NetworkShapeControls,
+    NetworkShapeReport, ProjectedChart, ProjectedGuideFit, ProjectedGuideReport,
+    ProjectedGuideSpanReport,
 };
 
 mod network_guides;
