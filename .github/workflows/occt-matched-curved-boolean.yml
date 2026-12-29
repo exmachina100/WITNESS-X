@@ -7,6 +7,7 @@ on:
       - experiment/x04-fourteenth-capability-candidate
       - experiment/x04-fifteenth-capability-candidate
       - experiment/x04-sixteenth-capability-candidate
+      - experiment/x04-seventeenth-capability-candidate
   workflow_dispatch:
 jobs:
   actual-matched-boolean:

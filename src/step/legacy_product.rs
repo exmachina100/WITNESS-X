@@ -39,6 +39,34 @@ pub struct LegacyProductBrep {
     pub vertex_ids: Vec<u64>,
 }
 
+/// Original scoped direct legacy representation and topology identity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LegacyProductIdentity {
+    pub schema: Schema,
+    pub link_id: u64,
+    pub product_id: u64,
+    pub formation_id: u64,
+    pub product_definition_id: u64,
+    pub product_definition_shape_id: u64,
+    pub representation_id: u64,
+    pub context_id: u64,
+    pub length_unit_id: u64,
+    pub solid_id: u64,
+    pub protocol_id: u64,
+    pub application_context_id: u64,
+    pub product_identifier: String,
+    pub product_name: String,
+    pub revision: String,
+    pub formation_source: Option<LegacyFormationSource>,
+    pub length_scale_mm: f64,
+    pub uncertainty_mm: Option<f64>,
+    pub shell_id: u64,
+    pub placement_ids: Vec<u64>,
+    pub face_ids: Vec<u64>,
+    pub edge_ids: Vec<u64>,
+    pub vertex_ids: Vec<u64>,
+}
+
 fn text(v: &Value, id: u64) -> Result<String, StepError> {
     match v {
         Value::Text(s) => Ok(s.clone()),
@@ -64,6 +92,43 @@ impl StepFile {
     /// Mapped or transformed representations, multiple solids, assemblies,
     /// mixed units, and void-bearing solids are outside this profile.
     pub fn legacy_product_brep(&self, link_id: u64) -> Result<LegacyProductBrep, StepError> {
+        let (p, shell) = self.resolve_legacy_product(link_id)?;
+        let solid = self.solid(p.solid_id)?;
+        if !shell.is_closed() || solid.body_count() != 1 || solid.shell_count() != 1 {
+            return Err(invalid(p.solid_id));
+        }
+        Ok(LegacyProductBrep {
+            schema: p.schema,
+            link_id: p.link_id,
+            product_id: p.product_id,
+            formation_id: p.formation_id,
+            product_definition_id: p.product_definition_id,
+            product_definition_shape_id: p.product_definition_shape_id,
+            representation_id: p.representation_id,
+            context_id: p.context_id,
+            length_unit_id: p.length_unit_id,
+            solid_id: p.solid_id,
+            protocol_id: p.protocol_id,
+            application_context_id: p.application_context_id,
+            product_identifier: p.product_identifier,
+            product_name: p.product_name,
+            revision: p.revision,
+            formation_source: p.formation_source,
+            length_scale_mm: p.length_scale_mm,
+            uncertainty_mm: p.uncertainty_mm,
+            solid,
+            face_ids: p.face_ids,
+            edge_ids: p.edge_ids,
+            vertex_ids: p.vertex_ids,
+        })
+    }
+
+    /// Shared original product-chain scope. This is not a solid proof:
+    /// different callers must independently certify their native profile.
+    pub(super) fn resolve_legacy_product(
+        &self,
+        link_id: u64,
+    ) -> Result<(LegacyProductIdentity, TopologicalStepShell), StepError> {
         if !matches!(self.schema(), Schema::Ap203 | Schema::Ap214)
             || (self.schema() == Schema::Ap203
                 && self.schema_name.split_ascii_whitespace().next()
@@ -231,6 +296,7 @@ impl StepFile {
         // The uncertainty record is diagnostic only, never used to relax
         // kernel admission. Retain actual original topology IDs.
         let mut solid_id = None;
+        let mut placement_ids = Vec::new();
         let mut seen = BTreeSet::new();
         for item in list(&rep[1], rep_id)? {
             let id = reference(item, rep_id)?;
@@ -244,6 +310,7 @@ impl StepFile {
                 }
             } else if entity.component("AXIS2_PLACEMENT_3D").is_some() {
                 self.placement(id)?;
+                placement_ids.push(id);
             } else {
                 return Err(StepError::UnsupportedEntity(id));
             }
@@ -252,11 +319,10 @@ impl StepFile {
         let args = self.entity(solid_id)?.simple("MANIFOLD_SOLID_BREP", 2)?;
         let shell_id = reference(&args[1], solid_id)?;
         let shell = self.topological_shell(shell_id)?;
-        let solid = self.solid(solid_id)?;
-        if !shell.is_closed() || solid.body_count() != 1 || solid.shell_count() != 1 {
+        if !shell.is_closed() {
             return Err(invalid(solid_id));
         }
-        Ok(LegacyProductBrep {
+        let identity = LegacyProductIdentity {
             schema: self.schema(),
             link_id,
             product_id,
@@ -275,10 +341,12 @@ impl StepFile {
             formation_source,
             length_scale_mm,
             uncertainty_mm,
-            solid,
+            shell_id,
+            placement_ids,
             face_ids: shell.faces().iter().map(StepShellFace::id).collect(),
             edge_ids: shell.edges().iter().map(StepShellEdge::id).collect(),
             vertex_ids: shell.vertices().iter().map(|v| v.id()).collect(),
-        })
+        };
+        Ok((identity, shell))
     }
 }

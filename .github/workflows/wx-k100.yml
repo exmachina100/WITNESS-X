@@ -44,6 +44,7 @@ on:
       - experiment/x04-fourteenth-capability-candidate
       - experiment/x04-fifteenth-capability-candidate
       - experiment/x04-sixteenth-capability-candidate
+      - experiment/x04-seventeenth-capability-candidate
     paths:
       - 'src/step.rs'
       - 'examples/wx_k100.rs'
@@ -381,3 +382,5 @@ jobs:
         run: cargo +stable test --release --test disconnected_graph_intersection --test step_graph_ellipse_slab_boolean --test graph_ellipse_slab_boolean -- --nocapture
       - name: Verify curve-surface tangency, true variable-radius edge blend and mapped curved STEP products
         run: cargo +stable test --release --test curve_graph_intersection --test disconnected_graph_intersection --test variable_circular_edge_blend --test variable_width_g2_blend --test step_mapped_graph_products -- --nocapture
+      - name: Verify exact closed multicell branches, two-circle partition, native corner and annular transactional STEP
+        run: cargo +stable test --release --test graph_ellipse_multicell --test graph_two_circle_partition --test native_spherical_corner --test graph_ellipse_document --test step_legacy_curved_product -- --nocapture

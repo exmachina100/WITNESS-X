@@ -29,6 +29,8 @@ pub use products::{
     export_mapped_graph_products, GraphProductPlacement, MappedGraphProduct,
     MappedGraphProductExport, MappedGraphProductIdentity, MappedGraphProductSpec,
 };
+mod legacy_curved;
+pub use legacy_curved::LegacyCurvedGraphProductBrep;
 mod fused;
 pub use fused::{
     export_fused_graph_slab, FusedGraphSlabStepExport, FusedGraphSlabStepImport, SlabSourceStepId,

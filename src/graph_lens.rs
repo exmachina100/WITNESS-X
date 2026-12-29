@@ -341,8 +341,13 @@ pub use ellipse_crossing::{
     intersect_graph_ellipse, GraphEllipseError, GraphEllipseIntersection, GraphEllipseSpec,
 };
 
+mod ellipse_document;
 mod ellipse_lens;
 mod ellipse_slab_boolean;
+pub use ellipse_document::{
+    EllipseEditSource, EllipseSolidDocument, EllipseSolidEdit, EllipseSolidEditError,
+    EllipseSolidProposal, EllipseSolidRef, EllipseSolidSnapshot,
+};
 pub use ellipse_lens::{
     build_ellipse_graph_lens, graph_slab_ellipse_difference, EmbeddedEllipseGraphLens,
     GraphEllipseLensError,
@@ -383,4 +388,23 @@ mod variable_g2_blend;
 pub use variable_g2_blend::{
     blend_variable_width_g2_edge, VariableWidthG2Blend, VariableWidthG2BlendError,
     VariableWidthG2BlendSpec, VariableWidthG2Certificate, VariableWidthG2Evidence,
+};
+
+mod ellipse_multicell;
+pub use ellipse_multicell::{
+    intersect_multicell_graph_ellipse, MultiCellEllipseError, MultiCellEllipseEvent,
+    MultiCellEllipseIntersection,
+};
+
+mod native_corner_blend;
+pub use native_corner_blend::{
+    blend_native_spherical_corner, NativeCornerBlend, NativeCornerBlendError,
+    NativeCornerBlendSpec, NativeCornerCertificate, NativeCornerEvidence, NativeCornerFace,
+    NativeCornerSeam,
+};
+
+mod two_circle_partition;
+pub use two_circle_partition::{
+    partition_two_circle_graphs, GraphCircleFootprint, GraphTwoCircleSpec, TwoCircleGraphError,
+    TwoCircleGraphPartition, TwoCircleOriginalPartition,
 };
