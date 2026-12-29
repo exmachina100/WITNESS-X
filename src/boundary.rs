@@ -274,6 +274,23 @@ fn spoke(axis: &Axis, a: HPoint, b: HPoint) -> Vec<HPoint> {
 /// per edge, so adjoining spoke parameterizations agree in real arithmetic.
 /// Reject unsupported loops rather than quietly refit the boundaries.
 pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSidedFill, Error> {
+    fill_n_sided_impl(edges, normal_direction, false)
+}
+
+/// Explicit selected-neighbor fan profile for proved convex outward
+/// projected curves. The original strict straight-projection native
+/// `fill_n_sided` admission remains unchanged.
+pub fn fill_curved_projected_n_sided(
+    edges: &[IsoCurve],
+    normal_direction: Point,
+) -> Result<NSidedFill, Error> {
+    fill_n_sided_impl(edges, normal_direction, true)
+}
+fn fill_n_sided_impl(
+    edges: &[IsoCurve],
+    normal_direction: Point,
+    allow_outward_curves: bool,
+) -> Result<NSidedFill, Error> {
     let count = edges.len();
     let len = crate::norm(normal_direction);
     if !(3..=MAX_FILL_EDGES).contains(&count) || !len.is_finite() || len <= 0. {
@@ -322,6 +339,9 @@ pub fn fill_n_sided(edges: &[IsoCurve], normal_direction: Point) -> Result<NSide
             .poles()
             .iter()
             .any(|p| dot(crate::cross(d, sub(*p, a)), n).abs() > PROJECTED_EDGE_TOL_MM);
+        if curved && !allow_outward_curves {
+            return Err(Error::ConstraintViolation);
+        }
         let mut last = 0.;
         for p in e.poles() {
             let q = sub(*p, a);

@@ -7,11 +7,11 @@ use witness_x::{
     boundary::{
         bridge_two_curves, bridge_two_curves_for_trim, close_boundary_loop,
         coons_aligned_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
-        fill_g2_concave_spatial_boundary_curves, fill_n_sided, fill_planar_boundary_curves,
-        fill_smooth_concave_spatial_boundary_curves, fill_spatial_boundary_curves,
-        fit_chart_surface_guides, fit_surface_guides, infer_edge_match_map,
-        match_corner_fan_mixed_neighbors, match_corner_fan_neighbors, match_mixed_neighbors,
-        match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
+        fill_curved_projected_n_sided, fill_g2_concave_spatial_boundary_curves, fill_n_sided,
+        fill_planar_boundary_curves, fill_smooth_concave_spatial_boundary_curves,
+        fill_spatial_boundary_curves, fit_chart_surface_guides, fit_surface_guides,
+        infer_edge_match_map, match_corner_fan_mixed_neighbors, match_corner_fan_neighbors,
+        match_mixed_neighbors, match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
         BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ChartGuide, ChartGuidePlacement,
         ConcaveSmoothError, ConcaveSpatialFillError, EdgeMapInferenceError, EdgeMatch,
         FanEdgeMatch, FanMatchError, FanTrimEdgeMatch, FanTrimMatchError, GuideFitError,
@@ -1459,7 +1459,12 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
         }
         FillMethod::ClosedLoop if has_neighbors || !o.spoke_continuity.is_empty() => {
             let n = curves.len();
-            let fill = fill_n_sided(&curves, o.normal_direction).map_err(Failure::kernel)?;
+            let fill = if has_neighbors {
+                fill_curved_projected_n_sided(&curves, o.normal_direction)
+            } else {
+                fill_n_sided(&curves, o.normal_direction)
+            }
+            .map_err(Failure::kernel)?;
             let mut native_surfaces = Vec::with_capacity(req.boundaries.len());
             let mut trimmed_regions = Vec::with_capacity(req.boundaries.len());
             for b in &req.boundaries {
