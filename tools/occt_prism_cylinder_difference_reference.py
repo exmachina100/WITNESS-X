@@ -8,7 +8,10 @@ from collections import defaultdict
 from pathlib import Path
 
 import OCP
+import numpy as np
 from OCP.BRep import BRep_Builder
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex, BRepBuilderAPI_MakeWire
 from OCP.BRepCheck import BRepCheck_Analyzer
@@ -17,10 +20,11 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.Geom import Geom_BSplineCurve
+from OCP.GeomAbs import GeomAbs_Plane
 from OCP.GProp import GProp_GProps
 from OCP.TColgp import TColgp_Array1OfPnt
 from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_OUT, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX, TopAbs_WIRE
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX, TopAbs_WIRE
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopTools import TopTools_IndexedMapOfShape
 from OCP.TopoDS import TopoDS, TopoDS_Compound
@@ -64,6 +68,59 @@ def inspect(shape,expected_genus):
     for e in es:builder.Add(edges,e)
     return (TopoDS.Solid_s(solids[0]),shells[0],edges,dict(solids=1,shells=1,faces=len(fs),edges=len(es),vertices=len(vs),
             inner_rings=rings,euler=chi,genus=genus,adaptive_volume_mm3=volume,reported_integration_error=err))
+def actual_cap_boundary_volume(shape,axis):
+    # Independent non-BRepGProp integration of actual modeled result edges,
+    # not of the original analytic input. Valid only for these axial products.
+    normal=np.asarray(axis,dtype=float);normal/=np.linalg.norm(normal)
+    caps=[]
+    for f in shapes(shape,TopAbs_FACE):
+        face=TopoDS.Face_s(f);s=BRepAdaptor_Surface(face)
+        if s.GetType()!=GeomAbs_Plane:continue
+        plane=s.Plane();n=np.array(xyz(plane.Axis().Direction()))
+        if abs(abs(float(np.dot(n,normal)))-1.)>1e-12:continue
+        origin=np.array(xyz(plane.Location()));rings=[]
+        e=TopExp_Explorer(face,TopAbs_WIRE);outer=BRepTools.OuterWire_s(face)
+        while e.More():
+            wire=TopoDS.Wire_s(e.Current());e.Next()
+            w=BRepTools_WireExplorer(wire,face);arcs=[]
+            while w.More():
+                edge=TopoDS.Edge_s(w.Current());w.Next()
+                arcs.append((BRepAdaptor_Curve(edge),-1. if edge.Orientation()==TopAbs_REVERSED else 1.))
+            if not arcs:raise ValueError("actual planar cap wire is empty")
+            rings.append((wire.IsSame(outer),arcs))
+        if sum(is_outer for is_outer,_ in rings)!=1:raise ValueError("actual planar cap outer ring identity")
+        caps.append((float(np.dot(origin,normal)),origin,rings))
+    if len(caps)!=2:raise ValueError("actual exactly two axial planar cap faces required")
+    h=abs(caps[1][0]-caps[0][0])
+    if not math.isfinite(h) or h<=0:raise ValueError("actual cap separation")
+    def integral(n):
+        nodes,weights=np.polynomial.legendre.leggauss(n)
+        areas=[]
+        for _,origin,rings in caps:
+            areas_ring=[]
+            for is_outer,arcs in rings:
+                values=[]
+                for c,orientation in arcs:
+                    lo,hi=c.FirstParameter(),c.LastParameter()
+                    for t,w in zip(nodes,weights):
+                        u=lo+(hi-lo)*(float(t)+1.)/2.
+                        p=gp_Pnt();d=gp_Vec();c.D1(u,p,d)
+                        r=np.array(xyz(p))-origin;v=np.array(xyz(d))
+                        if abs(float(np.dot(r,normal)))>GAP:raise ValueError("actual cap edge leaves plane")
+                        values.append(orientation*float(w)*(hi-lo)/4.*float(np.dot(np.cross(r,v),normal)))
+                area=abs(math.fsum(values))
+                if area<=0 or not math.isfinite(area):raise ValueError("actual cap ring boundary integral")
+                areas_ring.append(area if is_outer else -area)
+            areas.append(math.fsum(areas_ring))
+        if min(areas)<=0 or abs(areas[0]-areas[1])/min(areas)>1e-10:
+            raise ValueError(f"actual equal cap-area invariant failed {areas}")
+        return h*math.fsum(areas)/2.,areas
+    a,areas_a=integral(24);b,areas_b=integral(48)
+    convergence=abs(a-b)/b
+    if not math.isfinite(convergence) or convergence>1e-11:raise ValueError("actual cap integration convergence")
+    return dict(volume_mm3=b,area_mm2=areas_b,coarse_area_mm2=areas_a,cap_separation_mm=h,
+                coarse_volume_mm3=a,quadrature_relative_convergence=convergence,
+                method="actual modeled cap edge Green integral at 24/48 Gauss nodes times actual cap separation")
 def actual_gap(shape,p):
     q=BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex()
     d=BRepExtrema_DistShapeShape(shape,q)
@@ -183,17 +240,25 @@ def main():
                 shape,a,b=difference(r)
                 for name,operand in [("target",a),("tool",b)]:
                     _,stage=compare_stage(r,name,operand,[x for x in sf if x["id"]==id and x["stage"]==name],[x for x in bd if x["id"]==id and x["stage"]==name])
+                    radius=float(r["outer" if name=="target" else "inner"])
+                    operand_exact=math.pi*radius*radius*(float(r["zhi"])-float(r["zlo"]))
+                    if abs(stage["topology"]["adaptive_volume_mm3"]-operand_exact)/operand_exact>REL_VOL:
+                        raise ValueError("actual independent original cylinder operand mass")
+                    stage["analytic_operand_volume_mm3"]=operand_exact
                     stages[name]=stage
             solid,stage=compare_stage(r,"result",shape,[x for x in sf if x["id"]==id and x["stage"]=="result"],[x for x in bd if x["id"]==id and x["stage"]=="result"])
             exact,lo,hi=vals(r,("analytic_volume_mm3","native_volume_min_mm3","native_volume_max_mm3"))
-            actual=stage["topology"]["adaptive_volume_mm3"]
+            built_in=stage["topology"]["adaptive_volume_mm3"]
+            volume=actual_cap_boundary_volume(shape,vals(r,("dx","dy","dz")) if r["operation"]=="prism" else (0.,0.,1.))
+            actual=volume["volume_mm3"]
             if not lo<=exact<=hi or abs(actual-exact)/exact>REL_VOL:
                 raise ValueError(f"actual mass/native certificate mismatch {actual},{exact},{lo},{hi}")
             classes=classify(solid,[x for x in cl if x["id"]==id])
             stages["result"]=stage
             results.append(dict(id=id,operation=r["operation"],native_status="accepted",occt_status="accepted",matched=True,
                 actual_native_euler=int(r["euler"]),actual_native_genus=int(r["genus"]),original_profile_gap_mm=profile_gap,
-                analytic_volume_mm3=exact,native_volume_bounds_mm3=[lo,hi],actual_volume_relative_error=abs(actual-exact)/exact,
+                analytic_volume_mm3=exact,native_volume_bounds_mm3=[lo,hi],actual_volume_relative_error=abs(actual-exact)/exact, independent_actual_volume=volume,
+                occt_builtin_volume_relative_error=abs(built_in-exact)/exact,occt_builtin_volume_passed_fixed_limit=abs(built_in-exact)/exact<=REL_VOL,
                 classifications=classes,classification_method="native product of actual annular cap trim and actual cap z range" if r["operation"]=="difference" else "native public extrusion classifier",
                 stages=stages))
         except Exception as exc:

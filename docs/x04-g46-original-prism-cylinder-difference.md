@@ -23,7 +23,7 @@ is derived here.
   seams need not be OCCT topological edges for a periodic cylinder.
   Actual unique vertex/edge/face counts and ring-adjusted Euler/genus are
   compared, along with valid one closed solid/shell, native certified volume
-  interval, independent adaptive actual volume, and actual point classifications.
+  interval, independent actual cap-edge Green integration at 24/48 Gauss\n  nodes times actual modeled cap separation (with convergence), and actual point\n  classifications. Built-in OCCT adaptive volume is recorded separately; an\n  observed rounded-prism error above the unchanged 1e-9 limit is explicitly\n  retained as a failed built-in volume diagnostic, not silently discarded.
   G18 classification is a bounded axial product of the actual retained native cap
   trim classification and actual cap z bounds, not a new general native public
   classifier. G20 uses its existing native public classifier.
