@@ -36,8 +36,13 @@ closed. No arbitrary curved NURBS normal-offset or STEP claim.
 A genuinely exact rational quarter-circle can be represented with control
 points `(r,0),(r,r),(0,r)` and weights `(1,1,2)`: the stereographic form
 `(r(1-t²)/(1+t²), 2rt/(1+t²))`, `0≤t≤1`. This avoids pretending the rounded
-binary64 irrational `sqrt(1/2)` cosine weight is an exact circle. A shorter
-rational arc uses radius 5, controls `(5,0),(5,2.5),(3,4)`, weights
-`(1,1,1.25)`. Both actual curved inputs are independently certified. The
-rounded approximate-circle form is explicitly refused by this exact profile;
-a future certified approximation path must not be mislabeled exact.
+binary64 irrational `sqrt(1/2)` cosine weight is an exact circle. A genuinely shorter exact stored arc uses radius 25, controls
+`(25,0),(25,18.75),(7,24)` and already normalized dyadic weights
+`(25/64,1/2,1)`. Its endpoint direction is `(7/25,24/25)` and its span is
+about 73.74 degrees. Both actual stored curved inputs are independently
+certified. The analytical radius-five arc with weights `(1,1,1.25)` is
+also explicitly rejected after native `Surface::new` stores rounded
+normalized `(0.8,0.8,1)`; the actual stored support must pass the exact
+identity, not be silently reinterpreted as the intended ideal circle.
+Rounded approximate-circle forms are refused; a future certified
+approximation path must not be mislabeled exact.

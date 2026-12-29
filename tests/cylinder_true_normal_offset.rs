@@ -12,10 +12,10 @@ fn cylinder(
     reverse_u: bool,
     reverse_v: bool,
 ) -> Surface {
-    // Exact rational stereographic circle t∈[0,1] or [0,1/2], not
-    // the rounded cosine-weight quarter-circle approximation.
+    // Exact normalized rational quarter- and shorter circle charts,
+    // not rounded cosine weights or non-dyadic normalized weights.
     let (mut radial, mut w) = if short {
-        ([[5., 0.], [5., 2.5], [3., 4.]], [1., 1., 1.25])
+        ([[25., 0.], [25., 18.75], [7., 24.]], [25. / 64., 0.5, 1.])
     } else {
         ([[3., 0.], [3., 3.], [0., 3.]], [1., 1., 2.])
     };
@@ -71,7 +71,16 @@ fn cross(a: Point, b: Point) -> Point {
 fn actual_circular_extrusion_true_outward_and_inward_normal_at_original_parameters() {
     for (axes, center, short, ru, rv, radius, d, outward) in [
         ([0, 1, 2], [2., -1.], false, false, false, 3., 0.75, true),
-        ([2, 0, 1], [0.5, -0.25], true, true, false, 5., -2.5, false),
+        (
+            [2, 0, 1],
+            [0.5, -0.25],
+            true,
+            true,
+            false,
+            25.,
+            -12.5,
+            false,
+        ),
         ([1, 0, 2], [4., -2.], false, true, true, 3., -1.25, false),
     ] {
         let s = cylinder(axes, center, short, ru, rv);
@@ -211,9 +220,33 @@ fn collapse_non_circle_non_extrusion_and_inexact_profiles_refuse() {
         Err(CylinderNormalOffsetError::InexactArithmetic
             | CylinderNormalOffsetError::CircleIdentity { .. })
     ));
+    // This analytical radius-five stereographic representation is exact
+    // before storage, but Surface::new divides by max=1.25, creating rounded
+    // native 0.8 weights. Reject the actual stored near-circle, do not
+    // silently reinterpret it as the analytical ideal.
+    let normalized = Surface::new(
+        s.axes().0.clone(),
+        s.axes().1.clone(),
+        vec![
+            [5., 0., -2.],
+            [5., 2.5, -2.],
+            [3., 4., -2.],
+            [5., 0., 5.],
+            [5., 2.5, 5.],
+            [3., 4., 5.],
+        ],
+        vec![1., 1., 1.25, 1., 1., 1.25],
+    )
+    .unwrap();
+    assert_eq!(normalized.weights()[0], 0.8);
+    assert!(matches!(
+        offset_circular_extrusion_normal(&normalized, spec(axes, center, 5., -2.5)),
+        Err(CylinderNormalOffsetError::InexactArithmetic
+            | CylinderNormalOffsetError::CircleIdentity { .. })
+    ));
     let shorter = cylinder(axes, center, true, false, false);
     assert!(matches!(
-        offset_circular_extrusion_normal(&shorter, spec(axes, center, 5., 1.)),
+        offset_circular_extrusion_normal(&shorter, spec(axes, center, 25., 1.)),
         Err(CylinderNormalOffsetError::InexactArithmetic)
     ));
 }
