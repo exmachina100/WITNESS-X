@@ -753,6 +753,32 @@ fn rational_multispan_camera_hits_use_actual_native_knot_cells_and_visible_front
     // Original rational V is visibly nonaffine, not an affine fallback.
     let point = surfaces[0].jet_ordered(-1., 4., 0).unwrap()[0][0];
     assert!((point[1] - 1.).abs() > 0.1);
+    // Actual original break intersection and decreasing rational Y.
+    let at_knot = surfaces[0].jet_ordered(0., 4., 0).unwrap()[0][0];
+    let pixel = [
+        500. + 800. * at_knot[0] / (80. - at_knot[2]),
+        400. - 800. * (at_knot[1] - 1.) / (80. - at_knot[2]),
+    ];
+    let hit = map_camera_stroke(&camera(), &surfaces, &[pixel]).unwrap()[0];
+    assert_eq!(hit.panel, 0);
+    assert!(
+        hit.native_uv[0].abs() < 1e-9
+            && (hit.native_uv[1] - 4.).abs() < 1e-9
+            && hit.ray_gap_mm < 1e-9
+    );
+    let src = &surfaces[0];
+    let (u, v) = src.axes();
+    let poles = (0..4)
+        .rev()
+        .flat_map(|j| src.poles()[j * 8..(j + 1) * 8].iter().copied())
+        .collect();
+    let weights = (0..4)
+        .rev()
+        .flat_map(|j| src.weights()[j * 8..(j + 1) * 8].iter().copied())
+        .collect();
+    let reversed = Surface::new(u.clone(), v.clone(), poles, weights).unwrap();
+    let h = map_camera_stroke(&cam, &[reversed], &[pixels[0]]).unwrap()[0];
+    assert!((h.native_uv[0] + 1.5).abs() < 1e-9 && (h.native_uv[1] - 4.65).abs() < 1e-9);
     let front = rational_panel(0, 0., 2.);
     let back = rational_panel(0, 0., 0.);
     let selected = map_camera_stroke(&camera(), &[back.clone(), front], &[[460., 400.]]).unwrap();
@@ -774,7 +800,7 @@ fn rational_multispan_camera_hits_use_actual_native_knot_cells_and_visible_front
     assert!(matches!(
         map_camera_stroke(
             &PinholeCamera::new(grazing).unwrap(),
-            &[back.clone()],
+            std::slice::from_ref(&back),
             &[[500., 400.]]
         ),
         Err(CameraStrokeError::UnresolvedRay { .. })
@@ -794,6 +820,20 @@ fn rational_multispan_camera_hits_use_actual_native_knot_cells_and_visible_front
     let folded = Surface::new(u.clone(), v.clone(), bad, back.weights().to_vec()).unwrap();
     assert!(matches!(
         map_camera_stroke(&camera(), &[folded], &[[460., 400.]]),
+        Err(CameraStrokeError::UnsupportedPanel { .. })
+    ));
+    // Valid native B-spline, but extraction coefficient is not binary
+    // exact in the bounded chart proof; must fail closed, not approximate.
+    let inexact_u = Axis::new(4, [vec![-2.; 5], vec![0.1; 3], vec![2.; 5]].concat()).unwrap();
+    let inexact = Surface::new(
+        inexact_u,
+        v.clone(),
+        back.poles().to_vec(),
+        back.weights().to_vec(),
+    )
+    .unwrap();
+    assert!(matches!(
+        map_camera_stroke(&camera(), &[inexact], &[[460., 400.]]),
         Err(CameraStrokeError::UnsupportedPanel { .. })
     ));
     eprintln!("PHOTON-008 rational source mapping: 8 independently projected samples, 8 actual knot cells across two native rational surfaces, max UV {:.12e}, max actual ray gap {:.12e} mm",uv_error,ray_gap);

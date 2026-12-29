@@ -304,3 +304,33 @@ document replay/undo/redo. This is a restricted positive rational graph
 visibility proof, not arbitrary NURBS, trim, multiple-root, general
 occlusion or industrial Class-A certification. No production change or
 unverified WX-D100 score.
+
+### PHOTON-008 measured first acceptance
+
+Exact code candidate ce6087c99df709646f5ddab1c580b93ef078ffde,
+release optics workflow 52525825993: all seven calibrated stroke tests
+passed, including prior polynomial single/multi-view regression. Eight
+independent oblique projection samples spanning all eight actual original
+knot cells across two genuinely rational multispan panels, maximum native
+UV difference 3.641531520771e-13 and actual ray lift gap
+4.445952387566e-13 mm. The source rational Y midpoint differs from a
+linear UV projection by more than 0.1 mm. Rational frontmost occlusion,
+duplicate tie, grazing, miss, inconsistent transverse weights and folded
+projection all tested.
+
+| Actual re-raycast rational view | RMS before | RMS after | RMS decrease | Max material projection drift (px) | Max candidate lift gap (mm) |
+|---|---:|---:|---:|---:|---:|
+| Front studio | 4.131339204735e-1 | 2.238493269132e-4 | 99.945817% | 6.378332798704e-3 | 9.131610323745e-12 |
+| Tilted studio | 6.917716144337e-1 | 8.355681576578e-4 | 99.879213% | 4.754121973506e-2 | 9.706904072030e-12 |
+| Joint | 6.131273846214e-1 | 6.943718536305e-4 | 99.886749% | — | — |
+
+Actual coupled rank 6, four accepted release steps, original exterior,
+XY projection, knots and rational weights exact; 41 endpoint-inclusive
+native seam derivative stations and original interior protected points
+within 1e-8 mm. Independent physical mirror/finite-bar RMS agrees to
+1e-12. Revision replay, stale refusal, exact undo/redo passed. Local
+debug rerun also passed all seven tests with actual joint after-RMS
+6.943718536311e-4, rank 6, seven accepted steps; same source mapping
+error and same drift/lift to rounding. Bounded positive rational
+graph family only, no generalized NURBS ray visibility, trims or
+industrial Class-A qualification.
