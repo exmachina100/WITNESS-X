@@ -1,0 +1,15 @@
+name: G24 G28 isolated native circular rim verification
+on:
+  push:
+    branches:
+      - recovery/g24-g28-circular-rim-edit
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - run: cargo +1.101.0 test --test native_circular_rim_edit --test native_planar_extrusion -- --nocapture
+      - run: cargo +1.101.0 clippy --lib --test native_circular_rim_edit --test native_planar_extrusion -- -D warnings
+      - run: cargo +1.101.0 fmt --all -- --check
