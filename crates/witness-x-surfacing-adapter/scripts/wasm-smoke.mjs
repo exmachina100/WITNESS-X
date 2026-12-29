@@ -28,3 +28,7 @@ console.log(runSpatialHolesCases(previewSpatialHolesJson,holesFixture));
 import {runFanMultispanTrimCases} from './fan-multispan-trim-cases.mjs';
 const fanFixture=await readFile(new URL('../tests/fixtures/fan_multispan_trim_request.json', import.meta.url),'utf8');
 console.log(runFanMultispanTrimCases(fillSurfaceJson,fanFixture));
+
+import {Disposable3dxSession} from '../pkg/witness_x_surfacing_adapter.js';
+import {runDisposable3dxCases} from './disposable-3dx-cases.mjs';
+console.log(runDisposable3dxCases(Disposable3dxSession,boxFixture));

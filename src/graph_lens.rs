@@ -447,3 +447,9 @@ pub use rational_revolve::{
     NativeRationalRevolveSpec, NativeRevolveCertificate, NativeRevolveEvidence,
     NativeRevolveFaceSource,
 };
+
+mod native_extrusion;
+pub use native_extrusion::{
+    extrude_native_planar_region, EmbeddedNativePlanarExtrusion, NativeExtrusionSideSource,
+    NativePlanarExtrusionError, NativePlanarExtrusionEvidence, NativePlanarExtrusionSpec,
+};

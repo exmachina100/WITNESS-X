@@ -1,0 +1,41 @@
+name: G41 native trimmed display evidence
+on:
+  push:
+    branches:
+      - recovery/native-display-mesh-next
+      - experiment/x04-*-capability-candidate
+      - experiment/x04-integration
+    paths:
+      - src/display_mesh.rs
+      - src/sewing.rs
+      - examples/wx_native_display_mesh.rs
+      - examples/wx_native_display_preview.html
+      - .github/workflows/native-display-mesh-evidence.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.101.0 test --example wx_native_display_mesh -- --nocapture
+      - run: cargo +1.101.0 clippy --example wx_native_display_mesh -- -D warnings
+      - run: cargo +1.101.0 fmt --check
+      - name: Generate actual native mesh preview
+        run: cargo +1.101.0 run --release --example wx_native_display_mesh -- --out preview.html
+      - name: Render filled native triangles and edge IDs in actual Chromium
+        run: |
+          CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          "$CHROMIUM" --headless --disable-gpu --no-sandbox --dump-dom "file://$(pwd)/preview.html" > browser-dom.html
+          grep -q 'data-status="pass"' browser-dom.html
+          grep -o 'Native indexed vertices [^<]*' browser-dom.html
+          "$CHROMIUM" --headless --disable-gpu --no-sandbox --window-size=1100,820 --screenshot=preview.png "file://$(pwd)/preview.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g41-native-filled-preview
+          path: |
+            preview.html
+            preview.png

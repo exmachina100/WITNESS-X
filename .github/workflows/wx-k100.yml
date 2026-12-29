@@ -47,6 +47,7 @@ on:
       - experiment/x04-seventeenth-capability-candidate
       - experiment/x04-eighteenth-capability-candidate
       - experiment/x04-nineteenth-capability-candidate
+      - experiment/x04-twentieth-capability-candidate
     paths:
       - 'src/step.rs'
       - 'examples/wx_k100.rs'
@@ -386,3 +387,7 @@ jobs:
         run: cargo +stable test --release --test curve_graph_intersection --test disconnected_graph_intersection --test variable_circular_edge_blend --test variable_width_g2_blend --test step_mapped_graph_products -- --nocapture
       - name: Verify exact closed multicell branches, two-circle partition, native corner and annular transactional STEP
         run: cargo +stable test --release --test graph_ellipse_multicell --test graph_two_circle_partition --test native_spherical_corner --test graph_ellipse_document --test step_legacy_curved_product -- --nocapture
+      - name: Verify native persistent imprint, closed shell, sweep, loft, revolve and directional projection
+        run: cargo +stable test --release --test graph_closed_imprint --test graph_imprint_shell --test graph_imprint_classify --test native_rational_sweep --test native_rational_loft --test native_rational_revolve --test directional_projection -- --nocapture
+      - name: Verify actual native planar extrusion and curved through-cylinder Boolean
+        run: cargo +stable test --release --test native_planar_extrusion --test native_cylinder_boolean -- --nocapture

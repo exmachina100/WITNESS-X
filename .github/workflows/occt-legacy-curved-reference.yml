@@ -6,6 +6,7 @@ on:
       - experiment/x04-seventeenth-capability-candidate
       - experiment/x04-eighteenth-capability-candidate
       - experiment/x04-nineteenth-capability-candidate
+      - experiment/x04-twentieth-capability-candidate
   workflow_dispatch:
 jobs:
   actual-legacy-curved-readback:

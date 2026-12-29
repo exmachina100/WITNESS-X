@@ -22,12 +22,12 @@ Source: owner-provided gap audit of integration aac992f8, 29 Dec 2026. At backlo
 | G12 | Quad-sided surface output | Genuine rational untrimmed four-sided output where feasible; quality-ranked decomposition otherwise | partial |
 | G13 | One-closed-curve output | Native trimmed patch/loop display and usable sheet creation in disposable app | partial |
 | G14 | Live regenerate & history | Stable original edge IDs, revision-safe fill preview/commit/recompute/undo/redo; no mutation on failure | C32 and follow-on |
-| G15 | App adapter breadth | Native Rust and actual browser WASM dispatch for supported fill/solid operations, explicit unsupported; no production pin change | C32 in progress |
+| G15 | App adapter breadth | Native Rust and actual browser WASM dispatch for supported fill/solid operations, explicit unsupported; no production pin change | bounded C32 actual Rust/CLI+WASM dispatcher in candidate20; production pin unaffected |
 | G16 | Generalized curved B-rep intersection | Native robust disconnected/tangent branch handling beyond common graph profiles, paired UV and original geometry | C12–C19 bounded; next expansion |
 | G17 | Generalized solid Boolean union | Multiple independently curved sources, true manifold output with unchanged source faces | partial |
-| G18 | Generalized solid Boolean subtraction | Real solid cut beyond boxes and admitted graph slabs, preserve cavities and edge identity | partial |
+| G18 | Generalized solid Boolean subtraction | Real solid cut beyond boxes and admitted graph slabs, preserve cavities and edge identity | bounded candidate20 exact coaxial full-height rational cylindrical through difference; broader B-rep open |
 | G19 | Generalized solid Boolean intersection | Nonshared lower-support/topology and arbitrary admissible orientations | partial |
-| G20 | Native extrude | Actual sketch or face along native vector, original rational and multi-span trim/rings; genuine closed solid when valid | planned after C28 |
+| G20 | Native extrude | Actual sketch or face along native vector, original rational and multi-span trim/rings; genuine closed solid when valid | bounded candidate20 exact original planar rational ring extrusion; oblique/holes/general app open |
 | G21 | Native revolve | Exact rational closed periodic revolve with source profile and true seam topology; broaden to useful profile families | C28 in progress |
 | G22 | Native loft | Broaden C27 beyond fixed shared rational basis; actual section interpolation, guides and original end constraints | bounded C27 candidate |
 | G23 | Native sweep | Broaden C26 fixed-frame toward supported frame transport, guide and trim topology and real bend transitions | bounded C26 candidate |
@@ -42,18 +42,18 @@ Source: owner-provided gap audit of integration aac992f8, 29 Dec 2026. At backlo
 | G32 | Direct edit remove/replace | Actual topology replacement/healing with explicit bounds and refusal if not reconstructible | planned |
 | G33 | Imprint/project | C17 native paired imprint, C29 native directional projection; expand beyond admitted graph charts and expose in app | bounded candidate / in progress |
 | G34 | Cut/split | Original paired native curves, distinct valid retained original regions and genuine generalization beyond height fields | partial |
-| G35 | Sew/join and repair | C18 curved shell sewing, broader edge pair tolerance with explicit repair reports, no silent healing/nonmanifold acceptance | bounded candidate |
+| G35 | Sew/join and repair | C18 curved shell sewing, broader edge pair tolerance with explicit repair reports, no silent healing/nonmanifold acceptance | bounded candidate20 exact original circular annulus sewing; general repair open |
 | G36 | Native primitives | Cylinder, sphere, cone, torus with real topology, accurate seam/poles and typed singular limits | torus C28 in progress |
 | G37 | Native curve tools | Curve offset, curve fillet, curve/curve intersection using original rational curves with parameter/provenance | planned |
 | G38 | Persistent IDs and history | Broader native stable edge/face IDs across edits, actual rollback and persistent original references | partial |
 | G39 | STEP import and export | Expand native AP203/214/242 real-curved topology and assembly cases with independent original source/consumer checks | partial |
 | G40 | Additional exchange formats | Prioritize implementable documented IGES shapes; distinguish SAT/X_T/DWG availability rather than fake proprietary support | planned |
-| G41 | Display mesh with edges | Actual tessellation of trimmed native faces, holes, shared seam/edge IDs, tolerance and browser/desktop draw, no fake wireframe | planned |
+| G41 | Display mesh with edges | Actual tessellation of trimmed native faces, holes, shared seam/edge IDs, tolerance and browser/desktop draw, no fake wireframe | bounded candidate20 native trimmed mesh and real Chromium filled preview; arbitrary trimmed mesh/app integration open |
 | G42 | Mesh export | Real STL/OBJ/3MF on supported native bodies with verified topology; explicit unsupported | planned |
 | G43 | Mass properties | Validated volume, area, centroid, inertia on broader native bodies with analytic/integration checks and bounds | partial |
 | G44 | SubD conversion | Real admissible subdivision-to-native surface conversion, clear exact vs approximate error and seam quality | planned |
-| G45 | Large-model scaling | Native reusable real-operation scaling executable, measured environment, p95 and actual memory where available | C39 in progress |
-| G46 | Matched workload expansion | Same original inputs and independent actual operations, supported/refused/unavailable distinguished; frozen criteria retained | C38 in progress |
+| G45 | Large-model scaling | Native reusable real-operation scaling executable, measured environment, p95 and actual memory where available | bounded candidate20 measured native scaling executable; large production workloads still open |
+| G46 | Matched workload expansion | Same original inputs and independent actual operations, supported/refused/unavailable distinguished; frozen criteria retained | bounded candidate20 frozen 11 actual matched operators; broader normative comparator evidence still open |
 
 ## Non-negotiable distinction
 

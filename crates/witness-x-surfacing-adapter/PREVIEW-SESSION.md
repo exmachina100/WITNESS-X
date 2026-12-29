@@ -157,3 +157,11 @@ negative fields retain the original source graph in the correct lower
 or upper role. Commit replays and validates the exact request/output
 before any mixed native transaction mutates; undo/redo retain the real
 `VariableClippedOffsetShell`. No production app integration is implied.
+
+## Versioned disposable 3DX application dispatch (C32 / G15)
+
+This is a separate native Rust application protocol, not a change to the existing Witness 3D or Witness 3DX production pin/UI. `Native3dxDispatcher` opens immutable source records through schema version 1 and delegates every operation to the real Native3dxSession kernel/replay logic. The same typed command model is exposed by the native stdin/stdout executable `witness-3dx-disposable` (first JSON line opens the registry; subsequent JSON lines dispatch) and a separate stateful browser/Node WASM handle `Disposable3dxSession`.
+
+Commands: snapshot; revision-bound preview of one to eight supported heterogeneous original-ID operations; commit/discard of the exact issued verbatim opaque JSON token; revision-bound undo/redo; get_operation for actual current committed native request/result, source references and patch identity links. The preview displays typed geometry and provides a separate token string. Clients must not parse/reserialize that token, which would risk loss of exact floating representation or revision IDs in JavaScript. The authority is the existing session ledger and exact replay, not the token text. Revision and operation IDs use decimal strings on the dispatcher wire; stale/foreign/tampered/unknown tokens, unsupported/invalid source or operation, malformed input, wire size, history and capacity errors receive stable refusal codes and a model snapshot. Kernel refusals retain their underlying typed numerical evidence where available.
+
+The browser handle keeps one disposable session instance; no global app state, cross-process persistence, production repository changes, or model-wide collision/sewing claim. Full native and actual Node+Chromium tests exercise the same real mixed surface and graph-wedge solid commands, preview refusal without mutation, stale/foreign/tampered token refusal, actual committed native operation geometry/source links and undo/redo. The separate CLI is tested through real process stdin/stdout. Runtime evidence pending exact CI.
