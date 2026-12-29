@@ -5,12 +5,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use witness_x::{
     boundary::{
-        bridge_two_curves, close_boundary_loop, coons_patch, fill_concave_spatial_boundary_curves,
-        fill_g2_concave_spatial_boundary_curves, fill_n_sided, fill_planar_boundary_curves,
-        fill_smooth_concave_spatial_boundary_curves, fill_spatial_boundary_curves,
-        fit_chart_surface_guides, fit_surface_guides, infer_edge_match_map,
-        match_corner_fan_mixed_neighbors, match_corner_fan_neighbors, match_mixed_neighbors,
-        match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
+        bridge_two_curves, bridge_two_curves_for_trim, close_boundary_loop, coons_patch,
+        fill_concave_spatial_boundary_curves, fill_g2_concave_spatial_boundary_curves,
+        fill_n_sided, fill_planar_boundary_curves, fill_smooth_concave_spatial_boundary_curves,
+        fill_spatial_boundary_curves, fit_chart_surface_guides, fit_surface_guides,
+        infer_edge_match_map, match_corner_fan_mixed_neighbors, match_corner_fan_neighbors,
+        match_mixed_neighbors, match_ruled_bridge_neighbors, trim_edge_jet_strip, trim_edge_strip,
         BoundaryFlow as NativeBoundaryFlow, BoundaryPatch, ChartGuide, ChartGuidePlacement,
         ConcaveSmoothError, ConcaveSpatialFillError, EdgeMapInferenceError, EdgeMatch,
         FanEdgeMatch, FanMatchError, FanTrimEdgeMatch, FanTrimMatchError, GuideFitError,
@@ -931,8 +931,28 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     return Err(Failure::invalid("ruled_two requires two opposite curves"));
                 }
                 (
-                    bridge_two_curves(&curves[0], &curves[1], o.reverse_second, o.normal_direction)
-                        .map_err(Failure::kernel)?,
+                    if curves.iter().any(|c| c.axis().degree() > 6)
+                        && req
+                            .boundaries
+                            .iter()
+                            .any(|b| matches!(&b.neighbor, Some(NeighborData::Trimmed { .. })))
+                    {
+                        bridge_two_curves_for_trim(
+                            &curves[0],
+                            &curves[1],
+                            o.reverse_second,
+                            o.normal_direction,
+                        )
+                        .map_err(Failure::kernel)?
+                    } else {
+                        bridge_two_curves(
+                            &curves[0],
+                            &curves[1],
+                            o.reverse_second,
+                            o.normal_direction,
+                        )
+                        .map_err(Failure::kernel)?
+                    },
                     vec![GridSide::VMin, GridSide::VMax],
                     vec![false, o.reverse_second],
                 )
