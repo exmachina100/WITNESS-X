@@ -38,3 +38,34 @@ new edits. A true no-op is not a revision. History capped at 32.
 This deliberately strict profile does not permit arbitrary external
 STEP formatting edits, arbitrary surfaces, non-aligned height edits,
 generic solid modelling, or production UI integration.
+
+## Measured native acceptance
+
+The actual native fixture has nonplanar biquadratic upper supports,
+a common lower support, and a strictly interior exact ellipse with
+semiaxes 1 and 0.5 mm. The edit uses two different non-unit factors
+and genuine Boolean operations, not a regenerated dummy body.
+
+| Published operation | Analytic independently calculated volume mm³ | Certified volume interval mm³ |
+|---|---:|---|
+| Union, B height difference ×2 | 133.5296828741827 | [133.52968287418233, 133.52968287418315] |
+| Intersection, B height difference ×0.5 | 127.6175792814544 | [127.61757928145401, 127.61757928145472] |
+
+The analytic volume expressions independently integrate the original
+quadratic supports over their rectangle and elliptic region. Both
+actual closed solids retain 7 faces, 16 edges, 12 vertices and 32
+explicit pcurve uses. 196 off-grid source/world top-support evaluations
+and 176 original rational pcurve-to-XYZ seam evaluations (372 total)
+gave maximum gap 1.7763568394002505e-15 mm. The original operands
+remain equal after publication, and unchanged and derived source
+faces are identified distinctly.
+
+Both focused tests pass. They also verify an actual factor-16
+infeasible slab crossing, a true 2e-10 mm rational XYZ control
+perturbation that generic shell admission accepts but native exchange
+re-certification refuses, malformed and noncanonical artifact refusal,
+foreign/stale proposal rejection, no-op preservation, redo invalidation,
+and exact snapshot restoration through six monotone revisions.
+The two original successful source operations survive unchanged
+through undo and redo, including native geometry, source provenance
+and exact AP242 bytes/maps.
