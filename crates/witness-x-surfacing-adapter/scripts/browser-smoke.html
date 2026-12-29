@@ -14,6 +14,7 @@ import {runFanMultispanTrimCases} from './fan-multispan-trim-cases.mjs';
 import {runDisposable3dxCases} from './disposable-3dx-cases.mjs';
 import {runUniformSpanCases} from './uniform-span-cases.mjs';
 import {runFullFaceBridgeCases} from './full-face-bridge-cases.mjs';
+import {runCornerDispatchCases} from './corner-dispatch-cases.mjs';
 const result=document.querySelector('#result');
 try {
     await init();
@@ -31,6 +32,7 @@ try {
     result.textContent+='; '+runDisposable3dxCases(Disposable3dxSession,fixture);
     result.textContent+='; '+runUniformSpanCases(fillSurfaceJson);
     result.textContent+='; '+runFullFaceBridgeCases(fillSurfaceJson,fixture);
+    result.textContent+='; '+runCornerDispatchCases(Disposable3dxSession,fixture);
     result.dataset.status='pass';
 } catch(e) {
     result.textContent='FAIL: '+String(e.stack||e);

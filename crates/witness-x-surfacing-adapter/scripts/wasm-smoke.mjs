@@ -38,3 +38,6 @@ console.log(runUniformSpanCases(fillSurfaceJson));
 
 import {runFullFaceBridgeCases} from './full-face-bridge-cases.mjs';
 console.log(runFullFaceBridgeCases(fillSurfaceJson,boxFixture));
+
+import {runCornerDispatchCases} from './corner-dispatch-cases.mjs';
+console.log(runCornerDispatchCases(Disposable3dxSession,boxFixture));
