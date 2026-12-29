@@ -2,7 +2,8 @@
 //! construction through the replay-verified disposable native consumer.
 use super::*;
 use crate::{
-    preview_closed_trim_ring, ClosedTrimArcInput, ClosedTrimPreviewRequest, ClosedTrimPreviewResult,
+    along, preview_closed_trim_ring, ClosedTrimArcInput, ClosedTrimPreviewRequest,
+    ClosedTrimPreviewResult,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -102,10 +103,10 @@ pub(super) fn native_closed_trim(
         || r.neighbor_face_id != req.neighbor_face_id
         || r.hole_ring != req.hole_ring
         || r.continuity != Continuity::G2
-        || r.patches.len() != req.correspondence.len() + 1
         || r.cap_patch + 1 != r.patches.len()
-        || r.boundary.len() != req.correspondence.len()
-        || r.cap_links.len() != req.correspondence.len()
+        || r.cap_patch < req.correspondence.len()
+        || r.boundary.len() != r.cap_patch
+        || r.cap_links.len() != r.cap_patch
     {
         return Err(invalid_result(
             "closed trim original correspondence or patch count",
@@ -146,6 +147,30 @@ pub(super) fn native_closed_trim(
         vec![],
     )
     .map_err(|e| kernel_error(Failure::kernel(e)))?;
+    let neighbor = req.neighbor_surface.native().map_err(kernel_error)?;
+    let original_arcs = req
+        .neighbor_rings
+        .get(req.hole_ring)
+        .ok_or_else(|| invalid_result("original hole ring identity"))?
+        .iter()
+        .map(TrimArcData::native)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(kernel_error)?;
+    for mapping in &req.correspondence {
+        checked_coverage(
+            r.boundary
+                .iter()
+                .filter(|b| {
+                    b.source_arc == mapping.source_arc
+                        && b.reverse == mapping.reverse
+                        && b.closed_span[0] >= mapping.closed_span[0]
+                        && b.closed_span[1] <= mapping.closed_span[1]
+                })
+                .map(|b| b.closed_span)
+                .collect(),
+            mapping.closed_span,
+        )?;
+    }
     let source = req.curve.native().map_err(kernel_error)?;
     checked_coverage(
         r.boundary.iter().map(|b| b.closed_span).collect(),
@@ -168,7 +193,8 @@ pub(super) fn native_closed_trim(
             || b.max_normal_angle_deg > 0.1
             || b.max_shape_operator_gap > 1e-7
             || !req.correspondence.iter().any(|c| {
-                c.closed_span == b.closed_span
+                c.closed_span[0] <= b.closed_span[0]
+                    && b.closed_span[1] <= c.closed_span[1]
                     && c.source_arc == b.source_arc
                     && c.reverse == b.reverse
             })
@@ -182,16 +208,49 @@ pub(super) fn native_closed_trim(
                 "closed trim native original parameter range",
             ));
         }
+        let arc = original_arcs
+            .get(b.source_arc)
+            .ok_or_else(|| invalid_result("original trim arc identity"))?;
+        if !valid_target_span(b.source_span, arc.axis().domain()) {
+            return Err(invalid_result("original trim arc interval"));
+        }
         for k in 0..=32 {
-            let x = t(b.closed_span, k as f64 / 32.);
+            let f = k as f64 / 32.;
+            let x = t(b.closed_span, f);
             let [u, v] = uv(p.surface(), b.ring_side, x);
-            let dst = p
+            let jet = p
                 .surface()
-                .jet_ordered(u, v, 0)
-                .map_err(|e| kernel_error(Failure::kernel(e)))?[0][0];
+                .jet_ordered(u, v, 2)
+                .map_err(|e| kernel_error(Failure::kernel(e)))?;
+            let dst = jet[0][0];
             let src = source
                 .jet_ordered(x, 0)
                 .map_err(|e| kernel_error(Failure::kernel(e)))?[0];
+            let uv = arc
+                .jet(t(b.source_span, if b.reverse { 1. - f } else { f }))
+                .map_err(|e| kernel_error(Failure::kernel(e)))?[0];
+            let source_jet = neighbor
+                .jet_ordered(uv[0], uv[1], 2)
+                .map_err(|e| kernel_error(Failure::kernel(e)))?;
+            let q = witness_x::differential::compare_ordered(
+                &jet,
+                &source_jet,
+                if b.reverse {
+                    witness_x::differential::NormalAlignment::Same
+                } else {
+                    witness_x::differential::NormalAlignment::Opposite
+                },
+                2,
+            )
+            .map_err(|e| kernel_error(Failure::kernel(e)))?;
+            if q.position_gap_mm > 1e-8
+                || q.normal_angle_deg.is_none_or(|x| x > 0.1)
+                || q.shape_operator_gap.is_none_or(|x| x > 1e-7)
+            {
+                return Err(invalid_result(
+                    "closed trim original actual retained face G2 residual",
+                ));
+            }
             if distance(dst, src) > 1e-8 {
                 return Err(invalid_result("closed trim original source geometry"));
             }
