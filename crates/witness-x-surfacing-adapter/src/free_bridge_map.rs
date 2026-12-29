@@ -1,6 +1,6 @@
 //! Derive a positive transverse map for a genuinely free two-edge G1 bridge.
 //! Unlike corner-map inference there are no locked synthetic rails.
-use super::{along, uv, Failure, GridSide};
+use super::{along, uv, BoundaryFlow, Failure, FillOptions, GridSide};
 use serde::{Deserialize, Serialize};
 use witness_x::{
     boundary::EdgeMatch, network::Edge, nurbs::Surface, spline_network::TransverseMap, Point,
@@ -11,6 +11,10 @@ pub struct FreeBridgeMapEvidence {
     pub midpoint_original_gap_mm: f64,
     pub midpoint_source_transverse_mm: f64,
     pub chosen_scale: f64,
+    pub shape_handle_factor: f64,
+    pub flatness: f64,
+    pub tension: f64,
+    pub boundary_flow: BoundaryFlow,
     pub full_original_native_span: [f64; 2],
     pub original_reverse: bool,
 }
@@ -49,6 +53,7 @@ pub(super) fn infer(
     seed: &Surface,
     m: &mut EdgeMatch<'_>,
     source_id: &str,
+    shape: Option<&FillOptions>,
 ) -> Result<FreeBridgeMapEvidence, Failure> {
     let src = side(m.neighbor_edge);
     if m.order != 1
@@ -103,7 +108,22 @@ pub(super) fn infer(
             "singular source cross leg or degenerate bridge clearance",
         ));
     }
-    let scale = gap / dist * m.widths[1] / m.widths[0];
+    let flatness = shape.and_then(|o| o.flatness).unwrap_or(0.95);
+    let tension = shape.and_then(|o| o.tension).unwrap_or(0.5);
+    let flow = shape.map_or(BoundaryFlow::Natural, |o| o.boundary_flow);
+    if !(0.0..=1.0).contains(&flatness) || !(0.0..=1.0).contains(&tension) {
+        return Err(Failure::invalid(
+            "bridge flatness and tension must be within 0..1",
+        ));
+    }
+    if flow == BoundaryFlow::Normal && dot(outward, t).abs() > 1e-12 * norm(outward) {
+        return Err(Failure::unsupported("Normal flow on a free bridge requires original source cross-leg perpendicular to the along tangent"));
+    }
+    // This positive handle law changes the actual native Hermite
+    // geometry while preserving selected tangent planes. Flatness and
+    // tension increase toward a shorter handle, closer to the ruled seed.
+    let shape_handle_factor = (1. + 0.5 * (0.95 - flatness)) * (1. + 0.5 * (0.5 - tension));
+    let scale = gap / dist * m.widths[1] / m.widths[0] * shape_handle_factor;
     if !(1e-3..=1e3).contains(&scale) {
         let mut f = Failure::tolerance(
             source_id,
@@ -124,6 +144,10 @@ pub(super) fn infer(
         midpoint_original_gap_mm: gap,
         midpoint_source_transverse_mm: dist,
         chosen_scale: scale,
+        shape_handle_factor,
+        flatness,
+        tension,
+        boundary_flow: flow,
         full_original_native_span: m.neighbor_span,
         original_reverse: m.reverse,
     })

@@ -962,6 +962,14 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     vec![false, false, true, true],
                 )
             };
+            let free_bridge_controls = req.method == FillMethod::RuledTwo
+                && req.boundaries.iter().all(|b| {
+                    b.continuity == Continuity::G1
+                        && matches!(&b.neighbor, Some(NeighborData::Grid { mapping, .. }) if mapping.infer_corner_map)
+                })
+                && o.guides.is_empty()
+                && o.projected_guides.is_empty()
+                && matches!(o.boundary_flow, BoundaryFlow::Natural | BoundaryFlow::Normal);
             if has_neighbors {
                 let mut native_surfaces = Vec::with_capacity(req.boundaries.len());
                 let mut trimmed_regions = Vec::with_capacity(req.boundaries.len());
@@ -1030,6 +1038,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                                         &p.surface,
                                         &mut m,
                                         &b.source_id,
+                                        free_bridge_controls.then_some(o),
                                     )?);
                                 } else {
                                     let inferred =
@@ -1191,7 +1200,13 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                     reports[i].used_auxiliary_jet_strip = r.used_auxiliary_jet_strip;
                 }
             }
-            if guided {
+            if guided && free_bridge_controls {
+                warnings.push("Free-rail G1 bridge shape controls determine the positive native source-tangent handle scales; actual original wall tangent planes and spatial regularity remain hard constraints.".into());
+            }
+            if guided && !free_bridge_controls {
+                if bridge_regularity.is_some() {
+                    return Err(Failure::unsupported("selected bridge has zero projected endpoint normal; requested guide/flow combination has no admitted boundary-degenerate native solver"));
+                }
                 let native_guides = o
                     .guides
                     .iter()

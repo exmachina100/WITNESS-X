@@ -78,3 +78,22 @@ fn full_four_wall_corner_is_not_downgraded() {
     assert!(error.observed.is_some_and(|x| x > 0.1));
     assert_eq!(error.unit.as_deref(), Some("degree"));
 }
+
+#[test]
+fn full_face_bridge_controls_change_actual_native_handle_geometry() {
+    let first = opposite(false);
+    let mut second = first.clone();
+    second.options.flatness = Some(0.2);
+    second.options.tension = Some(0.1);
+    let a = fill_surface(&first).unwrap();
+    let b = fill_surface(&second).unwrap();
+    assert_ne!(a.patches[0].surface.poles_mm, b.patches[0].surface.poles_mm);
+    assert!(b
+        .boundaries
+        .iter()
+        .all(
+            |r| r.free_bridge_map.as_ref().unwrap().shape_handle_factor > 1.
+                && r.max_neighbor_gap_mm.unwrap() < 1e-8
+                && r.max_neighbor_normal_angle_deg.unwrap() <= 0.1
+        ));
+}
