@@ -56,6 +56,7 @@ on:
       - experiment/x04-post24-gaps-capability-candidate
       - experiment/x04-expanded-gaps-capability-candidate
       - experiment/x04-general-geometry-capability-candidate
+      - experiment/x04-reusable-pipeline-capability-candidate
     paths:
       - STATUS.md
       - 'src/step.rs'

@@ -421,8 +421,11 @@ pub use seeds::{
 
 mod continuation;
 pub use continuation::{
-    trace_regular_closed_intersection, LoopTraceOptions, LoopTraceReport, LoopTraceSample,
-    LoopTraceStatus,
+    discover_regular_open_surface_pair, trace_regular_closed_intersection,
+    trace_regular_open_surface_pair, BoundarySide, LoopTraceOptions, LoopTraceReport,
+    LoopTraceSample, LoopTraceStatus, OpenBoundaryContact, RegularOpenBranch, RegularOpenDiscovery,
+    RegularOpenDiscoveryStatus, RegularOpenEndpoint, RegularOpenError, RegularOpenSeedAttempt,
+    RegularOpenTraceOptions,
 };
 
 mod pcurves;
