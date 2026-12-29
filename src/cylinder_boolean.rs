@@ -133,7 +133,8 @@ fn axis(d: usize, l: f64, h: f64) -> R<Axis> {
 fn line(a: [f64; 2], b: [f64; 2]) -> R<UvCurve> {
     UvCurve::new(axis(1, 0., 1.)?, vec![a, b], vec![1.; 2]).map_err(CylinderBooleanError::Geometry)
 }
-fn circle_points(s: NativeCylinderSpec) -> R<([[f64; 2]; 4], [[f64; 2]; 4])> {
+type CirclePoints = ([[f64; 2]; 4], [[f64; 2]; 4]);
+fn circle_points(s: NativeCylinderSpec) -> R<CirclePoints> {
     let [x, y] = s.center_mm;
     let r = s.radius_mm;
     let [xl, xh, yl, yh] = [add(x, -r)?, add(x, r)?, add(y, -r)?, add(y, r)?];
