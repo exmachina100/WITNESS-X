@@ -10,7 +10,7 @@ fn bezier(p: usize, a: f64, b: f64) -> Axis {
     Axis::new(p, [vec![a; p + 1], vec![b; p + 1]].concat()).unwrap()
 }
 
-fn face(upper: bool) -> (FreeTrimRegion, usize, [f64; 2]) {
+fn face(upper: bool, weight: f64) -> (FreeTrimRegion, usize, [f64; 2]) {
     let u = bezier(1, 0., 10.);
     let v = bezier(2, 0., 10.);
     // Distinct original nonplanar quadratic wall supports. Native poles
@@ -39,7 +39,7 @@ fn face(upper: bool) -> (FreeTrimRegion, usize, [f64; 2]) {
                 UvCurve::new(
                     bezier(2, -3., 5.),
                     vec![a, [5., a[1] + 0.3], b],
-                    vec![1.; 3],
+                    vec![1., weight, 1.],
                 )
                 .unwrap()
             } else {
@@ -73,8 +73,8 @@ fn boundary(
     arc: usize,
     offset: [f64; 2],
     continuity: Continuity,
+    span: [f64; 2],
 ) -> BoundaryInput {
-    let span = region.loops()[0][arc].axis().domain();
     let original = trim_edge_strip(region, 0, arc, span, offset).unwrap();
     let count = original.axes().0.pole_count();
     BoundaryInput {
@@ -113,8 +113,17 @@ fn boundary(
         }),
     }
 }
-fn fixture(orders: [Continuity; 2]) -> (FillRequest, [(FreeTrimRegion, usize, [f64; 2]); 2]) {
-    let source = [face(false), face(true)];
+type SourceFace = (FreeTrimRegion, usize, [f64; 2]);
+
+fn fixture(orders: [Continuity; 2]) -> (FillRequest, [SourceFace; 2]) {
+    fixture_profile(orders, [[-3., 5.]; 2], 1.)
+}
+fn fixture_profile(
+    orders: [Continuity; 2],
+    spans: [[f64; 2]; 2],
+    weight: f64,
+) -> (FillRequest, [SourceFace; 2]) {
+    let source = [face(false, weight), face(true, weight)];
     let req = FillRequest {
         schema_version: 1,
         base_revision: "opposite-curved-original-faces".into(),
@@ -123,7 +132,7 @@ fn fixture(orders: [Continuity; 2]) -> (FillRequest, [(FreeTrimRegion, usize, [f
             .iter()
             .zip(orders)
             .enumerate()
-            .map(|(i, ((r, a, d), order))| boundary(i == 1, r, *a, *d, order))
+            .map(|(i, ((r, a, d), order))| boundary(i == 1, r, *a, *d, order, spans[i]))
             .collect(),
         options: FillOptions {
             normal_direction: [0., 0., -1.],
@@ -135,7 +144,13 @@ fn fixture(orders: [Continuity; 2]) -> (FillRequest, [(FreeTrimRegion, usize, [f
 }
 
 fn attest(orders: [Continuity; 2]) {
-    let (req, source) = fixture(orders);
+    attest_profile(orders, [[-3., 5.]; 2], 1.);
+}
+
+const PARTIAL_SPANS: [[f64; 2]; 2] = [[-2., 2.5], [-0.5, 4.]];
+
+fn attest_profile(orders: [Continuity; 2], spans: [[f64; 2]; 2], weight: f64) {
+    let (req, source) = fixture_profile(orders, spans, weight);
     let before = req.clone();
     let response: FillResponse =
         serde_json::from_str(&fill_surface_json(&serde_json::to_string(&req).unwrap())).unwrap();
@@ -154,6 +169,8 @@ fn attest(orders: [Continuity; 2]) {
         assert_eq!(trim.arc, *arc);
         assert_eq!(trim.inward_uv_offset, *offset);
         assert_eq!(trim.requested_order, order);
+        assert_eq!(trim.selected_native_span, Some(spans[i]));
+        assert_eq!(trim.original_pcurve_weight_range, Some([weight, 1.]));
         assert_eq!(ev.original_reverse, i == 1);
         assert_eq!(ev.full_original_native_span, [-3., 5.]);
         assert!(ev.chosen_scale > 10. && ev.chosen_scale < 30.);
@@ -164,7 +181,10 @@ fn attest(orders: [Continuity; 2]) {
         // evaluate against returned patch. No auxiliary strip is the source
         // of the acceptance residuals.
         let curve = &region.loops()[0][*arc];
-        let source_mid = curve.jet(1.).unwrap();
+        let mid = |[a, b]: [f64; 2]| a + (b - a) * 0.5;
+        let source_mid = curve.jet(mid(spans[i])).unwrap();
+        assert_eq!(trim.midpoint_uv, source_mid[0]);
+        assert_eq!(curve.weights(), &[1., weight, 1.]);
         let source_jet = region
             .surface()
             .jet_ordered(source_mid[0][0], source_mid[0][1], order)
@@ -186,7 +206,10 @@ fn attest(orders: [Continuity; 2]) {
             .sqrt()
         };
         let (other_region, other_arc, _) = &source[1 - i];
-        let other_uv = other_region.loops()[0][*other_arc].jet(1.).unwrap()[0];
+        let other_uv = other_region.loops()[0][*other_arc]
+            .jet(mid(spans[1 - i]))
+            .unwrap()[0];
+        assert!((other_uv[0] - source_mid[0][0]).abs() < 1e-12);
         let other_xyz = other_region
             .surface()
             .jet_ordered(other_uv[0], other_uv[1], 0)
@@ -200,7 +223,8 @@ fn attest(orders: [Continuity; 2]) {
         let [v0, v1] = patch.axes().1.domain();
         for j in 0..=128 {
             let f = j as f64 / 128.;
-            let t = -3. + 8. * if i == 0 { f } else { 1. - f };
+            let [lo, hi] = spans[i];
+            let t = lo + (hi - lo) * if i == 0 { f } else { 1. - f };
             let uv = curve.jet(t).unwrap()[0];
             let old = region.surface().jet_ordered(uv[0], uv[1], order).unwrap();
             let new = patch
@@ -225,7 +249,7 @@ fn attest(orders: [Continuity; 2]) {
         .unwrap()[0][0];
     assert!((2.0..6.5).contains(&midpoint[1]));
     assert_eq!(req, before);
-    println!("original opposed trimmed orders {orders:?}: 258 independent source stations; position gap {gap:.12e} mm, angle {angle:.12e} deg, shape {shape:.12e} 1/mm, midpoint {midpoint:?}");
+    println!("original opposed trimmed orders {orders:?} spans {spans:?} weight {weight}: 258 independent source stations; position gap {gap:.12e} mm, angle {angle:.12e} deg, shape {shape:.12e} 1/mm, midpoint {midpoint:?}");
 }
 
 #[test]
@@ -251,6 +275,7 @@ fn wrong_retained_side_refuses_instead_of_downgrade() {
     };
     *uv_offset = uv_offset.map(|x| -x);
     let r = fill_surface(&req).unwrap_err();
+    assert_eq!(r.code, FailureCode::Unsupported);
     assert!(r.message.contains("TransverseSide"), "{r:?}");
 }
 
@@ -271,4 +296,149 @@ fn shape_controls_change_actual_native_handles_without_source_mutation() {
                 && r.max_neighbor_gap_mm.unwrap() <= 1e-8
                 && r.max_neighbor_normal_angle_deg.unwrap() <= 0.1
         ));
+}
+
+#[test]
+fn partial_selected_original_polynomial_trim_g2() {
+    attest_profile([Continuity::G2; 2], PARTIAL_SPANS, 1.);
+}
+
+#[test]
+fn partial_selected_original_nonunit_rational_trim_mixed_g1_g2() {
+    attest_profile([Continuity::G1, Continuity::G2], PARTIAL_SPANS, 0.8);
+}
+
+#[test]
+fn whole_original_nonunit_rational_trim_g2() {
+    attest_profile([Continuity::G2; 2], [[-3., 5.]; 2], 0.8);
+}
+
+#[test]
+fn partial_original_rational_wrong_side_refuses() {
+    let (mut req, _) = fixture_profile([Continuity::G2; 2], PARTIAL_SPANS, 0.8);
+    let Some(NeighborData::Trimmed { uv_offset, .. }) = &mut req.boundaries[1].neighbor else {
+        panic!()
+    };
+    *uv_offset = uv_offset.map(|x| -x);
+    let r = fill_surface(&req).unwrap_err();
+    assert_eq!(r.code, FailureCode::Unsupported);
+    assert!(r.message.contains("TransverseSide"), "{r:?}");
+}
+
+#[test]
+fn invalid_partial_interval_refuses() {
+    let (mut req, _) = fixture_profile([Continuity::G2; 2], PARTIAL_SPANS, 0.8);
+    let Some(NeighborData::Trimmed { native_span, .. }) = &mut req.boundaries[0].neighbor else {
+        panic!()
+    };
+    *native_span = [-4., 2.5];
+    let r = fill_surface(&req).unwrap_err();
+    assert_eq!(r.code, FailureCode::InvalidInput);
+    assert!(
+        r.message.contains("original trim arc") || r.message.contains("interval"),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn partial_original_rational_source_mismatch_preserves_distance_gate() {
+    let (mut req, _) = fixture_profile([Continuity::G2; 2], PARTIAL_SPANS, 0.8);
+    for pole in &mut req.boundaries[0].curve.poles_mm {
+        pole[2] += 0.001;
+    }
+    let r = fill_surface(&req).unwrap_err();
+    assert_eq!(r.code, FailureCode::ToleranceExceeded);
+    assert!(r.observed.unwrap() > 1e-8);
+    assert_eq!(r.target, Some(1e-8));
+    assert_eq!(r.unit.as_deref(), Some("mm"));
+    assert_eq!(r.source_id.as_deref(), Some("original-opposite-arc-false"));
+}
+
+#[test]
+fn partial_selected_original_nonunit_rational_trim_both_g1() {
+    attest_profile([Continuity::G1; 2], PARTIAL_SPANS, 0.8);
+}
+
+#[test]
+fn partial_selected_original_nonunit_rational_trim_both_g2() {
+    attest_profile([Continuity::G2; 2], PARTIAL_SPANS, 0.8);
+}
+
+#[test]
+fn partial_rational_original_selection_replays_only_exact_immutable_interval() {
+    let (req, _) = fixture_profile([Continuity::G1, Continuity::G2], PARTIAL_SPANS, 0.8);
+    let mut session = PreviewSession::new(
+        req.boundaries
+            .iter()
+            .cloned()
+            .map(SessionSource::boundary)
+            .collect(),
+    )
+    .unwrap();
+    let immutable = session.sources().clone();
+    let command = PreviewCommand {
+        method: req.method,
+        boundaries: req
+            .boundaries
+            .iter()
+            .map(|b| BoundaryPick {
+                source_id: b.source_id.clone(),
+                continuity: b.continuity,
+            })
+            .collect(),
+        guides: vec![],
+        projected_guides: vec![],
+        options: req.options.clone(),
+    };
+    let proposal = session.preview(&command).unwrap();
+    for (i, report) in proposal.result().boundaries.iter().enumerate() {
+        let evidence = report.free_bridge_map.as_ref().unwrap();
+        assert_eq!(evidence.full_original_native_span, [-3., 5.]);
+        assert_eq!(
+            evidence
+                .original_trim
+                .as_ref()
+                .unwrap()
+                .selected_native_span,
+            Some(PARTIAL_SPANS[i])
+        );
+    }
+    let mut forged = serde_json::to_value(&proposal).unwrap();
+    forged["result"]["boundaries"][0]["free_bridge_map"]["original_trim"]["selected_native_span"] =
+        serde_json::json!([-3., 5.]);
+    let forged = serde_json::from_value::<PreviewProposal>(forged).unwrap();
+    assert!(matches!(
+        session.commit(forged),
+        Err(SessionError::TamperedProposal)
+    ));
+    assert_eq!(session.revision(), 0);
+    let receipt = session
+        .commit(serde_json::from_str(&serde_json::to_string(&proposal).unwrap()).unwrap())
+        .unwrap();
+    assert_eq!(receipt.revision, 1);
+    let fill = &session.committed()[0];
+    for (i, source) in req.boundaries.iter().enumerate() {
+        let link = fill
+            .links()
+            .iter()
+            .find(|link| link.source_id == source.source_id)
+            .unwrap();
+        let mut actual = link.source_span;
+        actual.sort_by(f64::total_cmp);
+        assert_eq!(actual, PARTIAL_SPANS[i]);
+        assert_eq!(link.requested_continuity, source.continuity);
+        assert_eq!(
+            link.neighbor_face_id.as_deref(),
+            Some(if i == 0 {
+                "immutable-original-face-false"
+            } else {
+                "immutable-original-face-true"
+            })
+        );
+    }
+    assert_eq!(*session.sources(), immutable);
+    assert!(matches!(
+        session.commit(proposal),
+        Err(SessionError::StaleProposal)
+    ));
 }
