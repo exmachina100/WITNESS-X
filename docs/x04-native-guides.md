@@ -339,3 +339,18 @@ bending and curvature variation before/after, without claiming that the
 quadratic proxy always decreases intrinsic curvature. Zero controls retain
 the baseline. The existing guide and seam coefficient equations, exterior
 locks and independent proofs are unchanged.
+
+### Shared exterior-to-exterior boundary flow
+
+Normal, Next and Adjacent in the joint shape API add actual graph
+exterior-to-exterior control strip preferences traversing shared seams with
+the explicit reverse orientation on the aligned basis. Internal seams are not
+treated as fake exteriors. Normal removes the existing displacement's
+exterior-tangent component; Next uses the complete exterior-to-exterior
+chord; Adjacent extrapolates the original exterior-adjacent row using native
+Greville fraction and physical chord length. Distance-weight exterior
+preferences and restrict to normal displacement. Natural adds no flow
+objective. The report counts cross-seam strips and objective rows, measures
+before/after mm², and the exact guide/exterior/seam proofs remain mandatory.
+Cyclic or incomplete strips and degenerate directions explicitly refuse.
+These are defined native preferences, not commercial algorithm equivalence.

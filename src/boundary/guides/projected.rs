@@ -1458,8 +1458,18 @@ pub struct NetworkShapeControls {
     pub fairness: f64,
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct NetworkFlowReport {
+    pub mode: BoundaryFlow,
+    pub exterior_paths: usize,
+    pub cross_seam_paths: usize,
+    pub objective_rows: usize,
+    pub before_mm2: f64,
+    pub after_mm2: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct NetworkShapeReport {
     pub controls: NetworkShapeControls,
+    pub flow: Option<NetworkFlowReport>,
     pub objective_history: Vec<f64>,
     pub flatness_before: f64,
     pub flatness_after: f64,
@@ -1597,7 +1607,15 @@ fn fit_network_chart_guides_impl(
                 }
             }
         }
-        let bias = reference_bias(s, normals[patch], options)?;
+        let bias_options = if shape.is_some() {
+            GuideOptions {
+                boundary_flow: BoundaryFlow::Natural,
+                ..options
+            }
+        } else {
+            options
+        };
+        let bias = reference_bias(s, normals[patch], bias_options)?;
         let n = normals[patch];
         let poles = s
             .poles()
@@ -1742,7 +1760,7 @@ fn fit_network_chart_guides_impl(
             return Err(unsupported("joint shape requires parallel projection frames", 1.).into());
         }
         let design = shape_rows(&candidates, &normals);
-        let objectives = design
+        let mut objectives = design
             .iter()
             .zip([controls.flatness, controls.tension, controls.fairness])
             .flat_map(|(rows, w)| {
@@ -1754,15 +1772,34 @@ fn fit_network_chart_guides_impl(
                     })
             })
             .collect::<Vec<_>>();
+        let (flow_rows, exterior_paths, cross_seam_paths) =
+            network_flow_rows(&candidates, seams, &used, &normals, options.boundary_flow)?;
+        objectives.extend(flow_rows.iter().map(|r| crate::constraints::Objective {
+            row: r.clone(),
+            weight: 20.,
+        }));
         let (baseline, next, history) = network
             .propose_coefficient_shape(&edits, &rows, &objectives)
             .map_err(|e| solve_error(e, seed_gap))?;
         let before = shape_metrics(&baseline.surfaces, &design)?;
         let after = shape_metrics(&next.surfaces, &design)?;
+        let flow = if options.boundary_flow == BoundaryFlow::Natural {
+            None
+        } else {
+            Some(NetworkFlowReport {
+                mode: options.boundary_flow,
+                exterior_paths,
+                cross_seam_paths,
+                objective_rows: flow_rows.len(),
+                before_mm2: flow_metric(&baseline.surfaces, &flow_rows),
+                after_mm2: flow_metric(&next.surfaces, &flow_rows),
+            })
+        };
         (
             next,
             Some(NetworkShapeReport {
                 controls,
+                flow,
                 objective_history: history,
                 flatness_before: before[0],
                 flatness_after: after[0],
@@ -1963,4 +2000,215 @@ fn shape_metrics(
         out[4] += energy.variation;
     }
     Ok(out)
+}
+
+type FlowRows = (Vec<crate::constraints::Constraint>, usize, usize);
+/// Preferences are built along complete real exterior-to-exterior native
+/// control strips. Canonical shared seam orientation maps the along index.
+fn network_flow_rows(
+    surfaces: &[Surface],
+    seams: &[crate::network::Seam],
+    used: &std::collections::BTreeSet<crate::network::EdgeRef>,
+    normals: &[Point],
+    mode: BoundaryFlow,
+) -> Result<FlowRows, GuideFitError> {
+    use super::network_guides::{external, EDGES};
+    use crate::{
+        constraints::Constraint,
+        network::{Edge, EdgeRef},
+    };
+    if mode == BoundaryFlow::Natural {
+        return Ok((Vec::new(), 0, 0));
+    }
+    let opposite = |e| match e {
+        Edge::UMin => Edge::UMax,
+        Edge::UMax => Edge::UMin,
+        Edge::VMin => Edge::VMax,
+        Edge::VMax => Edge::VMin,
+    };
+    let dims = |s: &Surface, e| match e {
+        Edge::UMin | Edge::UMax => (
+            s.axes().1.pole_count(),
+            s.axes().0.pole_count(),
+            Direction::U,
+        ),
+        Edge::VMin | Edge::VMax => (
+            s.axes().0.pole_count(),
+            s.axes().1.pole_count(),
+            Direction::V,
+        ),
+    };
+    let index = |s: &Surface, e, along, depth| {
+        let nu = s.axes().0.pole_count();
+        let nv = s.axes().1.pole_count();
+        match e {
+            Edge::UMin => along * nu + depth,
+            Edge::UMax => along * nu + nu - 1 - depth,
+            Edge::VMin => depth * nu + along,
+            Edge::VMax => (nv - 1 - depth) * nu + along,
+        }
+    };
+    let mut offsets = Vec::new();
+    let mut total = 0;
+    for s in surfaces {
+        offsets.push(total);
+        total += s.poles().len();
+    }
+    let mut targets = vec![[0.; 3]; total];
+    let mut weights = vec![0.; total];
+    let mut paths = 0;
+    let mut cross_paths = 0;
+    for (patch, s) in surfaces.iter().enumerate() {
+        for edge in EDGES {
+            if !external(used, patch, edge) {
+                continue;
+            }
+            let (along_count, _, _) = dims(s, edge);
+            for along in 1..along_count - 1 {
+                let begin = s.poles()[index(s, edge, along, 0)];
+                let near = s.poles()[index(s, edge, along - 1, 0)];
+                let far = s.poles()[index(s, edge, along + 1, 0)];
+                let tangent = sub(far, near);
+                let tangent_norm = dot(tangent, tangent);
+                let first = s.poles()[index(s, edge, along, 1)];
+                let mut path = Vec::new();
+                let mut current = EdgeRef { patch, edge };
+                let mut column = along;
+                let mut length = 0.;
+                let mut visited = std::collections::BTreeSet::new();
+                let mut first_station = 0.;
+                let end = loop {
+                    if !visited.insert(current) || visited.len() > surfaces.len() {
+                        return Err(unsupported(
+                            "cyclic network flow strip",
+                            visited.len() as f64,
+                        ));
+                    }
+                    let p = &surfaces[current.patch];
+                    let (count, depth_count, dir) = dims(p, current.edge);
+                    if column >= count {
+                        return Err(unsupported("network flow aligned column", column as f64));
+                    }
+                    let entry = p.poles()[index(p, current.edge, column, 0)];
+                    let exit = p.poles()[index(p, current.edge, column, depth_count - 1)];
+                    let span = gap(entry, exit);
+                    if !span.is_finite() || span <= 1e-10 {
+                        return Err(unsupported("network flow transverse chord mm", span));
+                    }
+                    for d in 0..depth_count {
+                        let i = index(p, current.edge, column, d);
+                        let axis = axis(p, dir);
+                        let f = if matches!(current.edge, Edge::UMin | Edge::VMin) {
+                            greville_normalized(axis, d)
+                        } else {
+                            1. - greville_normalized(axis, depth_count - 1 - d)
+                        };
+                        let station = length + span * f;
+                        if visited.len() == 1 && d == 1 {
+                            first_station = station;
+                        }
+                        path.push((current.patch, i, station));
+                    }
+                    length += span;
+                    let outgoing = EdgeRef {
+                        patch: current.patch,
+                        edge: opposite(current.edge),
+                    };
+                    if external(used, outgoing.patch, outgoing.edge) {
+                        break exit;
+                    }
+                    let (next, reverse) = seams
+                        .iter()
+                        .find_map(|seam| {
+                            if seam.a == outgoing {
+                                Some((seam.b, seam.reverse))
+                            } else if seam.b == outgoing {
+                                Some((seam.a, seam.reverse))
+                            } else {
+                                None
+                            }
+                        })
+                        .ok_or(unsupported(
+                            "network flow missing seam",
+                            current.patch as f64,
+                        ))?;
+                    let (next_count, _, _) = dims(&surfaces[next.patch], next.edge);
+                    if next_count != count {
+                        return Err(unsupported(
+                            "network flow incompatible along count",
+                            next_count as f64,
+                        ));
+                    }
+                    if reverse {
+                        column = count - 1 - column;
+                    }
+                    current = next;
+                };
+                if !first_station.is_finite() || first_station <= 1e-12 || tangent_norm <= 1e-24 {
+                    return Err(unsupported(
+                        "network flow degenerate external direction",
+                        first_station,
+                    ));
+                }
+                paths += 1;
+                if visited.len() > 1 {
+                    cross_paths += 1;
+                }
+                for (p, i, station) in path {
+                    if station <= 1e-12 || length - station <= 1e-12 {
+                        continue;
+                    }
+                    let old = surfaces[p].poles()[i];
+                    let t = station / length;
+                    let preferred: Point = match mode {
+                        BoundaryFlow::Natural => old,
+                        BoundaryFlow::Normal => {
+                            let shear = dot(sub(old, begin), tangent) / tangent_norm;
+                            std::array::from_fn(|d| old[d] - shear * tangent[d])
+                        }
+                        BoundaryFlow::Next => {
+                            std::array::from_fn(|d| begin[d] + t * (end[d] - begin[d]))
+                        }
+                        BoundaryFlow::Adjacent => std::array::from_fn(|d| {
+                            begin[d] + station / first_station * (first[d] - begin[d])
+                        }),
+                    };
+                    let h = dot(sub(preferred, old), normals[p]);
+                    let k = offsets[p] + i;
+                    let w = 1. / t.max(0.05).powi(2);
+                    for (d, a) in targets[k].iter_mut().enumerate() {
+                        *a += w * (old[d] + h * normals[p][d]);
+                    }
+                    weights[k] += w;
+                }
+            }
+        }
+    }
+    let rows = targets
+        .into_iter()
+        .zip(weights)
+        .enumerate()
+        .filter(|(_, (_, w))| *w > 0.)
+        .map(|(i, (target, w))| Constraint {
+            terms: vec![(i, 1.)],
+            target: target.map(|x| x / w),
+        })
+        .collect::<Vec<_>>();
+    if rows.is_empty() || cross_paths == 0 {
+        return Err(unsupported(
+            "network flow requires complete cross-seam exterior strips",
+            cross_paths as f64,
+        ));
+    }
+    Ok((rows, paths, cross_paths))
+}
+fn flow_metric(surfaces: &[Surface], rows: &[crate::constraints::Constraint]) -> f64 {
+    let points = surfaces
+        .iter()
+        .flat_map(|s| s.poles())
+        .copied()
+        .collect::<Vec<_>>();
+    rows.iter()
+        .map(|r| gap(points[r.terms[0].0], r.target).powi(2))
+        .sum()
 }

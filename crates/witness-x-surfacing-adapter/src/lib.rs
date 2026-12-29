@@ -2406,7 +2406,8 @@ pub use preview_session::{
 mod approximation;
 pub use approximation::{
     propose_corner_approximation, propose_corner_approximation_json, ApproximateEdgeResidual,
-    CornerApproximationProposal, CornerApproximationResponse, CornerLowerBound,
+    CornerApproximationProposal, CornerApproximationResponse, CornerCurvatureLowerBound,
+    CornerLowerBound,
 };
 
 mod audit;

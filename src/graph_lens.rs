@@ -335,3 +335,8 @@ pub use slab_wedge::{
     build_graph_wedge, graph_slab_crossing_difference, CrossingGraphSlabDifference,
     EmbeddedGraphWedge, GraphWedgeError,
 };
+
+mod ellipse_crossing;
+pub use ellipse_crossing::{
+    intersect_graph_ellipse, GraphEllipseError, GraphEllipseIntersection, GraphEllipseSpec,
+};

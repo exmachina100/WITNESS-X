@@ -6,7 +6,7 @@
 <script type="module">
 import init, {fillSurfaceJson, proposeCornerApproximationJson, previewClosedTrimRingJson, previewRankedQuadsJson, previewSpatialHolesJson} from '../pkg/witness_x_surfacing_adapter.js';
 import {runCases} from './wasm-cases.mjs';
-import {runApproximationCases} from './approximation-cases.mjs';
+import {runApproximationCases,runCurvatureApproximationCases} from './approximation-cases.mjs';
 import {runClosedTrimRingCases} from './closed-trim-ring-cases.mjs';
 import {runRankedQuadCases} from './ranked-quad-cases.mjs';
 import {runSpatialHolesCases} from './spatial-holes-cases.mjs';
@@ -15,6 +15,7 @@ try {
     await init();
     const fixture=await fetch('../tests/fixtures/top_box_requests.jsonl').then(r=>r.text());
     result.textContent=runCases(fillSurfaceJson)+'; '+runApproximationCases(fillSurfaceJson,proposeCornerApproximationJson,fixture);
+    result.textContent+='; '+runCurvatureApproximationCases(fillSurfaceJson,proposeCornerApproximationJson);
     const closedFixture=await fetch('../tests/fixtures/closed_trim_ring_requests.jsonl').then(r=>r.text());
     result.textContent+='; '+runClosedTrimRingCases(previewClosedTrimRingJson,closedFixture);
     const rankedFixture=await fetch('../tests/fixtures/ranked_quad_request.json').then(r=>r.text());

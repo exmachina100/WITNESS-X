@@ -440,9 +440,9 @@ pub use closed_trim_ring::{
 
 pub use guides::{
     fit_network_chart_guides, fit_network_chart_guides_with_shape, fit_network_guides,
-    NetworkChartGuide, NetworkChartGuideFit, NetworkChartGuideReport, NetworkGuideFit,
-    NetworkGuideFitError, NetworkGuideReport, NetworkGuideSeamReport, NetworkShapeControls,
-    NetworkShapeReport, NetworkSurfaceGuide,
+    NetworkChartGuide, NetworkChartGuideFit, NetworkChartGuideReport, NetworkFlowReport,
+    NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport, NetworkGuideSeamReport,
+    NetworkShapeControls, NetworkShapeReport, NetworkSurfaceGuide,
 };
 
 pub use layout::{
@@ -456,3 +456,5 @@ pub use spatial_holes::{
     fill_spatial_holes, SpatialHoleArcReport, SpatialHoleProjection, SpatialHolesClosure,
     SpatialHolesError,
 };
+
+mod fan_spaces;
