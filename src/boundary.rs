@@ -458,3 +458,8 @@ pub use spatial_holes::{
 };
 
 mod fan_spaces;
+
+pub use guides::{
+    fit_adaptive_network_chart_guides, NetworkAdaptiveQualityError, NetworkAdaptiveQualityFit,
+    NetworkQualityAttempt, NetworkQualityBudget, NetworkQualityMetrics, NetworkQualityOutcome,
+};

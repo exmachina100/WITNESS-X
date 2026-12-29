@@ -24,3 +24,7 @@ import {previewSpatialHolesJson} from '../pkg/witness_x_surfacing_adapter.js';
 import {runSpatialHolesCases} from './spatial-holes-cases.mjs';
 const holesFixture=await readFile(new URL('../tests/fixtures/spatial_holes_requests.jsonl', import.meta.url),'utf8');
 console.log(runSpatialHolesCases(previewSpatialHolesJson,holesFixture));
+
+import {runFanMultispanTrimCases} from './fan-multispan-trim-cases.mjs';
+const fanFixture=await readFile(new URL('../tests/fixtures/fan_multispan_trim_request.json', import.meta.url),'utf8');
+console.log(runFanMultispanTrimCases(fillSurfaceJson,fanFixture));

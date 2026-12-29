@@ -354,3 +354,19 @@ objective. The report counts cross-seam strips and objective rows, measures
 before/after mm², and the exact guide/exterior/seam proofs remain mandatory.
 Cyclic or incomplete strips and degenerate directions explicitly refuse.
 These are defined native preferences, not commercial algorithm equivalence.
+
+### Adaptive exact network quality
+
+`fit_adaptive_network_chart_guides` searches degree floors in ascending
+order from the selected Auto/High/Max floor (3/4/5), bounded by degree 6,
+four trials and 256 total native controls (caller may choose lower caps).
+Every alternative starts from the original seed; degree elevation and
+compatible seam alignment are exact and every original hard guide, native
+seam and exterior jet row remains mandatory. Each attempt records its
+precise refusal or verified complexity, worst tolerance-normalized residual,
+and independently integrated bending and curvature variation. Feasible
+attempts are ranked by residual buckets (one millionth of each prescribed
+tolerance, treating roundoff-equivalent values as equal), then geometric
+objective (bending + 1 mm² * curvature variation), total controls, then
+degree. No previous modified solution seeds a later trial and an exhausted
+budget returns typed refusal with all attempts, not a relaxed surface.

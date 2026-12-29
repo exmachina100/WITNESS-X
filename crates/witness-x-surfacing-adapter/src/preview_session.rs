@@ -1,9 +1,9 @@
 //! Disposable typed native consumer of the surfacing adapter.
 //! This is not an existing application document or UI integration.
 use super::{
-    fill_surface, BoundaryInput, Continuity, Failure, FillMethod, FillOptions, FillRequest,
-    FillResult, GridSide, GuideInput, NeighborData, OutputLocation, ProjectedGuideInput,
-    SurfaceData, TrimArcData, SCHEMA_VERSION,
+    audit, fill_surface, uv, BoundaryInput, Continuity, CurveData, Failure, FillMethod,
+    FillOptions, FillRequest, FillResult, GridSide, GuideInput, NeighborData, OutputLocation,
+    ProjectedGuideInput, Quality, SurfaceData, TrimArcData, SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,15 +17,33 @@ use witness_x::{
 
 const MAX_SOURCES: usize = 1024;
 const MAX_PENDING: usize = 16;
+const MAX_ADJACENT_FACES: usize = 8;
 const MAX_COMMITTED: usize = 64;
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
+/// One canonical immutable edge with multiple adjacent original face
+/// candidates. Candidate IDs are unique within the edge and globally bind
+/// the same exact retained support/trim snapshot wherever reused.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MultiFaceBoundarySource {
+    pub source_id: String,
+    pub curve: CurveData,
+    pub adjacent_faces: Vec<NeighborData>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NeighborFacePick {
+    pub source_id: String,
+    pub face_id: String,
+}
 /// Immutable source snapshot. Boundary continuity in the registered
 /// record is not used as a hidden preference; each pick requests its order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "source", rename_all = "snake_case")]
 pub enum SessionSource {
     Boundary(Box<BoundaryInput>),
+    MultiFaceBoundary(Box<MultiFaceBoundarySource>),
     MappedGuide(GuideInput),
     ProjectedGuide(ProjectedGuideInput),
 }
@@ -33,9 +51,13 @@ impl SessionSource {
     pub fn boundary(source: BoundaryInput) -> Self {
         Self::Boundary(Box::new(source))
     }
+    pub fn multi_face_boundary(source: MultiFaceBoundarySource) -> Self {
+        Self::MultiFaceBoundary(Box::new(source))
+    }
     pub fn source_id(&self) -> &str {
         match self {
             Self::Boundary(x) => &x.source_id,
+            Self::MultiFaceBoundary(x) => &x.source_id,
             Self::MappedGuide(x) => &x.source_id,
             Self::ProjectedGuide(x) => &x.source_id,
         }
@@ -69,6 +91,8 @@ pub struct PreviewProposal {
     proposal_id: String,
     base_revision: String,
     command: PreviewCommand,
+    #[serde(default)]
+    selected_faces: Vec<NeighborFacePick>,
     request: FillRequest,
     result: FillResult,
 }
@@ -81,6 +105,9 @@ impl PreviewProposal {
     }
     pub fn command(&self) -> &PreviewCommand {
         &self.command
+    }
+    pub fn selected_faces(&self) -> &[NeighborFacePick] {
+        &self.selected_faces
     }
     pub fn request(&self) -> &FillRequest {
         &self.request
@@ -174,6 +201,17 @@ pub enum SessionError {
     MissingSourceId(String),
     WrongSourceKind(String),
     ConflictingFaceIdentity(String),
+    DuplicateAdjacentFace {
+        source_id: String,
+        face_id: String,
+    },
+    MissingFaceSelection(String),
+    DuplicateFaceSelection(String),
+    UnknownAdjacentFace {
+        source_id: String,
+        face_id: String,
+    },
+    UnexpectedFaceSelection(String),
     InvalidSourceGeometry {
         source_id: String,
         failure: Box<Failure>,
@@ -324,7 +362,117 @@ fn validate_neighbor(id: &str, n: &NeighborData) -> Result<(), SessionError> {
     }
     Ok(())
 }
-fn validate_source(s: &SessionSource) -> Result<(), SessionError> {
+/// Register only actual native canonical-curve/neighbor correspondences
+/// that meet the same strict positional target. This is sampled evidence,
+/// including native knot spans and original pcurve lifts, not a global
+/// rational equality certificate. The selected continuity solve is checked
+/// again on the unchanged original source geometry at preview and replay.
+fn validate_adjacent_geometry(
+    id: &str,
+    curve: &super::IsoCurve,
+    n: &NeighborData,
+    budget: &mut audit::AuditBudget,
+) -> Result<(), SessionError> {
+    let (face, side, trim, mut span, reverse) = match n {
+        NeighborData::Grid {
+            surface,
+            edge,
+            native_span,
+            reverse,
+            ..
+        } => (
+            surface.native().map_err(|e| invalid_source(id, e))?,
+            Some(*edge),
+            None,
+            *native_span,
+            *reverse,
+        ),
+        NeighborData::Trimmed {
+            surface,
+            rings,
+            ring,
+            arc,
+            native_span,
+            reverse,
+            ..
+        } => {
+            let trim = rings
+                .get(*ring)
+                .and_then(|r| r.get(*arc))
+                .ok_or_else(|| {
+                    invalid_source(id, Failure::invalid("missing original adjacent trim arc"))
+                })?
+                .native()
+                .map_err(|e| invalid_source(id, e))?;
+            (
+                surface.native().map_err(|e| invalid_source(id, e))?,
+                None,
+                Some(trim),
+                *native_span,
+                *reverse,
+            )
+        }
+    };
+    if reverse {
+        span.reverse();
+    }
+    let axis = match (side, &trim) {
+        (Some(e), None) => audit::grid_axis(&face, e),
+        (None, Some(c)) => c.axis(),
+        _ => {
+            return Err(invalid_source(
+                id,
+                Failure::invalid("original adjacent face mapping"),
+            ))
+        }
+    };
+    let source_map = audit::SpanMap {
+        axis: curve.axis(),
+        span: curve.axis().domain(),
+    };
+    let neighbor_map = audit::SpanMap { axis, span };
+    let stations=if let Some(c)=&trim{
+        let(cuts,complete)=audit::trim_support_cuts(c,&face,neighbor_map);
+        if !complete{return Err(invalid_source(id,Failure::unsupported("unresolved original trim/support crossing in immutable adjacent face registration")));}
+        audit::stations_with_cuts(&[source_map,neighbor_map],Quality::Max,&cuts)
+    }else{audit::stations(&[source_map,neighbor_map],Quality::Max)}
+    .map_err(|e|invalid_source(id,e))?;
+    let mut observed = 0.0_f64;
+    audit::run(
+        stations,
+        budget,
+        curve.poles().len() + face.poles().len() + trim.as_ref().map_or(0, |c| c.poles().len()),
+        |station| {
+            let a = curve
+                .jet_ordered(source_map.parameter(station), 0)
+                .map_err(Failure::kernel)?[0];
+            let t = neighbor_map.parameter(station);
+            let b = match (side, &trim) {
+                (Some(e), None) => {
+                    let [x, y] = uv(&face, e, t);
+                    face.jet_ordered(x, y, 0).map_err(Failure::kernel)?[0][0]
+                }
+                (None, Some(c)) => c.lifted_jet(&face, t).map_err(Failure::kernel)?[0],
+                _ => return Err(Failure::invalid("original adjacent face mapping")),
+            };
+            let gap = (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]);
+            if !gap.is_finite() {
+                return Err(Failure::kernel("nonfinite adjacent source gap"));
+            }
+            observed = observed.max(gap);
+            Ok(gap / 1e-8)
+        },
+    )
+    .map_err(|e| invalid_source(id, e))?;
+    if observed > 1e-8 {
+        let mut failure = Failure::tolerance(id, observed, 1e-8, "mm");
+        failure.message=format!("Canonical edge does not match original adjacent face {} under its registered native correspondence.",n.face_id());
+        return Err(invalid_source(id, failure));
+    }
+    Ok(())
+}
+
+fn validate_source(s: &SessionSource, budget: &mut audit::AuditBudget) -> Result<(), SessionError> {
     let id = s.source_id();
     if !valid_id(id) {
         return Err(SessionError::InvalidSourceId(id.into()));
@@ -334,6 +482,25 @@ fn validate_source(s: &SessionSource) -> Result<(), SessionError> {
             b.curve.native().map_err(|e| invalid_source(id, e))?;
             if let Some(n) = &b.neighbor {
                 validate_neighbor(id, n)?;
+            }
+        }
+        SessionSource::MultiFaceBoundary(b) => {
+            let curve = b.curve.native().map_err(|e| invalid_source(id, e))?;
+            if !(2..=MAX_ADJACENT_FACES).contains(&b.adjacent_faces.len()) {
+                return Err(SessionError::InvalidCommand(
+                    "multi-face edge requires two to eight explicit adjacent faces".into(),
+                ));
+            }
+            let mut ids = BTreeSet::new();
+            for n in &b.adjacent_faces {
+                validate_neighbor(id, n)?;
+                if !ids.insert(n.face_id()) {
+                    return Err(SessionError::DuplicateAdjacentFace {
+                        source_id: id.into(),
+                        face_id: n.face_id().into(),
+                    });
+                }
+                validate_adjacent_geometry(id, &curve, n, budget)?;
             }
         }
         SessionSource::MappedGuide(g) => {
@@ -356,26 +523,29 @@ type FaceSnapshot<'a> = (&'a SurfaceData, Option<&'a Vec<Vec<TrimArcData>>>);
 fn validate_face_identities(sources: &BTreeMap<String, SessionSource>) -> Result<(), SessionError> {
     let mut faces: BTreeMap<&str, FaceSnapshot<'_>> = BTreeMap::new();
     for s in sources.values() {
-        if let SessionSource::Boundary(b) = s {
-            if let Some(n) = &b.neighbor {
-                let (face, snapshot) = match n {
-                    NeighborData::Grid {
-                        face_id, surface, ..
-                    } => (face_id, (surface, None)),
-                    NeighborData::Trimmed {
-                        face_id,
-                        surface,
-                        rings,
-                        ..
-                    } => (face_id, (surface, Some(rings))),
-                };
-                if let Some(previous) = faces.get(face.as_str()) {
-                    if !exact_typed_eq(previous, &snapshot)? {
-                        return Err(SessionError::ConflictingFaceIdentity(face.clone()));
-                    }
-                } else {
-                    faces.insert(face.as_str(), snapshot);
+        let neighbors: &[NeighborData] = match s {
+            SessionSource::Boundary(b) => b.neighbor.as_slice(),
+            SessionSource::MultiFaceBoundary(b) => &b.adjacent_faces,
+            _ => &[],
+        };
+        for n in neighbors {
+            let (face, snapshot) = match n {
+                NeighborData::Grid {
+                    face_id, surface, ..
+                } => (face_id, (surface, None)),
+                NeighborData::Trimmed {
+                    face_id,
+                    surface,
+                    rings,
+                    ..
+                } => (face_id, (surface, Some(rings))),
+            };
+            if let Some(previous) = faces.get(face.as_str()) {
+                if !exact_typed_eq(previous, &snapshot)? {
+                    return Err(SessionError::ConflictingFaceIdentity(face.clone()));
                 }
+            } else {
+                faces.insert(face.as_str(), snapshot);
             }
         }
     }
@@ -399,8 +569,9 @@ impl PreviewSession {
             return Err(SessionError::Capacity);
         }
         let mut registry = BTreeMap::new();
+        let mut audit_budget = audit::AuditBudget::default();
         for s in sources {
-            validate_source(&s)?;
+            validate_source(&s, &mut audit_budget)?;
             let id = s.source_id().to_owned();
             if registry.contains_key(&id) {
                 return Err(SessionError::DuplicateSourceId(id));
@@ -442,11 +613,16 @@ impl PreviewSession {
             .get(id)
             .ok_or_else(|| SessionError::MissingSourceId(id.into()))
     }
-    fn request(&self, c: &PreviewCommand) -> Result<FillRequest, SessionError> {
+    fn request(
+        &self,
+        c: &PreviewCommand,
+        selected_faces: &[NeighborFacePick],
+    ) -> Result<FillRequest, SessionError> {
         if c.boundaries.is_empty()
             || c.boundaries.len() > 64
             || c.guides.len() > 64
             || c.projected_guides.len() > 64
+            || selected_faces.len() > c.boundaries.len()
         {
             return Err(SessionError::InvalidCommand(
                 "selection count outside admitted bounds".into(),
@@ -457,6 +633,18 @@ impl PreviewSession {
                 "embedded guide geometry is forbidden; select stable guide IDs".into(),
             ));
         }
+        let mut face_picks = BTreeMap::new();
+        for pick in selected_faces {
+            if !valid_id(&pick.source_id) || !valid_id(&pick.face_id) {
+                return Err(SessionError::InvalidSourceId(pick.face_id.clone()));
+            }
+            if face_picks
+                .insert(pick.source_id.as_str(), pick.face_id.as_str())
+                .is_some()
+            {
+                return Err(SessionError::DuplicateFaceSelection(pick.source_id.clone()));
+            }
+        }
         let mut ids = BTreeSet::new();
         let mut boundary = Vec::with_capacity(c.boundaries.len());
         let mut options = c.options.clone();
@@ -464,12 +652,46 @@ impl PreviewSession {
             if !ids.insert(pick.source_id.as_str()) {
                 return Err(SessionError::DuplicateSourceId(pick.source_id.clone()));
             }
-            let SessionSource::Boundary(b) = self.source(&pick.source_id)? else {
-                return Err(SessionError::WrongSourceKind(pick.source_id.clone()));
+            let face = face_picks.remove(pick.source_id.as_str());
+            let b = match self.source(&pick.source_id)? {
+                SessionSource::Boundary(b) => {
+                    if let Some(face) = face {
+                        if b.neighbor.as_ref().map(NeighborData::face_id) != Some(face) {
+                            return Err(SessionError::UnknownAdjacentFace {
+                                source_id: pick.source_id.clone(),
+                                face_id: face.into(),
+                            });
+                        }
+                    }
+                    let mut b = (**b).clone();
+                    b.continuity = pick.continuity;
+                    b
+                }
+                SessionSource::MultiFaceBoundary(b) => {
+                    let face = face.ok_or_else(|| {
+                        SessionError::MissingFaceSelection(pick.source_id.clone())
+                    })?;
+                    let n = b
+                        .adjacent_faces
+                        .iter()
+                        .find(|n| n.face_id() == face)
+                        .ok_or_else(|| SessionError::UnknownAdjacentFace {
+                            source_id: pick.source_id.clone(),
+                            face_id: face.into(),
+                        })?;
+                    BoundaryInput {
+                        source_id: b.source_id.clone(),
+                        curve: b.curve.clone(),
+                        continuity: pick.continuity,
+                        neighbor: Some(n.clone()),
+                    }
+                }
+                _ => return Err(SessionError::WrongSourceKind(pick.source_id.clone())),
             };
-            let mut b = (**b).clone();
-            b.continuity = pick.continuity;
             boundary.push(b);
+        }
+        if let Some(id) = face_picks.keys().next() {
+            return Err(SessionError::UnexpectedFaceSelection((*id).into()));
         }
         for id in &c.guides {
             if !ids.insert(id.as_str()) {
@@ -501,6 +723,16 @@ impl PreviewSession {
     /// the source/document revision. Issued previews are bounded and kept
     /// only so tampered wire payloads cannot become valid proposals.
     pub fn preview(&mut self, c: &PreviewCommand) -> Result<PreviewProposal, SessionError> {
+        self.preview_with_faces(c, &[])
+    }
+    /// Explicit face IDs for edges with multiple registered adjacent
+    /// supports. These selections are persisted in the issued ticket and
+    /// resolved again from the immutable registry on commit replay.
+    pub fn preview_with_faces(
+        &mut self,
+        c: &PreviewCommand,
+        selected_faces: &[NeighborFacePick],
+    ) -> Result<PreviewProposal, SessionError> {
         if self.issued.len() >= MAX_PENDING {
             return Err(SessionError::Capacity);
         }
@@ -508,7 +740,7 @@ impl PreviewSession {
             .next_proposal
             .checked_add(1)
             .ok_or(SessionError::IdExhausted)?;
-        let request = self.request(c)?;
+        let request = self.request(c, selected_faces)?;
         let result = fill_surface(&request).map_err(kernel_error)?;
         // Validate response geometry/mapping even before issuing a preview.
         native_fill(0, request.clone(), result.clone())?;
@@ -517,6 +749,7 @@ impl PreviewSession {
             proposal_id: format!("p:{}", self.next_proposal),
             base_revision: self.revision_token(),
             command: c.clone(),
+            selected_faces: selected_faces.to_vec(),
             request,
             result,
         };
@@ -558,7 +791,7 @@ impl PreviewSession {
             .next_fill
             .checked_add(1)
             .ok_or(SessionError::IdExhausted)?;
-        let request = self.request(&p.command)?;
+        let request = self.request(&p.command, &p.selected_faces)?;
         if !exact_typed_eq(&request, &p.request)? {
             return Err(SessionError::TamperedProposal);
         }

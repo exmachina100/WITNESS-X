@@ -39,3 +39,30 @@ Committed native patch trim arcs remain separate from rectangular support,
 not a general sewn B-rep. The transaction does not claim a full production
 app, generic CAD edit/split identity handling, cross-process session
 persistence, browser runtime state, or unrestricted surface parity.
+
+## Immutable multi-face edge selection
+
+A registered `SessionSource::MultiFaceBoundary` contains one canonical
+`source_id` and native spatial curve, with 2–8 original adjacent grid or
+trimmed face candidates. Candidate face IDs are unique on that edge and
+must resolve to exactly identical retained support/trim snapshots wherever
+reused in the registry. Each candidate's actual source span and reversal are
+validated against the canonical edge using the original native surface
+or lifted original pcurve at knot-aware, endpoint-inclusive G0 stations;
+unresolved nonlinear trim/support crossings refuse registration. This is
+sampled positional evidence, not a global rational equality certificate.
+The unchanged strict native fill still verifies the selected support and
+requested continuity at preview and commit replay.
+
+Use `preview_with_faces(&PreviewCommand, &[NeighborFacePick])` to explicitly
+associate each selected multi-face edge's canonical source ID with one
+registered original adjacent face ID. Missing, duplicate, unknown and
+extraneous picks refuse. Existing single-face `preview` callers are unchanged.
+No geometry may be embedded in the face pick. The issued preview ticket
+stores both the original command and the explicit face selections;
+commit resolves the same immutable registry and reproduces the exact
+request and result before one atomic history entry. A tampered selection,
+foreign/stale ticket, or inconsistent face identity cannot commit.
+Committed native source-segment links keep the canonical edge source ID
+and the selected retained face ID through undo/redo. This is a disposable
+native consumer contract, not production app wiring or topological sewing.

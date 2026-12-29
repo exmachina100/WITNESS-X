@@ -407,6 +407,27 @@ pub struct BoundaryReport {
     pub inferred_neighbor_maps: Vec<InferredMapEvidence>,
     #[serde(default)]
     pub used_auxiliary_jet_strip: bool,
+    /// Original trim correspondence and actual native evidence per fan half.
+    /// Present only for selected trimmed ClosedLoop neighbors.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fan_trim_halves: Vec<FanTrimHalfEvidence>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FanTrimHalfEvidence {
+    pub patch: usize,
+    pub side: GridSide,
+    pub ring: usize,
+    pub arc: usize,
+    /// Increasing interval in the original selected native trim arc.
+    pub neighbor_span: [f64; 2],
+    /// Candidate edge traversal relative to original native span.
+    pub reverse: bool,
+    pub requested_order: usize,
+    pub max_gap_mm: f64,
+    pub max_normal_angle_deg: Option<f64>,
+    pub max_shape_operator_gap: Option<f64>,
+    pub stations: usize,
+    pub used_auxiliary_jet_strip: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InferredMapEvidence {
@@ -861,6 +882,7 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
             max_neighbor_shape_operator_gap: None,
             inferred_neighbor_maps: vec![],
             used_auxiliary_jet_strip: false,
+            fan_trim_halves: vec![],
         })
         .collect();
     let has_neighbors = req.boundaries.iter().any(|b| b.neighbor.is_some());
@@ -1636,6 +1658,29 @@ pub fn fill_surface(req: &FillRequest) -> Result<FillResult, Failure> {
                 for r in fit.trimmed_edges {
                     reports[r.boundary_index].used_auxiliary_jet_strip =
                         r.halves.iter().any(|h| h.used_auxiliary_jet_strip);
+                    for (i, h) in r.halves.iter().enumerate() {
+                        let side = match h.candidate_edge {
+                            Edge::VMin => GridSide::VMin,
+                            Edge::UMin => GridSide::UMin,
+                            _ => return Err(Failure::kernel("invalid native fan trim half side")),
+                        };
+                        reports[r.boundary_index]
+                            .fan_trim_halves
+                            .push(FanTrimHalfEvidence {
+                                patch: (r.boundary_index + i) % n,
+                                side,
+                                ring: h.ring,
+                                arc: h.arc,
+                                neighbor_span: h.neighbor_span,
+                                reverse: h.reverse,
+                                requested_order: h.requested_order,
+                                max_gap_mm: h.max_gap_mm,
+                                max_normal_angle_deg: h.max_normal_angle_deg,
+                                max_shape_operator_gap: h.max_shape_operator_gap,
+                                stations: h.stations,
+                                used_auxiliary_jet_strip: h.used_auxiliary_jet_strip,
+                            });
+                    }
                 }
                 (fit.patches, fit.spokes)
             };
@@ -2398,9 +2443,9 @@ pub fn fill_surface_wasm(input: &str) -> String {
 mod preview_session;
 #[cfg(not(target_arch = "wasm32"))]
 pub use preview_session::{
-    BoundaryPick, CommitReceipt, CommittedFill, NativeCommittedPatch, NativeLinkTarget,
-    NativePatchId, PreviewCommand, PreviewProposal, PreviewSession, SessionError, SessionSource,
-    SourceSegmentLink,
+    BoundaryPick, CommitReceipt, CommittedFill, MultiFaceBoundarySource, NativeCommittedPatch,
+    NativeLinkTarget, NativePatchId, NeighborFacePick, PreviewCommand, PreviewProposal,
+    PreviewSession, SessionError, SessionSource, SourceSegmentLink,
 };
 
 mod approximation;

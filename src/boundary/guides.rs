@@ -825,3 +825,8 @@ pub use network_guides::{
     fit_network_guides, NetworkGuideFit, NetworkGuideFitError, NetworkGuideReport,
     NetworkGuideSeamReport, NetworkSurfaceGuide,
 };
+
+pub use projected::{
+    fit_adaptive_network_chart_guides, NetworkAdaptiveQualityError, NetworkAdaptiveQualityFit,
+    NetworkQualityAttempt, NetworkQualityBudget, NetworkQualityMetrics, NetworkQualityOutcome,
+};

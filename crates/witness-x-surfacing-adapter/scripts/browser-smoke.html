@@ -10,6 +10,7 @@ import {runApproximationCases,runCurvatureApproximationCases} from './approximat
 import {runClosedTrimRingCases} from './closed-trim-ring-cases.mjs';
 import {runRankedQuadCases} from './ranked-quad-cases.mjs';
 import {runSpatialHolesCases} from './spatial-holes-cases.mjs';
+import {runFanMultispanTrimCases} from './fan-multispan-trim-cases.mjs';
 const result=document.querySelector('#result');
 try {
     await init();
@@ -22,6 +23,8 @@ try {
     result.textContent+='; '+runRankedQuadCases(previewRankedQuadsJson,rankedFixture);
     const holesFixture=await fetch('../tests/fixtures/spatial_holes_requests.jsonl').then(r=>r.text());
     result.textContent+='; '+runSpatialHolesCases(previewSpatialHolesJson,holesFixture);
+    const fanFixture=await fetch('../tests/fixtures/fan_multispan_trim_request.json').then(r=>r.text());
+    result.textContent+='; '+runFanMultispanTrimCases(fillSurfaceJson,fanFixture);
     result.dataset.status='pass';
 } catch(e) {
     result.textContent='FAIL: '+String(e.stack||e);

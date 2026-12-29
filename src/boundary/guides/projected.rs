@@ -1493,7 +1493,7 @@ pub fn fit_network_chart_guides(
     normal_directions: &[Point],
     options: GuideOptions,
 ) -> Result<NetworkChartGuideFit, NetworkGuideFitError> {
-    fit_network_chart_guides_impl(seeds, seams, guides, normal_directions, options, None)
+    fit_network_chart_guides_impl(seeds, seams, guides, normal_directions, options, None, None)
 }
 /// Add explicit joint normal-height, second/third-difference shape controls.
 pub fn fit_network_chart_guides_with_shape(
@@ -1520,6 +1520,7 @@ pub fn fit_network_chart_guides_with_shape(
         normal_directions,
         options,
         Some(shape),
+        None,
     )
 }
 fn fit_network_chart_guides_impl(
@@ -1529,6 +1530,7 @@ fn fit_network_chart_guides_impl(
     normal_directions: &[Point],
     options: GuideOptions,
     shape: Option<NetworkShapeControls>,
+    trial: Option<(usize, usize, usize)>,
 ) -> Result<NetworkChartGuideFit, NetworkGuideFitError> {
     use super::network_guides::*;
     use crate::constraints::Constraint;
@@ -1550,6 +1552,7 @@ fn fit_network_chart_guides_impl(
         GuideQuality::High => (4, 33),
         GuideQuality::Max => (5, 65),
     };
+    let (floor, degree_budget, pole_budget) = trial.unwrap_or((floor, 6, MAX_NETWORK_POLES));
     let mut normals = Vec::new();
     let mut charts = Vec::new();
     let mut candidates = Vec::new();
@@ -1580,10 +1583,13 @@ fn fit_network_chart_guides_impl(
     let candidates =
         crate::refine::align_mixed_network(&candidates, seams).map_err(|e| solve_error(e, 0.))?;
     let total = candidates.iter().map(|s| s.poles().len()).sum::<usize>();
-    if total > MAX_NETWORK_POLES
-        || candidates
-            .iter()
-            .any(|s| !unit_bezier(s.axes().0, s.weights()) || !unit_bezier(s.axes().1, s.weights()))
+    if total > pole_budget
+        || candidates.iter().any(|s| {
+            !unit_bezier(s.axes().0, s.weights())
+                || !unit_bezier(s.axes().1, s.weights())
+                || s.axes().0.degree() > degree_budget
+                || s.axes().1.degree() > degree_budget
+        })
     {
         return Err(unsupported("network projected aligned support budget", total as f64).into());
     }
@@ -2211,4 +2217,201 @@ fn flow_metric(surfaces: &[Surface], rows: &[crate::constraints::Constraint]) ->
     rows.iter()
         .map(|r| gap(points[r.terms[0].0], r.target).powi(2))
         .sum()
+}
+
+/// Explicit bounded refinement search. Degree elevations are exact; each
+/// alternative is solved from the original support, with the same locks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkQualityBudget {
+    pub max_degree: usize,
+    pub max_attempts: usize,
+    pub max_total_poles: usize,
+}
+impl Default for NetworkQualityBudget {
+    fn default() -> Self {
+        Self {
+            max_degree: 6,
+            max_attempts: 4,
+            max_total_poles: 256,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkQualityMetrics {
+    pub total_poles: usize,
+    pub max_actual_degree: usize,
+    /// Maximum residual divided by its corresponding admission tolerance.
+    pub max_normalized_residual: f64,
+    pub bending: f64,
+    pub curvature_variation: f64,
+    /// Integrated bending plus 1 mm² times integrated curvature variation.
+    pub geometric_objective: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetworkQualityOutcome {
+    Feasible(NetworkQualityMetrics),
+    Refused(NetworkGuideFitError),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkQualityAttempt {
+    pub degree_floor: usize,
+    pub outcome: NetworkQualityOutcome,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkAdaptiveQualityFit {
+    pub selected: NetworkChartGuideFit,
+    pub selected_attempt: usize,
+    /// Ordered native refinement alternatives, including precise refusals.
+    pub attempts: Vec<NetworkQualityAttempt>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetworkAdaptiveQualityError {
+    InvalidBudget(NetworkQualityBudget),
+    InvalidShape(GuideFitError),
+    NoFeasible {
+        attempts: Vec<NetworkQualityAttempt>,
+    },
+}
+
+fn network_quality_metrics(
+    fit: &NetworkChartGuideFit,
+    opt: GuideOptions,
+) -> Result<NetworkQualityMetrics, NetworkGuideFitError> {
+    let tolerance = if opt.satisfy_tolerances {
+        opt.tolerances
+    } else {
+        GuideTolerances::default()
+    };
+    let mut residual = (fit.max_outer_gap_mm / 1e-8)
+        .max(fit.max_outer_jet_gap / 1e-7)
+        .max(fit.max_projected_chart_pole_gap_mm / 1e-8);
+    for g in &fit.guides {
+        residual = residual
+            .max(g.path.max_distance_bound_mm / tolerance.distance_mm)
+            .max(g.path.max_sample_tangent_angle_deg / tolerance.angle_deg);
+    }
+    for s in &fit.seams {
+        residual = residual.max(s.max_gap_mm / 1e-8);
+        if let Some(a) = s.max_normal_angle_deg {
+            residual = residual.max(a / 0.1);
+        }
+        if let Some(a) = s.max_shape_operator_gap {
+            residual = residual.max(a / 1e-7);
+        }
+    }
+    let mut total_poles = 0;
+    let mut max_degree = 0;
+    let mut bending = 0.;
+    let mut variation = 0.;
+    for p in &fit.patches {
+        total_poles += p.surface.poles().len();
+        max_degree = max_degree
+            .max(p.surface.axes().0.degree())
+            .max(p.surface.axes().1.degree());
+        let e = crate::energy::surface_energy(&p.surface, 2)
+            .map_err(geo("adaptive network independent curvature energy"))?;
+        bending += e.bending;
+        variation += e.variation;
+    }
+    let geometric_objective = bending + variation;
+    if !residual.is_finite() || !geometric_objective.is_finite() {
+        return Err(unsupported("adaptive network nonfinite ranking metric", residual).into());
+    }
+    Ok(NetworkQualityMetrics {
+        total_poles,
+        max_actual_degree: max_degree,
+        max_normalized_residual: residual,
+        bending,
+        curvature_variation: variation,
+        geometric_objective,
+    })
+}
+/// Residuals below one millionth of their tolerance are rounding-equivalent.
+/// Then compare physical geometric objective and complexity, rather than
+/// inventing rankings from differences in machine-precision hard residuals.
+fn compare_quality(a: &NetworkQualityMetrics, b: &NetworkQualityMetrics) -> std::cmp::Ordering {
+    let bucket = |x: f64| (x / 1e-6).floor();
+    bucket(a.max_normalized_residual)
+        .total_cmp(&bucket(b.max_normalized_residual))
+        .then_with(|| a.geometric_objective.total_cmp(&b.geometric_objective))
+        .then_with(|| a.total_poles.cmp(&b.total_poles))
+        .then_with(|| a.max_actual_degree.cmp(&b.max_actual_degree))
+}
+
+/// Ordered exact degree-elevation search for the bounded connected chart
+/// profile. A larger degree can resolve an infeasible lower-degree system;
+/// each attempted surface is independently verified from the original seed,
+/// never from a previous trial's modified candidate. All failure reasons
+/// are retained, and an exhausted search does not return an approximation.
+pub fn fit_adaptive_network_chart_guides(
+    seeds: &[Surface],
+    seams: &[crate::network::Seam],
+    guides: &[NetworkChartGuide<'_>],
+    normal_directions: &[Point],
+    options: GuideOptions,
+    shape: Option<NetworkShapeControls>,
+    budget: NetworkQualityBudget,
+) -> Result<NetworkAdaptiveQualityFit, NetworkAdaptiveQualityError> {
+    let minimum = match options.quality {
+        GuideQuality::Auto => 3,
+        GuideQuality::High => 4,
+        GuideQuality::Max => 5,
+    };
+    if !(minimum..=6).contains(&budget.max_degree)
+        || !(1..=4).contains(&budget.max_attempts)
+        || !(1..=256).contains(&budget.max_total_poles)
+    {
+        return Err(NetworkAdaptiveQualityError::InvalidBudget(budget));
+    }
+    if let Some(shape) = shape {
+        for (name, value) in [
+            ("network flatness", shape.flatness),
+            ("network tension", shape.tension),
+            ("network fairness", shape.fairness),
+        ] {
+            if !(0.0..=1.0).contains(&value) {
+                return Err(NetworkAdaptiveQualityError::InvalidShape(invalid(
+                    name, value,
+                )));
+            }
+        }
+    }
+    let mut attempts = Vec::new();
+    let mut selected: Option<(usize, NetworkChartGuideFit, NetworkQualityMetrics)> = None;
+    for floor in (minimum..=budget.max_degree).take(budget.max_attempts) {
+        let candidate = fit_network_chart_guides_impl(
+            seeds,
+            seams,
+            guides,
+            normal_directions,
+            options,
+            shape,
+            Some((floor, budget.max_degree, budget.max_total_poles)),
+        )
+        .and_then(|fit| network_quality_metrics(&fit, options).map(|m| (fit, m)));
+        let outcome = match candidate {
+            Ok((fit, m)) => {
+                if selected
+                    .as_ref()
+                    .is_none_or(|(_, _, old)| compare_quality(&m, old).is_lt())
+                {
+                    selected = Some((attempts.len(), fit, m.clone()));
+                }
+                NetworkQualityOutcome::Feasible(m)
+            }
+            Err(e) => NetworkQualityOutcome::Refused(e),
+        };
+        attempts.push(NetworkQualityAttempt {
+            degree_floor: floor,
+            outcome,
+        });
+    }
+    match selected {
+        Some((selected_attempt, selected, _)) => Ok(NetworkAdaptiveQualityFit {
+            selected,
+            selected_attempt,
+            attempts,
+        }),
+        None => Err(NetworkAdaptiveQualityError::NoFeasible { attempts }),
+    }
 }

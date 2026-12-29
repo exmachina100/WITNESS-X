@@ -36,6 +36,7 @@ on:
       - experiment/x04-sixth-capability-candidate
       - experiment/x04-seventh-capability-candidate
       - experiment/x04-eighth-capability-candidate
+      - experiment/x04-ninth-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -348,3 +349,5 @@ jobs:
         run: cargo +stable test --release --test boundary_spatial_holes --test graph_slab_offset --test graph_slab_crossing_difference --test boundary_network_projected --test boundary_network_shape -- --nocapture
       - name: Verify original multi-span trim fan, connected boundary flow and exact closed conic crossing
         run: cargo +stable test --release --test boundary_fan_trim_multispan --test boundary_network_flow --test graph_ellipse_intersection -- --nocapture
+      - name: Verify adaptive guide quality and exact closed curved lens manifold
+        run: cargo +stable test --release --test boundary_network_quality --test graph_ellipse_lens -- --nocapture
