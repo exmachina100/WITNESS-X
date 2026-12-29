@@ -1105,11 +1105,13 @@ pub use network_document::{
     PhotonNetworkProposal,
 };
 
+mod camera_rational_chart;
 mod camera_stroke;
 pub use camera_stroke::{
-    map_camera_stroke, preview_camera_stroke, stroke_samples_along_bar, CameraPanelHit,
-    CameraProjection, CameraRay, CameraStrokeControls, CameraStrokeError, CameraStrokePreview,
-    CameraStrokeRequest, CameraStrokeSample, PinholeCalibration, PinholeCamera,
+    map_camera_stroke, preview_camera_stroke, stroke_samples_along_bar, CameraGraphChartKind,
+    CameraPanelHit, CameraProjection, CameraRay, CameraStrokeControls, CameraStrokeError,
+    CameraStrokePreview, CameraStrokeRequest, CameraStrokeSample, PinholeCalibration,
+    PinholeCamera,
 };
 
 mod multi_view_stroke;

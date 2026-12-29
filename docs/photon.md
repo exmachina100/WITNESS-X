@@ -250,3 +250,57 @@ proposal refusal and exact undo/redo passed.
 This is one admitted synthetic graph/finite-bar family with measured
 real per-view camera-ray evidence, not arbitrary automotive visibility,
 global dynamic correspondence, Class-A causality or a WX-D100 score.
+
+## PHOTON-008 — positive rational multispan calibrated visibility
+
+Extend the actual camera hit path, not merely the already-rational optical
+optimizer. Keep the admitted exact affine polynomial fast path. New bounded
+family: clamped native degree 1–8, at most 24 poles per axis and 64 tensor
+knot cells, original interior knot multiplicity below degree (at least
+C1), positive normalized weights [1e-6,1] constant along U and permitted
+to vary along V, exact separable physical Cartesian control projection
+X(u), Y(v). This is a genuinely rational Y projection, not an affine UV
+assumption. X is polynomial and Y positive rational, independent of the
+other coordinate. Exact homogeneous dyadic Boehm knot insertion into
+each Bezier cell for X/Y/weights rejects any nonrepresentable alpha or
+exact projection arithmetic. Z control products and extraction use
+outward intervals including the actual original/candidate stored
+coefficients; no claim of exact rounded Z extraction.
+
+In every native knot cell prove strict monotone physical X from positive
+or negative polynomial Bernstein differences. For rational Y, derive
+Bernstein coefficients of the rational derivative numerator from pair
+determinants (j-i)(Yw_j w_i-Yw_i w_j) and positive Bernstein pair factors
+over t(1-t); require a strict positive lower coefficient after orientation
+sign. Bound the Z derivative numerator by outward intervals on the
+same pairs and physical dz/dy by the ratio of these bounds (common positive
+denominator W^2 cancels). Bound physical dz/dx by U control differences,
+positive minimum weight and X derivative bound. Global maximum cell
+bounds and strict positive camera ray-Z dominance certify monotonic
+height residual across the continuous original cells; do not skip an
+unresolved potentially visible surface. Invert physical XY by bisection
+of the original native row/column projection curves across their original
+knot domains, then evaluate the actual source surface at returned native
+UV and verify lift and calibrated reprojection with the same mm/pixel
+thresholds as PHOTON-007. Each hit reports chart family, proven cell
+count, actual original UV knot cell and positive monotonic margin.
+Original and edited source surfaces retain knots/weights/XY and all
+existing seam, exterior and hardpoint constraints; post-edit raycasts
+repeat the new proof and strict per-view optical and visibility checks.
+
+Acceptance uses two connected genuinely rational nonunit-domain panels,
+four original knot cells per panel (degree-four U, degree-two V), unequal
+positive V weights and actual nonaffine rational Y projection. Independently
+project 8 actual native UVs at an oblique calibrated camera, covering all
+8 cells, verify actual UV and ray gap <1e-9; real frontmost rational
+occluder, exact duplicate ambiguity, miss, grazing ray, inconsistent
+transverse weights and folded projection refuse. The existing physical
+two-camera/two-bar strokes are mapped anew on this different rational
+multispan geometry, jointly fit once using actual native optical
+derivatives, independently re-raycast and evaluate actual optical reduction
+>=95% per view with exact exterior, native weights/knots/XY and protected
+interior positions/seam derivative residuals <=1e-8 mm, then verify atomic
+document replay/undo/redo. This is a restricted positive rational graph
+visibility proof, not arbitrary NURBS, trim, multiple-root, general
+occlusion or industrial Class-A certification. No production change or
+unverified WX-D100 score.

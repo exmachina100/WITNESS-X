@@ -3,9 +3,10 @@ use witness_x::{
     nurbs::{Axis, Surface},
     photon::{
         map_camera_stroke, preview_camera_stroke, preview_multi_view_stroke,
-        stroke_samples_along_bar, CameraStrokeControls, CameraStrokeError, CameraStrokeRequest,
-        CameraStrokeView, CoupledOptions, LightBar, MultiViewAuditPhase, MultiViewStrokeError,
-        PhotonNetworkDocument, PinholeCalibration, PinholeCamera, PoleVariable,
+        stroke_samples_along_bar, CameraGraphChartKind, CameraStrokeControls, CameraStrokeError,
+        CameraStrokeRequest, CameraStrokeView, CoupledOptions, LightBar, MultiViewAuditPhase,
+        MultiViewStrokeError, PhotonNetworkDocument, PinholeCalibration, PinholeCamera,
+        PoleVariable,
     },
     Error,
 };
@@ -633,4 +634,276 @@ fn conflicting_views_cannot_be_sacrificed_and_multi_view_ticket_is_atomic() {
     d.redo().unwrap();
     assert_eq!(d.surfaces(), candidate);
     assert_eq!(other.surfaces(), original);
+}
+
+fn rational_panel(p: usize, bump: f64, z: f64) -> Surface {
+    // Two degree-four U cells at a C1 triple interior knot; two
+    // degree-two V cells at a C1 single interior knot. Nonunit domains.
+    // U world X coordinates are exact dyadic Greville positions;
+    // V world Y is genuinely rational, weights vary only along V.
+    let a = if p == 0 { -2. } else { 10. };
+    let u = Axis::new(4, [vec![a; 5], vec![a + 2.; 3], vec![a + 4.; 5]].concat()).unwrap();
+    let v = Axis::new(2, vec![3., 3., 3., 4., 5., 5., 5.]).unwrap();
+    let x = [0., 1., 2., 3., 5., 6., 7., 8.];
+    let y = [0., 0.5, 1.5, 2.];
+    let w = [0.5, 1., 0.5, 1.];
+    Surface::new(
+        u,
+        v,
+        (0..4)
+            .flat_map(|j| {
+                (0..8).map(move |i| {
+                    let inward = if p == 0 { 7 - i } else { i };
+                    let dz = if j == 1 || j == 2 {
+                        match inward {
+                            0 | 1 => bump,
+                            2 => -5. * bump / 6.,
+                            _ => 0.,
+                        }
+                    } else {
+                        0.
+                    };
+                    [if p == 0 { x[i] - 8. } else { x[i] }, y[j], z + dz]
+                })
+            })
+            .collect(),
+        (0..4).flat_map(|j| [w[j]; 8]).collect(),
+    )
+    .unwrap()
+}
+fn rational_original() -> Vec<Surface> {
+    vec![
+        rational_panel(0, 0.09375, 0.),
+        rational_panel(1, 0.09375, 0.),
+    ]
+}
+fn rational_controls() -> Vec<CameraStrokeControls> {
+    (0..2)
+        .map(|p| CameraStrokeControls {
+            variables: [1, 2]
+                .into_iter()
+                .flat_map(|j| {
+                    (0..3).map(move |i| PoleVariable {
+                        pole_index: j * 8 + if p == 0 { 7 - i } else { i },
+                        axis: 2,
+                        max_displacement_mm: 0.5,
+                    })
+                })
+                .collect(),
+            // True interior hardpoints inside edited supports; cancellation
+            // at local half of seam-side U cell: 6*(-5δ/6)+4δ+δ = 0.
+            hardpoints: vec![[if p == 0 { 1. } else { 11. }, 4.]],
+        })
+        .collect()
+}
+#[test]
+fn rational_multispan_camera_hits_use_actual_native_knot_cells_and_visible_frontmost() {
+    let surfaces = rational_original();
+    let mut c = calibration();
+    c.origin_mm = [60., 1., 80.];
+    c.right = [0.8, 0., -0.6];
+    c.forward = [-0.6, 0., -0.8];
+    let cam = PinholeCamera::new(c).unwrap();
+    let mut inputs = Vec::new();
+    let mut pixels = Vec::new();
+    for (panel, s) in surfaces.iter().enumerate() {
+        for u in if panel == 0 {
+            [-1.5, 1.25]
+        } else {
+            [10.5, 13.25]
+        } {
+            for v in [3.35, 4.65] {
+                let uv = [u, v];
+                let p = s.jet_ordered(u, v, 0).unwrap()[0][0];
+                let q = [p[0] - 60., p[1] - 1., p[2] - 80.];
+                let depth = -0.6 * q[0] - 0.8 * q[2];
+                pixels.push([
+                    500. + 800. * (0.8 * q[0] - 0.6 * q[2]) / depth,
+                    400. - 800. * q[1] / depth,
+                ]);
+                inputs.push((panel, uv));
+            }
+        }
+    }
+    let hits = map_camera_stroke(&cam, &surfaces, &pixels).unwrap();
+    let mut cells = [
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+    ];
+    let mut uv_error = 0.0_f64;
+    let mut ray_gap = 0.0_f64;
+    for (h, (id, uv)) in hits.iter().zip(inputs) {
+        assert_eq!(h.panel, id);
+        assert_eq!(h.graph_chart, CameraGraphChartKind::SeparableRationalSpline);
+        assert_eq!(h.proven_chart_cells, 4);
+        assert!(h.ray_monotone_margin > 0.);
+        assert!(h.native_knot_cell[0][0] < uv[0] && uv[0] < h.native_knot_cell[0][1]);
+        assert!(h.native_knot_cell[1][0] < uv[1] && uv[1] < h.native_knot_cell[1][1]);
+        let key = (
+            h.native_knot_cell[0][0].to_bits(),
+            h.native_knot_cell[1][0].to_bits(),
+        );
+        cells[id].insert(key);
+        uv_error = uv_error.max((h.native_uv[0] - uv[0]).hypot(h.native_uv[1] - uv[1]));
+        ray_gap = ray_gap.max(h.ray_gap_mm);
+        assert!(h.projection_gap_px < 1e-8);
+    }
+    assert!(cells.iter().all(|v| v.len() == 4));
+    assert!(uv_error < 1e-9 && ray_gap < 1e-9);
+    // Original rational V is visibly nonaffine, not an affine fallback.
+    let point = surfaces[0].jet_ordered(-1., 4., 0).unwrap()[0][0];
+    assert!((point[1] - 1.).abs() > 0.1);
+    let front = rational_panel(0, 0., 2.);
+    let back = rational_panel(0, 0., 0.);
+    let selected = map_camera_stroke(&camera(), &[back.clone(), front], &[[460., 400.]]).unwrap();
+    assert_eq!(selected[0].panel, 1);
+    assert!(selected[0].next_hit_clearance_mm.unwrap() > 2.);
+    assert!(matches!(
+        map_camera_stroke(&camera(), &[back.clone(), back.clone()], &[[460., 400.]]),
+        Err(CameraStrokeError::Ambiguous { .. })
+    ));
+    assert!(matches!(
+        map_camera_stroke(&camera(), &surfaces, &[[700., 400.]]),
+        Err(CameraStrokeError::Miss { .. })
+    ));
+    let mut grazing = calibration();
+    grazing.origin_mm = [-20., 1., 0.2];
+    grazing.forward = [1., 0., 0.];
+    grazing.right = [0., -1., 0.];
+    grazing.up = [0., 0., 1.];
+    assert!(matches!(
+        map_camera_stroke(
+            &PinholeCamera::new(grazing).unwrap(),
+            &[back.clone()],
+            &[[500., 400.]]
+        ),
+        Err(CameraStrokeError::UnresolvedRay { .. })
+    ));
+    let (u, v) = back.axes();
+    let mut weights = back.weights().to_vec();
+    weights[1] = 0.75;
+    let unsupported = Surface::new(u.clone(), v.clone(), back.poles().to_vec(), weights).unwrap();
+    assert!(matches!(
+        map_camera_stroke(&camera(), &[unsupported], &[[460., 400.]]),
+        Err(CameraStrokeError::UnsupportedPanel { .. })
+    ));
+    let mut bad = back.poles().to_vec();
+    for row in bad.as_chunks_mut::<8>().0 {
+        row[2][0] = row[1][0] - 1.;
+    }
+    let folded = Surface::new(u.clone(), v.clone(), bad, back.weights().to_vec()).unwrap();
+    assert!(matches!(
+        map_camera_stroke(&camera(), &[folded], &[[460., 400.]]),
+        Err(CameraStrokeError::UnsupportedPanel { .. })
+    ));
+    eprintln!("PHOTON-008 rational source mapping: 8 independently projected samples, 8 actual knot cells across two native rational surfaces, max UV {:.12e}, max actual ray gap {:.12e} mm",uv_error,ray_gap);
+}
+#[test]
+fn rational_multispan_calibrated_two_view_inverse_preserves_native_seam_and_hardpoints() {
+    let original = rational_original();
+    let views = views();
+    let controls = rational_controls();
+    let mut document = PhotonNetworkDocument::new(original.clone(), seams()).unwrap();
+    let p = document
+        .preview_multi_view_stroke(&views, &controls, options())
+        .unwrap();
+    let preview = p.preview();
+    let oracle = [
+        ([0., 1., 80.], [-20., 1., 80.], 40.),
+        ([3., 5., 60.], [-24., -2.5, 60.], 42.),
+    ];
+    for (i, (r, v)) in preview.views.iter().zip(&views).enumerate() {
+        assert!(
+            r.audit.optical_accepted
+                && r.audit.screen_rms_after <= 0.05 * r.audit.screen_rms_before
+        );
+        let (camera, bar, len) = oracle[i];
+        assert!(
+            (oracle_multi_rms(&original, &r.original_hits, &v.stroke, camera, bar, len)
+                - r.audit.screen_rms_before)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (oracle_multi_rms(
+                &preview.coupled.surfaces,
+                &r.candidate_hits,
+                &v.stroke,
+                camera,
+                bar,
+                len
+            ) - r.audit.screen_rms_after)
+                .abs()
+                < 1e-12
+        );
+        assert!(r
+            .original_hits
+            .iter()
+            .chain(&r.candidate_hits)
+            .all(
+                |h| h.graph_chart == CameraGraphChartKind::SeparableRationalSpline
+                    && h.proven_chart_cells == 4
+                    && h.ray_monotone_margin > 0.
+                    && h.ray_gap_mm < 1e-9
+            ));
+        let maxgap = r
+            .candidate_hits
+            .iter()
+            .map(|h| h.ray_gap_mm)
+            .fold(0., f64::max);
+        eprintln!("PHOTON-008 {} rational multispan native inverse: actual ray RMS {:.12e}->{:.12e}; drift {:.12e} px, lift {:.12e} mm",v.view_id,r.audit.screen_rms_before,r.audit.screen_rms_after,r.audit.max_material_drift_px,maxgap);
+    }
+    assert!(preview.coupled.max_hardpoint_error_mm <= 1e-8);
+    assert!(preview
+        .coupled
+        .seams_after
+        .iter()
+        .flatten()
+        .all(|v| *v <= 1e-8));
+    let candidate = preview.coupled.surfaces.clone();
+    for (i, (a, b)) in original.iter().zip(&candidate).enumerate() {
+        assert_eq!(a.axes(), b.axes());
+        assert_eq!(a.weights(), b.weights());
+        for (k, (p, q)) in a.poles().iter().zip(b.poles()).enumerate() {
+            assert_eq!(p[..2], q[..2]);
+            if !controls[i].variables.iter().any(|v| v.pole_index == k) {
+                assert_eq!(p, q);
+            }
+        }
+        let hp = controls[i].hardpoints[0];
+        let p = a.jet_ordered(hp[0], hp[1], 0).unwrap()[0][0];
+        let q = b.jet_ordered(hp[0], hp[1], 0).unwrap()[0][0];
+        assert!((p[2] - q[2]).abs() < 1e-8);
+    }
+    for j in 0..=40 {
+        let v = 3. + 2. * j as f64 / 40.;
+        let a = candidate[0].jet_ordered(2., v, 1).unwrap();
+        let b = candidate[1].jet_ordered(10., v, 1).unwrap();
+        for k in 0..3 {
+            assert!((a[0][0][k] - b[0][0][k]).abs() < 1e-8);
+            assert!((a[1][0][k] - b[1][0][k]).abs() < 1e-8);
+            assert!((a[0][1][k] - b[0][1][k]).abs() < 1e-8);
+        }
+    }
+    eprintln!(
+        "PHOTON-008 rational multi-view joint RMS {:.12e}->{:.12e}, rank {}, steps {}",
+        preview.weighted_screen_rms_before,
+        preview.weighted_screen_rms_after,
+        preview.coupled.constraint_rank,
+        preview.coupled.accepted_steps
+    );
+    let stale = document
+        .preview_multi_view_stroke(&views, &controls, options())
+        .unwrap();
+    assert_eq!(document.surfaces(), original);
+    document.commit_multi_view_stroke(p).unwrap();
+    assert_eq!(document.surfaces(), candidate);
+    assert_eq!(
+        document.commit_multi_view_stroke(stale),
+        Err(MultiViewStrokeError::StaleProposal)
+    );
+    document.undo().unwrap();
+    assert_eq!(document.surfaces(), original);
+    document.redo().unwrap();
+    assert_eq!(document.surfaces(), candidate);
 }

@@ -1,7 +1,8 @@
 //! PHOTON-007: calibrated camera stroke -> visible native UV -> coupled optics.
-//! First bounded chart family: exact affine world XY polynomial graph panels.
+//! Exact affine polynomial fast path and bounded positive rational multispan graph chart.
 //! No arbitrary NURBS ray tracing, image-space substitute, or production UI.
 use super::{
+    camera_rational_chart::{certify_rational_chart, RationalChart},
     connected::polynomial_cell,
     coupled::{preview_coupled_panels, CoupledEdit, CoupledOptions, CoupledPreview},
     dot, projected, unit, LightBar, LightBarTarget, PoleVariable, ProjectedTarget,
@@ -176,6 +177,11 @@ impl PinholeCamera {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraGraphChartKind {
+    AffinePolynomial,
+    SeparableRationalSpline,
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CameraPanelHit {
     pub panel: usize,
@@ -187,6 +193,13 @@ pub struct CameraPanelHit {
     pub projection_gap_px: f64,
     /// Gap to the next actual admitted hit along this ray, if any.
     pub next_hit_clearance_mm: Option<f64>,
+    pub graph_chart: CameraGraphChartKind,
+    /// Original native knot cell containing the returned UV; at a knot,
+    /// use the right incident cell (left at the final domain endpoint).
+    pub native_knot_cell: [[f64; 2]; 2],
+    pub proven_chart_cells: usize,
+    /// Strict ray direction margin over the global cell height-rate bound.
+    pub ray_monotone_margin: f64,
 }
 // Error-free binary64 subtraction for exact affine coefficient admission.
 // Coordinates are bounded and subnormal operands not admitted in this proof.
@@ -197,13 +210,13 @@ fn exact_difference(a: f64, b: f64) -> Option<f64> {
     (e == 0. && q.is_finite() && [a, b, q].iter().all(|v| *v == 0. || v.abs() >= 1e-200))
         .then_some(q)
 }
-#[derive(Clone, Copy)]
 struct Chart {
     xy: [[f64; 2]; 2],
     domain: [[f64; 2]; 2],
     slope: [f64; 2],
+    rational: Option<RationalChart>,
 }
-fn chart(surface: &Surface) -> Option<Chart> {
+fn affine_chart(surface: &Surface) -> Option<Chart> {
     let (u, v) = surface.axes();
     if !polynomial_cell(surface)
         || [u, v].iter().any(|a| {
@@ -264,6 +277,19 @@ fn chart(surface: &Surface) -> Option<Chart> {
         xy,
         domain: [u.domain(), v.domain()],
         slope,
+        rational: None,
+    })
+}
+fn chart(surface: &Surface) -> Option<Chart> {
+    if let Some(c) = affine_chart(surface) {
+        return Some(c);
+    }
+    let c = certify_rational_chart(surface)?;
+    Some(Chart {
+        xy: c.xy,
+        domain: c.domain,
+        slope: c.slope,
+        rational: Some(c),
     })
 }
 fn ray_point(ray: &CameraRay, t: f64) -> Point {
@@ -276,21 +302,26 @@ fn chart_eval(
     t: f64,
 ) -> Option<([f64; 2], Point, f64)> {
     let q = ray_point(ray, t);
-    let mut uv = [0.; 2];
-    for k in 0..2 {
-        let f = (q[k] - c.xy[k][0]) / (c.xy[k][1] - c.xy[k][0]);
-        if !(-1e-8..=1. + 1e-8).contains(&f) {
-            return None;
+    let uv = if let Some(r) = &c.rational {
+        r.inverse(q)?
+    } else {
+        let mut uv = [0.; 2];
+        for k in 0..2 {
+            let f = (q[k] - c.xy[k][0]) / (c.xy[k][1] - c.xy[k][0]);
+            if !(-1e-8..=1. + 1e-8).contains(&f) {
+                return None;
+            }
+            let f = f.clamp(0., 1.);
+            uv[k] = if f == 0. {
+                c.domain[k][0]
+            } else if f == 1. {
+                c.domain[k][1]
+            } else {
+                c.domain[k][0] + (c.domain[k][1] - c.domain[k][0]) * f
+            };
         }
-        let f = f.clamp(0., 1.);
-        uv[k] = if f == 0. {
-            c.domain[k][0]
-        } else if f == 1. {
-            c.domain[k][1]
-        } else {
-            c.domain[k][0] + (c.domain[k][1] - c.domain[k][0]) * f
-        };
-    }
+        uv
+    };
     let p = surface.jet_ordered(uv[0], uv[1], 0).ok()?[0][0];
     let f = p[2] - q[2];
     (bounded(p) && f.is_finite()).then_some((uv, p, f))
@@ -300,6 +331,13 @@ fn chart_eval(
 /// strict ray-Z dominance proves a nonzero sign of d(height-ray_z)/dt.
 /// Conservative finite precision margins and actual lift checks are
 /// applied; unresolved/grazing charts fail closed, not skipped.
+fn native_cell(axis: &crate::nurbs::Axis, t: f64) -> Option<[f64; 2]> {
+    let upper = axis.domain()[1];
+    axis.knots()
+        .windows(2)
+        .find(|w| w[0] < w[1] && t >= w[0] && (t < w[1] || (t == upper && w[1] == upper)))
+        .map(|w| [w[0], w[1]])
+}
 fn hit_chart(
     surface: &Surface,
     c: &Chart,
@@ -398,6 +436,17 @@ fn hit_chart(
         ray_gap_mm,
         projection_gap_px,
         next_hit_clearance_mm: None,
+        graph_chart: if c.rational.is_some() {
+            CameraGraphChartKind::SeparableRationalSpline
+        } else {
+            CameraGraphChartKind::AffinePolynomial
+        },
+        native_knot_cell: [
+            native_cell(surface.axes().0, native_uv[0]).ok_or(())?,
+            native_cell(surface.axes().1, native_uv[1]).ok_or(())?,
+        ],
+        proven_chart_cells: c.rational.as_ref().map_or(1, |r| r.cells),
+        ray_monotone_margin: ray.direction[2].abs() - rate,
     }))
 }
 /// Intersect all supplied graph panels, select front-most unique native hit.
@@ -514,7 +563,7 @@ pub struct CameraStrokeRequest {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct CameraStrokeControls {
-    /// Only world-Z coordinate edits are admitted, preserving exact XY charts.
+    /// Only world-Z coordinate edits are admitted, preserving proven XY charts.
     pub variables: Vec<PoleVariable>,
     pub hardpoints: Vec<[f64; 2]>,
 }
