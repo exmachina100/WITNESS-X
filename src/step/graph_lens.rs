@@ -763,3 +763,7 @@ pub use clipped::{
     export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
     VariableClippedStepProvenance,
 };
+
+mod torus;
+pub use torus::{export_rational_torus, RationalTorusStepImport};
+pub(super) use torus::torus_patch_admitted;

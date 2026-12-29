@@ -32,6 +32,7 @@ pub use graph_lens::{
     export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,
     VariableClippedStepProvenance,
 };
+pub use graph_lens::{export_rational_torus, RationalTorusStepImport};
 mod legacy_product;
 pub use legacy_product::{LegacyFormationSource, LegacyProductBrep, LegacyProductIdentity};
 mod selection;
