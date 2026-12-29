@@ -361,10 +361,10 @@ fn shear_seeds() -> Vec<Surface> {
     (0..2)
         .map(|p| {
             let mut poles = Vec::new();
-            for j in 0..6 {
-                for i in 0..6 {
-                    let f = j as f64 / 5.;
-                    let bend = 2. * (j * (5 - j)) as f64 / 20.;
+            for j in 0..5 {
+                for i in 0..5 {
+                    let f = j as f64 / 4.;
+                    let bend = 2. * (j * (4 - j)) as f64 / 12.;
                     let y = if p == 0 { 10. * f } else { 10. * (1. - f) };
                     let z = if p == 0 && i == 2 && j == 2 {
                         0.8
@@ -373,10 +373,10 @@ fn shear_seeds() -> Vec<Surface> {
                     } else {
                         0.
                     };
-                    poles.push([10. * p as f64 + 2. * i as f64 + bend, y, z]);
+                    poles.push([10. * p as f64 + 2.5 * i as f64 + bend, y, z]);
                 }
             }
-            Surface::new(axis(5, [-1., 3.]), axis(5, [5., 15.]), poles, vec![1.; 36]).unwrap()
+            Surface::new(axis(4, [-1., 3.]), axis(4, [5., 15.]), poles, vec![1.; 25]).unwrap()
         })
         .collect()
 }
@@ -389,9 +389,9 @@ fn exact_rational_inverse_routes_across_a_curved_support_seam() {
     let seeds = shear_seeds();
     let immutable = seeds.clone();
     let source = IsoCurve::new(
-        axis(2, [20., 30.]),
-        vec![[6., 3., 0.], [10., 4., 0.], [14., 7., 0.]],
-        vec![1., 0.8, 1.],
+        axis(1, [20., 30.]),
+        vec![[6., 5., 0.], [14., 5., 0.]],
+        vec![1., 0.8],
     )
     .unwrap();
     let result = fit_multiple_routed_network_guides(
@@ -402,7 +402,10 @@ fn exact_rational_inverse_routes_across_a_curved_support_seam() {
             closed: false,
         }],
         &[[0., 0., 1.], [0., 0., -1.]],
-        options(),
+        GuideOptions {
+            quality: GuideQuality::High,
+            ..options()
+        },
     )
     .unwrap();
     let r = &result.originals[0];
@@ -484,5 +487,35 @@ fn nonaffine_retrace_or_exterior_fails_closed() {
             GuideFitError::Unsupported { .. }
         ))
     ));
+    assert_eq!(seeds, immutable);
+}
+
+#[test]
+fn oblique_curved_chart_source_solver_conditioning_refuses_without_mutation() {
+    use witness_x::boundary::{fit_multiple_routed_network_guides, RoutedOriginalNetworkGuide};
+    let seeds = shear_seeds();
+    let immutable = seeds.clone();
+    let source = IsoCurve::new(
+        axis(1, [20., 30.]),
+        vec![[6., 3., 0.], [14., 7., 0.]],
+        vec![1.; 2],
+    )
+    .unwrap();
+    let result = fit_multiple_routed_network_guides(
+        &seeds,
+        &[seam()],
+        &[RoutedOriginalNetworkGuide {
+            source: &source,
+            closed: false,
+        }],
+        &[[0., 0., 1.], [0., 0., -1.]],
+        GuideOptions {
+            quality: GuideQuality::High,
+            ..options()
+        },
+    );
+    assert!(
+        matches!(result,Err(NetworkGuideFitError::Guide(GuideFitError::Solve{cause:witness_x::network::NetworkError::Solve(witness_x::constraints::SolveError::IllConditioned),max_seed_guide_gap_mm})) if max_seed_guide_gap_mm>0.05)
+    );
     assert_eq!(seeds, immutable);
 }

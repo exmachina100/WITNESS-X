@@ -3538,7 +3538,7 @@ pub fn fit_multiple_routed_network_guides(
     }
     Ok(MultiRoutedNetworkGuideFit { fit, originals })
 }
-/// Smooth original closed multi-span floating guide on the connected affine
+/// Smooth original closed multi-span floating guide on the admitted
 /// chart graph, using the same simultaneous routing and proof engine.
 pub fn fit_routed_closed_network_guide(
     seeds: &[Surface],
