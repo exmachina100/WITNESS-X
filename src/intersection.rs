@@ -417,3 +417,9 @@ pub use continuation::{
     trace_regular_closed_intersection, LoopTraceOptions, LoopTraceReport, LoopTraceSample,
     LoopTraceStatus,
 };
+
+mod pcurves;
+pub use pcurves::{
+    construct_paired_closed_pcurves, validate_paired_pcurves, PairedPcurveLoop,
+    PairedPcurveSegment, PcurveError, PcurveEvidence, PcurveOptions,
+};

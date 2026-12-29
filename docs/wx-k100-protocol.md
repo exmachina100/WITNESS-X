@@ -559,3 +559,15 @@ orientation and source point gap <=1e-8 mm. Report stations, residual,
 closure and median/p95 including discovery and native trace, 3 warmups
 10 trials. This is a regular numerical loop fixture, not continuous
 trim curve certification, all-root discovery or Boolean reconstruction.
+
+## INT-PCURVE001 continuous paired native UV intersection curves
+Forty regular analytic closed outlines from actual automatic seeds and
+native closed-loop tracing. Construct cubic paired UV Bezier spans with
+explicit periodic endpoint selection. Exact homogeneous Bernstein pullback
+and positive-denominator coefficient difference bound on source cells,
+plus floating margin and independent evaluation of both original supports
+at 21 stations per pair. Require exact consecutive endpoint matching and
+admitted whole-interval paired lift gap <=0.01 mm. Report span count,
+independent stations, bound, sampled residual, closure adjustment, median
+and p95 over 10 trials after 3 warmups. Not global all-branch discovery,
+Hausdorff error to a true root, arbitrary knot crossing or trim topology.
