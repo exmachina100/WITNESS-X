@@ -15,6 +15,7 @@ import {runDisposable3dxCases} from './disposable-3dx-cases.mjs';
 import {runUniformSpanCases} from './uniform-span-cases.mjs';
 import {runCornerDispatchCases} from './corner-dispatch-cases.mjs';
 import {runClosedTrimDispatchCases} from './closed-trim-dispatch-cases.mjs';
+import {runRegenerateCases} from './regenerate-dispatch-cases.mjs';
 const result=document.querySelector('#result');
 try {
     await init();
@@ -33,6 +34,7 @@ try {
     result.textContent+='; '+runUniformSpanCases(fillSurfaceJson);
     result.textContent+='; '+runCornerDispatchCases(Disposable3dxSession,fixture);
     result.textContent+='; '+runClosedTrimDispatchCases(Disposable3dxSession,closedFixture);
+    result.textContent+='; '+runRegenerateCases(Disposable3dxSession);
     result.dataset.status='pass';
 } catch(e) {
     result.textContent='FAIL: '+String(e.stack||e);

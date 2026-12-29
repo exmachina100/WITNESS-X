@@ -40,3 +40,6 @@ import {runCornerDispatchCases} from './corner-dispatch-cases.mjs';
 console.log(runCornerDispatchCases(Disposable3dxSession,boxFixture));
 import {runClosedTrimDispatchCases} from './closed-trim-dispatch-cases.mjs';
 console.log(runClosedTrimDispatchCases(Disposable3dxSession,closedFixture));
+
+import {runRegenerateCases} from './regenerate-dispatch-cases.mjs';
+console.log(runRegenerateCases(Disposable3dxSession));

@@ -39,6 +39,12 @@ pub enum Native3dxDispatchCommand {
         base_revision: String,
         commands: Vec<Native3dxCommand>,
     },
+    /// Regenerate one existing original-ID fill, preserving its patch topology.
+    Regenerate {
+        base_revision: String,
+        operation_id: String,
+        command: Box<Native3dxCommand>,
+    },
     /// Preview-only; caller must explicitly issue a revised strict fill.
     ProposeCornerApproximation {
         base_revision: String,
@@ -423,6 +429,25 @@ impl Native3dxDispatcher {
             Native3dxDispatchFailure::new(Native3dxDispatchCode::InvalidJson, e.to_string())
         })
     }
+    fn issue_result(
+        &mut self,
+        p: Native3dxPreview,
+    ) -> Result<Native3dxDispatchResult, Native3dxDispatchFailure> {
+        let token = match serde_json::to_string(&p) {
+            Ok(token) if token.len() <= MAX_TOKEN_BYTES => token,
+            Ok(_) | Err(_) => {
+                self.session.discard(&p)?;
+                return Err(Native3dxDispatchFailure::new(
+                    Native3dxDispatchCode::WireBudget,
+                    "issued native preview exceeds token transport budget",
+                ));
+            }
+        };
+        Ok(Native3dxDispatchResult::Preview {
+            proposal: Box::new(p),
+            token,
+        })
+    }
     fn execute(
         &mut self,
         c: Native3dxDispatchCommand,
@@ -436,20 +461,28 @@ impl Native3dxDispatcher {
             } => {
                 self.current(&base_revision)?;
                 let p = self.session.preview(&commands)?;
-                let token = match serde_json::to_string(&p) {
-                    Ok(token) if token.len() <= MAX_TOKEN_BYTES => token,
-                    Ok(_) | Err(_) => {
-                        self.session.discard(&p)?;
-                        return Err(Native3dxDispatchFailure::new(
-                            Native3dxDispatchCode::WireBudget,
-                            "issued native preview exceeds token transport budget",
-                        ));
-                    }
-                };
-                Ok(Native3dxDispatchResult::Preview {
-                    proposal: Box::new(p),
-                    token,
-                })
+                self.issue_result(p)
+            }
+            C::Regenerate {
+                base_revision,
+                operation_id,
+                command,
+            } => {
+                self.current(&base_revision)?;
+                let id = operation_id.parse::<u64>().map_err(|_| {
+                    Native3dxDispatchFailure::new(
+                        Native3dxDispatchCode::InvalidCommand,
+                        "invalid original operation ID",
+                    )
+                })?;
+                if id.to_string() != operation_id {
+                    return Err(Native3dxDispatchFailure::new(
+                        Native3dxDispatchCode::InvalidCommand,
+                        "noncanonical original operation ID",
+                    ));
+                }
+                let p = self.session.preview_regenerate(id, *command)?;
+                self.issue_result(p)
             }
             C::ProposeCornerApproximation {
                 base_revision,
