@@ -37,3 +37,19 @@ composition coefficient encoding are admitted. Arbitrary STEP curved
 shells, rational source supports, other conics, multi-span closed
 crossings, arbitrary rational edge representations, and full AP242
 conformance remain outside this profile.
+
+## Verification
+
+Two direct native lens round-trips (ordinary and swapped/reversed native
+surface coordinates, different parameter ranges) and an actual regularized
+curved graph-slab A-minus-B Difference were independently enclosed and
+round-tripped. All have 2 faces, 4 edges, 4 vertices, genus 0, analytic
+volume 0.09817477042468103 mm³ in the identical outward interval
+[0.09817477042468097, 0.09817477042468112]. The two direct cases compare
+496 off-grid original pcurve/source evaluations with composed XYZ edges,
+maximum separation 1.357e-15 mm. The actual Difference preserves original
+upper/lower operand/face identities and adds 116 off-grid paired face seam
+checks (maximum gap 2.776e-16 mm, maximum guarded whole-span sum
+1.276e-13 mm). An incorrect ellipse, changed face orientation and a
+2e-10 mm interior XYZ control-point mutation are independently refused by
+the certified importer; the latter still passes generic topology admission.

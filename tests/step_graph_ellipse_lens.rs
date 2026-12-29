@@ -1,5 +1,7 @@
 use witness_x::{
-    graph_lens::{build_ellipse_graph_lens, GraphEllipseSpec},
+    graph_lens::{
+        build_ellipse_graph_lens, build_graph_slab, graph_slab_ellipse_difference, GraphEllipseSpec,
+    },
     nurbs::{Axis, Surface},
     refine::{reparameterize, UvAffineMap},
     step::{export_graph_ellipse_lens, StepFile},
@@ -200,4 +202,68 @@ fn rejects_wrong_conic_and_subtolerance_rational_edge_tamper() {
     assert!(damaged
         .graph_ellipse_lens_solid(x.solid_id, axes, spec)
         .is_err());
+}
+
+#[test]
+fn actual_regularized_curved_slab_difference_roundtrip() {
+    let axes = [0, 1, 2];
+    let spec = GraphEllipseSpec {
+        center: [0., 0.],
+        radii: [1., 0.5],
+        height_scale_mm: -0.125,
+    };
+    let (a, b) = pair(axes, spec, false);
+    let mut poles = a.poles().to_vec();
+    for p in &mut poles {
+        p[2] = -8.;
+    }
+    let lower = Surface::new(a.axes().0.clone(), a.axes().1.clone(), poles, vec![1.; 9]).unwrap();
+    let sa = build_graph_slab(&lower, &a, axes, 1e-8).unwrap();
+    let sb = build_graph_slab(&lower, &b, axes, 1e-8).unwrap();
+    let lens = graph_slab_ellipse_difference(&sa, &sb, spec, 1e-6).unwrap();
+    let x = export_graph_ellipse_lens(&lens, spec).unwrap();
+    assert_eq!(
+        (x.source_faces[0].operand, x.source_faces[1].operand),
+        (1, 0)
+    );
+    assert_eq!(
+        (x.source_faces[0].face_id, x.source_faces[1].face_id),
+        (2, 2)
+    );
+    let f = StepFile::parse(&x.exchange.text).unwrap();
+    let r = f
+        .graph_ellipse_lens_solid(x.exchange.solid_id, axes, spec)
+        .unwrap();
+    assert_eq!(r.solid.volume_bounds_mm3(), lens.volume_bounds_mm3());
+    let [lo, hi] = r.solid.volume_bounds_mm3();
+    let exact =
+        std::f64::consts::PI * spec.radii[0] * spec.radii[1] * spec.height_scale_mm.abs() / 2.;
+    assert!(lo <= exact && exact <= hi && hi - lo < 1e-12);
+    assert_eq!(f.nurbs_face(x.step_faces[0]).unwrap().surface(), &b);
+    assert_eq!(f.nurbs_face(x.step_faces[1]).unwrap().surface(), &a);
+    let shell = f.topological_shell(x.exchange.shell_id).unwrap();
+    assert_eq!(
+        (
+            shell.faces().len(),
+            shell.edges().len(),
+            shell.vertices().len()
+        ),
+        (2, 4, 4)
+    );
+    let mut max_gap = 0.0_f64;
+    let mut max_bound = 0.0_f64;
+    for e in shell.edges() {
+        max_bound = max_bound.max(e.position_bound_mm().unwrap());
+        for j in 0..29 {
+            max_gap = max_gap.max(
+                shell
+                    .seam_report(e.id(), (j as f64 + 0.43) / 29., 0)
+                    .unwrap()
+                    .jet_gaps()[0],
+            );
+        }
+    }
+    assert!(max_gap < 1e-12);
+    assert!(max_bound <= 2e-8);
+    println!("ELLIPSE DIFFERENCE STEP: exact volume {exact:e}, width {:e}, seam {max_gap:e}, full-span guarded bound {max_bound:e}",hi-lo);
 }
