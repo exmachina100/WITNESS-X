@@ -38,3 +38,26 @@ inexact native cut and invalid hole traversal refuse. Arbitrary
 cylinder/box intersections, other mixed-solid forms, and
 production application usability remain outside this bounded
 native capability.
+
+## Actual measured native mixed Union acceptance
+
+Both focused tests pass. Two genuine original cylinder/box source
+pairs, cylinder centers (0,0) and (3,-2) mm, radius 2 mm and
+height 4 mm, give actual 10F/21E/14V, Euler 2/genus 0 closed
+unions. Each certified positive volume interval is
+[281.1327412287177,281.1327412287192] mm³, enclosing the independently
+calculated original box volume plus exterior half cylinder.
+
+260 independent actual original exterior cylinder stations give
+maximum radial gap 6.661338147750939e-16 mm. The 714 actual paired
+source seam evaluations give maximum lift gap
+2.808666774861361e-15 mm, each inside its whole-span native bound.
+All original side and box supports are retained with the exact
+original face provenance. Nineteen edges retain original source
+identities; the two new diameter edges are explicitly derived;
+all fourteen vertices retain original source provenance. The
+actual native box wall hole center is outside its trimmed
+plane region and its outer rectangle corner region remains inside.
+The incorrect hole winding and old distinct rational-hole
+sewing profile refuse the new rectangular hole; invalid original
+box placement and inexact source cut also refuse.
