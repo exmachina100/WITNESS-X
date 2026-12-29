@@ -13,6 +13,7 @@ pub mod display_mesh;
 pub mod enclosure;
 pub mod energy;
 pub mod exchange;
+pub mod extraordinary_subd;
 pub mod graph_lens;
 pub mod intersection;
 pub mod network;
@@ -25,10 +26,10 @@ pub mod section;
 pub mod sewing;
 pub mod spline_network;
 pub mod step;
-pub mod subd_conversion;
 /// Legacy strict geometry facade. Parsing and record storage now use `step::StepFile`.
 /// New callers should use the canonical STEP interface.
 pub mod step_compat;
+pub mod subd_conversion;
 pub mod trim;
 
 pub type Point = [f64; 3];
