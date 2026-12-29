@@ -68,7 +68,9 @@ fn actual_variable_width_g2_has_zero_original_normal_curvature_but_curved_interi
         assert_eq!(q.retained[1].surface(), &b);
         assert_eq!(q.certificate.exact_zero_normal_rows_per_boundary, 3);
         for i in 0..2 {
-            let mut source_poles = q.retained[i].loops()[0][q.retained_ring_arc[i]].poles().to_vec();
+            let mut source_poles = q.retained[i].loops()[0][q.retained_ring_arc[i]]
+                .poles()
+                .to_vec();
             let mut blend_poles = q.blend.loops()[0][q.blend_ring_arc[i]].poles().to_vec();
             if !q.retained_ring_forward[i] {
                 source_poles.reverse();
@@ -158,12 +160,12 @@ fn incompatible_curvature_or_width_and_invalid_targets_refuse() {
         Axis::new(2, vec![0., 0., 0., 5., 5., 5.]).unwrap(),
         Axis::new(1, vec![0., 0., 6., 6.]).unwrap(),
         vec![
-            [0.,0.,0.],
-            [0.,2.5,0.],
-            [0.5,5.,0.],
-            [0.,0.,6.],
-            [0.,2.5,6.],
-            [0.5,5.,6.],
+            [0., 0., 0.],
+            [0., 2.5, 0.],
+            [0.5, 5., 0.],
+            [0., 0., 6.],
+            [0., 2.5, 6.],
+            [0.5, 5., 6.],
         ],
         vec![1.; 6],
     )

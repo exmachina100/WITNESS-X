@@ -101,7 +101,12 @@ pub struct VariableEdgeBlend {
     pub evidence: VariableEdgeBlendEvidence,
 }
 
-pub(super) fn translated(origin: Point, axes: [usize; 3], signs: [i8; 3], local: Point) -> R<Point> {
+pub(super) fn translated(
+    origin: Point,
+    axes: [usize; 3],
+    signs: [i8; 3],
+    local: Point,
+) -> R<Point> {
     let mut p = origin;
     for i in 0..3 {
         p[axes[i]] = exact_add(origin[axes[i]], f64::from(signs[i]) * local[i])
@@ -314,7 +319,13 @@ pub fn blend_variable_circular_edge(
         retained,
         blend,
         seams,
-    } = planar_corner_regions(originals, &surface, &corner, spec.radius_mm, spec.tolerance_mm)?;
+    } = planar_corner_regions(
+        originals,
+        &surface,
+        &corner,
+        spec.radius_mm,
+        spec.tolerance_mm,
+    )?;
     let mut e = VariableEdgeBlendEvidence {
         section_stations: 0,
         original_seam_stations: 0,
