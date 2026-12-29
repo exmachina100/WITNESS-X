@@ -24,6 +24,11 @@ mod ellipse;
 pub use ellipse::{
     export_graph_ellipse_lens, GraphEllipseLensStepExport, GraphEllipseLensStepImport,
 };
+mod products;
+pub use products::{
+    export_mapped_graph_products, GraphProductPlacement, MappedGraphProduct,
+    MappedGraphProductExport, MappedGraphProductIdentity, MappedGraphProductSpec,
+};
 mod fused;
 pub use fused::{
     export_fused_graph_slab, FusedGraphSlabStepExport, FusedGraphSlabStepImport, SlabSourceStepId,

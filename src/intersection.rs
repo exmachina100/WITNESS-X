@@ -460,3 +460,9 @@ pub use disconnected_graph::{
     discover_disconnected_quadratic_graph_branches, DisconnectedGraphBranch,
     DisconnectedGraphError, DisconnectedGraphIntersection,
 };
+
+mod curve_graph;
+pub use curve_graph::{
+    intersect_cubic_curve_quadratic_graph, CurveGraphError, CurveGraphEvent, CurveGraphEventKind,
+    CurveGraphIntersection,
+};

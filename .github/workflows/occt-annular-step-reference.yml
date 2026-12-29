@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/annular-curved-step-next
       - experiment/x04-fifteenth-capability-candidate
+      - experiment/x04-sixteenth-capability-candidate
   workflow_dispatch:
 jobs:
   actual-annular-step-readback:

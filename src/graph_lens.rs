@@ -372,3 +372,15 @@ pub use cylinder_normal::{
     CylinderNormalOffsetError, CylinderNormalOffsetEvidence, CylinderNormalOffsetSpec,
     CylinderOffsetMetric,
 };
+
+mod variable_edge_blend;
+pub use variable_edge_blend::{
+    blend_variable_circular_edge, VariableEdgeBlend, VariableEdgeBlendCertificate,
+    VariableEdgeBlendError, VariableEdgeBlendEvidence, VariableEdgeBlendSpec,
+};
+
+mod variable_g2_blend;
+pub use variable_g2_blend::{
+    blend_variable_width_g2_edge, VariableWidthG2Blend, VariableWidthG2BlendError,
+    VariableWidthG2BlendSpec, VariableWidthG2Certificate, VariableWidthG2Evidence,
+};

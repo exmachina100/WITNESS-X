@@ -43,6 +43,7 @@ on:
       - experiment/x04-thirteenth-capability-candidate
       - experiment/x04-fourteenth-capability-candidate
       - experiment/x04-fifteenth-capability-candidate
+      - experiment/x04-sixteenth-capability-candidate
     paths:
       - 'examples/wx_k100.rs'
       - 'examples/wx_k100_topology.rs'
@@ -377,3 +378,5 @@ jobs:
         run: cargo +stable test --release --test boundary_fan_trim_multispan --test boundary_trim_jet_extension --test graph_ellipse_slab_boolean --test cylinder_true_normal_offset -- --nocapture
       - name: Verify disconnected native paired branches and annular rational STEP
         run: cargo +stable test --release --test disconnected_graph_intersection --test step_graph_ellipse_slab_boolean --test graph_ellipse_slab_boolean -- --nocapture
+      - name: Verify curve-surface tangency, true variable-radius edge blend and mapped curved STEP products
+        run: cargo +stable test --release --test curve_graph_intersection --test disconnected_graph_intersection --test variable_circular_edge_blend --test variable_width_g2_blend --test step_mapped_graph_products -- --nocapture

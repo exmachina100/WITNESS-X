@@ -5,6 +5,7 @@ on:
       - recovery/true-normal-offset-occt
       - experiment/x04-fourteenth-capability-candidate
       - experiment/x04-fifteenth-capability-candidate
+      - experiment/x04-sixteenth-capability-candidate
   workflow_dispatch:
 jobs:
   actual-occt-offset:
