@@ -3522,3 +3522,459 @@ fn g2_moving_shared_seam_cannot_sacrifice_one_original_source_for_view_total() {
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
+
+// PHOTON-016: real three native panels and TWO independent moving G2 seams.
+use witness_x::photon::{
+    three_panel_network_mode_coefficients, PhotonProtectedThreePanelNetworkDocument,
+    ProtectedThreePanelNetworkOptions,
+};
+fn three_panel_network(occluder: bool) -> Vec<NativeTrimmedPhotonPanel> {
+    let u = Axis::new(12, [vec![0.; 13], vec![1.; 13]].concat()).unwrap();
+    let v = Axis::new(10, [vec![0.; 11], vec![1.; 11]].concat()).unwrap();
+    let m = three_panel_network_mode_coefficients();
+    let make = |p: usize| {
+        let poles = (0..11)
+            .flat_map(|j| {
+                let m = &m;
+                (0..13).map(move |i| {
+                    let x = if p == 3 {
+                        3. * i as f64
+                    } else {
+                        12. * p as f64 + i as f64
+                    };
+                    let k = j * 13 + i;
+                    let rev = j * 13 + 12 - i;
+                    let z = match p {
+                        0 => x / 8. + 0.5 * m[0][k],
+                        1 => x / 8. + 0.5 * m[0][rev] - 0.375 * m[0][k] + 2. * m[1][k],
+                        2 => x / 8. - 0.375 * m[0][rev],
+                        _ => {
+                            if occluder {
+                                x / 2.
+                            } else {
+                                0.
+                            }
+                        }
+                    };
+                    [x, j as f64 * 0.25, z]
+                })
+            })
+            .collect();
+        Surface::new(u.clone(), v.clone(), poles, vec![1.; 143]).unwrap()
+    };
+    [
+        "native-left",
+        "native-middle",
+        "native-right",
+        "fixed-support",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, id)| NativeTrimmedPhotonPanel {
+        source_id: id.into(),
+        region: FreeTrimRegion::new(
+            make(i),
+            trim_rectangle(),
+            if i < 3 {
+                vec![exact_rational_circle(false)]
+            } else {
+                vec![]
+            },
+        )
+        .unwrap(),
+    })
+    .collect()
+}
+fn three_panel_seams() -> Vec<Seam> {
+    vec![
+        Seam {
+            a: EdgeRef {
+                patch: 0,
+                edge: Edge::UMax,
+            },
+            b: EdgeRef {
+                patch: 1,
+                edge: Edge::UMin,
+            },
+            reverse: false,
+            order: 2,
+            widths: [12., 12.],
+        },
+        Seam {
+            a: EdgeRef {
+                patch: 1,
+                edge: Edge::UMax,
+            },
+            b: EdgeRef {
+                patch: 2,
+                edge: Edge::UMin,
+            },
+            reverse: false,
+            order: 2,
+            widths: [12., 12.],
+        },
+        Seam {
+            a: EdgeRef {
+                patch: 0,
+                edge: Edge::UMin,
+            },
+            b: EdgeRef {
+                patch: 3,
+                edge: Edge::UMin,
+            },
+            reverse: false,
+            order: 0,
+            widths: [12., 36.],
+        },
+    ]
+}
+fn three_panel_options() -> ProtectedThreePanelNetworkOptions {
+    ProtectedThreePanelNetworkOptions {
+        source_ids: ["native-left", "native-middle", "native-right"].map(String::from),
+        max_amplitudes_mm: [8., 8., 8.],
+        hardpoints: [vec![[0.125, 0.5]], vec![[0.25, 0.5]], vec![[0.875, 0.5]]],
+    }
+}
+fn three_panel_views() -> Vec<CameraStrokeView> {
+    [
+        ("through three native apertures", 1.),
+        ("around three native apertures", 0.3),
+    ]
+    .into_iter()
+    .map(|(id, y)| {
+        let mut cal = calibration();
+        cal.origin_mm = [0., y, 1600.];
+        cal.focal_px = [8000., 8000.];
+        cal.depth_range_mm = [1., 3200.];
+        let samples = (0..3)
+            .flat_map(|p| {
+                [0.9, 1.5, 2.1, 3.7, 5., 6.4, 7.9, 8.4, 9., 9.4]
+                    .into_iter()
+                    .map(move |local| {
+                        let x = 12. * p as f64 + 1.2 * local;
+                        let front = y != 1. || !(2.5..7.5).contains(&local);
+                        let p = [x, y, if front { x / 8. } else { 0. }];
+                        let n = if front {
+                            unit([-0.125, 0., 1.])
+                        } else {
+                            [0., 0., 1.]
+                        };
+                        let incident = unit([p[0], 0., p[2] - 1600.]);
+                        let dot = incident.iter().zip(n).map(|(a, b)| a * b).sum::<f64>();
+                        let d: [f64; 3] = std::array::from_fn(|k| incident[k] - 2. * dot * n[k]);
+                        let t = (1600. - p[2]) / d[2];
+                        CameraStrokeSample {
+                            pixel: [500. + 8000. * p[0] / (1600. - p[2]), 400.],
+                            desired_bar_fraction: (p[0] + t * d[0] + 10000.) / 20000.,
+                            weight: 1.,
+                        }
+                    })
+            })
+            .collect();
+        CameraStrokeView {
+            view_id: id.into(),
+            view_weight: 1.,
+            stroke: CameraStrokeRequest {
+                camera: PinholeCamera::new(cal).unwrap(),
+                bar: LightBar::new([-10000., y, 1600.], [10000., y, 1600.]).unwrap(),
+                gap_scale_mm: 8.,
+                samples,
+                max_material_drift_px: 0.2,
+                min_screen_rms_reduction: 0.95,
+            },
+        }
+    })
+    .collect()
+}
+fn analytic_three_basis(s: f64, v: f64) -> [f64; 2] {
+    let q = (4. * s - 2.).powi(2) + (4. * v - 2.).powi(2) - 1.;
+    let q0 = 3. + (4. * v - 2.).powi(2);
+    let f = s.powi(3) * q.powi(2) * v.powi(2) * (1. - v).powi(2);
+    [
+        27720. * 2520. / 2199023255552.
+            * f
+            * (8. * s - 1.).powi(2)
+            * (49. * q0 + (1. - s) * (259. * q0 + 1568.)),
+        27720. * 2520. / 2097152. * f * (1. - s).powi(3),
+    ]
+}
+#[test]
+fn three_panel_network_two_independent_g2_seams_and_middle_interior_joint_edit() {
+    let panels = three_panel_network(false);
+    let opt = three_panel_options();
+    let views = three_panel_views();
+    let mut doc = PhotonProtectedThreePanelNetworkDocument::new(
+        panels.clone(),
+        three_panel_seams(),
+        opt.source_ids.clone(),
+    )
+    .unwrap();
+    let proposal = doc.preview(&views, &opt).unwrap();
+    let preview = proposal.preview();
+    assert_eq!(preview.normal_matrix_rank, 3);
+    assert!(preview.initial_coupling > 1e-8);
+    assert_eq!(preview.middle_amplitude_mm, -2.);
+    assert_eq!(
+        preview
+            .seam_proofs
+            .iter()
+            .map(|p| p.amplitude_mm)
+            .collect::<Vec<_>>(),
+        [-0.5, 0.375]
+    );
+    for p in &preview.seam_proofs {
+        assert_eq!(p.exact_canonical_second_jet_rows, 11);
+        assert!(p.center_displacement_mm > 0.04 && p.center_shape_operator_change > 1e-4);
+        assert!(p.max_normal_gap_deg < 1e-7 && p.max_shape_operator_gap < 1e-8);
+    }
+    assert_eq!(preview.source_view_audits.len(), 6);
+    assert!(preview
+        .source_view_audits
+        .iter()
+        .all(|a| a.optical_accepted));
+    assert_eq!(preview.candidate_panels[3], panels[3]);
+    assert!(preview
+        .source_proofs
+        .iter()
+        .all(|p| p.changed_poles > 0 && p.conic_zero_homogeneous_coefficients == 20));
+    let old = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let new = preview
+        .candidate_panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let gap = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]);
+    let mut seam_gaps = [[0.0_f64; 6]; 2];
+    let mut shape = [0.0_f64; 2];
+    for j in 0..2 {
+        for k in 0..11 {
+            let delta = |p: usize, i: usize| new[p].poles()[i][2] - old[p].poles()[i][2];
+            assert_eq!(delta(j, k * 13 + 12), delta(j + 1, k * 13));
+            assert_eq!(delta(j, k * 13 + 11), delta(j + 1, k * 13 + 1));
+            assert_eq!(delta(j, k * 13 + 10), delta(j + 1, k * 13 + 2));
+        }
+        for k in 0..=64 {
+            let v = k as f64 / 64.;
+            let a = old[j].jet_ordered(1., v, 2).unwrap();
+            let b = old[j + 1].jet_ordered(0., v, 2).unwrap();
+            let c = new[j].jet_ordered(1., v, 2).unwrap();
+            let e = new[j + 1].jet_ordered(0., v, 2).unwrap();
+            for (l, (r, s)) in [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]
+                .into_iter()
+                .enumerate()
+            {
+                seam_gaps[j][l] = seam_gaps[j][l]
+                    .max(gap(a[r][s], b[r][s]))
+                    .max(gap(c[r][s], e[r][s]));
+            }
+            let r = witness_x::differential::compare_ordered(
+                &c,
+                &e,
+                witness_x::differential::NormalAlignment::Same,
+                2,
+            )
+            .unwrap();
+            shape[j] = shape[j].max(r.shape_operator_gap.unwrap());
+        }
+    }
+    assert!(seam_gaps.iter().flatten().all(|x| *x < 1e-10));
+    assert!(shape.iter().all(|x| *x < 1e-8));
+    let mut trim = [[0.0_f64; 2]; 3];
+    for j in 0..3 {
+        assert_eq!(
+            panels[j].region.loops(),
+            preview.candidate_panels[j].region.loops()
+        );
+        for u in [0.09, 0.125, 0.19, 0.4, 0.81, 0.875, 0.94] {
+            for v in [0.2, 0.35, 0.5, 0.7] {
+                let a = analytic_three_basis(u, v);
+                let b = analytic_three_basis(1. - u, v);
+                let expected = match j {
+                    0 => -0.5 * a[0],
+                    1 => -0.5 * b[0] + 0.375 * a[0] - 2. * a[1],
+                    _ => 0.375 * b[0],
+                };
+                assert!(
+                    (new[j].jet_ordered(u, v, 0).unwrap()[0][0][2]
+                        - old[j].jet_ordered(u, v, 0).unwrap()[0][0][2]
+                        - expected)
+                        .abs()
+                        < 1e-10
+                );
+            }
+        }
+        for (r, ring) in panels[j].region.loops().iter().enumerate() {
+            for arc in ring {
+                let moving = r == 0
+                    && ((j < 2 && arc.poles().iter().all(|p| p[0] == 1.))
+                        || (j > 0 && arc.poles().iter().all(|p| p[0] == 0.)));
+                if moving {
+                    continue;
+                }
+                let [a, b] = arc.axis().domain();
+                for k in 0..=32 {
+                    let uv = arc.jet(a + (b - a) * k as f64 / 32.).unwrap()[0];
+                    let x = old[j].jet_ordered(uv[0], uv[1], 1).unwrap();
+                    let y = new[j].jet_ordered(uv[0], uv[1], 1).unwrap();
+                    trim[j][0] = trim[j][0].max(gap(x[0][0], y[0][0]));
+                    trim[j][1] = trim[j][1]
+                        .max(gap(x[1][0], y[1][0]))
+                        .max(gap(x[0][1], y[0][1]));
+                }
+            }
+        }
+    }
+    assert!(trim.iter().flatten().all(|x| *x < 1e-10));
+    let physical = new[1].jet_ordered(0.2, 0.3, 0).unwrap()[0][0][2]
+        - old[1].jet_ordered(0.2, 0.3, 0).unwrap()[0][0][2];
+    assert!(physical.abs() > 0.005);
+    for ((view, report), y) in views.iter().zip(&preview.views).zip([1., 0.3]) {
+        let a = report
+            .original_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        let b = report
+            .candidate_hits
+            .iter()
+            .map(|h| h.selected.hit)
+            .collect::<Vec<_>>();
+        assert!(report.audit.optical_accepted);
+        assert!(
+            (oracle_multi_rms(
+                &old,
+                &a,
+                &view.stroke,
+                [0., y, 1600.],
+                [-10000., y, 1600.],
+                20000.
+            ) - report.audit.screen_rms_before)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (oracle_multi_rms(
+                &new,
+                &b,
+                &view.stroke,
+                [0., y, 1600.],
+                [-10000., y, 1600.],
+                20000.
+            ) - report.audit.screen_rms_after)
+                .abs()
+                < 1e-12
+        );
+        eprintln!(
+            "PHOTON-016 {} RMS {:.12e}->{:.12e}, drift {:.12e}px, lift {:.12e}mm",
+            report.audit.view_id,
+            report.audit.screen_rms_before,
+            report.audit.screen_rms_after,
+            report.audit.max_material_drift_px,
+            b.iter().map(|h| h.ray_gap_mm).fold(0., f64::max)
+        );
+    }
+    assert_eq!(
+        preview.views[0]
+            .original_hits
+            .iter()
+            .filter(|h| !h.skipped_foreground.is_empty())
+            .count(),
+        9
+    );
+    eprintln!("PHOTON-016 two actual moving G2 seam proofs {:?}, rank3 initial normalized coupling {:.12e}, middle physical shift {:.12e}mm, middle amplitude {}, three source proofs {:?}, 130 independent seam second-jet stations {:?}, shape gaps {:?}, 660 other protected trim/edge stations {:?}, {} steps",preview.seam_proofs,preview.initial_coupling,physical,preview.middle_amplitude_mm,preview.source_proofs,seam_gaps,shape,trim,preview.accepted_steps);
+    let expected = preview.candidate_panels.clone();
+    let stale = doc.preview(&views, &opt).unwrap();
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+    assert_eq!(
+        doc.commit(stale),
+        Err(ProtectedTrimModeError::StaleProposal)
+    );
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), expected);
+}
+#[test]
+fn three_panel_network_refuses_occlusion_conflict_and_source_sacrifice() {
+    let opt = three_panel_options();
+    let mut views = three_panel_views();
+    let hidden = three_panel_network(true);
+    let doc = PhotonProtectedThreePanelNetworkDocument::new(
+        hidden.clone(),
+        three_panel_seams(),
+        opt.source_ids.clone(),
+    )
+    .unwrap();
+    assert!(matches!(
+        doc.preview(&views, &opt),
+        Err(ProtectedTrimModeError::NoVisibleSource { .. })
+    ));
+    assert_eq!(doc.panels().unwrap(), hidden);
+    assert_eq!(doc.revision(), 0);
+    let panels = three_panel_network(false);
+    let doc = PhotonProtectedThreePanelNetworkDocument::new(
+        panels.clone(),
+        three_panel_seams(),
+        opt.source_ids.clone(),
+    )
+    .unwrap();
+    let mut bad = opt.clone();
+    bad.hardpoints[1].push([0.5, 0.2]);
+    assert!(matches!(
+        doc.preview(&views, &bad),
+        Err(ProtectedTrimModeError::UnprotectedHardpoint { .. })
+    ));
+    for view in &mut views {
+        view.stroke.min_screen_rms_reduction = 0.99999;
+    }
+    let mut conflict = views[0].clone();
+    conflict.view_id = "conflicting network stroke".into();
+    for s in &mut conflict.stroke.samples {
+        s.desired_bar_fraction += 0.015;
+    }
+    views.push(conflict);
+    let Err(ProtectedTrimModeError::ConflictingViews { audits }) = doc.preview(&views, &opt) else {
+        panic!("Expected strict network optical conflict");
+    };
+    assert!(audits.iter().any(|a| !a.optical_accepted));
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+    let mut views = three_panel_views();
+    for view in &mut views {
+        view.stroke.min_screen_rms_reduction = 0.99999;
+    }
+    let mut conflict = views[0].clone();
+    conflict.view_id = "underweighted middle source conflict".into();
+    for (i, s) in conflict
+        .stroke
+        .samples
+        .iter_mut()
+        .enumerate()
+        .skip(10)
+        .take(10)
+    {
+        s.weight = 1e-8;
+        if [10, 11, 12, 16, 17, 18, 19].contains(&i) {
+            s.desired_bar_fraction += 0.015;
+        }
+    }
+    views.push(conflict);
+    let Err(ProtectedTrimModeError::ConflictingSourceViews { audits }) = doc.preview(&views, &opt)
+    else {
+        panic!("Expected independent middle source refusal");
+    };
+    let bad = audits
+        .iter()
+        .find(|a| {
+            a.source_id == "native-middle" && a.view_id == "underweighted middle source conflict"
+        })
+        .unwrap();
+    assert!(!bad.optical_accepted && bad.screen_rms_after > 0.014);
+    eprintln!("PHOTON-016 actual middle-source no-sacrifice residual {:.12e}; full occlusion and global conflict refused",bad.screen_rms_after);
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}

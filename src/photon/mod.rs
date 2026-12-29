@@ -1172,3 +1172,12 @@ pub use protected_trim_mode::{
     g2_moving_seam_mode_coefficients, preview_protected_g2_moving_seam_modes,
     ProtectedG2MovingSeamModePreview,
 };
+
+pub use network_document::{
+    PhotonProtectedThreePanelNetworkDocument, PhotonProtectedThreePanelNetworkProposal,
+};
+pub use protected_trim_mode::{
+    preview_protected_three_panel_network, three_panel_network_mode_coefficients,
+    ProtectedThreePanelNetworkOptions, ProtectedThreePanelNetworkPreview, ThreePanelSeamProof,
+    ThreePanelSourceProof,
+};

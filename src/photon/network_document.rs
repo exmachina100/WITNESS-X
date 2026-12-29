@@ -1047,3 +1047,116 @@ impl PhotonProtectedG2MovingSeamModeDocument {
         Ok(())
     }
 }
+
+/// Separate protected-conic document. The original locked-region API is
+/// unchanged. Cumulative stored net differences are re-proved against
+/// immutable source templates on every read/commit/undo/redo.
+#[derive(Debug)]
+pub struct PhotonProtectedThreePanelNetworkDocument {
+    inner: PhotonNetworkDocument,
+    original_panels: Vec<super::NativeTrimmedPhotonPanel>,
+    source_ids: [String; 3],
+}
+#[derive(Debug)]
+pub struct PhotonProtectedThreePanelNetworkProposal {
+    id: u64,
+    revision: u64,
+    request: Vec<super::CameraStrokeView>,
+    options: super::ProtectedThreePanelNetworkOptions,
+    preview: super::ProtectedThreePanelNetworkPreview,
+}
+impl PhotonProtectedThreePanelNetworkProposal {
+    pub fn preview(&self) -> &super::ProtectedThreePanelNetworkPreview {
+        &self.preview
+    }
+}
+impl PhotonProtectedThreePanelNetworkDocument {
+    pub fn new(
+        panels: Vec<super::NativeTrimmedPhotonPanel>,
+        seams: Vec<Seam>,
+        source_ids: [String; 3],
+    ) -> Result<Self, super::ProtectedTrimModeError> {
+        super::protected_trim_mode::validate_three_sources(&panels, &source_ids)?;
+        let inner = PhotonNetworkDocument::new(
+            panels.iter().map(|p| p.region.surface().clone()).collect(),
+            seams,
+        )?;
+        Ok(Self {
+            inner,
+            original_panels: panels,
+            source_ids,
+        })
+    }
+    pub fn revision(&self) -> u64 {
+        self.inner.revision()
+    }
+    pub fn panels(
+        &self,
+    ) -> Result<Vec<super::NativeTrimmedPhotonPanel>, super::ProtectedTrimModeError> {
+        super::protected_trim_mode::rebuild_three_panels(
+            &self.original_panels,
+            &self.inner.surfaces,
+            &self.source_ids,
+        )
+    }
+    pub fn preview(
+        &self,
+        request: &[super::CameraStrokeView],
+        options: &super::ProtectedThreePanelNetworkOptions,
+    ) -> Result<PhotonProtectedThreePanelNetworkProposal, super::ProtectedTrimModeError> {
+        if options.source_ids != self.source_ids {
+            return Err(super::ProtectedTrimModeError::InvalidRequest);
+        }
+        let preview = super::preview_protected_three_panel_network(
+            &self.panels()?,
+            &self.inner.seams,
+            request,
+            options,
+        )?;
+        let surfaces = preview
+            .candidate_panels
+            .iter()
+            .map(|p| p.region.surface().clone())
+            .collect::<Vec<_>>();
+        super::protected_trim_mode::rebuild_three_panels(
+            &self.original_panels,
+            &surfaces,
+            &self.source_ids,
+        )?;
+        Ok(PhotonProtectedThreePanelNetworkProposal {
+            id: self.inner.id,
+            revision: self.inner.revision,
+            request: request.to_vec(),
+            options: options.clone(),
+            preview,
+        })
+    }
+    pub fn commit(
+        &mut self,
+        p: PhotonProtectedThreePanelNetworkProposal,
+    ) -> Result<(), super::ProtectedTrimModeError> {
+        if p.id != self.inner.id || p.revision != self.inner.revision {
+            return Err(super::ProtectedTrimModeError::StaleProposal);
+        }
+        let replay = self.preview(&p.request, &p.options)?;
+        if replay.preview != p.preview {
+            return Err(super::ProtectedTrimModeError::ReplayMismatch);
+        }
+        let surfaces = replay
+            .preview
+            .candidate_panels
+            .into_iter()
+            .map(|p| p.region.surface().clone())
+            .collect::<Vec<_>>();
+        self.inner.apply_verified_surfaces(surfaces)?;
+        Ok(())
+    }
+    pub fn undo(&mut self) -> Result<(), super::ProtectedTrimModeError> {
+        self.inner.undo()?;
+        Ok(())
+    }
+    pub fn redo(&mut self) -> Result<(), super::ProtectedTrimModeError> {
+        self.inner.redo()?;
+        Ok(())
+    }
+}
