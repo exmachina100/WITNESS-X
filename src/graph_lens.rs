@@ -384,3 +384,9 @@ pub use variable_g2_blend::{
     blend_variable_width_g2_edge, VariableWidthG2Blend, VariableWidthG2BlendError,
     VariableWidthG2BlendSpec, VariableWidthG2Certificate, VariableWidthG2Evidence,
 };
+
+mod native_frustum;
+pub use native_frustum::{
+    build_native_right_circular_frustum, EmbeddedNativeFrustum, NativeFrustumError,
+    NativeFrustumEvidence, NativeFrustumKind, NativeFrustumSpec,
+};
