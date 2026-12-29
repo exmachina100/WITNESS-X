@@ -1,4 +1,4 @@
-//! Bounded exact polynomial knot-space propagation over the actual fan seam
+//! Bounded exact fixed-weight rational knot-space propagation over the actual fan seam
 //! graph. No fitting, no reparameterization of original native domains.
 use crate::{
     network::{Edge, NetworkError, Seam},
@@ -25,8 +25,13 @@ fn along(e: Edge) -> Direction {
         Direction::U
     }
 }
-pub(super) fn admitted_polynomial(s: &Surface) -> bool {
-    s.weights().iter().all(|&w| w == 1.)
+pub(super) fn admitted_fixed_weights(s: &Surface) -> bool {
+    let max = s.weights().iter().copied().fold(0.0_f64, f64::max);
+    max.is_finite()
+        && max > 0.
+        && s.weights()
+            .iter()
+            .all(|&w| w.is_finite() && w / max >= 1e-6)
         && [s.axes().0, s.axes().1].into_iter().all(|a| {
             a.degree() <= 6
                 && a.pole_count() <= MAX_AXIS_POLES
@@ -128,10 +133,14 @@ fn propagate(
         let count = found.map_or(0, |v| v.multiplicity);
         for _ in count..k.multiplicity {
             let old = &surfaces[target];
-            let next = canonical_unit(insert_knot(old, td, t).map_err(NetworkError::Geometry)?)
-                .map_err(NetworkError::Geometry)?;
+            let next = insert_knot(old, td, t).map_err(NetworkError::Geometry)?;
+            let next = if old.weights().iter().all(|&w| w == 1.) {
+                canonical_unit(next).map_err(NetworkError::Geometry)?
+            } else {
+                next
+            };
             *total = *total - old.poles().len() + next.poles().len();
-            if *total > MAX_POLES || !admitted_polynomial(&next) {
+            if *total > MAX_POLES || !admitted_fixed_weights(&next) {
                 return Err(NetworkError::InvalidInput);
             }
             surfaces[target] = next;
@@ -149,7 +158,7 @@ pub(super) fn align_fan_spaces(
     seams: &[Seam],
 ) -> Result<Vec<Surface>, NetworkError> {
     let mut total = surfaces.iter().map(|s| s.poles().len()).sum::<usize>();
-    if total > MAX_POLES || surfaces.iter().any(|s| !admitted_polynomial(s)) {
+    if total > MAX_POLES || surfaces.iter().any(|s| !admitted_fixed_weights(s)) {
         return Err(NetworkError::InvalidInput);
     }
     for _ in 0..=surfaces.len() * 2 {

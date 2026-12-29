@@ -3,8 +3,8 @@
 //! native pcurve correspondence. Actual-equivalent strips or admitted
 //! auxiliary boundary-jet strips serve only as immutable solver inputs;
 //! all reported trimmed residuals independently use original source
-//! pcurves and one-sided native cells. The existing single-span
-//! polynomial fan solver and its hard constraints are unchanged.
+//! pcurves and one-sided native cells. The joint fixed-weight hard
+//! constraints refuse incompatible seam denominator jets.
 use super::{
     match_corner_fan_neighbors,
     trim_matching::{prepare_match_strip, validate_trim_inward},
@@ -178,14 +178,14 @@ fn prepare_half(
         strip = super::fan_spaces::canonical_unit(strip).map_err(|e| err(e.into()))?;
     }
     validate_trim_inward(m).map_err(err)?;
-    // Bounded multi-span unit polynomial strips only; exact seam-space
+    // Bounded multi-span positive-weight strips; exact seam-space
     // propagation will preserve all original native knots/domains.
-    if !super::fan_spaces::admitted_polynomial(&strip) {
+    if !super::fan_spaces::admitted_fixed_weights(&strip) {
         return Err(FanTrimMatchError::Unsupported {
             boundary,
             half,
             reason:
-                "bounded polynomial trim half degree <=6 with at most four spans per axis required",
+                "bounded positive-weight trim half degree <=6 with at most four spans per axis required",
         });
     }
     if m.order > 0 {
