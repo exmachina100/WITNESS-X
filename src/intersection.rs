@@ -454,3 +454,9 @@ pub use cross_cell::{
     trace_cross_cell_intersection, CrossCellError, CrossCellEventEvidence, CrossCellIntersection,
     CrossCellLeg,
 };
+
+mod curve_graph;
+pub use curve_graph::{
+    intersect_cubic_curve_quadratic_graph, CurveGraphError, CurveGraphEvent, CurveGraphEventKind,
+    CurveGraphIntersection,
+};
