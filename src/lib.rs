@@ -38,6 +38,7 @@ pub mod step;
 pub mod step_compat;
 pub mod subd_conversion;
 pub mod trim;
+pub mod variable_blend;
 
 pub type Point = [f64; 3];
 /// Index [du][dv][xyz]; only total derivative order <= 3 is populated.
