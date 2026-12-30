@@ -15,6 +15,7 @@ pub mod enclosure;
 pub mod energy;
 pub mod exchange;
 pub mod extraordinary_subd;
+pub mod g2_transition;
 pub mod graph_lens;
 pub mod healing;
 pub mod iges;
@@ -29,6 +30,7 @@ pub mod orthogonal;
 pub mod photon;
 pub mod projection;
 pub mod refine;
+pub mod rolling_ball;
 pub mod section;
 pub mod sewing;
 pub mod spline_network;
@@ -38,6 +40,7 @@ pub mod step;
 pub mod step_compat;
 pub mod subd_conversion;
 pub mod trim;
+pub mod variable_blend;
 
 pub type Point = [f64; 3];
 /// Index [du][dv][xyz]; only total derivative order <= 3 is populated.

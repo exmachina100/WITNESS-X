@@ -24,6 +24,7 @@ on:
       - experiment/x04-general-geometry-capability-candidate
       - experiment/x04-reusable-pipeline-capability-candidate
       - experiment/x04-offset-healing-capability-candidate
+      - experiment/x04-industrial-blend-capability-candidate
   workflow_dispatch:
 jobs:
   actual-occt-readback:
