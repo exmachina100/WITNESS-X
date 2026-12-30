@@ -19,9 +19,16 @@ jobs:
         run: |
           set -o pipefail
           cargo +1.101.0 test --release --test native_crossed_g3_guides --test native_trimmed_g3 -- --nocapture 2>&1 | tee /tmp/native-crossed-g3-guide-evidence.txt
+      - name: Actual constrained crossed guide fairness optimization evidence
+        if: hashFiles('tests/native_crossed_g3_fairness.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --test native_crossed_g3_fairness -- --nocapture 2>&1 | tee /tmp/native-crossed-g3-fairness-evidence.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: native-crossed-g3-guide-evidence
-          path: /tmp/native-crossed-g3-guide-evidence.txt
+          path: |
+            /tmp/native-crossed-g3-guide-evidence.txt
+            /tmp/native-crossed-g3-fairness-evidence.txt
           if-no-files-found: ignore

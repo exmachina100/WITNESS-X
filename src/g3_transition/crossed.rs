@@ -278,3 +278,6 @@ pub fn guide_trimmed_g3_crossed(
         crossing: (u0, cross.clone()),
     })
 }
+
+/// Deterministic bounded fairness in the exact crossed-guide nullspace.
+pub mod fair;
