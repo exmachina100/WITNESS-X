@@ -20,6 +20,7 @@ pub mod g3_transition;
 pub mod graph_lens;
 pub mod healing;
 pub mod iges;
+pub mod immunity;
 pub mod intersection;
 pub mod mass_properties;
 pub mod mesh_export;
