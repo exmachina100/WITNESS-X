@@ -15,6 +15,10 @@ pub use graph_lens::{
     GraphWedgeStepImport,
 };
 pub use graph_lens::{
+    export_edited_assembly, AssemblyOccurrence, AssemblyOccurrenceSpec, AssemblyPlacement,
+    EditedAssembly,
+};
+pub use graph_lens::{
     export_edited_products, EditedProduct, EditedProductIdentity, EditedProductSpec,
     EditedProductsExport,
 };

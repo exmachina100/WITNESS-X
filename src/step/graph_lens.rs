@@ -775,3 +775,9 @@ pub use edited_products::{
     export_edited_products, EditedProduct, EditedProductIdentity, EditedProductSpec,
     EditedProductsExport,
 };
+
+mod edited_assembly;
+pub use edited_assembly::{
+    export_edited_assembly, AssemblyOccurrence, AssemblyOccurrenceSpec, AssemblyPlacement,
+    EditedAssembly,
+};
