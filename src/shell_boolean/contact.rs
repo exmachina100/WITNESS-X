@@ -1,6 +1,8 @@
 //! Explicit regularized solid-contact lane alongside the strict transverse solver.
 use super::*;
 
+mod contained;
+
 fn admitted_options(options: ShellBooleanOptions) -> bool {
     options.tolerance_mm.is_finite()
         && (options.intersection.trace.curves.tolerance_mm..=0.01).contains(&options.tolerance_mm)
@@ -225,10 +227,10 @@ fn join(
 }
 
 /// Regularized volumetric Boolean for exact coincident shells and fully
-/// matching coordinate-planar cap contacts, with fallback to the strict
+/// matching or strictly contained coordinate-planar cap contacts, with fallback to the strict
 /// transverse Boolean for other operands. Surface-only intersections are
 /// empty. No tolerance inflation, support refit, tessellation or guessed
-/// overlap. Nonmatching partial-contact unions, general tangent contacts, curved
+/// overlap. Cross-perimeter partial-contact unions, general tangent contacts, curved
 /// interfaces, edge crossings and uncertified overlap remain strict refusals.
 pub fn boolean_shells_regularized(
     a: &NativeHoledTrimShell,
@@ -264,6 +266,11 @@ pub fn boolean_shells_regularized(
                 Ok(solid)
             }
         };
+    }
+    if operation == Union {
+        if let Some(out) = contained::union(a, b, tolerance)? {
+            return Ok(out);
+        }
     }
     if operation != Union && volume_separated(a, b) {
         positive(a, 0, tolerance)?;
