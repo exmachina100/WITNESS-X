@@ -1,0 +1,30 @@
+{
+  "occt_version": "7.8.1.1",
+  "rows": [
+    {
+      "case": "orthogonal",
+      "matched": true,
+      "edges": 1,
+      "world_endpoint_gap_mm": 2.7755575615628914e-17
+    },
+    {
+      "case": "swapped",
+      "matched": true,
+      "edges": 1,
+      "world_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "skew",
+      "matched": true,
+      "edges": 1,
+      "world_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "sub-tolerance-parallel",
+      "analytically_disjoint": true,
+      "occt_edges": 4,
+      "comparison_not_scored": true
+    }
+  ],
+  "formal_score": null
+}

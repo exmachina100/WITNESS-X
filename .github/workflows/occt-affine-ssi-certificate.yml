@@ -1,0 +1,27 @@
+name: Independent affine SSI box certificate
+on:
+  push:
+    branches:
+      - experiment/x04-affine-ssi-proof-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+jobs:
+  independent-affine-certificate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1
+      - run: mkdir -p /tmp/wx-affine-ssi
+      - run: cargo +stable test --release --test affine_ssi_certificate -- --nocapture > /tmp/wx-affine-ssi/native.log 2>&1
+      - run: python tools/occt_affine_ssi_certificate.py /tmp/wx-affine-ssi/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-affine-ssi-box-certificate
+          path: /tmp/wx-affine-ssi/
+          if-no-files-found: ignore
