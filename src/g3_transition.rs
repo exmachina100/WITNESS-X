@@ -943,3 +943,6 @@ pub fn guide_trimmed_g3_multi(
             .collect(),
     })
 }
+
+/// Bounded exact crossing rational guide net on trimmed G3 bridge.
+pub mod crossed;
