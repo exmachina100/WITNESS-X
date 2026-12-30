@@ -91,7 +91,11 @@ fn unequal_rectangular_caps_and_strict_refusal() {
     let opts = ShellBooleanOptions::default();
     assert!(boolean_shells(&a, &b, Union, opts).is_err());
     // The footprint touches and crosses the large cap's outer boundary:
-    // the contained-ring lane must refuse, not discard outside material.
+    // C37 now partitions both remainders in the separate regularized API.
     let partial = boxed(&UNIT, [3., 0.5, 0.], [4.5, 1.25, 2.]);
-    assert!(boolean_shells_regularized(&a, &partial, Union, opts).is_err());
+    assert!(boolean_shells(&a, &partial, Union, opts).is_err());
+    let joined = boolean_shells_regularized(&a, &partial, Union, opts).unwrap();
+    assert_eq!(joined.shells().len(), 1);
+    assert!((joined.measure().volume_mm3 - 14.25).abs() < 1e-8);
+    assert!((joined.measure().area_mm2 - 47.75).abs() < 1e-8);
 }

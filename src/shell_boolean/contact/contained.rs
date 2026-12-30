@@ -4,6 +4,8 @@
 use super::*;
 use crate::trim::{FreeTrimRegion, UvCurve};
 
+mod crossed;
+
 /// A regular coordinate-aligned affine chart; different native parameter
 /// intervals, translations, extents and axis permutations are supported.
 #[derive(Clone, Copy)]
@@ -261,9 +263,8 @@ fn sew_partition(
     NativeSolid::new(vec![(shell, sources)])
 }
 
-/// Bounded partial-cap union using only the complete trim contained in
-/// the larger rectangle. Cross-perimeter intersection of planar trims
-/// remains outside this lane and falls back to the unchanged strict solver.
+/// Bounded partial-cap union: prefer a single containing-cap hole, then
+/// use the certified cross-perimeter rectangular cell partition.
 pub(super) fn union(
     a: &NativeHoledTrimShell,
     b: &NativeHoledTrimShell,
@@ -314,5 +315,5 @@ pub(super) fn union(
             }
         }
     }
-    Ok(None)
+    crossed::union(a, b, tolerance)
 }
