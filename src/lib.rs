@@ -31,6 +31,7 @@ pub mod photon;
 pub mod projection;
 pub mod refine;
 pub mod rolling_ball;
+pub mod rolling_surface;
 pub mod section;
 pub mod sewing;
 pub mod shell_boolean;

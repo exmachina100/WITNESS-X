@@ -267,3 +267,258 @@ pub fn trace_rolling_ball_contacts(
         contacts,
     })
 }
+
+/// Variable positive C1 radius law over the selected original native gauge.
+#[derive(Clone, Copy, Debug)]
+pub struct VariableContactRequest<'a> {
+    pub law: &'a crate::variable_blend::VariableRadiusLaw,
+    /// Exactly +1 or -1 relative to the original chart normal.
+    pub normal_signs: [f64; 2],
+    pub gauge: usize,
+    pub seed: [f64; 4],
+    pub stations: &'a [f64],
+    pub max_chart_step: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct VariableContactStation {
+    pub contact: ContactStation,
+    pub radius: f64,
+    pub radius_derivative: f64,
+    /// Derivatives with respect to native gauge, not normalized chart.
+    pub parameter_derivatives: [f64; 4],
+    pub center_derivative: Point,
+}
+
+#[derive(Clone, Debug)]
+pub struct VariableContactTrace {
+    sources: [Surface; 2],
+    law: crate::variable_blend::VariableRadiusLaw,
+    signs: [f64; 2],
+    gauge: usize,
+    max_chart_step: f64,
+    contacts: Vec<VariableContactStation>,
+}
+impl VariableContactTrace {
+    pub fn matches_sources(&self, a: &Surface, b: &Surface) -> bool {
+        self.sources[0] == *a && self.sources[1] == *b
+    }
+    pub fn contacts(&self) -> &[VariableContactStation] {
+        &self.contacts
+    }
+    pub fn normal_signs(&self) -> [f64; 2] {
+        self.signs
+    }
+    pub fn gauge(&self) -> usize {
+        self.gauge
+    }
+    /// Replay at an interior native gauge value using cubic-Hermite chart
+    /// prediction, then correct on the immutable originals. This is a local
+    /// evaluation, not an interval certificate or a global uniqueness proof.
+    pub fn evaluate_at(&self, t: f64) -> Result<VariableContactStation, ContactError> {
+        if !t.is_finite() {
+            return Err(ContactError::InvalidInput);
+        }
+        if let Some(c) = self
+            .contacts
+            .iter()
+            .find(|c| c.contact.parameters[self.gauge] == t)
+        {
+            return Ok(c.clone());
+        }
+        let pair = self
+            .contacts
+            .windows(2)
+            .find(|w| {
+                let a = w[0].contact.parameters[self.gauge];
+                let b = w[1].contact.parameters[self.gauge];
+                t > a.min(b) && t < a.max(b)
+            })
+            .ok_or(ContactError::InvalidInput)?;
+        let a = pair[0].contact.parameters;
+        let b = pair[1].contact.parameters;
+        let dt = b[self.gauge] - a[self.gauge];
+        let q = (t - a[self.gauge]) / dt;
+        let q2 = q * q;
+        let q3 = q2 * q;
+        let seed = std::array::from_fn(|k| {
+            (2. * q3 - 3. * q2 + 1.) * a[k]
+                + (q3 - 2. * q2 + q) * dt * pair[0].parameter_derivatives[k]
+                + (-2. * q3 + 3. * q2) * b[k]
+                + (q3 - q2) * dt * pair[1].parameter_derivatives[k]
+        });
+        let request = VariableContactRequest {
+            law: &self.law,
+            normal_signs: self.signs,
+            gauge: self.gauge,
+            seed: a,
+            stations: &[],
+            max_chart_step: self.max_chart_step,
+        };
+        variable_station(&self.sources[0], &self.sources[1], &request, a, seed, t)
+    }
+}
+
+fn variable_station(
+    a: &Surface,
+    b: &Surface,
+    r: &VariableContactRequest<'_>,
+    last: [f64; 4],
+    mut x: [f64; 4],
+    t: f64,
+) -> Result<VariableContactStation, ContactError> {
+    let [radius, rate] = r
+        .law
+        .radius_jet(t)
+        .map_err(|_| ContactError::InvalidInput)?;
+    let radii = r.normal_signs.map(|s| s * radius);
+    let (au, av) = a.axes();
+    let (bu, bv) = b.axes();
+    let domains = [au.domain(), av.domain(), bu.domain(), bv.domain()];
+    let span = domains.map(|d| d[1] - d[0]);
+    let bounded = |y: [f64; 4]| {
+        (0..4).all(|i| {
+            y[i].is_finite()
+                && (domains[i][0]..=domains[i][1]).contains(&y[i])
+                && (y[i] - last[i]).abs() <= r.max_chart_step * span[i]
+        })
+    };
+    let free: Vec<_> = (0..4).filter(|i| *i != r.gauge).collect();
+    let jets = |x: [f64; 4]| -> Result<[OffsetJet; 2], ContactError> {
+        Ok([
+            offset(a, x[0], x[1], radii[0])?,
+            offset(b, x[2], x[3], radii[1])?,
+        ])
+    };
+    x[r.gauge] = t;
+    // Fallback to the previous iterate when the predictor exits the trust box.
+    if !bounded(x) {
+        x = last;
+        x[r.gauge] = t;
+    }
+    if !bounded(x) {
+        return Err(ContactError::NoConvergence);
+    }
+    for _ in 0..32 {
+        let [l, h] = jets(x)?;
+        let residual = sub(l.c, h.c);
+        let cols = [l.du, l.dv, mul(h.du, -1.), mul(h.dv, -1.)];
+        let normalized = std::array::from_fn(|i| mul(cols[free[i]], span[free[i]]));
+        let delta = solve(normalized, mul(residual, -1.))?;
+        if len(residual) <= 1e-9 {
+            // F(x,r(t))=0, x_g=t. Include the actual radius-law derivative.
+            let radius_term = mul(
+                sub(mul(l.n, r.normal_signs[0]), mul(h.n, r.normal_signs[1])),
+                rate,
+            );
+            let unknown = solve(normalized, mul(add(cols[r.gauge], radius_term), -1.))?;
+            let mut dx = [0.; 4];
+            dx[r.gauge] = 1.;
+            for i in 0..3 {
+                dx[free[i]] = unknown[i] * span[free[i]];
+            }
+            let left = add(
+                add(mul(l.du, dx[0]), mul(l.dv, dx[1])),
+                mul(l.n, r.normal_signs[0] * rate),
+            );
+            let right = add(
+                add(mul(h.du, dx[2]), mul(h.dv, dx[3])),
+                mul(h.n, r.normal_signs[1] * rate),
+            );
+            if !len(left).is_finite()
+                || !len(right).is_finite()
+                || len(sub(left, right)) > 1e-9 * (1. + len(left) + len(right))
+            {
+                return Err(ContactError::IllConditioned);
+            }
+            return Ok(VariableContactStation {
+                contact: ContactStation {
+                    parameters: x,
+                    center: mul(add(l.c, h.c), 0.5),
+                    points: [l.p, h.p],
+                    normals: [l.n, h.n],
+                    center_gap_mm: len(residual),
+                },
+                radius,
+                radius_derivative: rate,
+                parameter_derivatives: dx,
+                center_derivative: mul(add(left, right), 0.5),
+            });
+        }
+        let mut accepted = None;
+        for k in 0..16 {
+            let mut y = x;
+            let scale = 0.5_f64.powi(k);
+            for i in 0..3 {
+                y[free[i]] += delta[i] * span[free[i]] * scale;
+            }
+            if bounded(y) {
+                if let Ok([ll, hh]) = jets(y) {
+                    if len(sub(ll.c, hh.c)) < len(residual) {
+                        accepted = Some(y);
+                        break;
+                    }
+                }
+            }
+        }
+        x = accepted.ok_or(ContactError::NoConvergence)?;
+    }
+    Err(ContactError::NoConvergence)
+}
+
+/// Native predictor-corrector tracing with a continuously varying radius.
+/// Stations and derivative replay are local evidence, not a certified spine.
+pub fn trace_variable_rolling_ball_contacts(
+    a: &Surface,
+    b: &Surface,
+    r: VariableContactRequest<'_>,
+) -> Result<VariableContactTrace, ContactError> {
+    if r.gauge >= 4
+        || r.stations.len() < 2
+        || r.stations.len() > 1024
+        || r.normal_signs.iter().any(|x| x.abs() != 1.)
+        || !r.max_chart_step.is_finite()
+        || r.max_chart_step <= 0.
+        || r.max_chart_step > 1.
+    {
+        return Err(ContactError::InvalidInput);
+    }
+    let (au, av) = a.axes();
+    let (bu, bv) = b.axes();
+    let domains = [au.domain(), av.domain(), bu.domain(), bv.domain()];
+    let law_domain = r.law.domain();
+    if !(0..4)
+        .all(|i| r.seed[i].is_finite() && (domains[i][0]..=domains[i][1]).contains(&r.seed[i]))
+        || r.stations.iter().any(|t| {
+            !t.is_finite()
+                || !(law_domain[0]..=law_domain[1]).contains(t)
+                || !(domains[r.gauge][0]..=domains[r.gauge][1]).contains(t)
+        })
+        || r.stations.windows(2).any(|w| w[0] == w[1])
+        || r.stations
+            .windows(3)
+            .any(|w| (w[1] - w[0]).signum() != (w[2] - w[1]).signum())
+    {
+        return Err(ContactError::InvalidInput);
+    }
+    let mut contacts: Vec<VariableContactStation> = Vec::with_capacity(r.stations.len());
+    let mut last = r.seed;
+    for &t in r.stations {
+        let mut prediction = last;
+        if let Some(prev) = contacts.last() {
+            let dt = t - last[r.gauge];
+            prediction = std::array::from_fn(|i| last[i] + dt * prev.parameter_derivatives[i]);
+        }
+        let contact = variable_station(a, b, &r, last, prediction, t)?;
+        last = contact.contact.parameters;
+        contacts.push(contact);
+    }
+    Ok(VariableContactTrace {
+        sources: [a.clone(), b.clone()],
+        law: r.law.clone(),
+        signs: r.normal_signs,
+        gauge: r.gauge,
+        max_chart_step: r.max_chart_step,
+        contacts,
+    })
+}

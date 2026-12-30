@@ -40,6 +40,26 @@ impl VariableRadiusLaw {
         }
         Ok(Self { axis, poles })
     }
+    /// Native gauge domain of this positive C1 radius law.
+    pub fn domain(&self) -> [f64; 2] {
+        self.axis.domain()
+    }
+    /// Radius and its derivative with respect to the native law parameter.
+    pub fn radius_jet(&self, t: f64) -> Result<[f64; 2], VariableBlendError> {
+        let b = self
+            .axis
+            .basis_derivatives(t, 1)
+            .map_err(|_| VariableBlendError::InvalidLaw)?;
+        let mut out = [0.; 2];
+        for (basis, pole) in b.iter().zip(&self.poles) {
+            out[0] += basis[0] * pole;
+            out[1] += basis[1] * pole;
+        }
+        if out.iter().any(|x| !x.is_finite()) || out[0] <= 0. {
+            return Err(VariableBlendError::Numerical);
+        }
+        Ok(out)
+    }
     pub fn radius(&self, t: f64) -> Result<f64, VariableBlendError> {
         let b = self
             .axis
