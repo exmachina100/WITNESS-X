@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod bernstein_pullback;
 pub mod boundary;
 pub mod brep_boolean;
+pub mod chronos;
 pub mod constraints;
 pub mod correspondence;
 pub mod cylinder_boolean;
