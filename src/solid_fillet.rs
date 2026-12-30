@@ -446,3 +446,6 @@ pub use trimmed_box::{fillet_trimmed_box_top_edges, TrimmedBoxTopFillet};
 
 mod blind_mouth;
 pub use blind_mouth::{fillet_blind_box_pocket_mouth, BlindMouthFillet};
+
+mod disjoint_box;
+pub use disjoint_box::{fillet_disjoint_blind_box_chains, DisjointBlindBoxFillet};

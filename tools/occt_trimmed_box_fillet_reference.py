@@ -25,11 +25,11 @@ hole = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20.,15.,10.),gp_Dir(0.,0.,1.)),5.,
 cut = BRepAlgoAPI_Cut(body,hole)
 assert cut.IsDone() and BRepCheck_Analyzer(cut.Shape()).IsValid()
 source = cut.Shape()
-def run(mouth):
-    operation = BRepFilletAPI_MakeFillet(source)
+def run(mouth, source_shape=source):
+    operation = BRepFilletAPI_MakeFillet(source_shape)
     chosen = []
     seen = []
-    it = TopExp_Explorer(source,TopAbs_EDGE)
+    it = TopExp_Explorer(source_shape,TopAbs_EDGE)
     while it.More():
         edge = TopoDS.Edge_s(it.Current())
         it.Next()
@@ -70,6 +70,10 @@ expected=base-70.*ix+8.*(5./3.-math.pi/2.)
 expected_area=1200.+38.*28.+70.*18.+math.pi*70.-8.*(math.pi/2.-1.)+70.*20.-2.*ix+100.*math.pi
 assert abs(volume-expected)<1e-5 and abs(area-expected_area)<1e-5
 mouth_result,mouth_volume,mouth_area=run(True)
+combined_result,combined_volume,combined_area=run(True,result)
+assert abs(combined_volume-(volume+mouth_volume-base))<1e-5
+assert abs(combined_area-(area+mouth_area-(5200.+100.*math.pi)))<1e-4
+print("OCCT sequential outer then mouth",combined_volume,combined_area)
 def compare_native(lines, volume_tag, point_tag, result, volume, area, count):
     native=[line.split()[1:] for line in lines if line.startswith(volume_tag+" ")]
     assert len(native)==1
@@ -99,5 +103,8 @@ if len(sys.argv)>1:
         checked+=1
     if any(l.startswith("NATIVE_MOUTH_AREA_VOLUME ") for l in lines):
         compare_native(lines,"NATIVE_MOUTH_AREA_VOLUME","MOUTH_P",mouth_result,mouth_volume,mouth_area,324)
+        checked+=1
+    if any(l.startswith("NATIVE_COMBINED_AREA_VOLUME ") for l in lines):
+        compare_native(lines,"NATIVE_COMBINED_AREA_VOLUME","COMBINED_P",combined_result,combined_volume,combined_area,378)
         checked+=1
     assert checked>0
