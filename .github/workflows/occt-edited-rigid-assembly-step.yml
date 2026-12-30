@@ -1,0 +1,28 @@
+name: Independent OCCT XDE rigid edited assembly STEP
+on:
+  push:
+    branches:
+      - recovery/post38-native-rigid-edited-assembly
+      - experiment/x04-integration
+  workflow_dispatch:
+jobs:
+  independent-edited-rigid-assembly-step:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: mkdir -p /tmp/wx-rigid-assembly
+      - run: WX_RIGID_ASSEMBLY_STEP=/tmp/wx-rigid-assembly/assembly.stp cargo +stable test --release --test edited_rigid_assembly_step -- --nocapture
+      - run: python tools/occt_edited_rigid_assembly_reference.py /tmp/wx-rigid-assembly/assembly.stp | tee /tmp/wx-rigid-assembly/readback.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-edited-native-rigid-assembly-step
+          path: /tmp/wx-rigid-assembly/
+          if-no-files-found: ignore

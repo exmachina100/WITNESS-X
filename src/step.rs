@@ -39,8 +39,9 @@ pub use graph_lens::{
     MappedGraphProductExport, MappedGraphProductIdentity, MappedGraphProductSpec,
 };
 pub use graph_lens::{
-    export_nested_edited_assembly, AssemblyDefinition, AssemblyDefinitionSpec, AssemblyTarget,
-    NestedEditedAssembly, NestedOccurrence, NestedOccurrenceSpec, WorldInstance,
+    export_nested_edited_assembly, export_rigid_nested_edited_assembly, AssemblyDefinition,
+    AssemblyDefinitionSpec, AssemblyTarget, NestedEditedAssembly, NestedOccurrence,
+    NestedOccurrenceSpec, RigidAssemblyPlacement, WorldInstance,
 };
 pub use graph_lens::{export_rational_torus, RationalTorusStepImport};
 pub use graph_lens::{

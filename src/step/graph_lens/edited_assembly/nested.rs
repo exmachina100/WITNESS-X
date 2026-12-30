@@ -1,5 +1,31 @@
 //! Explicit multi-level AP242 occurrence DAG using the canonical part reader.
 use super::*;
+mod rigid;
+pub use rigid::RigidAssemblyPlacement;
+trait PlacementProfile: Copy + PartialEq {
+    fn identity() -> Self;
+    fn validate(self) -> Result<(), StepError>;
+    fn compose(self, child: Self) -> Result<Self, StepError>;
+    fn write(self, w: &mut Writer) -> Result<u64, StepError>;
+    fn read(file: &StepFile, id: u64) -> Result<Self, StepError>;
+}
+impl PlacementProfile for AssemblyPlacement {
+    fn identity() -> Self {
+        IDENTITY
+    }
+    fn validate(self) -> Result<(), StepError> {
+        self.axis().map(|_| ())
+    }
+    fn compose(self, child: Self) -> Result<Self, StepError> {
+        self.compose(child)
+    }
+    fn write(self, w: &mut Writer) -> Result<u64, StepError> {
+        write_axis(w, self)
+    }
+    fn read(file: &StepFile, id: u64) -> Result<Self, StepError> {
+        read_axis(file, id)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AssemblyTarget {
@@ -17,31 +43,31 @@ pub struct AssemblyDefinition {
     pub name: String,
     pub revision: String,
 }
-pub struct NestedOccurrenceSpec<'a> {
+pub struct NestedOccurrenceSpec<'a, P = AssemblyPlacement> {
     pub identifier: &'a str,
     pub parent: usize,
     pub target: AssemblyTarget,
-    pub placement: AssemblyPlacement,
+    pub placement: P,
 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct NestedOccurrence {
+pub struct NestedOccurrence<P = AssemblyPlacement> {
     pub identifier: String,
     pub parent: usize,
     pub target: AssemblyTarget,
-    pub placement: AssemblyPlacement,
+    pub placement: P,
 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct WorldInstance {
+pub struct WorldInstance<P = AssemblyPlacement> {
     pub part: usize,
     pub path: Vec<String>,
-    pub placement: AssemblyPlacement,
+    pub placement: P,
 }
 #[derive(Clone, Debug)]
-pub struct NestedEditedAssembly {
+pub struct NestedEditedAssembly<P = AssemblyPlacement> {
     pub root: usize,
     pub parts: Vec<EditedProduct>,
     pub assemblies: Vec<AssemblyDefinition>,
-    pub occurrences: Vec<NestedOccurrence>,
+    pub occurrences: Vec<NestedOccurrence<P>>,
 }
 impl AssemblyPlacement {
     /// Compose exact orientation permutations and finite mm translations.
@@ -54,20 +80,15 @@ impl AssemblyPlacement {
         })
     }
 }
-struct Expansion<'a> {
-    occurrences: &'a [NestedOccurrence],
+struct Expansion<'a, P> {
+    occurrences: &'a [NestedOccurrence<P>],
     active: BTreeSet<usize>,
     reached: BTreeSet<usize>,
-    leaves: Vec<WorldInstance>,
+    leaves: Vec<WorldInstance<P>>,
     visits: usize,
 }
-impl Expansion<'_> {
-    fn walk(
-        &mut self,
-        node: usize,
-        placement: AssemblyPlacement,
-        path: &mut Vec<String>,
-    ) -> Result<(), StepError> {
+impl<P: PlacementProfile> Expansion<'_, P> {
+    fn walk(&mut self, node: usize, placement: P, path: &mut Vec<String>) -> Result<(), StepError> {
         self.visits += 1;
         if self.visits > 512 || !self.active.insert(node) {
             return Err(fail());
@@ -95,11 +116,11 @@ impl Expansion<'_> {
         Ok(())
     }
 }
-fn expand(
+fn expand<P: PlacementProfile>(
     parts: usize,
     assemblies: usize,
-    occurrences: &[NestedOccurrence],
-) -> Result<(usize, Vec<WorldInstance>), StepError> {
+    occurrences: &[NestedOccurrence<P>],
+) -> Result<(usize, Vec<WorldInstance<P>>), StepError> {
     if !(2..=8).contains(&parts)
         || !(2..=8).contains(&assemblies)
         || !(2..=64).contains(&occurrences.len())
@@ -114,7 +135,7 @@ fn expand(
         if !valid(&o.identifier) || !names.insert(&o.identifier) || o.parent >= assemblies {
             return Err(fail());
         }
-        o.placement.axis()?;
+        o.placement.validate()?;
         outgoing[o.parent] += 1;
         match o.target {
             AssemblyTarget::Part(p) if p < parts => {
@@ -143,7 +164,7 @@ fn expand(
         leaves: Vec::new(),
         visits: 0,
     };
-    walk.walk(*root, IDENTITY, &mut Vec::new())?;
+    walk.walk(*root, P::identity(), &mut Vec::new())?;
     if walk.reached.len() != assemblies {
         return Err(fail());
     }
@@ -160,12 +181,38 @@ impl NestedEditedAssembly {
         Ok(leaves)
     }
 }
+impl NestedEditedAssembly<RigidAssemblyPlacement> {
+    pub fn rigid_world_instances(
+        &self,
+    ) -> Result<Vec<WorldInstance<RigidAssemblyPlacement>>, StepError> {
+        let (root, leaves) = expand(self.parts.len(), self.assemblies.len(), &self.occurrences)?;
+        if root != self.root {
+            return Err(fail());
+        }
+        Ok(leaves)
+    }
+}
 /// Write real nested assembly product/representation definitions and NAUO
 /// occurrences. Part and subassembly definitions are each written once.
 pub fn export_nested_edited_assembly(
     parts: &[EditedProductSpec<'_>],
     assemblies: &[AssemblyDefinitionSpec<'_>],
     occurrences: &[NestedOccurrenceSpec<'_>],
+) -> Result<String, StepError> {
+    export_profile(parts, assemblies, occurrences)
+}
+/// Export an actual nested AP242 assembly with arbitrary proper rigid placements.
+pub fn export_rigid_nested_edited_assembly(
+    parts: &[EditedProductSpec<'_>],
+    assemblies: &[AssemblyDefinitionSpec<'_>],
+    occurrences: &[NestedOccurrenceSpec<'_, RigidAssemblyPlacement>],
+) -> Result<String, StepError> {
+    export_profile(parts, assemblies, occurrences)
+}
+fn export_profile<P: PlacementProfile>(
+    parts: &[EditedProductSpec<'_>],
+    assemblies: &[AssemblyDefinitionSpec<'_>],
+    occurrences: &[NestedOccurrenceSpec<'_, P>],
 ) -> Result<String, StepError> {
     let mut names = BTreeSet::new();
     for p in parts {
@@ -197,7 +244,7 @@ pub fn export_nested_edited_assembly(
         text:"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X nested edited solid assembly'),'2;1');\nFILE_NAME('nested-assembly.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n".into(),
         next:*source.entities.keys().next_back().ok_or_else(fail)?,
     };
-    let origin = write_axis(&mut w, IDENTITY)?;
+    let origin = P::identity().write(&mut w)?;
     let part_reps = defs.iter().map(|d| d.rep).collect::<BTreeSet<_>>();
     for e in source.entities.values() {
         let mut e = e.clone();
@@ -217,7 +264,7 @@ pub fn export_nested_edited_assembly(
     )?;
     let targets = occurrences
         .iter()
-        .map(|o| write_axis(&mut w, o.placement))
+        .map(|o| o.placement.write(&mut w))
         .collect::<Result<Vec<_>, _>>()?;
     let mut reps = Vec::new();
     let mut pds = Vec::new();
@@ -260,7 +307,7 @@ pub fn export_nested_edited_assembly(
         ));
     }
     w.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
-    let read = StepFile::parse(&w.text)?.nested_edited_assembly()?;
+    let read = StepFile::parse(&w.text)?.read_nested_profile::<P>()?;
     if read.root != root
         || read.occurrences != occurrences
         || read.parts.len() != parts.len()
@@ -284,6 +331,16 @@ impl StepFile {
     /// Decode and validate a bounded occurrence DAG from actual product and
     /// representation relationships. Reuse canonical edited-products geometry.
     pub fn nested_edited_assembly(&self) -> Result<NestedEditedAssembly, StepError> {
+        self.read_nested_profile()
+    }
+    pub fn rigid_nested_edited_assembly(
+        &self,
+    ) -> Result<NestedEditedAssembly<RigidAssemblyPlacement>, StepError> {
+        self.read_nested_profile()
+    }
+    fn read_nested_profile<P: PlacementProfile>(
+        &self,
+    ) -> Result<NestedEditedAssembly<P>, StepError> {
         if self.schema() != Schema::Ap242 || self.length_scale_mm()? != 1. {
             return Err(fail());
         }
@@ -310,7 +367,7 @@ impl StepFile {
             list(&r[1], assemblies[0].rep)?.first().ok_or_else(fail)?,
             assemblies[0].rep,
         )?;
-        if read_axis(self, origin)? != IDENTITY {
+        if P::read(self, origin)? != P::identity() {
             return Err(fail());
         }
         let mut all = BTreeSet::new();
@@ -441,7 +498,7 @@ impl StepFile {
             {
                 return Err(fail());
             }
-            let placement = read_axis(self, target_axis)?;
+            let placement = P::read(self, target_axis)?;
             self.collect_dependencies(e.id, &mut BTreeSet::new(), &mut all)?;
             occurrences.push(NestedOccurrence {
                 identifier,
