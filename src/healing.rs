@@ -245,7 +245,25 @@ pub fn repair_rectangular_native_shell(
     budget_mm: f64,
     sewing_tolerance_mm: f64,
 ) -> Result<RectangularShellRepair, ShellHealError> {
-    use crate::{sewing::sew_closed_native_trim_shell, trim::FreeTrimRegion};
+    repair_rectangular_impl(
+        faces,
+        protected_face_ids,
+        budget_mm,
+        sewing_tolerance_mm,
+        false,
+    )
+}
+fn repair_rectangular_impl(
+    faces: &[crate::sewing::NativeSewFace],
+    protected_face_ids: &[u64],
+    budget_mm: f64,
+    sewing_tolerance_mm: f64,
+    multicell: bool,
+) -> Result<RectangularShellRepair, ShellHealError> {
+    use crate::{
+        sewing::{sew_closed_native_multicell_rectangular_shell, sew_closed_native_trim_shell},
+        trim::FreeTrimRegion,
+    };
     use std::collections::{BTreeMap, BTreeSet};
     use ShellHealError::*;
     if faces.is_empty()
@@ -376,7 +394,12 @@ pub fn repair_rectangular_native_shell(
         face_bounds_mm.push((f.id, bound));
         max_support_displacement_upper_mm = max_support_displacement_upper_mm.max(bound);
     }
-    let shell = sew_closed_native_trim_shell(&ordered, sewing_tolerance_mm).map_err(Sewing)?;
+    let sew = if multicell {
+        sew_closed_native_multicell_rectangular_shell
+    } else {
+        sew_closed_native_trim_shell
+    };
+    let shell = sew(&ordered, sewing_tolerance_mm).map_err(Sewing)?;
     Ok(RectangularShellRepair {
         original: faces.to_vec(),
         shell,
@@ -385,4 +408,238 @@ pub fn repair_rectangular_native_shell(
         face_bounds_mm,
         min_projected_normal_lower_bound,
     })
+}
+
+/// Source-preserving reconciliation of different knot partitions before repair.
+/// The returned repaired shell has the original face and edge identities, but
+/// may have refined control nets; pole indices are not persistent IDs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReconciledShellRepair {
+    original: Vec<crate::sewing::NativeSewFace>,
+    pub repair: RectangularShellRepair,
+    pub exact_insertions: usize,
+}
+impl ReconciledShellRepair {
+    pub fn matches_sources(&self, faces: &[crate::sewing::NativeSewFace]) -> bool {
+        self.original == faces
+    }
+}
+
+fn exact_product(a: f64, b: f64) -> Option<f64> {
+    let p = a * b;
+    if !p.is_finite() {
+        return None;
+    }
+    if a == 0. || b == 0. {
+        return Some(p);
+    }
+    (p.abs() >= 1e-180 && a.abs() >= 1e-180 && b.abs() >= 1e-180 && a.mul_add(b, -p) == 0.)
+        .then_some(p)
+}
+fn safe_sum(a: f64, b: f64) -> Option<f64> {
+    let s = exact_sum(a, b)?;
+    [a, b, s]
+        .iter()
+        .all(|x| *x == 0. || x.abs() >= 1e-180)
+        .then_some(s)
+}
+fn exact_poly_insert(
+    s: &Surface,
+    dir: crate::refine::Direction,
+    t: f64,
+) -> Result<Surface, ShellHealError> {
+    use crate::refine::Direction;
+    use ShellHealError::*;
+    let (u, v) = s.axes();
+    let axis = match dir {
+        Direction::U => u,
+        Direction::V => v,
+    };
+    let p = axis.degree();
+    let knots = axis.knots();
+    let span = knots
+        .partition_point(|k| *k <= t)
+        .checked_sub(1)
+        .ok_or(UnsupportedProfile)?;
+    let mult = knots.iter().filter(|&&k| k == t).count();
+    let next = crate::refine::insert_knot(s, dir, t).map_err(|_| UnsupportedProfile)?;
+    let nu = u.pole_count();
+    let old = |i: usize, j: usize| {
+        s.poles()[match dir {
+            Direction::U => j * nu + i,
+            Direction::V => i * nu + j,
+        }]
+    };
+    let (un, vn) = next.axes();
+    for row in 0..vn.pole_count() {
+        for col in 0..un.pole_count() {
+            let (i, j) = match dir {
+                Direction::U => (col, row),
+                Direction::V => (row, col),
+            };
+            let expected = if i <= span - p {
+                old(i, j)
+            } else if i > span - mult {
+                old(i - 1, j)
+            } else {
+                let n = safe_sum(t, -knots[i]).ok_or(UnsupportedProfile)?;
+                let d = safe_sum(knots[i + p], -knots[i]).ok_or(UnsupportedProfile)?;
+                let alpha = n / d;
+                if exact_product(alpha, d) != Some(n) {
+                    return Err(UnsupportedProfile);
+                }
+                let beta = safe_sum(1., -alpha).ok_or(UnsupportedProfile)?;
+                let mut point = [0.; 3];
+                for (k, target) in point.iter_mut().enumerate() {
+                    let a = exact_product(beta, old(i - 1, j)[k]).ok_or(UnsupportedProfile)?;
+                    let b = exact_product(alpha, old(i, j)[k]).ok_or(UnsupportedProfile)?;
+                    *target = safe_sum(a, b).ok_or(UnsupportedProfile)?;
+                }
+                point
+            };
+            let idx = row * un.pole_count() + col;
+            if next.poles()[idx] != expected || next.weights()[idx] != 1. {
+                return Err(UnsupportedProfile);
+            }
+        }
+    }
+    Ok(next)
+}
+
+/// Admit unit-weight equal-degree spline faces with exact binary64
+/// knot-insertion arithmetic. Propagate all oriented knot unions before
+/// assigning shared-pole equalities. Exact homogeneous polynomial refinement
+/// changes no source geometry, including protected faces. Reject nonexact
+/// arithmetic or rational/degree-incompatible reconciliation rather than
+/// adding an unbounded refinement error to the approved displacement budget.
+pub fn reconcile_and_repair_rectangular_native_shell(
+    faces: &[crate::sewing::NativeSewFace],
+    protected_face_ids: &[u64],
+    budget_mm: f64,
+    sewing_tolerance_mm: f64,
+) -> Result<ReconciledShellRepair, ShellHealError> {
+    use crate::{refine::Direction, trim::FreeTrimRegion};
+    use std::collections::BTreeMap;
+    use ShellHealError::*;
+    if faces.is_empty() || faces.len() > 16 {
+        return Err(UnsupportedProfile);
+    }
+    let mut ordered = faces.to_vec();
+    ordered.sort_by_key(|f| f.id);
+    let mut edges = BTreeMap::<u64, Vec<(usize, usize)>>::new();
+    for (i, f) in ordered.iter().enumerate() {
+        let s = f.region.surface();
+        if s.weights().iter().any(|&w| w != 1.)
+            || s.poles()
+                .iter()
+                .flatten()
+                .any(|v| *v != 0. && v.abs() < 1e-180)
+            || f.region.loops()
+                != FreeTrimRegion::untrimmed(s.clone())
+                    .map_err(|_| UnsupportedProfile)?
+                    .loops()
+            || f.arcs.len() != 4
+        {
+            return Err(UnsupportedProfile);
+        }
+        for (j, a) in f.arcs.iter().enumerate() {
+            edges.entry(a.edge_id).or_default().push((i, j));
+        }
+    }
+    let mut inserts = 0;
+    let side = [Edge::VMin, Edge::UMax, Edge::VMax, Edge::UMin];
+    for _ in 0..=4096 {
+        let before = inserts;
+        for uses in edges.values() {
+            let &[(a, j), (b, k)] = uses.as_slice() else {
+                return Err(InvalidTopology);
+            };
+            if a == b {
+                return Err(InvalidTopology);
+            }
+            let x = ordered[a].arcs[j].vertices;
+            let y = ordered[b].arcs[k].vertices;
+            let same = x == y;
+            if !same && x != [y[1], y[0]] {
+                return Err(InvalidTopology);
+            }
+            let reverse = !same ^ (j >= 2) ^ (k >= 2);
+            let (aa, _) = edge_indices(ordered[a].region.surface(), side[j]);
+            let (bb, _) = edge_indices(ordered[b].region.surface(), side[k]);
+            if aa.degree() != bb.degree() || aa.domain() != bb.domain() {
+                return Err(UnsupportedProfile);
+            }
+            let [lo, hi] = aa.domain();
+            let reflect = |x: f64| {
+                if reverse {
+                    safe_sum(lo, hi)
+                        .and_then(|q| safe_sum(q, -x))
+                        .ok_or(UnsupportedProfile)
+                } else {
+                    Ok(x)
+                }
+            };
+            let ak = aa.knots().to_vec();
+            let bk = bb
+                .knots()
+                .iter()
+                .map(|&x| reflect(x))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut union = ak
+                .iter()
+                .chain(&bk)
+                .copied()
+                .filter(|x| lo < *x && *x < hi)
+                .collect::<Vec<_>>();
+            union.sort_by(f64::total_cmp);
+            union.dedup();
+            for t in union {
+                let ac = ak.iter().filter(|&&x| x == t).count();
+                let bc = bk.iter().filter(|&&x| x == t).count();
+                for (idx, edge, target, count) in [
+                    (a, j, t, bc.saturating_sub(ac)),
+                    (b, k, reflect(t)?, ac.saturating_sub(bc)),
+                ] {
+                    let dir = if edge.is_multiple_of(2) {
+                        Direction::U
+                    } else {
+                        Direction::V
+                    };
+                    for _ in 0..count {
+                        let f = &mut ordered[idx];
+                        let next = exact_poly_insert(f.region.surface(), dir, target)?;
+                        f.region = FreeTrimRegion::new(next, f.region.loops()[0].clone(), vec![])
+                            .map_err(|_| InvalidCandidate)?;
+                        inserts += 1;
+                        if inserts > 4096 {
+                            return Err(UnsupportedProfile);
+                        }
+                    }
+                }
+            }
+            if ordered
+                .iter()
+                .map(|f| f.region.surface().poles().len())
+                .sum::<usize>()
+                > 4096
+            {
+                return Err(UnsupportedProfile);
+            }
+        }
+        if inserts == before {
+            let repair = repair_rectangular_impl(
+                &ordered,
+                protected_face_ids,
+                budget_mm,
+                sewing_tolerance_mm,
+                true,
+            )?;
+            return Ok(ReconciledShellRepair {
+                original: faces.to_vec(),
+                repair,
+                exact_insertions: inserts,
+            });
+        }
+    }
+    Err(UnsupportedProfile)
 }
