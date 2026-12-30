@@ -1,0 +1,116 @@
+{
+  "occt_version": "7.8.1.1",
+  "rows": [
+    {
+      "case": "tiny-loop",
+      "analytic_truth": "closed_ellipse",
+      "done": true,
+      "edges": 0,
+      "vertices": 0,
+      "stations": 0,
+      "max_analytic_residual_mm": 0.0,
+      "closed_edges_by_endpoint_gap": 0,
+      "max_edge_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "isolated-tangency",
+      "analytic_truth": "isolated_tangency",
+      "done": true,
+      "edges": 0,
+      "vertices": 0,
+      "stations": 0,
+      "max_analytic_residual_mm": 0.0,
+      "closed_edges_by_endpoint_gap": 0,
+      "max_edge_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "tiny-miss",
+      "analytic_truth": "disjoint",
+      "done": true,
+      "edges": 0,
+      "vertices": 0,
+      "stations": 0,
+      "max_analytic_residual_mm": 0.0,
+      "closed_edges_by_endpoint_gap": 0,
+      "max_edge_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "tilted-ellipse",
+      "analytic_truth": "closed_ellipse",
+      "done": true,
+      "edges": 1,
+      "vertices": 2,
+      "stations": 101,
+      "max_analytic_residual_mm": 7.268667445714527e-09,
+      "closed_edges_by_endpoint_gap": 1,
+      "max_edge_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "tilted-swapped",
+      "analytic_truth": "closed_ellipse",
+      "done": true,
+      "edges": 1,
+      "vertices": 2,
+      "stations": 101,
+      "max_analytic_residual_mm": 6.164835752997533e-09,
+      "closed_edges_by_endpoint_gap": 1,
+      "max_edge_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "rational-center-tangency",
+      "analytic_truth": "isolated_tangency",
+      "done": true,
+      "edges": 0,
+      "vertices": 0,
+      "stations": 0,
+      "max_analytic_residual_mm": 0.0,
+      "closed_edges_by_endpoint_gap": 0,
+      "max_edge_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "outside-center",
+      "analytic_truth": "disjoint",
+      "done": true,
+      "edges": 0,
+      "vertices": 0,
+      "stations": 0,
+      "max_analytic_residual_mm": 0.0,
+      "closed_edges_by_endpoint_gap": 0,
+      "max_edge_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "boundary-touch",
+      "analytic_truth": "bounded_refusal",
+      "done": true,
+      "edges": 4,
+      "vertices": 8,
+      "stations": 404,
+      "max_analytic_residual_mm": 6.080184739021277e-08,
+      "closed_edges_by_endpoint_gap": 0,
+      "max_edge_endpoint_gap_mm": 1.85930934743834
+    },
+    {
+      "case": "ordinary-circle",
+      "analytic_truth": "closed_ellipse",
+      "done": true,
+      "edges": 1,
+      "vertices": 2,
+      "stations": 101,
+      "max_analytic_residual_mm": 6.562864529602308e-09,
+      "closed_edges_by_endpoint_gap": 1,
+      "max_edge_endpoint_gap_mm": 0.0
+    },
+    {
+      "case": "coordinate-permuted",
+      "analytic_truth": "closed_ellipse",
+      "done": true,
+      "edges": 1,
+      "vertices": 2,
+      "stations": 101,
+      "max_analytic_residual_mm": 6.56286508471382e-09,
+      "closed_edges_by_endpoint_gap": 1,
+      "max_edge_endpoint_gap_mm": 0.0
+    }
+  ],
+  "formal_score": null
+}

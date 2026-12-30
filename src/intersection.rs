@@ -487,3 +487,5 @@ pub use curve_graph::{
 };
 
 pub mod affine_certificate;
+
+pub mod quadratic_graph;

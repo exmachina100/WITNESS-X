@@ -1,0 +1,27 @@
+name: Independent quadratic graph SSI
+on:
+  push:
+    branches:
+      - experiment/x04-quadratic-graph-ssi-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+jobs:
+  independent-quadratic-graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1
+      - run: mkdir -p /tmp/wx-quadratic-ssi
+      - run: cargo +stable test --release --test quadratic_graph_ssi -- --nocapture > /tmp/wx-quadratic-ssi/native.log 2>&1
+      - run: python tools/occt_quadratic_graph_ssi.py /tmp/wx-quadratic-ssi/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-quadratic-graph-ssi
+          path: /tmp/wx-quadratic-ssi/
+          if-no-files-found: ignore
