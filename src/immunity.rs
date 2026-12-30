@@ -6,7 +6,7 @@ use crate::{
     distance,
     healing::{
         audit_compatible_seam_gap, reconcile_and_repair_rational_rectangular_native_shell,
-        repair_rectangular_native_shell, SeamHealError, ShellHealError,
+        repair_rectangular_native_shell, RectangularShellRepair, SeamHealError, ShellHealError,
     },
     network::Edge,
     sewing::{
@@ -16,6 +16,8 @@ use crate::{
     trim::{FreeTrimRegion, TrimLocation, UvCurve},
     Point, NEXT_DOCUMENT,
 };
+mod curvature;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::atomic::Ordering,
@@ -139,6 +141,7 @@ impl ImmunityReport {
 pub enum RepairMethod {
     Compatible,
     ExactRationalReconcile,
+    PlanarCurvatureRelaxation,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum RefusalReason {
@@ -163,6 +166,17 @@ pub struct ImmunityRefusal {
     pub before: ImmunityReport,
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct CurvatureRepairCertificate {
+    pub face_id: u64,
+    pub plane_axis: usize,
+    pub plane_coordinate_mm: f64,
+    pub displacement_upper_mm: f64,
+    pub before_peak_curvature_per_mm: f64,
+    pub after_peak_curvature_per_mm: f64,
+    /// Exact coefficient plane and regular chart proof, not a sampled estimate.
+    pub certified_planar_curvature_per_mm: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct RepairMeasurements {
     pub whole_support_displacement_upper_mm: f64,
     pub max_sampled_support_displacement_mm: f64,
@@ -173,6 +187,7 @@ pub struct RepairMeasurements {
     pub changed_poles: usize,
     pub exact_insertions: usize,
     pub min_projected_normal_lower_bound: f64,
+    pub curvature_repairs: Vec<CurvatureRepairCertificate>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImmunityProposal {
@@ -395,7 +410,13 @@ fn diagnose(faces: &[NativeSewFace], policy: &ImmunityPolicy) -> ImmunityReport 
                         measured_per_mm: peak,
                         limit_per_mm: limit,
                     },
-                    Refuse,
+                    if !policy.protected_face_ids.contains(&f.id)
+                        && curvature::propose_planar_patch(f, policy.repair_budget_mm).is_some()
+                    {
+                        RepairCandidate
+                    } else {
+                        Refuse
+                    },
                 );
             }
         }
@@ -563,6 +584,74 @@ fn diagnose(faces: &[NativeSewFace], policy: &ImmunityPolicy) -> ImmunityReport 
     }
 }
 
+struct RepairDraft {
+    shell: NativeTrimShell,
+    max_support_displacement_upper_mm: f64,
+    face_bounds_mm: Vec<(u64, f64)>,
+    changed_poles: usize,
+    min_projected_normal_lower_bound: f64,
+    exact_insertions: usize,
+    planar_faces: Vec<(u64, usize, f64, f64)>,
+}
+impl RepairDraft {
+    fn from_core(r: RectangularShellRepair, exact_insertions: usize) -> Self {
+        Self {
+            shell: r.shell,
+            max_support_displacement_upper_mm: r.max_support_displacement_upper_mm,
+            face_bounds_mm: r.face_bounds_mm,
+            changed_poles: r.changed_poles,
+            min_projected_normal_lower_bound: r.min_projected_normal_lower_bound,
+            exact_insertions,
+            planar_faces: vec![],
+        }
+    }
+}
+fn planar_draft(
+    faces: &[NativeSewFace],
+    policy: &ImmunityPolicy,
+    targets: &BTreeSet<u64>,
+) -> Result<RepairDraft, RefusalReason> {
+    let mut repaired = Vec::new();
+    let mut face_bounds_mm = Vec::new();
+    let mut planar_faces = Vec::new();
+    let mut max_support_displacement_upper_mm = 0.0_f64;
+    let mut min_projected_normal_lower_bound = f64::INFINITY;
+    let mut changed_poles = 0;
+    for f in faces {
+        if targets.contains(&f.id) {
+            if policy.protected_face_ids.contains(&f.id) {
+                return Err(RefusalReason::ProtectedFaceMoved { face_id: f.id });
+            }
+            let r = curvature::propose_planar_patch(f, policy.repair_budget_mm)
+                .ok_or(RefusalReason::NoAdmittedRepair)?;
+            face_bounds_mm.push((f.id, r.displacement_upper_mm));
+            planar_faces.push((f.id, r.axis, r.coordinate, r.displacement_upper_mm));
+            max_support_displacement_upper_mm =
+                max_support_displacement_upper_mm.max(r.displacement_upper_mm);
+            min_projected_normal_lower_bound = min_projected_normal_lower_bound.min(r.normal_lower);
+            changed_poles += r.changed_poles;
+            repaired.push(r.face);
+        } else {
+            face_bounds_mm.push((f.id, 0.));
+            min_projected_normal_lower_bound = min_projected_normal_lower_bound
+                .min(curvature::whole_normal_lower(f).ok_or(RefusalReason::Revalidation)?);
+            repaired.push(f.clone());
+        }
+    }
+    let shell =
+        sew_closed_native_multicell_rectangular_shell(&repaired, policy.sewing_tolerance_mm)
+            .map_err(|_| RefusalReason::Revalidation)?;
+    Ok(RepairDraft {
+        shell,
+        max_support_displacement_upper_mm,
+        face_bounds_mm,
+        changed_poles,
+        min_projected_normal_lower_bound,
+        exact_insertions: 0,
+        planar_faces,
+    })
+}
+
 impl ImmunityDocument {
     pub fn new(faces: Vec<NativeSewFace>, policy: ImmunityPolicy) -> Result<Self, ImmunityError> {
         if faces.is_empty()
@@ -633,7 +722,31 @@ impl ImmunityDocument {
         {
             return refusal(RefusalReason::NoAdmittedRepair);
         }
-        let method = if before
+        let curvature_targets = before
+            .issues
+            .iter()
+            .filter_map(|i| {
+                if i.actionability == Actionability::RepairCandidate {
+                    if let DefectKind::CurvatureExceeded { face_id, .. } = i.kind {
+                        return Some(face_id);
+                    }
+                }
+                None
+            })
+            .collect::<BTreeSet<_>>();
+        let method = if !curvature_targets.is_empty() {
+            // This version does not combine repair strategies or rewrite
+            // existing boundary geometry. Require the original shell sewn.
+            if before.original_or_candidate_sewing_error.is_some()
+                || before.issues.iter().any(|i| {
+                    i.actionability == Actionability::RepairCandidate
+                        && !matches!(i.kind, DefectKind::CurvatureExceeded { .. })
+                })
+            {
+                return refusal(RefusalReason::NoAdmittedRepair);
+            }
+            RepairMethod::PlanarCurvatureRelaxation
+        } else if before
             .seams
             .iter()
             .any(|x| x.basis == SeamBasis::NeedsExactReconciliation)
@@ -643,14 +756,14 @@ impl ImmunityDocument {
             RepairMethod::Compatible
         };
         let policy = &self.policy;
-        let (repair, exact_insertions) = match method {
+        let repair = match method {
             RepairMethod::Compatible => match repair_rectangular_native_shell(
                 &self.faces,
                 &policy.protected_face_ids,
                 policy.repair_budget_mm,
                 policy.sewing_tolerance_mm,
             ) {
-                Ok(r) if r.matches_sources(&self.faces) => (r, 0),
+                Ok(r) if r.matches_sources(&self.faces) => RepairDraft::from_core(r, 0),
                 Ok(_) => return refusal(RefusalReason::SourceLineage),
                 Err(e) => return refusal(RefusalReason::BoundedRepair(e)),
             },
@@ -661,9 +774,17 @@ impl ImmunityDocument {
                     policy.repair_budget_mm,
                     policy.sewing_tolerance_mm,
                 ) {
-                    Ok(r) if r.matches_sources(&self.faces) => (r.repair, r.exact_insertions),
+                    Ok(r) if r.matches_sources(&self.faces) => {
+                        RepairDraft::from_core(r.repair, r.exact_insertions)
+                    }
                     Ok(_) => return refusal(RefusalReason::SourceLineage),
                     Err(e) => return refusal(RefusalReason::BoundedRepair(e)),
+                }
+            }
+            RepairMethod::PlanarCurvatureRelaxation => {
+                match planar_draft(&self.faces, policy, &curvature_targets) {
+                    Ok(r) => r,
+                    Err(e) => return refusal(e),
                 }
             }
         };
@@ -695,8 +816,9 @@ impl ImmunityDocument {
             max_paired_lift_bound_mm: 0.,
             independent_source_stations: 0,
             changed_poles: repair.changed_poles,
-            exact_insertions,
+            exact_insertions: repair.exact_insertions,
             min_projected_normal_lower_bound: repair.min_projected_normal_lower_bound,
+            curvature_repairs: Vec::new(),
         };
         for f in candidate {
             let Some(src) = self.faces.iter().find(|x| x.id == f.id) else {
@@ -712,7 +834,9 @@ impl ImmunityDocument {
                 return refusal(RefusalReason::Revalidation);
             };
             let protected = policy.protected_face_ids.contains(&f.id);
-            if protected && ((method == RepairMethod::Compatible && src != f) || bound != 0.) {
+            if protected
+                && ((method != RepairMethod::ExactRationalReconcile && src != f) || bound != 0.)
+            {
                 return refusal(RefusalReason::ProtectedFaceMoved { face_id: f.id });
             }
             let [u0, u1] = src.region.surface().axes().0.domain();
@@ -742,6 +866,40 @@ impl ImmunityDocument {
                     }
                 }
             }
+        }
+        // Independently verify the exact plane identity after actual native
+        // sewing, then record before/after sampled curvature for every
+        // diagnosed target. No zero-curvature claim for unmodified supports.
+        for &(id, axis, plane, bound) in &repair.planar_faces {
+            let Some(src) = self.faces.iter().find(|f| f.id == id) else {
+                return refusal(RefusalReason::SourceLineage);
+            };
+            let Some(out) = candidate.iter().find(|f| f.id == id) else {
+                return refusal(RefusalReason::SourceLineage);
+            };
+            if !curvature::verify_projection(src, out, axis, plane, bound) {
+                return refusal(RefusalReason::Revalidation);
+            }
+            let Some(pre) = before.faces.iter().find(|f| f.face_id == id) else {
+                return refusal(RefusalReason::Revalidation);
+            };
+            let Some(post) = after.faces.iter().find(|f| f.face_id == id) else {
+                return refusal(RefusalReason::Revalidation);
+            };
+            if post.max_abs_principal_curvature_per_mm >= pre.max_abs_principal_curvature_per_mm {
+                return refusal(RefusalReason::Revalidation);
+            }
+            measurements
+                .curvature_repairs
+                .push(CurvatureRepairCertificate {
+                    face_id: id,
+                    plane_axis: axis,
+                    plane_coordinate_mm: plane,
+                    displacement_upper_mm: bound,
+                    before_peak_curvature_per_mm: pre.max_abs_principal_curvature_per_mm,
+                    after_peak_curvature_per_mm: post.max_abs_principal_curvature_per_mm,
+                    certified_planar_curvature_per_mm: 0.,
+                });
         }
         for (h, &target) in policy
             .protected_hardpoints

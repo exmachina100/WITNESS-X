@@ -350,3 +350,157 @@ fn genuinely_curved_trim_defect_detected_on_original_native_sphere_but_not_auto_
             .fold(0.0_f64, f64::max)
     );
 }
+
+fn curvature_fixture(bulge: f64) -> Vec<NativeSewFace> {
+    let mut faces = fixture(0., true);
+    for (i, f) in faces.iter_mut().enumerate() {
+        let s = f.region.surface();
+        let axis = [2, 2, 1, 0, 1, 0][i];
+        let plane = s.poles()[0][axis];
+        let mut poles = s.poles().to_vec();
+        poles[4][axis] = plane + if [2, 4].contains(&i) { bulge } else { 0. };
+        let candidate = Surface::new(
+            s.axes().0.clone(),
+            s.axes().1.clone(),
+            poles,
+            s.weights().to_vec(),
+        )
+        .unwrap();
+        f.region = FreeTrimRegion::untrimmed(candidate).unwrap();
+    }
+    faces
+}
+#[test]
+fn actual_curvature_anomaly_removed_on_two_rational_source_faces_with_exact_planar_perimeters() {
+    let source = curvature_fixture(0.001953125);
+    let mut doc = ImmunityDocument::new(
+        source.clone(),
+        ImmunityPolicy {
+            max_abs_principal_curvature_per_mm: Some(1e-5),
+            protected_hardpoints: vec![
+                ProtectedHardpoint {
+                    face_id: 1,
+                    uv: [0.5, 0.5],
+                    max_move_mm: 1e-12,
+                },
+                ProtectedHardpoint {
+                    face_id: 3,
+                    uv: [0., 0.],
+                    max_move_mm: 1e-12,
+                },
+            ],
+            ..policy()
+        },
+    )
+    .unwrap();
+    let before = doc.diagnose();
+    assert!(before.original_or_candidate_sewing_error.is_none());
+    let targets = before
+        .issues
+        .iter()
+        .filter(|i| matches!(i.kind, DefectKind::CurvatureExceeded { .. }))
+        .collect::<Vec<_>>();
+    assert_eq!(targets.len(), 2);
+    assert!(targets
+        .iter()
+        .all(|i| i.actionability == Actionability::RepairCandidate));
+    let ImmunityPreview::Repair(p) = doc.preview() else {
+        panic!("expected curvature correction")
+    };
+    assert_eq!(p.method(), RepairMethod::PlanarCurvatureRelaxation);
+    assert_eq!(p.measurements().curvature_repairs.len(), 2);
+    assert!(p.after().is_healthy());
+    for cert in &p.measurements().curvature_repairs {
+        assert!(cert.before_peak_curvature_per_mm > 1e-5);
+        assert_eq!(cert.certified_planar_curvature_per_mm, 0.);
+        assert!(cert.after_peak_curvature_per_mm < 1e-10);
+        let src = source.iter().find(|f| f.id == cert.face_id).unwrap();
+        let fixed = p
+            .shell()
+            .faces()
+            .iter()
+            .find(|f| f.id == cert.face_id)
+            .unwrap();
+        let s = src.region.surface();
+        let t = fixed.region.surface();
+        assert_eq!(src.region.loops(), fixed.region.loops());
+        assert_eq!(s.axes(), t.axes());
+        assert_eq!(s.weights(), t.weights());
+        for (i, point) in t.poles().iter().enumerate() {
+            assert_eq!(point[cert.plane_axis], cert.plane_coordinate_mm);
+            if i != 4 {
+                assert_eq!(s.poles()[i], *point);
+            }
+        }
+    }
+    assert!(p.measurements().max_protected_hardpoint_move_mm <= 1e-12);
+    assert!(p.measurements().whole_support_displacement_upper_mm <= 0.003);
+    println!("curvature repair {:?}", p.measurements());
+    assert_eq!(doc.faces(), &source);
+    doc.commit(&p).unwrap();
+    assert!(matches!(doc.preview(), ImmunityPreview::Healthy(_)));
+    assert!(matches!(doc.commit(&p), Err(ImmunityError::StaleProposal)));
+}
+#[test]
+fn curvature_repair_over_budget_protected_interior_and_nonplanar_boundaries_refuse() {
+    let pol = ImmunityPolicy {
+        max_abs_principal_curvature_per_mm: Some(1e-5),
+        ..policy()
+    };
+    let s = curvature_fixture(0.0078125);
+    let doc = ImmunityDocument::new(s.clone(), pol.clone()).unwrap();
+    assert!(matches!(doc.preview(), ImmunityPreview::Refused(_)));
+    assert_eq!(doc.faces(), &s);
+    let s = curvature_fixture(0.001953125);
+    let doc = ImmunityDocument::new(
+        s.clone(),
+        ImmunityPolicy {
+            protected_hardpoints: vec![ProtectedHardpoint {
+                face_id: 3,
+                uv: [0.5, 0.5],
+                max_move_mm: 1e-12,
+            }],
+            ..pol.clone()
+        },
+    )
+    .unwrap();
+    let ImmunityPreview::Refused(r) = doc.preview() else {
+        panic!("protected moved")
+    };
+    assert!(matches!(
+        r.reason,
+        RefusalReason::HardpointMoved { face_id: 3, .. }
+    ));
+    assert_eq!(doc.faces(), &s);
+    // Make a real single shared boundary corner noncoplanar, consistently
+    // on all incident rational faces. This is not an interior-only anomaly.
+    let mut s = curvature_fixture(0.);
+    for f in &mut s {
+        let t = f.region.surface();
+        let mut poles = t.poles().to_vec();
+        for p in &mut poles {
+            if *p == [3., 3., 3.] {
+                p[2] += 0.001953125;
+            }
+        }
+        f.region = FreeTrimRegion::untrimmed(
+            Surface::new(
+                t.axes().0.clone(),
+                t.axes().1.clone(),
+                poles,
+                t.weights().to_vec(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let doc = ImmunityDocument::new(s.clone(), pol).unwrap();
+    assert!(doc
+        .diagnose()
+        .issues
+        .iter()
+        .any(|i| matches!(i.kind, DefectKind::CurvatureExceeded { .. })
+            && i.actionability == Actionability::Refuse));
+    assert!(matches!(doc.preview(), ImmunityPreview::Refused(_)));
+    assert_eq!(doc.faces(), &s);
+}
