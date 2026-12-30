@@ -485,3 +485,11 @@ pub use curve_graph::{
     intersect_cubic_curve_quadratic_graph, CurveGraphError, CurveGraphEvent, CurveGraphEventKind,
     CurveGraphIntersection,
 };
+
+pub mod certified;
+pub use certified::{
+    intersect_surfaces_certified, intersect_trimmed_surfaces_certified, BranchEndpointRef,
+    CertifiedBranchKind, CertifiedSsiBranch, CertifiedSsiError, CertifiedSsiOptions,
+    CertifiedSsiReport, ClassifiedSingularity, CompletenessStatus, SingularityKind,
+    UnresolvedSsiBox, UnresolvedSsiReason,
+};
