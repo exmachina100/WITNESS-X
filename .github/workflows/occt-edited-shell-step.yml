@@ -1,0 +1,32 @@
+name: Independent OCCT edited native solid STEP
+on:
+  push:
+    branches:
+      - recovery/post34-edited-solid-step
+      - experiment/x04-integration
+      - experiment/x04-solid-fillets-g3-step-candidate
+  workflow_dispatch:
+jobs:
+  independent-edited-shell-step:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: mkdir -p /tmp/wx-edited-shell
+      - run: WX_EDITED_STEP=/tmp/wx-edited-shell/edited.stp cargo +stable test --release --test edited_shell_step -- --nocapture
+      - run: python tools/occt_edited_shell_step_reference.py /tmp/wx-edited-shell/edited.stp $(cat /tmp/wx-edited-shell/edited.stp.metrics) | tee /tmp/wx-edited-shell/readback.txt
+        shell: bash
+      - run: WX_FILLET_STEP=/tmp/wx-edited-shell/fillet.stp cargo +stable test --release --test native_solid_fillet_step -- --nocapture
+      - run: python tools/occt_edited_shell_step_reference.py /tmp/wx-edited-shell/fillet.stp $(cat /tmp/wx-edited-shell/fillet.stp.metrics) | tee /tmp/wx-edited-shell/fillet-readback.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-edited-native-solid-step
+          path: /tmp/wx-edited-shell/
+          if-no-files-found: ignore

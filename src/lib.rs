@@ -16,6 +16,7 @@ pub mod energy;
 pub mod exchange;
 pub mod extraordinary_subd;
 pub mod g2_transition;
+pub mod g3_transition;
 pub mod graph_lens;
 pub mod healing;
 pub mod iges;
@@ -35,6 +36,7 @@ pub mod rolling_surface;
 pub mod section;
 pub mod sewing;
 pub mod shell_boolean;
+pub mod solid_fillet;
 pub mod spline_network;
 pub mod step;
 /// Legacy strict geometry facade. Parsing and record storage now use `step::StepFile`.

@@ -562,6 +562,15 @@ pub fn certify_rational_surface_normal(
     certify_surface_normal_with_limit(surface, direction, 6)
 }
 
+/// Septic endpoint-Hermite transitions need degree seven. Keep the
+/// ordinary public degree-six guard and all existing coefficient budgets.
+pub(crate) fn certify_septic_transition_normal(
+    surface: &crate::nurbs::Surface,
+    direction: Point,
+) -> Result<NormalCertificate, Error> {
+    certify_surface_normal_with_limit(surface, direction, 7)
+}
+
 /// Exact higher-degree composition can exceed the public native guard's
 /// degree-six profile. Apply the same coefficient-cone certificate and
 /// unchanged per-cell and aggregate pair budgets, solely for trim matching.
