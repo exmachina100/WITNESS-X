@@ -13,6 +13,7 @@ on:
       - experiment/x04-offset-sweep-contact-capability-candidate
       - experiment/x04-integration
     paths:
+      - STATUS.md
       - src/orthogonal.rs
       - tests/native_orthogonal_indexed_grid.rs
       - examples/native_orthogonal_indexed_scaling.rs

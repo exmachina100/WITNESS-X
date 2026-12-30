@@ -12,6 +12,7 @@ on:
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
     paths:
+      - STATUS.md
       - src/mass_properties.rs
       - tests/native_curved_mass.rs
       - examples/native_curved_mass_scaling.rs

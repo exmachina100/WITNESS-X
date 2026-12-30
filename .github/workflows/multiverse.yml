@@ -8,6 +8,7 @@ on:
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
     paths:
+      - STATUS.md
       - src/multiverse.rs
       - src/lib.rs
       - tests/multiverse.rs
