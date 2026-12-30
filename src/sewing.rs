@@ -451,7 +451,7 @@ pub fn sew_closed_native_trim_shell(
     faces: &[NativeSewFace],
     tolerance_mm: f64,
 ) -> Result<NativeTrimShell, NativeSewError> {
-    sew_impl(faces, tolerance_mm, false, false, 0, false)
+    sew_impl(faces, tolerance_mm, false, false, 0, false, false)
 }
 /// Actual orientable multi-ring incidence for the bounded rectangle minus
 /// strict rational quadrant ring profile. Exactly one holed face; all
@@ -464,7 +464,7 @@ pub fn sew_closed_native_holed_trim_shell(
     if faces.iter().filter(|f| f.region.loops().len() > 1).count() != 1 {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, true, false, 0, false).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, true, false, 0, false, false).map(NativeHoledTrimShell)
 }
 /// Ring-aware native sewing of one or two certified circular annular cap faces
 /// on original identity-XY planar supports. All other faces are disks.
@@ -480,7 +480,7 @@ pub fn sew_closed_native_circular_annulus_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, true, 0, false).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, false, true, 0, false, false).map(NativeHoledTrimShell)
 }
 /// Separate native circular offset hole-face profile. Exactly two
 /// identity-XY cap faces, each with the same count (one or two) of
@@ -505,7 +505,7 @@ pub fn sew_closed_native_offset_circular_holes_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 3, false).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, false, false, 3, false, false).map(NativeHoledTrimShell)
 }
 /// One exact original affine YZ planar rectangle with a strict CW
 /// rectangular native hole; other faces disks. Separate from previous
@@ -524,7 +524,7 @@ pub fn sew_closed_native_rectangular_hole_shell(
     if !admitted_original_rectangular_hole(f) {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 0, true).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, false, false, 0, true, false).map(NativeHoledTrimShell)
 }
 /// Native offset-hole topology for blind cavities: exactly one identity
 /// XY holed cap, with one or two strictly nested separated exact circles.
@@ -541,7 +541,7 @@ pub fn sew_closed_native_offset_blind_holes_shell(
     if holes.len() != 1 || !admitted_offset_circle_holes(holes[0]) {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 3, false).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, false, false, 3, false, false).map(NativeHoledTrimShell)
 }
 /// Separate mixed offset-hole topology: the lower identity-XY cap has
 /// one exact through-hole, the upper cap the same through-hole plus
@@ -589,7 +589,7 @@ pub fn sew_closed_native_mixed_offset_holes_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 3, false).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, false, false, 3, false, false).map(NativeHoledTrimShell)
 }
 
 /// Explicit multi-mixed cap admission for three or four bounded offset
@@ -641,7 +641,19 @@ pub fn sew_closed_native_multi_mixed_offset_holes_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 5, false).map(NativeHoledTrimShell)
+    sew_impl(faces, tolerance_mm, false, false, 5, false, false).map(NativeHoledTrimShell)
+}
+
+/// Closed shell of arbitrary admitted free regions, each a disk or a face
+/// with any holes its region guards accept. Ring nesting and separation are
+/// already certified by the region; holes must run opposite to the outline.
+/// Same exact incidence, vertex-link and whole-edge lift checks as every
+/// other profile; no embedding or outward orientation is implied.
+pub fn sew_closed_native_region_shell(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    sew_impl(faces, tolerance_mm, false, false, 0, false, true).map(NativeHoledTrimShell)
 }
 
 fn sew_impl(
@@ -651,6 +663,7 @@ fn sew_impl(
     allow_circle: bool,
     offset_hole_ring_limit: usize,
     allow_rectangular_hole: bool,
+    allow_any_holes: bool,
 ) -> Result<NativeTrimShell, NativeSewError> {
     if !tolerance_mm.is_finite()
         || !(0. < tolerance_mm && tolerance_mm <= 0.01)
@@ -674,7 +687,8 @@ fn sew_impl(
                 && !(allow_hole && admitted_holed_face(f))
                 && !(allow_circle && admitted_circle_annulus(f))
                 && !admitted_offset_circle_holes_with_limit(f, offset_hole_ring_limit)
-                && !(allow_rectangular_hole && admitted_original_rectangular_hole(f)))
+                && !(allow_rectangular_hole && admitted_original_rectangular_hole(f))
+                && !(allow_any_holes && f.region.rings_alternate()))
             || rings.iter().map(Vec::len).sum::<usize>() != f.arcs.len()
             || total > 4096
         {

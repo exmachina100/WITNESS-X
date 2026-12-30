@@ -454,6 +454,7 @@ pub use open_partition::{
 };
 
 mod knot_cells;
+pub(crate) use knot_cells::unexplained_boxes;
 pub use knot_cells::{
     native_knot_cells, screen_knot_cell_pairs, CellPairDisposition, CellPairRecord, CellPairScreen,
     CellPairScreenOptions, CellPairScreenState, KnotCellId, NativeKnotCell,

@@ -18,7 +18,7 @@ const MIN_SINE: f64 = 1e-7;
 const ROUNDING: f64 = 16. * f64::EPSILON;
 
 /// Exact halvings of a curved arc next to a cut end.
-const MAX_REFINEMENT: usize = 8;
+pub(crate) const MAX_REFINEMENT: usize = 8;
 
 /// A point strictly inside one original boundary arc.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +146,17 @@ pub(super) fn on_domain_side(region: &FreeTrimRegion, c: &UvCurve) -> Option<usi
 }
 
 impl FreeTrimRegion {
+    /// Signed ring areas in the normalized chart, by quadrature. Rings are
+    /// already simple and separated, so only the signs carry topology.
+    pub(crate) fn ring_areas(&self) -> Result<Vec<f64>, Error> {
+        let chart = Chart::new(self);
+        self.loops().iter().map(|r| chart.area(r)).collect()
+    }
+    pub(crate) fn rings_alternate(&self) -> bool {
+        self.ring_areas().is_ok_and(|a| {
+            a.iter().all(|x| *x != 0.) && a[1..].iter().all(|x| (*x > 0.) != (a[0] > 0.))
+        })
+    }
     /// Contact at a native parameter strictly inside one original arc.
     pub fn arc_contact(
         &self,
@@ -327,17 +338,40 @@ fn split_arc(
 fn refine_towards(
     c: UvCurve,
     ends: [bool; 2],
-    level: usize,
+    mode: Refinement,
     out: &mut Vec<UvCurve>,
 ) -> Result<(), Error> {
-    if level == 0 || c.axis().degree() == 1 || ends == [false; 2] {
+    let line = c.axis().degree() == 1;
+    if mode.level == 0 || (line && !mode.lines) || ends == [false; 2] {
         out.push(c);
         return Ok(());
     }
     let [lo, hi] = c.axis().domain();
-    let (l, r) = c.split_bezier(lo + (hi - lo) * 0.5)?;
-    refine_towards(l, [ends[0], false], level - 1, out)?;
-    refine_towards(r, [false, ends[1]], level - 1, out)
+    let (mut l, mut r) = c.split_bezier(lo + (hi - lo) * 0.5)?;
+    if let Some(k) = (0..2).find(|&k| line && first(&c)[k] == last(&c)[k]) {
+        // Halving must not round an arc off a constant-coordinate side.
+        for x in [&mut l, &mut r] {
+            let mut p = x.poles().to_vec();
+            for q in &mut p {
+                q[k] = first(&c)[k];
+            }
+            *x = UvCurve::new(x.axis().clone(), p, x.weights().to_vec())?;
+        }
+    }
+    let next = Refinement {
+        level: mode.level - 1,
+        ..mode
+    };
+    refine_towards(l, [ends[0], false], next, out)?;
+    refine_towards(r, [false, ends[1]], next, out)
+}
+
+/// Halving depth beside cut ends. A shell refines straight arcs too, so
+/// both faces of one edge always split into matching pieces.
+#[derive(Clone, Copy)]
+pub(crate) struct Refinement {
+    pub level: usize,
+    pub lines: bool,
 }
 
 fn check_cut(
@@ -387,7 +421,7 @@ fn boundary_edges(
     source: &FreeTrimRegion,
     cuts: &[ArrangementCut],
     chart: &Chart,
-    level: usize,
+    mode: Refinement,
 ) -> Result<(Vec<Edge>, f64), ArrangementError> {
     let mut marks: BTreeMap<(usize, usize), Vec<Mark>> = BTreeMap::new();
     for (cut, c) in cuts.iter().enumerate() {
@@ -433,7 +467,7 @@ fn boundary_edges(
             let n = pieces.len();
             let mut refined = Vec::with_capacity(n);
             for (i, c) in pieces.into_iter().enumerate() {
-                refine_towards(c, [i > 0, i + 1 < n], level, &mut refined)?;
+                refine_towards(c, [i > 0, i + 1 < n], mode, &mut refined)?;
             }
             for curve in refined {
                 edges.push(Edge {
@@ -468,29 +502,51 @@ pub fn arrange_free_region(
     source: &FreeTrimRegion,
     cuts: &[ArrangementCut],
 ) -> Result<FaceArrangement, ArrangementError> {
-    if cuts.is_empty() || cuts.len() > MAX_VERTICES {
-        return Err(ArrangementError::InvalidInput);
-    }
-    for (i, c) in cuts.iter().enumerate() {
-        check_cut(source, i, c)?;
-    }
+    check_cuts(source, cuts)?;
     let mut level = 0;
     loop {
-        match arrange(source, cuts, level) {
+        match arrange(
+            source,
+            cuts,
+            Refinement {
+                level,
+                lines: false,
+            },
+        ) {
             Err(ArrangementError::InvalidFace { .. }) if level < MAX_REFINEMENT => level += 1,
             done => return done,
         }
     }
 }
 
+fn check_cuts(source: &FreeTrimRegion, cuts: &[ArrangementCut]) -> Result<(), ArrangementError> {
+    if cuts.is_empty() || cuts.len() > MAX_VERTICES {
+        return Err(ArrangementError::InvalidInput);
+    }
+    for (i, c) in cuts.iter().enumerate() {
+        check_cut(source, i, c)?;
+    }
+    Ok(())
+}
+
+/// One attempt at a stated refinement, for callers coordinating faces.
+pub(crate) fn arrange_refined(
+    source: &FreeTrimRegion,
+    cuts: &[ArrangementCut],
+    mode: Refinement,
+) -> Result<FaceArrangement, ArrangementError> {
+    check_cuts(source, cuts)?;
+    arrange(source, cuts, mode)
+}
+
 fn arrange(
     source: &FreeTrimRegion,
     cuts: &[ArrangementCut],
-    level: usize,
+    mode: Refinement,
 ) -> Result<FaceArrangement, ArrangementError> {
     use ArrangementError::*;
     let chart = Chart::new(source);
-    let (mut edges, whole) = boundary_edges(source, cuts, &chart, level)?;
+    let (mut edges, whole) = boundary_edges(source, cuts, &chart, mode)?;
     let boundary = edges.len();
     for (branch, c) in cuts.iter().enumerate() {
         for (segment, curve) in c.curves.iter().enumerate() {

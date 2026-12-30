@@ -3263,6 +3263,7 @@ mod arrangement;
 pub use arrangement::{
     arrange_free_region, ArrangementCut, ArrangementError, CutEnd, FaceArrangement, OutlineContact,
 };
+pub(crate) use arrangement::{arrange_refined, Refinement, MAX_REFINEMENT};
 mod clip;
 pub use clip::{
     clip_paired_branch, imprint_trimmed_faces, ClipError, ClippedBranch, ClippedEnd, SideImprint,

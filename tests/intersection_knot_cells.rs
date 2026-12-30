@@ -145,9 +145,9 @@ fn disjoint_supports_have_complete_certified_coverage() {
         max_depth: 12,
         ..CellPairScreenOptions::default()
     };
-    // At 2 mm the depth cap is too coarse: also disjoint, but not proven,
+    // At 0.02 mm the depth cap is too coarse: also disjoint, but not proven,
     // so it has to stay unresolved instead of being reported apart.
-    let close = screen_knot_cell_pairs(&a, &source([0., 0., 2.]), opts).unwrap();
+    let close = screen_knot_cell_pairs(&a, &source([0., 0., 0.02]), opts).unwrap();
     assert_eq!(close.state, CellPairScreenState::Unresolved);
     let r = screen_knot_cell_pairs(&a, &b, opts).unwrap();
     assert_eq!(r.state, CellPairScreenState::Separated);

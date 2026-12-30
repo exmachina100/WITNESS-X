@@ -6,7 +6,9 @@
 //! inserting knots is proportional to the source poles, not to the size
 //! of the resulting child. Box overlap is never reported as a root.
 use crate::{
+    cross,
     enclosure::{BoundsRelation, RefinedCandidate, SurfaceBounds},
+    norm,
     nurbs::{Axis, Surface},
     refine::restrict_surface,
     Error,
@@ -189,6 +191,58 @@ fn split(work: RefinedCandidate, scale: [f64; 4]) -> Option<[RefinedCandidate; 2
     Some(pair)
 }
 
+/// Certified separation of two restricted supports: first by padded axis
+/// boxes, then by projecting both control hulls on directions suggested by
+/// their own normals. Close, nearly parallel faces at any orientation part
+/// at once along such a direction, where axis boxes need extreme depth.
+fn apart(a: &Surface, b: &Surface, pads: [[f64; 3]; 2], tolerance_mm: f64) -> Result<bool, Error> {
+    let boxes = [
+        SurfaceBounds::from_surface(a)?.padded(pads[0])?,
+        SurfaceBounds::from_surface(b)?.padded(pads[1])?,
+    ];
+    if boxes[0].relation(&boxes[1], tolerance_mm)? == BoundsRelation::Separated {
+        return Ok(true);
+    }
+    // Directions are only candidates; any choice is safe.
+    let normal = |s: &Surface| {
+        let (nu, nv) = (s.axes().0.pole_count(), s.axes().1.pole_count());
+        let p = s.poles();
+        let (o, x, y, z) = (p[0], p[nu - 1], p[nu * (nv - 1)], p[nu * nv - 1]);
+        let d1 = std::array::from_fn(|k| z[k] - o[k]);
+        let d2 = std::array::from_fn(|k| y[k] - x[k]);
+        cross(d1, d2)
+    };
+    let (na, nb) = (normal(a), normal(b));
+    let scale = a
+        .poles()
+        .iter()
+        .chain(b.poles())
+        .flatten()
+        .fold(0.0_f64, |m, x| m.max(x.abs()));
+    let pad: f64 = pads.iter().flatten().sum::<f64>() + 32. * f64::EPSILON * scale;
+    for d in [na, nb, cross(na, nb)] {
+        let n = norm(d);
+        if !n.is_finite() || n <= 0. {
+            continue;
+        }
+        let d = d.map(|x| x / n);
+        let range = |s: &Surface| {
+            s.poles()
+                .iter()
+                .map(|p| p[0] * d[0] + p[1] * d[1] + p[2] * d[2])
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| {
+                    (l.min(x), h.max(x))
+                })
+        };
+        let ((al, ah), (bl, bh)) = (range(a), range(b));
+        // A unit direction, so projected gaps bound distances from below.
+        if (bl - ah).max(al - bh) > (tolerance_mm + pad) * (1. + 1e-12) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Deterministic conservative pruning over every original knot-cell pair.
 /// A pair is discarded only with a recorded separation; anything touching,
 /// near, or unfinished keeps its original UV boxes. Never proves contact.
@@ -276,13 +330,12 @@ fn screen_pair(
         nodes += 1;
         // Always restrict the original support, so error never compounds
         // through a chain of approximate children.
-        let bound = |s: &Surface, uv, pad| -> Result<SurfaceBounds, Error> {
-            SurfaceBounds::from_surface(&restrict_surface(s, uv)?)?.padded(pad)
-        };
-        if bound(a, work.a_uv, pads[0])?
-            .relation(&bound(b, work.b_uv, pads[1])?, options.tolerance_mm)?
-            == BoundsRelation::Separated
-        {
+        if apart(
+            &restrict_surface(a, work.a_uv)?,
+            &restrict_surface(b, work.b_uv)?,
+            pads,
+            options.tolerance_mm,
+        )? {
             continue;
         }
         if work.depth == options.max_depth {
@@ -302,4 +355,68 @@ fn screen_pair(
     } else {
         CellPairDisposition::Unresolved { nodes, boxes }
     })
+}
+
+/// Check that every possible contact region between two supports is
+/// accounted for. Boxes are subdivided until they are apart, `excluded`
+/// (outside the material of interest), or, from `min_depth` on, `explained`
+/// by a known branch. Whatever remains at `max_depth` or when the budget
+/// ends is returned: an unexplained region is a reason to refuse. This is a
+/// bounded search with stated resolution, not a completeness theorem.
+pub(crate) fn unexplained_boxes(
+    a: &Surface,
+    b: &Surface,
+    tolerance_mm: f64,
+    [min_depth, max_depth]: [usize; 2],
+    mut budget: usize,
+    mut excluded: impl FnMut(&RefinedCandidate) -> Result<bool, Error>,
+    mut explained: impl FnMut(&RefinedCandidate) -> bool,
+) -> Result<Vec<RefinedCandidate>, Error> {
+    let pads = [source_pad(a)?, source_pad(b)?];
+    let (ca, cb) = (native_knot_cells(a)?, native_knot_cells(b)?);
+    let mut left = Vec::new();
+    for x in &ca {
+        for y in &cb {
+            if x.bounds.relation(&y.bounds, tolerance_mm)? == BoundsRelation::Separated {
+                continue;
+            }
+            let scale = [
+                x.native_uv[0],
+                x.native_uv[1],
+                y.native_uv[0],
+                y.native_uv[1],
+            ]
+            .map(|r| r[1] - r[0]);
+            let mut pending = vec![RefinedCandidate {
+                a_uv: x.native_uv,
+                b_uv: y.native_uv,
+                depth: 0,
+            }];
+            while let Some(work) = pending.pop() {
+                if budget == 0 {
+                    left.push(work);
+                    return Ok(left);
+                }
+                budget -= 1;
+                if apart(
+                    &restrict_surface(a, work.a_uv)?,
+                    &restrict_surface(b, work.b_uv)?,
+                    pads,
+                    tolerance_mm,
+                )? || excluded(&work)?
+                    || (work.depth >= min_depth && explained(&work))
+                {
+                    continue;
+                }
+                match split(work, scale) {
+                    Some([l, r]) if work.depth < max_depth => {
+                        pending.push(r);
+                        pending.push(l);
+                    }
+                    _ => left.push(work),
+                }
+            }
+        }
+    }
+    Ok(left)
 }

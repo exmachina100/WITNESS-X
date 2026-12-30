@@ -1,0 +1,228 @@
+//! Volume, area, centroid and winding of closed native shells.
+//!
+//! Every surface integral over a trimmed face is turned into boundary
+//! integrals in native UV by Green's theorem. Only the original support and
+//! outline arcs are evaluated; no mesh is involved. The result comes with
+//! the difference between two quadrature resolutions, which is an observed
+//! error estimate and not an interval bound.
+use crate::{
+    cross, distance,
+    nurbs::Axis,
+    sewing::{NativeHoledTrimShell, NativeSewFace},
+    Error, Point,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShellMeasure {
+    /// Signed; positive when face traversals are counterclockwise from
+    /// outside, so the shell bounds material on its inner side.
+    pub volume_mm3: f64,
+    pub area_mm2: f64,
+    pub centroid_mm: Point,
+    pub volume_estimated_error_mm3: f64,
+}
+
+/// Gauss-Legendre rule on [-1, 1] by Newton iteration on the polynomial.
+fn rule(n: usize) -> Vec<(f64, f64)> {
+    (0..n)
+        .map(|i| {
+            let mut x = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
+            let mut slope = 1.;
+            for _ in 0..64 {
+                let (mut p, mut q) = (1., 0.);
+                for k in 0..n {
+                    let next = ((2 * k + 1) as f64 * x * p - k as f64 * q) / (k + 1) as f64;
+                    q = p;
+                    p = next;
+                }
+                slope = n as f64 * (x * p - q) / (x * x - 1.);
+                let step = p / slope;
+                x -= step;
+                if step.abs() < 1e-16 {
+                    break;
+                }
+            }
+            (x, 2. / ((1. - x * x) * slope * slope))
+        })
+        .collect()
+}
+fn breaks(axis: &Axis) -> Vec<f64> {
+    let mut k = axis.knots().to_vec();
+    k.dedup();
+    k
+}
+/// +1 when the outward normal is Su x Sv for a positively oriented shell.
+pub(super) fn normal_sign(f: &NativeSewFace) -> Result<f64, Error> {
+    let ccw = f.region.ring_areas()?[0] > 0.;
+    Ok(if ccw != f.reversed { 1. } else { -1. })
+}
+
+/// Integral of `density(point, outward area vector)` over one face.
+fn integrate<const N: usize>(
+    f: &NativeSewFace,
+    order: usize,
+    parts: usize,
+    density: &impl Fn(Point, Point) -> [f64; N],
+) -> Result<[f64; N], Error> {
+    let s = f.region.surface();
+    let sign = if f.reversed { -1. } else { 1. };
+    let gauss = rule(order);
+    let (us, vs) = (breaks(s.axes().0), breaks(s.axes().1));
+    let mut sum = [0.; N];
+    for c in f.region.loops().iter().flatten() {
+        let [lo, hi] = c.axis().domain();
+        // Pieces start at the arc's own ends and at every knot line it
+        // crosses, so each piece sees one smooth support cell.
+        let mut cuts = vec![lo, hi];
+        for (k, knots) in [&us, &vs].into_iter().enumerate() {
+            for &x in &knots[1..knots.len() - 1] {
+                const SCAN: usize = 32;
+                let at = |t: f64| -> Result<f64, Error> { Ok(c.jet(t)?[0][k] - x) };
+                let mut a = lo;
+                let mut fa = at(a)?;
+                for i in 1..=SCAN {
+                    let b = if i == SCAN {
+                        hi
+                    } else {
+                        lo + (hi - lo) * i as f64 / SCAN as f64
+                    };
+                    let fb = at(b)?;
+                    if fa * fb < 0. {
+                        let (mut l, mut r) = (a, b);
+                        for _ in 0..60 {
+                            let m = 0.5 * (l + r);
+                            if at(m)? * fa > 0. {
+                                l = m;
+                            } else {
+                                r = m;
+                            }
+                        }
+                        cuts.push(0.5 * (l + r));
+                    }
+                    (a, fa) = (b, fb);
+                }
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup();
+        for w in cuts.windows(2) {
+            let h = 0.5 * (w[1] - w[0]) / parts as f64;
+            for part in 0..parts {
+                for &(x, wt) in &gauss {
+                    let j = c.jet((w[0] + h * (2. * part as f64 + 1. + x)).clamp(lo, hi))?;
+                    // Outline arcs lie in the domain; evaluating them may
+                    // round a boundary coordinate just past its end.
+                    let u = j[0][0].clamp(us[0], us[us.len() - 1]);
+                    let v = j[0][1].clamp(vs[0], vs[vs.len() - 1]);
+                    let dv = j[1][1];
+                    if dv == 0. {
+                        continue;
+                    }
+                    // Inner primitive in U from the domain start, by cell.
+                    for cell in us.windows(2) {
+                        let end = u.min(cell[1]);
+                        if end <= cell[0] {
+                            break;
+                        }
+                        let g = 0.5 * (end - cell[0]);
+                        for &(y, wy) in &gauss {
+                            let p = s.jet_ordered(cell[0] + g * (1. + y), v, 1)?;
+                            let n = cross(p[1][0], p[0][1]).map(|q| q * sign);
+                            let d = density(p[0][0], n);
+                            for (a, b) in sum.iter_mut().zip(d) {
+                                *a += wt * h * dv * wy * g * b;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if sum.iter().all(|x| x.is_finite()) {
+        Ok(sum)
+    } else {
+        Err(Error::Singular)
+    }
+}
+
+fn dot(a: Point, b: Point) -> f64 {
+    a.into_iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn moments(
+    shell: &NativeHoledTrimShell,
+    origin: Point,
+    order: usize,
+    parts: usize,
+) -> Result<[f64; 5], Error> {
+    let mut sum = [0.; 5];
+    for f in shell.faces() {
+        // Area needs the chart orientation undone, volume does not: a
+        // clockwise outline negates both the integral and the normal.
+        let ccw = if f.region.ring_areas()?[0] > 0. {
+            1.
+        } else {
+            -1.
+        };
+        let d = integrate(f, order, parts, &|p: Point, n: Point| {
+            let q: Point = std::array::from_fn(|k| p[k] - origin[k]);
+            let v = dot(q, n) / 3.;
+            [
+                v,
+                0.75 * v * q[0],
+                0.75 * v * q[1],
+                0.75 * v * q[2],
+                dot(n, n).sqrt() * ccw,
+            ]
+        })?;
+        for (a, b) in sum.iter_mut().zip(d) {
+            *a += b;
+        }
+    }
+    Ok(sum)
+}
+
+/// Signed volume, area and centroid of one closed shell.
+pub fn measure_shell(shell: &NativeHoledTrimShell) -> Result<ShellMeasure, Error> {
+    // A nearby origin keeps the divergence integral well conditioned.
+    let first = shell.faces().first().ok_or(Error::InvalidInput)?;
+    let origin = first.region.surface().poles()[0];
+    let rough = moments(shell, origin, 6, 1)?;
+    let fine = moments(shell, origin, 9, 2)?;
+    if fine[0] == 0. {
+        return Err(Error::Singular);
+    }
+    Ok(ShellMeasure {
+        volume_mm3: fine[0],
+        area_mm2: fine[4],
+        centroid_mm: std::array::from_fn(|k| origin[k] + fine[k + 1] / fine[0]),
+        volume_estimated_error_mm3: (fine[0] - rough[0]).abs(),
+    })
+}
+
+/// Whether a point strictly off the shell lies inside it, from the total
+/// solid angle. The answer is an integer; resolution is raised until two
+/// consecutive values agree on it closely, or the point stays unresolved.
+pub(super) fn contains(shell: &NativeHoledTrimShell, q: Point) -> Result<Option<bool>, Error> {
+    let mut last: Option<f64> = None;
+    for parts in [1, 2, 4, 8] {
+        let mut total = 0.;
+        for f in shell.faces() {
+            total += integrate(f, 12, parts, &|p: Point, n: Point| {
+                let d: Point = std::array::from_fn(|k| p[k] - q[k]);
+                let r = distance(p, q);
+                [dot(d, n) / (r * r * r)]
+            })?[0];
+        }
+        let w = total / (4. * std::f64::consts::PI);
+        if last.is_some_and(|l| (l - w).abs() < 1e-3) && (w - w.round()).abs() < 1e-3 {
+            return Ok(match w.round() as i64 {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            });
+        }
+        last = Some(w);
+    }
+    Ok(None)
+}

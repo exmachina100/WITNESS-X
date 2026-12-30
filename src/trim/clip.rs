@@ -79,6 +79,38 @@ pub struct ClippedBranch {
     pub ends: Option<[ClippedEnd; 2]>,
 }
 impl ClippedBranch {
+    /// Replace one side's coordinates at one end by a vertex already known
+    /// to be the same topological point, then certify the spans again.
+    pub(crate) fn with_end_uv(
+        &self,
+        regions: [&FreeTrimRegion; 2],
+        end: usize,
+        side: usize,
+        uv: Uv,
+        tolerance_mm: f64,
+    ) -> Result<Self, ClipError> {
+        let mut out = self.clone();
+        let Some(ends) = &mut out.ends else {
+            return Err(ClipError::InvalidInput);
+        };
+        let own = &mut ends[end].uv;
+        (own[2 * side], own[2 * side + 1]) = (uv[0], uv[1]);
+        let n = out.segments.len();
+        let s = &mut out.segments[if end == 0 { 0 } else { n - 1 }];
+        let c = if side == 0 { &mut s.a } else { &mut s.b };
+        let mut p = c.poles().to_vec();
+        let (at, near) = if end == 0 { (0, 1) } else { (3, 2) };
+        let old = std::mem::replace(&mut p[at], uv);
+        p[near] = std::array::from_fn(|k| p[near][k] + (uv[k] - old[k]));
+        *c = UvCurve::new(c.axis().clone(), p, c.weights().to_vec())?;
+        let curves = [0, 1].map(|k| out.cut(k).curves);
+        let evidence = validate_pair(regions[0], regions[1], &curves[0], &curves[1], tolerance_mm)
+            .map_err(ClipError::Pair)?;
+        for (s, e) in out.segments.iter_mut().zip(evidence) {
+            s.evidence = e;
+        }
+        Ok(out)
+    }
     /// This piece as a cut of A (0) or B (1).
     pub fn cut(&self, side: usize) -> ArrangementCut {
         ArrangementCut {
@@ -212,6 +244,37 @@ fn crossings(
         }
     }
     Some(found)
+}
+
+impl FreeTrimRegion {
+    /// Whether a closed native rectangle lies wholly outside the material:
+    /// no outline arc reaches it and its center is outside.
+    pub(crate) fn excludes(&self, rect: [[f64; 2]; 2]) -> Result<bool, Error> {
+        let center = rect.map(|r| r[0] + (r[1] - r[0]) * 0.5);
+        if self.classify(center)? != TrimLocation::Outside {
+            return Ok(false);
+        }
+        let (u, v) = self.surface().axes();
+        let bounds = [u.domain(), v.domain()];
+        let target = std::array::from_fn(|k| {
+            rect[k].map(|x| (x - bounds[k][0]) / (bounds[k][1] - bounds[k][0]))
+        });
+        for arc in self.loops().iter().flatten() {
+            let mut stack = vec![(arc.clone(), 0)];
+            while let Some((c, depth)) = stack.pop() {
+                if boxes_separated(arc_box(&c, bounds), target) {
+                    continue;
+                }
+                if depth == 10 {
+                    return Ok(false);
+                }
+                let (l, r) = split_mid(&c)?;
+                stack.push((l, depth + 1));
+                stack.push((r, depth + 1));
+            }
+        }
+        Ok(true)
+    }
 }
 
 struct Event {

@@ -825,3 +825,9 @@
 - `clip_paired_branch` clips certified branches to two arbitrary trimmed faces with ends solved on the original outline arcs; `arrange_free_region` divides one region by outline, hole, domain-side, closed or interior-joined cuts; `imprint_trimmed_faces` combines them and reports loose ends as Incomplete instead of guessing.
 - Red first at 651c8af. 6 new tests pass on Rust 1.101.0 with exact circle, area, field-sign and loop-count oracles.
 - Open: automatic splitting of crossing cuts, crossings at outline vertices, coincident overlap, classification and Boolean. The path-filtered reference and benchmark workflows have not run on these candidates. Exact CI pending at recording. [Scope](docs/x04-curved-outline-arrangement.md).
+
+## X0.4 J07-J10 general shell Boolean candidate (2026-12-30)
+- Branch `claude/x04-general-boolean`, from the curved outline candidate 4e01c05e63e4bddf6fdeecdd06f0786ed00a9b1e, on which Geometry evidence and all 23 dispatched wider workflows passed. Criteria, tolerances, workflows, main, integration and app pins unchanged. No score change claimed.
+- `boolean_shells` runs intersection, clipping, vertex unification, face division, classification and sewing for closed shells of general trimmed NURBS faces, with `SolidShellDocument` preview, commit, undo, redo and stale refusal. `measure_shell` gives mesh-free volume, area and centroid.
+- Red first at 3680014. Exact-volume cases include pockets, genus-1 through holes, corner overlaps, round tools and chained operations. 800 random placements accepted with no wrong result, worst error 1.3e-8 mm3. 30 of 30 same-operand OCCT 7.8.1.1 operations match in volume, area and centroid.
+- Coplanar, tangent, edge-to-edge and identical contacts are refused by type (J04 open). Coverage is a bounded search, not a completeness proof. Exact CI pending at recording. [Scope](docs/x04-general-shell-boolean.md).

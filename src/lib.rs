@@ -31,6 +31,7 @@ pub mod projection;
 pub mod refine;
 pub mod section;
 pub mod sewing;
+pub mod shell_boolean;
 pub mod spline_network;
 pub mod step;
 /// Legacy strict geometry facade. Parsing and record storage now use `step::StepFile`.
