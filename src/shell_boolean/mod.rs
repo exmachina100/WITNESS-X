@@ -35,6 +35,7 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod axis_sections;
 mod contact;
 mod document;
 mod flush_contact;
@@ -1028,6 +1029,28 @@ pub fn boolean_shells(
 /// If no contact is found, use the unchanged strict transverse solver.
 /// Ambiguous/numerically unresolved contact is never silently accepted.
 pub fn boolean_shells_flush(
+    a: &NativeHoledTrimShell,
+    b: &NativeHoledTrimShell,
+    operation: NativeBooleanOperation,
+    options: ShellBooleanOptions,
+) -> R<NativeSolid> {
+    let first = boolean_shells_flush_original(a, b, operation, options);
+    if !matches!(
+        &first,
+        Err(ShellBooleanError::Unresolved { .. } | ShellBooleanError::Arrangement { .. })
+    ) {
+        return first;
+    }
+    // A structural plane/extrusion proof can resolve a scale-sensitive
+    // missed branch without moving the source or relaxing millimetres.
+    let ops = [Operand::new(a)?, Operand::new(b)?];
+    let volumes = [measure_shell(a)?.volume_mm3, measure_shell(b)?.volume_mm3];
+    match flush_contact::boolean_analytic(&ops, operation, &options) {
+        Ok(Some(solid)) => flush_sane(solid, volumes, operation),
+        _ => first,
+    }
+}
+fn boolean_shells_flush_original(
     a: &NativeHoledTrimShell,
     b: &NativeHoledTrimShell,
     operation: NativeBooleanOperation,
