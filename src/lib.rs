@@ -29,6 +29,7 @@ pub mod orthogonal;
 pub mod photon;
 pub mod projection;
 pub mod refine;
+pub mod rolling_ball;
 pub mod section;
 pub mod sewing;
 pub mod spline_network;
