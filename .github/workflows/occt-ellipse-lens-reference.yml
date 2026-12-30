@@ -28,6 +28,7 @@ on:
       - experiment/x04-seven-gap-capability-candidate
       - experiment/x04-seven-gap-capability-candidate-v2
       - experiment/x04-seven-gap-capability-candidate-v3
+      - experiment/x04-seven-gap-capability-candidate-v4
   workflow_dispatch:
 jobs:
   native-ellipse-lens:

@@ -123,16 +123,23 @@ fn sub(a: Point, b: Point) -> Point {
 fn dot(a: Point, b: Point) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
-fn on(a: Uv, b: Uv, p: Uv) -> bool {
-    orient(a, b, p).abs() <= EPS
+fn on_with_orientation(a: Uv, b: Uv, p: Uv, value: f64) -> bool {
+    value.abs() <= EPS
         && (0..2).all(|k| p[k] >= a[k].min(b[k]) - EPS && p[k] <= a[k].max(b[k]) + EPS)
+}
+fn on(a: Uv, b: Uv, p: Uv) -> bool {
+    on_with_orientation(a, b, p, orient(a, b, p))
 }
 fn intersect(a: Uv, b: Uv, c: Uv, d: Uv) -> bool {
     let p = orient(a, b, c);
     let q = orient(a, b, d);
     let r = orient(c, d, a);
     let s = orient(c, d, b);
-    (p * q < 0. && r * s < 0.) || on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b)
+    (p * q < 0. && r * s < 0.)
+        || on_with_orientation(a, b, c, p)
+        || on_with_orientation(a, b, d, q)
+        || on_with_orientation(c, d, a, r)
+        || on_with_orientation(c, d, b, s)
 }
 fn crosses(a: usize, b: usize, c: usize, d: usize, p: &[Uv]) -> bool {
     if key(a, b) == key(c, d) {
@@ -274,25 +281,99 @@ fn bridge(rings: &[Vec<usize>], p: &[Uv], inside_source: impl Fn(Uv) -> R<bool>)
 fn point_triangle(p: Uv, a: Uv, b: Uv, c: Uv) -> bool {
     orient(a, b, p) >= -EPS && orient(b, c, p) >= -EPS && orient(c, a, p) >= -EPS
 }
+#[derive(Clone, Copy)]
+enum EarBlocker {
+    DirectedEdge([usize; 2]),
+    Vertex(usize),
+}
+struct EarBlockers {
+    edges: BTreeMap<[usize; 2], usize>,
+    vertices: Vec<usize>,
+    blockers: BTreeMap<[usize; 3], EarBlocker>,
+}
+impl EarBlockers {
+    fn new(ring: &[usize], point_count: usize) -> Self {
+        let mut edges = BTreeMap::new();
+        let mut vertices = vec![0; point_count];
+        for (a, b) in links(ring) {
+            *edges.entry([a, b]).or_default() += 1;
+            vertices[a] += 1;
+        }
+        Self {
+            edges,
+            vertices,
+            blockers: BTreeMap::new(),
+        }
+    }
+    fn still_blocks(&self, tri: [usize; 3]) -> bool {
+        match self.blockers.get(&tri) {
+            Some(EarBlocker::DirectedEdge(e)) => self.edges.contains_key(e),
+            Some(EarBlocker::Vertex(v)) => self.vertices[*v] != 0,
+            None => false,
+        }
+    }
+    fn remove(&mut self, [a, b, c]: [usize; 3]) -> R<()> {
+        for edge in [[a, b], [b, c]] {
+            let count = self
+                .edges
+                .get_mut(&edge)
+                .ok_or(OpenTrimMeshError::UnresolvedTriangulation)?;
+            *count -= 1;
+            if *count == 0 {
+                self.edges.remove(&edge);
+            }
+        }
+        *self.edges.entry([a, c]).or_default() += 1;
+        self.vertices[b] = self.vertices[b]
+            .checked_sub(1)
+            .ok_or(OpenTrimMeshError::UnresolvedTriangulation)?;
+        Ok(())
+    }
+}
 fn ear_clip(mut ring: Vec<usize>, p: &[Uv]) -> R<Vec<[usize; 3]>> {
     let mut triangles = Vec::with_capacity(ring.len().saturating_sub(2));
+    // For a large ring, cache only a concrete *negative* witness. A
+    // directed edge or vertex that still occurs proves the same unchanged
+    // ear is blocked. Otherwise repeat the original ordered predicates.
+    // At most two new local triples arise after each removal.
+    let mut cache = (ring.len() >= 64).then(|| EarBlockers::new(&ring, p.len()));
     while ring.len() > 3 {
         let n = ring.len();
         let ear = (0..n).find(|&i| {
             let a = ring[(i + n - 1) % n];
             let b = ring[i];
             let c = ring[(i + 1) % n];
-            a != b
-                && b != c
-                && a != c
-                && orient(p[a], p[b], p[c]) > EPS
-                && !links(&ring).any(|(x, y)| crosses(a, c, x, y, p))
-                && !ring
-                    .iter()
-                    .any(|&x| x != a && x != b && x != c && point_triangle(p[x], p[a], p[b], p[c]))
+            let tri = [a, b, c];
+            let positive = orient(p[a], p[b], p[c]) > EPS;
+            if a == b || b == c || a == c || !positive {
+                return false;
+            }
+            if cache.as_ref().is_some_and(|x| x.still_blocks(tri)) {
+                return false;
+            }
+            if let Some((x, y)) = links(&ring).find(|&(x, y)| crosses(a, c, x, y, p)) {
+                if let Some(xc) = cache.as_mut() {
+                    xc.blockers.insert(tri, EarBlocker::DirectedEdge([x, y]));
+                }
+                return false;
+            }
+            if let Some(&x) = ring
+                .iter()
+                .find(|&&x| x != a && x != b && x != c && point_triangle(p[x], p[a], p[b], p[c]))
+            {
+                if let Some(xc) = cache.as_mut() {
+                    xc.blockers.insert(tri, EarBlocker::Vertex(x));
+                }
+                return false;
+            }
+            true
         });
         let i = ear.ok_or(OpenTrimMeshError::UnresolvedTriangulation)?;
-        triangles.push([ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]]);
+        let tri = [ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]];
+        if let Some(x) = cache.as_mut() {
+            x.remove(tri)?;
+        }
+        triangles.push(tri);
         ring.remove(i);
     }
     let t: [usize; 3] = ring
@@ -455,26 +536,40 @@ impl Builder<'_> {
             orient(a, b, c) / (sq(a, b) + sq(b, c) + sq(c, a))
         };
         for _ in 0..24 {
-            let mut uses = BTreeMap::<[usize; 2], Vec<(usize, [usize; 3])>>::new();
+            #[derive(Default)]
+            struct Pair {
+                entries: [Option<(usize, [usize; 3])>; 2],
+                overflow: bool,
+            }
+            let mut uses = BTreeMap::<[usize; 2], Pair>::new();
             for (idx, t) in self.mesh.triangles.iter().enumerate() {
                 for k in 0..3 {
                     let a = t[k];
                     let b = t[(k + 1) % 3];
                     let c = t[(k + 2) % 3];
-                    uses.entry(key(a, b)).or_default().push((idx, [a, b, c]));
+                    let pair = uses.entry(key(a, b)).or_default();
+                    if let Some(slot) = pair.entries.iter_mut().find(|v| v.is_none()) {
+                        *slot = Some((idx, [a, b, c]));
+                    } else {
+                        pair.overflow = true;
+                    }
                 }
             }
-            let mut changed = BTreeSet::new();
+            let mut changed = vec![false; self.mesh.triangles.len()];
+            let mut any_changed = false;
             let mut created = BTreeSet::new();
             for adjacent in uses.values() {
-                let [(i, [a, b, c]), (j, [bb, aa, d])] = adjacent.as_slice() else {
+                let [Some((i, [a, b, c])), Some((j, [bb, aa, d]))] = &adjacent.entries else {
                     continue;
                 };
+                if adjacent.overflow {
+                    continue;
+                }
                 if a != aa
                     || b != bb
                     || c == d
-                    || changed.contains(i)
-                    || changed.contains(j)
+                    || changed[*i]
+                    || changed[*j]
                     || uses.contains_key(&key(*c, *d))
                     || created.contains(&key(*c, *d))
                 {
@@ -493,11 +588,12 @@ impl Builder<'_> {
                 }
                 self.mesh.triangles[*i] = t1;
                 self.mesh.triangles[*j] = t2;
-                changed.insert(*i);
-                changed.insert(*j);
+                changed[*i] = true;
+                changed[*j] = true;
+                any_changed = true;
                 created.insert(key(*c, *d));
             }
-            if changed.is_empty() {
+            if !any_changed {
                 break;
             }
         }
@@ -618,9 +714,11 @@ impl Builder<'_> {
                 .sum::<f64>();
         let mut actual_area = 0.;
         let mut uses = BTreeMap::<[usize; 2], (usize, isize)>::new();
-        let mut seen = BTreeSet::new();
+        let mut seen = vec![false; self.mesh.vertices.len()];
         for &tri in &self.mesh.triangles {
-            seen.extend(tri);
+            for i in tri {
+                seen[i] = true;
+            }
             let [a, b, c] = tri.map(|i| p[i]);
             let area = orient(a, b, c) * 0.5;
             if area <= EPS * 1e-2 {
@@ -667,7 +765,7 @@ impl Builder<'_> {
                     .max(distance(actual, approximate));
             }
         }
-        if seen.len() != self.mesh.vertices.len()
+        if seen.iter().any(|&v| !v)
             || uses.iter().any(|(e, &(n, s))| {
                 if boundary.contains(e) {
                     n != 1 || s.abs() != 1
@@ -982,4 +1080,113 @@ pub fn export_open_trim_mesh(
         s.push('\n');
     }
     Ok(s.into_bytes())
+}
+
+#[cfg(test)]
+mod scaling_tests {
+    use super::*;
+
+    fn original_ear_clip(mut ring: Vec<usize>, p: &[Uv]) -> R<Vec<[usize; 3]>> {
+        let mut triangles = Vec::with_capacity(ring.len().saturating_sub(2));
+        while ring.len() > 3 {
+            let n = ring.len();
+            let ear = (0..n).find(|&i| {
+                let a = ring[(i + n - 1) % n];
+                let b = ring[i];
+                let c = ring[(i + 1) % n];
+                a != b
+                    && b != c
+                    && a != c
+                    && orient(p[a], p[b], p[c]) > EPS
+                    && !links(&ring).any(|(x, y)| crosses(a, c, x, y, p))
+                    && !ring.iter().any(|&x| {
+                        x != a && x != b && x != c && point_triangle(p[x], p[a], p[b], p[c])
+                    })
+            });
+            let i = ear.ok_or(OpenTrimMeshError::UnresolvedTriangulation)?;
+            triangles.push([ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]]);
+            ring.remove(i);
+        }
+        let t: [usize; 3] = ring
+            .try_into()
+            .map_err(|_| OpenTrimMeshError::UnresolvedTriangulation)?;
+        if orient(p[t[0]], p[t[1]], p[t[2]]) <= EPS {
+            return Err(OpenTrimMeshError::UnresolvedTriangulation);
+        }
+        triangles.push(t);
+        Ok(triangles)
+    }
+    #[test]
+    fn cached_ear_blockers_preserve_original_first_ear_and_refusal() {
+        for n in [16, 64, 128, 256] {
+            let mut points = Vec::new();
+            for i in 0..n {
+                let theta = std::f64::consts::TAU * i as f64 / n as f64;
+                let r = if i % 2 == 0 { 0.45 } else { 0.3 };
+                points.push([0.5 + r * theta.cos(), 0.5 + r * theta.sin()]);
+            }
+            let ring = (0..n).collect::<Vec<_>>();
+            let old = original_ear_clip(ring.clone(), &points).unwrap();
+            assert_eq!(ear_clip(ring, &points).unwrap(), old);
+        }
+        // Actual bridge produces repeated directed endpoint uses and
+        // nontrivial blockers across two circular holes.
+        let mut p = Vec::new();
+        let mut rings = Vec::new();
+        for (center, r, n, sign) in [
+            ([0.5, 0.5], 0.49, 64, 1.),
+            ([0.3, 0.5], 0.08, 32, -1.),
+            ([0.7, 0.5], 0.08, 32, -1.),
+        ] {
+            let mut ring = Vec::new();
+            for i in 0..n {
+                let theta = sign * std::f64::consts::TAU * i as f64 / n as f64;
+                ring.push(p.len());
+                p.push([center[0] + r * theta.cos(), center[1] + r * theta.sin()]);
+            }
+            rings.push(ring);
+        }
+        let bridged = bridge(&rings, &p, |_| Ok(true)).unwrap();
+        assert!(bridged.len() > 64);
+        let expected = original_ear_clip(bridged.clone(), &p).unwrap();
+        assert_eq!(ear_clip(bridged, &p).unwrap(), expected);
+        let bad = (0..80).map(|i| [i as f64 / 80., 0.]).collect::<Vec<_>>();
+        let ring = (0..bad.len()).collect::<Vec<_>>();
+        assert_eq!(ear_clip(ring.clone(), &bad), original_ear_clip(ring, &bad));
+        assert!(ear_clip((0..bad.len()).collect(), &bad).is_err());
+    }
+    #[test]
+    fn reused_orientation_is_identical_to_original_segment_predicate() {
+        let p = [
+            [0., 0.],
+            [1., 0.],
+            [0.5, 0.],
+            [0.5, EPS],
+            [0.5, -EPS],
+            [0.5, 1.],
+            [0.5, -1.],
+            [1. + EPS * 2., 0.],
+            [1., 1.],
+        ];
+        for &a in &p {
+            for &b in &p {
+                for &c in &p {
+                    for &d in &p {
+                        let (x, y, r, s) = (
+                            orient(a, b, c),
+                            orient(a, b, d),
+                            orient(c, d, a),
+                            orient(c, d, b),
+                        );
+                        let expected = (x * y < 0. && r * s < 0.)
+                            || on(a, b, c)
+                            || on(a, b, d)
+                            || on(c, d, a)
+                            || on(c, d, b);
+                        assert_eq!(intersect(a, b, c, d), expected);
+                    }
+                }
+            }
+        }
+    }
 }

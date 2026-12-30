@@ -1,0 +1,49 @@
+name: Native open-trim scaling evidence
+on:
+  push:
+    branches:
+      - recovery/post38-native-open-trim-scaling
+      - experiment/x04-integration
+      - experiment/x04-seven-gap-capability-candidate-v4
+    paths:
+      - src/open_trim_mesh.rs
+      - examples/wx_native_open_trim_mesh.rs
+      - examples/native_open_trim_scaling.rs
+      - tools/native_open_trim_compare.py
+      - .github/workflows/native-open-trim-scaling.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Compile independent baseline and candidate release binaries
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: '1'
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD | tee open-trim-environment.txt
+          rustc +1.101.0 -vV | tee -a open-trim-environment.txt
+          lscpu | tee -a open-trim-environment.txt
+          baseline=1d912bf42addd12e5bb739d279b79a92f8eefced
+          git worktree add --detach "$RUNNER_TEMP/trim-baseline" "$baseline"
+          git -C "$RUNNER_TEMP/trim-baseline" rev-parse HEAD | tee -a open-trim-environment.txt
+          cp examples/native_open_trim_scaling.rs "$RUNNER_TEMP/trim-baseline/examples/"
+          (cd "$RUNNER_TEMP/trim-baseline" && cargo +1.101.0 build --release --example native_open_trim_scaling)
+          cargo +1.101.0 build --release --example native_open_trim_scaling
+          python tools/native_open_trim_compare.py \
+            "$RUNNER_TEMP/trim-baseline/target/release/examples/native_open_trim_scaling" \
+            target/release/examples/native_open_trim_scaling | tee open-trim-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-open-trim-evidence
+          path: |
+            open-trim-environment.txt
+            open-trim-evidence.json

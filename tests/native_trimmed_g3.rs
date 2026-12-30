@@ -301,3 +301,152 @@ fn exact_rational_interior_guide_preserves_two_original_multicell_g3_seams() {
     let wrong_axis = IsoCurve::new(axis(1), vec![[0.; 3], [1.; 3]], vec![1.; 2]).unwrap();
     assert!(guide_trimmed_g3(left, right, &wrong_axis, v, [0., 0., 1.]).is_err());
 }
+
+#[test]
+fn two_and_three_complete_rational_guides_keep_original_g3() {
+    use witness_x::{
+        differential::{compare_ordered, NormalAlignment},
+        g3_transition::{guide_trimmed_g3_multi, G3GuideSection},
+        nurbs::IsoCurve,
+        refine::Direction,
+    };
+    let a = multicell_face(false, false);
+    let b = multicell_face(true, false);
+    let snapshot = (a.clone(), b.clone());
+    let left = TrimG3Side {
+        face: &a,
+        ring: 0,
+        arc: 2,
+        span: [0., 1.],
+        reverse: true,
+        inward: [0., -0.15],
+    };
+    let right = TrimG3Side {
+        face: &b,
+        ring: 0,
+        arc: 0,
+        span: [0., 1.],
+        reverse: false,
+        inward: [0., 0.15],
+    };
+    let base = bridge_trimmed_g3(left, right, [0., 0., 1.]).unwrap();
+    for stations in [vec![0.34, 0.66], vec![0.27, 0.51, 0.74]] {
+        let curves: Vec<_> = stations
+            .iter()
+            .enumerate()
+            .map(|(s, &t)| {
+                let old = base.bridge.surface.iso_curve(Direction::U, t).unwrap();
+                let mut p = old.poles().to_vec();
+                let mut w = old.weights().to_vec();
+                for (i, (point, weight)) in p.iter_mut().zip(&mut w).enumerate() {
+                    let sign = if s == 1 { -1. } else { 1. };
+                    point[2] += sign * (0.025 + 0.008 * (i as f64 * 0.7 + s as f64).sin());
+                    *weight *= 1. + 0.0002 * (i as f64 * 0.59 + s as f64).cos();
+                }
+                IsoCurve::new(old.axis().clone(), p, w).unwrap()
+            })
+            .collect();
+        let guides: Vec<_> = curves
+            .iter()
+            .zip(&stations)
+            .map(|(curve, &parameter)| G3GuideSection { curve, parameter })
+            .collect();
+        let out = guide_trimmed_g3_multi(left, right, &guides, [0., 0., 1.]).unwrap();
+        assert!(out.matches_faces(&a, &b));
+        assert!(out.matches_guides(&guides));
+        assert_eq!((a.clone(), b.clone()), snapshot);
+        assert_eq!(out.surface.axes().1.degree(), 7 + guides.len());
+        assert!(out.max_sampled_movement_mm > 0.02);
+        let mut guide_max = vec![[0.0_f64; 4]; guides.len()];
+        let mut original_max = [0.0_f64; 4];
+        let mut original_stations = 0;
+        for span in out
+            .surface
+            .axes()
+            .0
+            .knots()
+            .windows(2)
+            .filter(|w| w[0] < w[1])
+        {
+            for k in 0..=39 {
+                let t = span[0] + (span[1] - span[0]) * k as f64 / 39.;
+                for (i, g) in guides.iter().enumerate() {
+                    let j = g.curve.jet(t).unwrap();
+                    let p = out.surface.jet_ordered(t, g.parameter, 3).unwrap();
+                    for (d, m) in guide_max[i].iter_mut().enumerate() {
+                        let err = (0..3)
+                            .map(|c| (j[d][c] - p[d][0][c]).powi(2))
+                            .sum::<f64>()
+                            .sqrt();
+                        *m = m.max(err);
+                    }
+                }
+                for (src, v) in [(left, 0.), (right, 1.)] {
+                    let trim = &src.face.loops()[src.ring][src.arc];
+                    let uv = trim.jet(if src.reverse { 1. - t } else { t }).unwrap()[0];
+                    let original = src.face.surface().jet_ordered(uv[0], uv[1], 3).unwrap();
+                    let got = out.surface.jet_ordered(t, v, 3).unwrap();
+                    let r = compare_ordered(&original, &got, NormalAlignment::Same, 3).unwrap();
+                    for (m, c) in original_max.iter_mut().zip([
+                        r.position_gap_mm,
+                        r.normal_angle_deg.unwrap(),
+                        r.shape_operator_gap.unwrap(),
+                        r.curvature_gradient_gap.unwrap(),
+                    ]) {
+                        *m = m.max(c);
+                    }
+                    original_stations += 1;
+                }
+            }
+        }
+        println!("{} guide sections, {} independent original stations, guide jets {:?}, original {:?}, condition {}, movement {}, seam jets {}, rank {} pairs {}",guides.len(),original_stations,guide_max,original_max,out.interpolation_condition,out.max_sampled_movement_mm,out.max_boundary_jet_gap,out.normal_lower_bound,out.normal_pair_count);
+        assert!(guide_max
+            .iter()
+            .all(|r| r[0] < 1e-8 && r[1..].iter().all(|x| *x < 1e-7)));
+        assert!(
+            original_max[0] < 1e-8
+                && original_max[1] < 0.1
+                && original_max[2] < 1e-7
+                && original_max[3] < 1e-8
+        );
+        let close = [
+            guides[0],
+            G3GuideSection {
+                parameter: stations[0] + 0.001,
+                ..guides[1]
+            },
+        ];
+        assert!(guide_trimmed_g3_multi(left, right, &close, [0., 0., 1.]).is_err());
+        let old = base
+            .bridge
+            .surface
+            .iso_curve(Direction::U, stations[0])
+            .unwrap();
+        let constant = IsoCurve::new(
+            old.axis().clone(),
+            vec![old.poles()[0]; old.poles().len()],
+            old.weights().to_vec(),
+        )
+        .unwrap();
+        let singular = [
+            G3GuideSection {
+                curve: &constant,
+                parameter: stations[0],
+            },
+            guides[1],
+        ];
+        assert!(guide_trimmed_g3_multi(left, right, &singular, [0., 0., 1.]).is_err());
+        let mut bad_w = curves[0].weights().to_vec();
+        bad_w[0] = 0.0001;
+        let bad =
+            IsoCurve::new(curves[0].axis().clone(), curves[0].poles().to_vec(), bad_w).unwrap();
+        let negative = [
+            G3GuideSection {
+                curve: &bad,
+                parameter: stations[0],
+            },
+            guides[1],
+        ];
+        assert!(guide_trimmed_g3_multi(left, right, &negative, [0., 0., 1.]).is_err());
+    }
+}

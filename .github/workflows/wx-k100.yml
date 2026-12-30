@@ -65,6 +65,7 @@ on:
       - experiment/x04-seven-gap-capability-candidate
       - experiment/x04-seven-gap-capability-candidate-v2
       - experiment/x04-seven-gap-capability-candidate-v3
+      - experiment/x04-seven-gap-capability-candidate-v4
     paths:
       - STATUS.md
       - 'src/step.rs'

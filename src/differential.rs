@@ -581,6 +581,16 @@ pub(crate) fn certify_guided_transition_normal(
     certify_surface_normal_with_limit(surface, direction, 8)
 }
 
+/// Two or three independently stationed G3 guides use transverse
+/// degree nine or ten. The original coefficient-pair and cell
+/// budgets are unchanged, as are earlier public guard degrees.
+pub(crate) fn certify_multiguide_transition_normal(
+    surface: &crate::nurbs::Surface,
+    direction: Point,
+) -> Result<NormalCertificate, Error> {
+    certify_surface_normal_with_limit(surface, direction, 10)
+}
+
 /// Exact higher-degree composition can exceed the public native guard's
 /// degree-six profile. Apply the same coefficient-cone certificate and
 /// unchanged per-cell and aggregate pair budgets, solely for trim matching.

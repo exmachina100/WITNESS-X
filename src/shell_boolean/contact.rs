@@ -227,11 +227,11 @@ fn join(
 }
 
 /// Regularized volumetric Boolean for exact coincident shells and fully
-/// matching, contained or crossing rectangular coordinate-planar cap contacts,
+/// matching, contained or certified crossing convex coordinate-planar cap contacts,
 /// with fallback to the strict
 /// transverse Boolean for other operands. Surface-only intersections are
 /// empty. No tolerance inflation, support refit, tessellation or guessed
-/// overlap. Nonrectangular crossing-cap unions, general tangent contacts, curved
+/// overlap. Curved crossing-cap unions, general tangent contacts, curved
 /// interfaces, edge crossings and uncertified overlap remain strict refusals.
 pub fn boolean_shells_regularized(
     a: &NativeHoledTrimShell,

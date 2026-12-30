@@ -607,3 +607,339 @@ pub fn guide_trimmed_g3(
         guide: guide.clone(),
     })
 }
+
+/// One complete rational guide curve at a normalized transverse station.
+#[derive(Clone, Copy, Debug)]
+pub struct G3GuideSection<'a> {
+    pub curve: &'a crate::nurbs::IsoCurve,
+    pub parameter: f64,
+}
+
+/// Independent actual section replay of one constrained guide curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct G3GuideSectionReport {
+    pub parameter: f64,
+    pub max_position_gap_mm: f64,
+    pub max_derivative_gap: f64,
+    pub stations: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MultiGuidedTrimmedG3Transition {
+    pub surface: Surface,
+    pub guide_reports: Vec<G3GuideSectionReport>,
+    pub max_original_residuals: [f64; 4],
+    pub original_stations: usize,
+    pub max_boundary_jet_gap: f64,
+    pub max_sampled_movement_mm: f64,
+    pub interpolation_condition: f64,
+    pub normal_lower_bound: f64,
+    pub normal_pair_count: usize,
+    sources: [crate::trim::FreeTrimRegion; 2],
+    guides: Vec<(f64, crate::nurbs::IsoCurve)>,
+}
+
+impl MultiGuidedTrimmedG3Transition {
+    pub fn matches_faces(
+        &self,
+        left: &crate::trim::FreeTrimRegion,
+        right: &crate::trim::FreeTrimRegion,
+    ) -> bool {
+        &self.sources[0] == left && &self.sources[1] == right
+    }
+
+    pub fn matches_guides(&self, guides: &[G3GuideSection<'_>]) -> bool {
+        guides.len() == self.guides.len()
+            && guides
+                .iter()
+                .zip(&self.guides)
+                .all(|(a, (t, c))| a.parameter == *t && a.curve == c)
+    }
+}
+
+// Bounded pivoted inversion of the guide collocation matrix. The
+// infinity-norm condition estimate and independent product residual
+// prevent ill-conditioned stations from being silently regularized.
+fn invert_guide_collocation(
+    matrix: &[[f64; 3]; 3],
+    count: usize,
+) -> Result<([[f64; 3]; 3], f64), Error> {
+    let mut augmented = [[0.; 6]; 3];
+    for i in 0..count {
+        augmented[i][..count].copy_from_slice(&matrix[i][..count]);
+        augmented[i][count + i] = 1.;
+    }
+    for k in 0..count {
+        let pivot = (k..count)
+            .max_by(|&i, &j| augmented[i][k].abs().total_cmp(&augmented[j][k].abs()))
+            .ok_or(Error::Singular)?;
+        augmented.swap(k, pivot);
+        let value = augmented[k][k];
+        if !value.is_finite() || value.abs() < 1e-12 {
+            return Err(Error::Singular);
+        }
+        for x in &mut augmented[k][..2 * count] {
+            *x /= value;
+        }
+        let pivot_row = augmented[k];
+        for (i, row) in augmented.iter_mut().enumerate().take(count) {
+            if i != k {
+                let factor = row[k];
+                for j in 0..2 * count {
+                    row[j] -= factor * pivot_row[j];
+                }
+            }
+        }
+    }
+    let mut inverse = [[0.; 3]; 3];
+    for i in 0..count {
+        inverse[i][..count].copy_from_slice(&augmented[i][count..2 * count]);
+    }
+    let norm = |a: &[[f64; 3]; 3]| {
+        a[..count]
+            .iter()
+            .map(|r| r[..count].iter().map(|x| x.abs()).sum::<f64>())
+            .fold(0., f64::max)
+    };
+    let condition = norm(matrix) * norm(&inverse);
+    if !condition.is_finite() || condition > 1e4 {
+        return Err(Error::ConstraintViolation);
+    }
+    for (i, row) in matrix.iter().enumerate().take(count) {
+        for (j, _) in inverse[0].iter().enumerate().take(count) {
+            let value: f64 = row[..count]
+                .iter()
+                .enumerate()
+                .map(|(k, x)| x * inverse[k][j])
+                .sum();
+            let identity = if i == j { 1. } else { 0. };
+            if !value.is_finite() || (value - identity).abs() > 1e-12 {
+                return Err(Error::ConstraintViolation);
+            }
+        }
+    }
+    Ok((inverse, condition))
+}
+
+/// Constrain two or three complete, independently stationed rational
+/// interior guide curves on the original trimmed G3 bridge. All guides
+/// must use the exact common normalized along basis and stations must
+/// be increasing in [0.2,0.8], separated by at least 0.05. For m guides
+/// elevate the septic transverse basis to degree 7+m and modify only
+/// rows 4..3+m. Each such Bernstein function is divisible by
+/// v^4(1-v)^4, preserving every homogeneous boundary jet through
+/// order three. The collocation solve exactly enforces the entire
+/// rational guide curve in each section. Positive denominator,
+/// whole local normal certificate, independent guide and original
+/// seam replay remain mandatory; no global aesthetic fairness claim.
+pub fn guide_trimmed_g3_multi(
+    left: TrimG3Side<'_>,
+    right: TrimG3Side<'_>,
+    guides: &[G3GuideSection<'_>],
+    normal_direction: Point,
+) -> Result<MultiGuidedTrimmedG3Transition, Error> {
+    use crate::refine::{elevate_degree, Direction};
+    let count = guides.len();
+    if !(2..=3).contains(&count)
+        || guides.iter().any(|g| !(0.2..=0.8).contains(&g.parameter))
+        || guides
+            .windows(2)
+            .any(|w| w[1].parameter - w[0].parameter < 0.05)
+    {
+        return Err(Error::InvalidInput);
+    }
+    let base = bridge_trimmed_g3(left, right, normal_direction)?;
+    if guides
+        .iter()
+        .any(|g| g.curve.axis() != base.bridge.surface.axes().0)
+    {
+        return Err(Error::InvalidInput);
+    }
+    let mut elevated = base.bridge.surface.clone();
+    for _ in 0..count {
+        elevated = elevate_degree(&elevated, Direction::V)?;
+    }
+    let (u, v) = elevated.axes();
+    if v.degree() != 7 + count || v.pole_count() != 8 + count {
+        return Err(Error::ConstraintViolation);
+    }
+    let n = u.pole_count();
+    let basis = guides
+        .iter()
+        .map(|g| v.basis_derivatives(g.parameter, 0))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut matrix = [[0.; 3]; 3];
+    for (i, row) in matrix.iter_mut().enumerate().take(count) {
+        for (j, x) in row.iter_mut().enumerate().take(count) {
+            *x = basis[i][4 + j][0];
+        }
+    }
+    let (inverse, interpolation_condition) = invert_guide_collocation(&matrix, count)?;
+    // Each independent normalized rational guide is assigned the same
+    // gauge as the maximum original denominator coefficient at its
+    // own section. Preserve the denominator profile rather than
+    // collapsing all guides to unit or common weights.
+    let mut gauges = [0.0_f64; 3];
+    for (s, b) in basis.iter().enumerate() {
+        for i in 0..n {
+            let w: f64 = b
+                .iter()
+                .enumerate()
+                .map(|(j, q)| q[0] * elevated.weights()[j * n + i])
+                .sum();
+            gauges[s] = gauges[s].max(w);
+        }
+    }
+    let mut poles = elevated.poles().to_vec();
+    let mut weights = elevated.weights().to_vec();
+    for i in 0..n {
+        let origin = elevated.poles()[4 * n + i];
+        let mut residual = [[0.; 4]; 3];
+        // Homogeneous section residuals are computed in one translated
+        // projective gauge per along basis coefficient, never from
+        // sampled points or independent Euclidean row corrections.
+        for (s, g) in guides.iter().enumerate() {
+            let target_w = gauges[s] * g.curve.weights()[i];
+            let old: HPoint = std::array::from_fn(|xyz| {
+                basis[s]
+                    .iter()
+                    .enumerate()
+                    .map(|(j, q)| {
+                        let k = j * n + i;
+                        let w = q[0] * elevated.weights()[k];
+                        if xyz == 3 {
+                            w
+                        } else {
+                            w * (elevated.poles()[k][xyz] - origin[xyz])
+                        }
+                    })
+                    .sum()
+            });
+            residual[s] = std::array::from_fn(|xyz| {
+                if xyz == 3 {
+                    target_w - old[3]
+                } else {
+                    target_w * (g.curve.poles()[i][xyz] - origin[xyz]) - old[xyz]
+                }
+            });
+        }
+        for (r, coefficients) in inverse.iter().enumerate().take(count) {
+            let k = (4 + r) * n + i;
+            let old_w = elevated.weights()[k];
+            let corrected: HPoint = std::array::from_fn(|xyz| {
+                let delta: f64 = coefficients[..count]
+                    .iter()
+                    .enumerate()
+                    .map(|(s, x)| x * residual[s][xyz])
+                    .sum();
+                if xyz == 3 {
+                    old_w + delta
+                } else {
+                    old_w * (elevated.poles()[k][xyz] - origin[xyz]) + delta
+                }
+            });
+            if !corrected.iter().all(|x| x.is_finite()) || corrected[3] <= 0. {
+                return Err(Error::ConstraintViolation);
+            }
+            weights[k] = corrected[3];
+            poles[k] = std::array::from_fn(|xyz| origin[xyz] + corrected[xyz] / corrected[3]);
+        }
+    }
+    let surface = Surface::new(u.clone(), v.clone(), poles, weights)?;
+    let cert =
+        crate::differential::certify_multiguide_transition_normal(&surface, normal_direction)?;
+    let mut guide_reports = Vec::with_capacity(count);
+    for g in guides {
+        let realized = surface.iso_curve(Direction::U, g.parameter)?;
+        if realized.axis() != g.curve.axis()
+            || realized
+                .weights()
+                .iter()
+                .zip(g.curve.weights())
+                .any(|(x, y)| (x - y).abs() > 1e-12)
+            || realized
+                .poles()
+                .iter()
+                .zip(g.curve.poles())
+                .any(|(x, y)| crate::distance(*x, *y) > 1e-8)
+        {
+            return Err(Error::ConstraintViolation);
+        }
+        guide_reports.push(G3GuideSectionReport {
+            parameter: g.parameter,
+            max_position_gap_mm: 0.,
+            max_derivative_gap: 0.,
+            stations: 0,
+        });
+    }
+    let (max_original_residuals, original_stations) =
+        audit_original_trim_seams(&surface, left, right)?;
+    let mut max_boundary_jet_gap = 0.0_f64;
+    let mut max_sampled_movement_mm = 0.0_f64;
+    for span in surface.axes().0.knots().windows(2).filter(|w| w[0] < w[1]) {
+        for k in 0..=32 {
+            let t = if k == 32 {
+                span[1]
+            } else {
+                span[0] + (span[1] - span[0]) * k as f64 / 32.
+            };
+            for (g, report) in guides.iter().zip(&mut guide_reports) {
+                let ref_jet = g.curve.jet(t)?;
+                let actual = surface.jet_ordered(t, g.parameter, 3)?;
+                report.max_position_gap_mm = report
+                    .max_position_gap_mm
+                    .max(crate::distance(ref_jet[0], actual[0][0]));
+                for d in 1..=3 {
+                    report.max_derivative_gap = report
+                        .max_derivative_gap
+                        .max(crate::distance(ref_jet[d], actual[d][0]));
+                }
+                report.stations += 1;
+            }
+            for edge in [0., 1.] {
+                let a = base.bridge.surface.jet_ordered(t, edge, 3)?;
+                let b = surface.jet_ordered(t, edge, 3)?;
+                for (x, row) in a.iter().enumerate() {
+                    for (y, p) in row.iter().enumerate().take(4 - x) {
+                        max_boundary_jet_gap =
+                            max_boundary_jet_gap.max(crate::distance(*p, b[x][y]));
+                    }
+                }
+            }
+            for g in guides {
+                let a = base.bridge.surface.jet_ordered(t, g.parameter, 0)?[0][0];
+                let b = surface.jet_ordered(t, g.parameter, 0)?[0][0];
+                max_sampled_movement_mm = max_sampled_movement_mm.max(crate::distance(a, b));
+            }
+            for j in 0..=16 {
+                let q = j as f64 / 16.;
+                let a = base.bridge.surface.jet_ordered(t, q, 0)?[0][0];
+                let b = surface.jet_ordered(t, q, 0)?[0][0];
+                max_sampled_movement_mm = max_sampled_movement_mm.max(crate::distance(a, b));
+            }
+        }
+    }
+    if max_boundary_jet_gap > 1e-7
+        || guide_reports
+            .iter()
+            .any(|r| r.max_position_gap_mm > 1e-8 || r.max_derivative_gap > 1e-7)
+    {
+        return Err(Error::ConstraintViolation);
+    }
+    Ok(MultiGuidedTrimmedG3Transition {
+        surface,
+        guide_reports,
+        max_original_residuals,
+        original_stations,
+        max_boundary_jet_gap,
+        max_sampled_movement_mm,
+        interpolation_condition,
+        normal_lower_bound: cert.lower_bound,
+        normal_pair_count: cert.pairs,
+        sources: [left.face.clone(), right.face.clone()],
+        guides: guides
+            .iter()
+            .map(|g| (g.parameter, g.curve.clone()))
+            .collect(),
+    })
+}

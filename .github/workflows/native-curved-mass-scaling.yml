@@ -5,6 +5,7 @@ on:
       - recovery/post37-native-curved-mass-scaling
       - experiment/x04-integration
       - experiment/x04-seven-gap-capability-candidate-v3
+      - experiment/x04-seven-gap-capability-candidate-v4
     paths:
       - src/mass_properties.rs
       - tests/native_curved_mass.rs

@@ -5,6 +5,7 @@ on:
       - recovery/post37-native-nested-edited-assembly
       - experiment/x04-integration
       - experiment/x04-seven-gap-capability-candidate-v3
+      - experiment/x04-seven-gap-capability-candidate-v4
   workflow_dispatch:
 jobs:
   independent-edited-nested-assembly-step:
