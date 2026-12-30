@@ -11,6 +11,7 @@ on:
       - research/design-intelligence-combined-candidate
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
+      - experiment/x04-rolling-crossed-g3-chart-capability-candidate
   workflow_dispatch:
 jobs:
   independent-edited-nested-assembly-step:

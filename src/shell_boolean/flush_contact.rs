@@ -6,7 +6,8 @@
 //! agree, and each piece is judged inside, outside or on the other body.
 //!
 //! Coincident faces are admitted only when both supports lie in one plane or
-//! are the identical native surface. Smooth tangency stays refused, as does
+//! have an exactly identical rational support under a proved affine chart.
+//! Smooth tangency stays refused, as does
 //! any result that would touch itself along an edge or at a point.
 //! Every numeric search here only proposes contacts. A missed or wrong one
 //! cannot pass the arrangement contact check, classification agreement and
@@ -367,8 +368,71 @@ fn affine(s: &Surface) -> Option<(Uv, [Point; 3])> {
     ))
 }
 
+/// Exact dyadic chart scale and shift. A matching normalized knot *sample*
+/// is not a proof: each stored knot must be the exact real affine image.
+/// Positive power-of-two scaling and error-free addition are sufficient
+/// for this deliberately bounded profile.
+#[derive(Clone, Copy)]
+struct ChartAxis {
+    scale: f64,
+    shift: f64,
+}
+impl ChartAxis {
+    fn map(self, x: f64) -> f64 {
+        x.mul_add(self.scale, self.shift)
+    }
+    fn exact_map(self, x: f64) -> Option<f64> {
+        let m = x * self.scale;
+        if !m.is_finite() || (m != 0. && !m.is_normal()) || m / self.scale != x {
+            return None;
+        }
+        exact_sum(m, self.shift)
+    }
+}
+fn exact_sum(a: f64, b: f64) -> Option<f64> {
+    let s = a + b;
+    let z = s - a;
+    (s.is_finite() && (a - (s - z)) + (b - z) == 0.).then_some(s)
+}
+fn chart_axis(a: &Axis, b: &Axis) -> Option<ChartAxis> {
+    if a.degree() != b.degree() || a.knots().len() != b.knots().len() {
+        return None;
+    }
+    let [lo, hi] = a.domain();
+    let [l, h] = b.domain();
+    let width = exact_sum(hi, -lo)?;
+    let bw = exact_sum(h, -l)?;
+    let scale = bw / width;
+    // IEEE-754 normal positive powers of two have zero significand bits.
+    if !scale.is_normal() || scale <= 0. || scale.to_bits() & ((1_u64 << 52) - 1) != 0 {
+        return None;
+    }
+    let origin = (ChartAxis { scale, shift: 0. }).exact_map(lo)?;
+    let m = ChartAxis {
+        scale,
+        shift: exact_sum(l, -origin)?,
+    };
+    a.knots()
+        .iter()
+        .zip(b.knots())
+        .all(|(&x, &y)| m.exact_map(x) == Some(y))
+        .then_some(m)
+}
+/// Structural rational identity on the entire two native supports. Both
+/// positive-weight nets use the same normalized weight gauge from Surface.
+/// Affine parameter changes leave every Cox-de Boor basis function equal.
+fn equivalent_chart(a: &Surface, b: &Surface) -> Option<[ChartAxis; 2]> {
+    if a.poles() != b.poles() || a.weights() != b.weights() {
+        return None;
+    }
+    Some([
+        chart_axis(a.axes().0, b.axes().0)?,
+        chart_axis(a.axes().1, b.axes().1)?,
+    ])
+}
+
 fn coincident(a: &Surface, b: &Surface, tolerance_mm: f64) -> Result<bool, Error> {
-    if a == b {
+    if a == b || equivalent_chart(a, b).is_some() {
         return Ok(true);
     }
     let mid = |x: &Axis| {
@@ -1356,6 +1420,20 @@ impl<'a, 'b> Fuse<'a, 'b> {
         let good = |x: &UvCurve| validate_paired_pcurves(s, t, c, x, limit).is_ok();
         if s == t {
             let x = with_ends(c, p, q)?;
+            if good(&x) {
+                return Ok(Ok(x));
+            }
+        }
+        if let Some(m) = equivalent_chart(s, t) {
+            let mapped = UvCurve::new(
+                c.axis().clone(),
+                c.poles()
+                    .iter()
+                    .map(|uv| [m[0].map(uv[0]), m[1].map(uv[1])])
+                    .collect(),
+                c.weights().to_vec(),
+            )?;
+            let x = with_ends(&mapped, p, q)?;
             if good(&x) {
                 return Ok(Ok(x));
             }

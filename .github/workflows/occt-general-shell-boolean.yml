@@ -14,6 +14,8 @@ on:
       - research/design-intelligence-combined-candidate
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
+      - experiment/x04-rolling-crossed-g3-chart-capability-candidate
+      - recovery/post42-exact-curved-chart-contact
       - experiment/x04-integration
       - recovery/post39-claude-flush-reconciliation
       - recovery/post39-flush-lint-correction
@@ -46,6 +48,7 @@ jobs:
       - run: python tools/occt_general_shell_boolean_reference.py /tmp/wx-general-shell-boolean/flush-cases.json /tmp/wx-general-shell-boolean/flush-report.json
       - run: cargo +stable run --release --example wx_flush_contact_evidence > /tmp/wx-general-shell-boolean/flush-contact-extra-cases.json
       - run: python tools/occt_flush_contact_evidence.py /tmp/wx-general-shell-boolean/flush-contact-extra-cases.json /tmp/wx-general-shell-boolean/flush-contact-extra-report.json
+      - run: cargo +stable test --release --test flush_recharted_support -- --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
