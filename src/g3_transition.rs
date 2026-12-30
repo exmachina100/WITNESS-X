@@ -222,15 +222,37 @@ fn selected_strip(side: TrimG3Side<'_>, left: bool) -> Result<Surface, Error> {
     if !inward {
         return Err(Error::ConstraintViolation);
     }
-    // Exact original support-equivalent pullback, not the approximate
-    // extension fallback: no crossing slanted native-cell boundaries.
-    let strip =
+    // Exact original support-equivalent pullback, never the auxiliary
+    // extrapolation fallback. Multi-cell strips require transverse-independent
+    // native knot crossings and the original strip's algebraic join checks.
+    let mut strip =
         crate::boundary::trim_edge_strip(side.face, side.ring, side.arc, side.span, side.inward)
             .map_err(|_| Error::ConstraintViolation)?;
     let (u, v) = strip.axes();
-    if u.pole_count() != u.degree() + 1 || v.pole_count() != v.degree() + 1 || u.degree() > 6 {
+    if v.pole_count() != v.degree() + 1 || u.degree() > 6 {
         return Err(Error::InvalidInput);
     }
+    // Existing strip assembly proves at most C2 through exact inverse
+    // insertion. Require C3 at every interior break using the same bounded
+    // homogeneous reconstruction; reject real C2/C1 jumps, never smooth.
+    let mut removals = Vec::new();
+    for t in interior_breaks(u) {
+        let multiplicity = u.knots().iter().filter(|&&x| x == t).count();
+        let allowed = u
+            .degree()
+            .checked_sub(3)
+            .ok_or(Error::ConstraintViolation)?;
+        if allowed == 0 {
+            return Err(Error::ConstraintViolation);
+        }
+        for _ in allowed..multiplicity {
+            removals.push((crate::refine::Direction::U, t));
+        }
+    }
+    if !removals.is_empty() {
+        strip = crate::refine::remove_knots(&strip, &removals)?;
+    }
+    let (u, v) = strip.axes();
     let (nu, nv) = (u.pole_count(), v.pole_count());
     let mut poles = Vec::with_capacity(nu * nv);
     let mut weights = Vec::with_capacity(nu * nv);
@@ -242,17 +264,81 @@ fn selected_strip(side: TrimG3Side<'_>, left: bool) -> Result<Surface, Error> {
             weights.push(strip.weights()[k]);
         }
     }
+    let [lo, hi] = u.domain();
+    let normalized = |t: f64| {
+        if side.reverse {
+            (hi - t) / (hi - lo)
+        } else {
+            (t - lo) / (hi - lo)
+        }
+    };
+    let knots: Vec<_> = if side.reverse {
+        u.knots().iter().rev().copied().map(normalized).collect()
+    } else {
+        u.knots().iter().copied().map(normalized).collect()
+    };
     Surface::new(
-        unit_axis(u.degree())?,
+        Axis::new(u.degree(), knots)?,
         unit_axis(v.degree())?,
         poles,
         weights,
     )
 }
 
+fn interior_breaks(axis: &Axis) -> Vec<f64> {
+    let [lo, hi] = axis.domain();
+    let mut breaks: Vec<_> = axis
+        .knots()
+        .iter()
+        .copied()
+        .filter(|&t| lo < t && t < hi)
+        .collect();
+    breaks.dedup();
+    breaks
+}
+
+// Both strips are already recharted to the exact normalized correspondence.
+// Take the literal union of breaks, not a tolerance-based snapping of
+// independent native knot layouts, then insert each missing multiplicity.
+fn common_trim_basis(mut a: Surface, mut b: Surface) -> Result<(Surface, Surface), Error> {
+    use crate::refine::{elevate_degree, insert_knot, Direction};
+    while a.axes().0.degree() < b.axes().0.degree() {
+        a = elevate_degree(&a, Direction::U)?;
+    }
+    while b.axes().0.degree() < a.axes().0.degree() {
+        b = elevate_degree(&b, Direction::U)?;
+    }
+    let mut breaks = interior_breaks(a.axes().0);
+    breaks.extend(interior_breaks(b.axes().0));
+    breaks.sort_by(f64::total_cmp);
+    breaks.dedup();
+    // Near but unequal crossings cannot safely become vanishing cells.
+    if breaks.windows(2).any(|w| w[1] - w[0] <= 1e-8) {
+        return Err(Error::ConstraintViolation);
+    }
+    for t in breaks {
+        if t <= 1e-8 || t >= 1. - 1e-8 {
+            return Err(Error::ConstraintViolation);
+        }
+        let ma = a.axes().0.knots().iter().filter(|&&x| x == t).count();
+        let mb = b.axes().0.knots().iter().filter(|&&x| x == t).count();
+        for _ in ma..mb {
+            a = insert_knot(&a, Direction::U, t)?;
+        }
+        for _ in mb..ma {
+            b = insert_knot(&b, Direction::U, t)?;
+        }
+    }
+    if a.axes().0 != b.axes().0 {
+        return Err(Error::ConstraintViolation);
+    }
+    Ok((a, b))
+}
+
 /// G3 construction over actual selected rational trim arcs. Bounded
-/// native single-cell pullback; both composed along bases elevated to
-/// their exact common degree, independent native UV scales and reversal.
+/// native multi-cell pullback with transverse-independent breaks;
+/// both composed along bases elevated/refined to their exact common
+/// knot basis, independent native UV scales and reversal.
 /// A strip's transverse orientation must enter the retained face.
 /// Returns local projected normal certificate; not global embedding.
 pub fn bridge_trimmed_g3(
@@ -260,22 +346,28 @@ pub fn bridge_trimmed_g3(
     right: TrimG3Side<'_>,
     normal_direction: Point,
 ) -> Result<TrimmedG3Transition, Error> {
-    let mut a = selected_strip(left, true)?;
-    let mut b = selected_strip(right, false)?;
-    use crate::refine::{elevate_degree, Direction};
-    while a.axes().0.degree() < b.axes().0.degree() {
-        a = elevate_degree(&a, Direction::U)?;
-    }
-    while b.axes().0.degree() < a.axes().0.degree() {
-        b = elevate_degree(&b, Direction::U)?;
-    }
+    let (a, b) = common_trim_basis(selected_strip(left, true)?, selected_strip(right, false)?)?;
     let bridge = bridge_rational_g3(&a, &b, [1., 1.], normal_direction)?;
     let mut maxima = [0.0_f64; 4];
     let mut stations = 0;
+    let mut fractions: Vec<_> = (0..=128).map(|i| i as f64 / 128.).collect();
+    let axis = bridge.surface.axes().0;
+    if !interior_breaks(axis).is_empty() {
+        for span in axis.knots().windows(2).filter(|w| w[0] < w[1]) {
+            for t in [0., 0.00001, 0.25, 0.5, 0.75, 0.99999, 1.] {
+                fractions.push(if t == 1. {
+                    span[1]
+                } else {
+                    span[0] + t * (span[1] - span[0])
+                });
+            }
+        }
+        fractions.sort_by(f64::total_cmp);
+        fractions.dedup();
+    }
     for (side, q, sign) in [(left, 0., -1.), (right, 1., 1.)] {
         let curve = &side.face.loops()[side.ring][side.arc];
-        for i in 0..=128 {
-            let f = i as f64 / 128.;
+        for &f in &fractions {
             let t = side.span[0]
                 + (side.span[1] - side.span[0]) * if side.reverse { 1. - f } else { f };
             let c = curve.jet(t)?;
