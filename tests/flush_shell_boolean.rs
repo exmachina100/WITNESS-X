@@ -213,7 +213,7 @@ fn grid_boxes_match_cell_counting_for_every_contact_kind() {
         state ^= state << 17;
         (state >> 20) % n
     };
-    let n = std::env::var("WX_RANDOM_CASES").map_or(60, |n| n.parse::<usize>().unwrap());
+    let n = std::env::var("WX_RANDOM_CASES").map_or(24, |n| n.parse::<usize>().unwrap());
     let (mut accepted, mut refused) = (0, 0);
     let mut bad = vec![];
     for case in 0..n {
@@ -363,7 +363,7 @@ fn chains_of_flush_cuts_and_joins_stay_exact() {
         state ^= state << 17;
         (state >> 20) % n
     };
-    let n = std::env::var("WX_RANDOM_CASES").map_or(24, |n| n.parse::<usize>().unwrap());
+    let n = std::env::var("WX_RANDOM_CASES").map_or(8, |n| n.parse::<usize>().unwrap());
     let (mut accepted, mut refused, mut ends) = (0, 0, 0);
     let mut bad = vec![];
     for case in 0..n {

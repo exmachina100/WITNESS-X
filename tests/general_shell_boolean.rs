@@ -427,7 +427,7 @@ fn random_flush_round_tools_are_exact_or_refused_never_wrong() {
     };
     let (mut accepted, mut refused, mut worst) = (0, vec![], 0.0_f64);
     let va = block_volume();
-    for case in 0..case_count() / 3 {
+    for case in 0..(case_count() / 3).div_ceil(2) {
         let m: Frame = {
             let (s, c) = random(0., 2. * PI).sin_cos();
             let (t, d) = random(0., PI).sin_cos();

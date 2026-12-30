@@ -83,7 +83,9 @@ frame and in a skew frame.
 
 All 800 random crossing cases were accepted, with no wrong result. The committed gate
 runs 48 and 16 of them; set `WX_RANDOM_CASES=600` for the full run. The flush
-runs use the same variable with 3000 (grid) and 1500 (chains and round tools).
+gate runs 24 grid boxes, 8 chains and 8 round tools. Its full runs used the
+same variable with 3000 (grid) and 1500 (chains, round tools); round tools now
+need 3000 for the same 500 placements.
 
 Flush contact, in `tests/flush_shell_boolean.rs` and
 `tests/general_shell_boolean.rs`. Grid boxes are checked by counting cells.
