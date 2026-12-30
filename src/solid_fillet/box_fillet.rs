@@ -301,3 +301,5 @@ impl OrthogonalBoxSolid {
 mod parallel;
 
 mod top_chain;
+
+mod variable_top_edge;
