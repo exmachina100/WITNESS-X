@@ -35,8 +35,10 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod contact;
 mod document;
 mod measure;
+pub use contact::boolean_shells_regularized;
 pub use document::{SolidProposal, SolidShellDocument};
 pub use measure::{measure_shell, ShellMeasure};
 
