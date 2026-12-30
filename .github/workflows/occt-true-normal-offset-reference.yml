@@ -30,6 +30,7 @@ on:
       - experiment/x04-seven-gap-capability-candidate-v4
       - experiment/x04-photon-flush-boolean-capability-candidate
       - experiment/x04-photon-flush-boolean-capability-candidate-v2
+      - experiment/x04-global-offset-embedding-candidate
   workflow_dispatch:
 jobs:
   actual-occt-offset:
@@ -44,6 +45,11 @@ jobs:
       - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
       - run: cargo +stable run --release --example occt_cylinder_offset_native -- --emit /tmp/wx-occt-normal
       - run: python tools/occt_cylinder_offset_reference.py /tmp/wx-occt-normal
+      - name: Independent analytic native global offset evidence
+        if: hashFiles('tests/native_offset_global.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +stable test --release --test native_offset_global -- --nocapture 2>&1 | tee /tmp/wx-occt-normal/global-offset-analytic.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
