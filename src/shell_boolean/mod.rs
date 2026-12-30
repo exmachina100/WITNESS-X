@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod contact;
 mod document;
+mod flush_contact;
 mod measure;
 pub use contact::boolean_shells_regularized;
 pub use document::{SolidProposal, SolidShellDocument};
@@ -118,6 +119,12 @@ pub enum ShellBooleanError {
         face_id: u64,
     },
     ContainmentUnresolved,
+    /// Shared edges could not be matched within the refinement limit.
+    ContactUnresolved,
+    /// The result would touch itself along an edge or at a point.
+    NonManifoldContact {
+        point_mm: Point,
+    },
     Sewing(NativeSewError),
     /// Result volume contradicts the operand volumes.
     InconsistentVolume {
@@ -347,7 +354,7 @@ fn face_pair(
     let mut branches = found.branches;
     let mut round = 0;
     loop {
-        let boxes = uncovered(fa, fb, &branches, o)?;
+        let boxes = uncovered_strict(fa, fb, &branches, o)?;
         if boxes.is_empty() {
             break;
         }
@@ -385,7 +392,7 @@ fn face_pair(
 }
 
 /// Possible contact regions not next to any certified branch.
-fn uncovered(
+fn uncovered_strict(
     fa: &NativeSewFace,
     fb: &NativeSewFace,
     branches: &[MulticellBranch],
@@ -416,6 +423,98 @@ fn uncovered(
         fb.region.surface(),
         o.intersection.screen.tolerance_mm,
         COVER_DEPTH,
+        o.coverage_budget,
+        |c| Ok(fa.region.excludes(c.a_uv)? || fb.region.excludes(c.b_uv)?),
+        |c| {
+            let r = [c.a_uv[0], c.a_uv[1], c.b_uv[0], c.b_uv[1]];
+            stations.iter().any(|p| {
+                (0..4).all(|k| {
+                    let w = r[k][1] - r[k][0];
+                    r[k][0] - w <= p[k] && p[k] <= r[k][1] + w
+                })
+            })
+        },
+    )?)
+}
+
+/// All branches of two supports that can matter to the two trimmed faces.
+/// The traced supports may extend past the native ones in the same UV.
+fn pair_branches(
+    fa: &NativeSewFace,
+    fb: &NativeSewFace,
+    [sa, sb]: [&Surface; 2],
+    o: &ShellBooleanOptions,
+) -> R<Vec<MulticellBranch>> {
+    let faces = [fa.id, fb.id];
+    let found = discover_multicell_surface_pair(sa, sb, o.intersection)
+        .map_err(|source| ShellBooleanError::Intersection { faces, source })?;
+    if found.status == MulticellDiscoveryStatus::Separated {
+        return Ok(vec![]);
+    }
+    let mut branches = found.branches;
+    let mut round = 0;
+    loop {
+        let boxes = uncovered(fa, fb, &stations(&branches)?, COVER_DEPTH, o)?;
+        if boxes.is_empty() {
+            break;
+        }
+        // The general seed search can miss a very short branch. Each place
+        // it left unexplained is searched again directly; only a certified
+        // branch counts, and the whole coverage check is then repeated.
+        let fresh = if round < MAX_RECOVERY {
+            recover(sa, sb, &boxes, o)?
+        } else {
+            None
+        };
+        match fresh {
+            Some(b) => branches.push(b),
+            None => {
+                let mut boxes = boxes;
+                boxes.truncate(MAX_REPORTED);
+                return Err(ShellBooleanError::Unresolved { faces, boxes });
+            }
+        }
+        round += 1;
+    }
+    Ok(branches)
+}
+
+/// Paired stations of every branch, dense enough to mark its boxes.
+fn stations(branches: &[MulticellBranch]) -> R<Vec<[f64; 4]>> {
+    Ok(branches
+        .iter()
+        .flat_map(|b| &b.segments)
+        .map(|s: &PairedPcurveSegment| -> Result<Vec<[f64; 4]>, Error> {
+            let [l, r] = s.a.axis().domain();
+            (0..=8)
+                .map(|k| {
+                    let t = if k == 8 {
+                        r
+                    } else {
+                        l + (r - l) * k as f64 / 8.
+                    };
+                    let (p, q) = (s.a.bezier_point(t)?, s.b.bezier_point(t)?);
+                    Ok([p[0], p[1], q[0], q[1]])
+                })
+                .collect()
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .concat())
+}
+
+/// Possible contact regions not next to any known contact station.
+fn uncovered(
+    fa: &NativeSewFace,
+    fb: &NativeSewFace,
+    stations: &[[f64; 4]],
+    depth: [usize; 2],
+    o: &ShellBooleanOptions,
+) -> R<Vec<RefinedCandidate>> {
+    Ok(unexplained_boxes(
+        fa.region.surface(),
+        fb.region.surface(),
+        o.intersection.screen.tolerance_mm,
+        depth,
         o.coverage_budget,
         |c| Ok(fa.region.excludes(c.a_uv)? || fb.region.excludes(c.b_uv)?),
         |c| {
@@ -918,6 +1017,93 @@ pub fn boolean_shells(
     Ok(solid)
 }
 
+/// Explicit tolerance-aware flush/contact Boolean (J04). Unlike
+/// `boolean_shells` (strict transverse) and `boolean_shells_regularized`
+/// (the bounded exact contact lane), this opt-in solver may identify
+/// original face/edge/vertex contacts within the caller's existing sewing
+/// tolerance. Original supports stay immutable; shared spans must pass
+/// arrangement, classification and whole paired-lift sewing. Smooth
+/// noncoincident tangency and nonmanifold results remain refused.
+///
+/// If no contact is found, use the unchanged strict transverse solver.
+/// Ambiguous/numerically unresolved contact is never silently accepted.
+pub fn boolean_shells_flush(
+    a: &NativeHoledTrimShell,
+    b: &NativeHoledTrimShell,
+    operation: NativeBooleanOperation,
+    options: ShellBooleanOptions,
+) -> R<NativeSolid> {
+    if !options.tolerance_mm.is_finite()
+        || !(options.intersection.trace.curves.tolerance_mm..=0.01).contains(&options.tolerance_mm)
+        || !(1..=1 << 24).contains(&options.coverage_budget)
+    {
+        return Err(ShellBooleanError::InvalidInput);
+    }
+    let ops = [Operand::new(a)?, Operand::new(b)?];
+    let mut volumes = [0.; 2];
+    for (operand, v) in volumes.iter_mut().enumerate() {
+        *v = measure_shell(ops[operand].shell)?.volume_mm3;
+        if !v.is_finite() || *v <= 0. {
+            return Err(ShellBooleanError::InvalidOperand {
+                operand,
+                volume_mm3: *v,
+            });
+        }
+    }
+    if let Some(solid) = flush_contact::boolean(&ops, operation, &options, false)? {
+        return flush_sane(solid, volumes, operation);
+    }
+    match boolean_shells(a, b, operation, options) {
+        // An edge in the extension of a face can require the same
+        // contact arrangement even without a detected initial contact.
+        Err(error @ (ShellBooleanError::Clip { .. } | ShellBooleanError::EdgeContact { .. })) => {
+            match flush_contact::boolean(&ops, operation, &options, true) {
+                Ok(Some(solid)) => flush_sane(solid, volumes, operation),
+                Err(
+                    contact @ (ShellBooleanError::NonManifoldContact { .. }
+                    | ShellBooleanError::ContactUnresolved),
+                ) => Err(contact),
+                _ => Err(error),
+            }
+        }
+        Ok(solid) => flush_sane(solid, volumes, operation),
+        Err(error) => Err(error),
+    }
+}
+
+/// Volume consistency applies to empty results too. In particular, an
+/// empty Union cannot represent two positive-volume source operands.
+fn flush_sane(
+    solid: NativeSolid,
+    volumes: [f64; 2],
+    operation: NativeBooleanOperation,
+) -> R<NativeSolid> {
+    let [va, vb] = volumes;
+    let slack = 1e-6 * va.max(vb);
+    let m = solid.measure();
+    let v = m.volume_mm3;
+    let empty = solid.shells.is_empty();
+    let possible = match (operation, empty) {
+        (NativeBooleanOperation::Union, true) => false,
+        (NativeBooleanOperation::Intersection, true) => true,
+        (NativeBooleanOperation::Difference, true) => va <= vb + slack,
+        (NativeBooleanOperation::Union, false) => v >= va.max(vb) - slack && v <= va + vb + slack,
+        (NativeBooleanOperation::Intersection, false) => v > 0. && v <= va.min(vb) + slack,
+        (NativeBooleanOperation::Difference, false) => {
+            v > 0. && v >= va - vb - slack && v <= va + slack
+        }
+    };
+    if !possible
+        || !v.is_finite()
+        || !m.area_mm2.is_finite()
+        || m.area_mm2 < 0.
+        || m.centroid_mm.iter().any(|x| !x.is_finite())
+    {
+        return Err(ShellBooleanError::InconsistentVolume { volume_mm3: v });
+    }
+    Ok(solid)
+}
+
 fn assemble(
     ops: &[Operand<'_>; 2],
     parts: &[Part],
@@ -1002,4 +1188,18 @@ fn assemble(
         shells.push((shell, own));
     }
     NativeSolid::new(shells)
+}
+
+#[cfg(test)]
+mod flush_volume_guard_tests {
+    use super::*;
+    use NativeBooleanOperation::{Difference, Intersection, Union};
+    #[test]
+    fn impossible_empty_contact_results_fail_closed() {
+        let empty = || NativeSolid::new(vec![]).unwrap();
+        assert!(flush_sane(empty(), [1., 1.], Union).is_err());
+        assert!(flush_sane(empty(), [2., 1.], Difference).is_err());
+        assert!(flush_sane(empty(), [1., 2.], Difference).is_ok());
+        assert!(flush_sane(empty(), [1., 1.], Intersection).is_ok());
+    }
 }

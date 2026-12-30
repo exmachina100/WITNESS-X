@@ -430,6 +430,7 @@ pub use continuation::{
 };
 
 mod pcurves;
+pub(crate) use pcurves::pullback;
 pub use pcurves::{
     construct_paired_closed_pcurves, validate_paired_pcurves, PairedPcurveLoop,
     PairedPcurveSegment, PcurveError, PcurveEvidence, PcurveOptions,

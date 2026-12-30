@@ -9,7 +9,9 @@ on:
       - experiment/x04-seven-gap-capability-candidate-v2
       - experiment/x04-seven-gap-capability-candidate-v3
       - experiment/x04-seven-gap-capability-candidate-v4
+      - experiment/x04-photon-flush-boolean-capability-candidate
       - experiment/x04-integration
+      - recovery/post39-claude-flush-reconciliation
       - recovery/post38-polygon-shell-contacts
       - recovery/post37-crossed-shell-contacts
       - recovery/post36-contained-shell-contacts
@@ -34,6 +36,8 @@ jobs:
       - run: python tools/occt_crossed_shell_contacts.py /tmp/wx-general-shell-boolean/crossed-cases.json /tmp/wx-general-shell-boolean/crossed-report.json
       - run: cargo +stable run --release --example wx_polygon_shell_contacts > /tmp/wx-general-shell-boolean/polygon-cases.json
       - run: python tools/occt_polygon_shell_contacts.py /tmp/wx-general-shell-boolean/polygon-cases.json /tmp/wx-general-shell-boolean/polygon-report.json
+      - run: cargo +stable run --release --example wx_general_shell_boolean_flush > /tmp/wx-general-shell-boolean/flush-cases.json
+      - run: python tools/occt_general_shell_boolean_reference.py /tmp/wx-general-shell-boolean/flush-cases.json /tmp/wx-general-shell-boolean/flush-report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

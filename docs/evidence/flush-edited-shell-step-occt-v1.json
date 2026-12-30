@@ -1,0 +1,31 @@
+{
+  "schema": "flush-edited-shell-step-occt-v1",
+  "occt_version": "7.8.1.1",
+  "valid_single_solid": true,
+  "genus": 1,
+  "bytes": 320847,
+  "step_sha256": "ba1134bcf6cf6c51ee9034b5d7d0aa558e70162f5477be27498a34ce625e4d48",
+  "native_volume_area_centroid": [
+    1.0211421864385368,
+    10.002019052791244,
+    0.5503890366271711,
+    0.5244777800378833,
+    0.6859632325274077
+  ],
+  "occt_volume_area_centroid": [
+    1.0211421875823263,
+    10.002019057675714,
+    0.5503890365291108,
+    0.5244777800066416,
+    0.685963233271862
+  ],
+  "absolute_errors": [
+    1.1437895075516735e-09,
+    4.8844697175809415e-09,
+    9.806033762771449e-11,
+    3.1241675912951905e-11,
+    7.444543870249731e-10
+  ],
+  "native_source_lineage_and_pcurves_verified": true,
+  "whole_edge_lift_limit_mm": 1e-06
+}
