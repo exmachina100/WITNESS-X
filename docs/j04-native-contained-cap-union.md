@@ -54,3 +54,35 @@ nonrectangular containing cap, tilted coordinate-plane charts, general
 curved shared interfaces or general tangency proof. Input embeddedness
 is the existing caller precondition. No tolerance/benchmark score,
 dependencies or production application changes.
+
+## Verified local native and independent operator results
+
+Pinned Rust 1.101.0 native focused tests: **5/5** (two new, three retained
+C35 contact tests). Strict focused Clippy and rustfmt passed, including
+the actual-output reference example. All four round-boss variants
+(XY/YZ planes and both operand orders) and the rectangular positive
+matched analytic volume/area; the old typed contact refusal and unsupported
+cross-perimeter contact remained refused. Maximum whole matched lift
+4.011614639e-10 mm; genuine 11F/24E/16V, Euler 2, genus zero.
+
+Separate actual-output native runtime and independently constructed
+OCCT 7.8.1.1 primitive input Fuse operators (both orders for circle and
+rectangle) matched **4/4** valid single solids: maximum volume gap
+5.666578318e-13 mm³, area gap 2.820854661e-12 mm², centroid gap
+4.809998812e-14 mm. This is an actual operator comparison, not STEP
+readback or a comparison to hardcoded expected output.
+
+Reproduce:
+
+```sh
+cargo +1.101.0 run --example wx_contained_shell_contacts > contained-cases.json
+python tools/occt_contained_shell_contacts.py contained-cases.json contained-report.json
+```
+
+The two local JSON evidence files
+[j04-contained-shell-contact-native-v1.json](evidence/j04-contained-shell-contact-native-v1.json)
+and [j04-contained-shell-contact-occt-v1.json](evidence/j04-contained-shell-contact-occt-v1.json)
+record measured native and independent outputs. The pre-existing independent
+general-shell Boolean workflow runs and uploads this separate case/report
+alongside all prior evidence, without changing its original workload or
+acceptance thresholds. Exact successor source CI remains required.

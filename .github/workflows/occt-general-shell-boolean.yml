@@ -7,6 +7,7 @@ on:
       - experiment/x04-solid-fillets-g3-step-candidate
       - experiment/x04-seven-gap-capability-candidate
       - experiment/x04-integration
+      - recovery/post36-contained-shell-contacts
   workflow_dispatch:
 jobs:
   independent-general-shell-boolean:
@@ -22,6 +23,8 @@ jobs:
       - run: mkdir -p /tmp/wx-general-shell-boolean
       - run: cargo +stable run --release --example wx_general_shell_boolean > /tmp/wx-general-shell-boolean/cases.json
       - run: python tools/occt_general_shell_boolean_reference.py /tmp/wx-general-shell-boolean/cases.json /tmp/wx-general-shell-boolean/report.json
+      - run: cargo +stable run --release --example wx_contained_shell_contacts > /tmp/wx-general-shell-boolean/contained-cases.json
+      - run: python tools/occt_contained_shell_contacts.py /tmp/wx-general-shell-boolean/contained-cases.json /tmp/wx-general-shell-boolean/contained-report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
