@@ -5,6 +5,7 @@ on:
       - recovery/post34-edited-solid-step
       - experiment/x04-integration
       - recovery/post39-claude-flush-reconciliation
+      - recovery/post39-flush-lint-correction
       - experiment/x04-solid-fillets-g3-step-candidate
       - experiment/x04-seven-gap-capability-candidate
       - experiment/x04-seven-gap-capability-candidate-v2

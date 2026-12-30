@@ -1104,20 +1104,6 @@ fn flush_sane(
     Ok(solid)
 }
 
-#[cfg(test)]
-mod flush_volume_guard_tests {
-    use super::*;
-    use NativeBooleanOperation::{Difference, Intersection, Union};
-    #[test]
-    fn impossible_empty_contact_results_fail_closed() {
-        let empty = || NativeSolid::new(vec![]).unwrap();
-        assert!(flush_sane(empty(), [1., 1.], Union).is_err());
-        assert!(flush_sane(empty(), [2., 1.], Difference).is_err());
-        assert!(flush_sane(empty(), [1., 2.], Difference).is_ok());
-        assert!(flush_sane(empty(), [1., 1.], Intersection).is_ok());
-    }
-}
-
 fn assemble(
     ops: &[Operand<'_>; 2],
     parts: &[Part],
@@ -1202,4 +1188,18 @@ fn assemble(
         shells.push((shell, own));
     }
     NativeSolid::new(shells)
+}
+
+#[cfg(test)]
+mod flush_volume_guard_tests {
+    use super::*;
+    use NativeBooleanOperation::{Difference, Intersection, Union};
+    #[test]
+    fn impossible_empty_contact_results_fail_closed() {
+        let empty = || NativeSolid::new(vec![]).unwrap();
+        assert!(flush_sane(empty(), [1., 1.], Union).is_err());
+        assert!(flush_sane(empty(), [2., 1.], Difference).is_err());
+        assert!(flush_sane(empty(), [1., 2.], Difference).is_ok());
+        assert!(flush_sane(empty(), [1., 1.], Intersection).is_ok());
+    }
 }
