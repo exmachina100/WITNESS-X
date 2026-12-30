@@ -6,9 +6,10 @@
 //! exactly, classifies pieces from oriented normals along the cuts, and sews
 //! the selected pieces into closed shells on the original supports.
 //!
-//! Refusal is the default: tangent or overlapping faces, contacts between
-//! two edges, unexplained possible contact regions and any disagreement
-//! between independent classifications return a typed error and no solid.
+//! Flush faces, shared edges and shared corners go through `contact`.
+//! Refusal is the default: smooth tangency, results that touch themselves,
+//! unexplained possible contact regions and any disagreement between
+//! independent classifications return a typed error and no solid.
 //! Input shells must be embedded and outward oriented; orientation is
 //! checked by volume, embedding is the caller's responsibility.
 use crate::{
@@ -97,7 +98,7 @@ pub enum ShellBooleanError {
         faces: [u64; 2],
         source: ClipError,
     },
-    /// Edges of both bodies meet at one point.
+    /// Edges of both bodies meet in a way that could not be resolved.
     EdgeContact {
         faces: [u64; 2],
     },

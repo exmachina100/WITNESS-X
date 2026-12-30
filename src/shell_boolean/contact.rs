@@ -958,6 +958,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
     /// Solve for the point of an edge on a support, from a close guess.
     fn onto(&self, line: usize, guess: f64, s: &Surface) -> R<f64> {
         let mut x = guess;
+        let mut sine = 0.;
         for _ in 0..12 {
             let [p, d] = self.on_line(line, x)?;
             let (uv, _) = invert(s, p)?;
@@ -967,18 +968,17 @@ impl<'a, 'b> Fuse<'a, 'b> {
             if !step.is_finite() {
                 return Ok(guess);
             }
+            sine = dot(d, n).abs() / (norm(d) * norm(n));
             x = (x + step).clamp(0., 1.);
             if step.abs() <= 1e-15 {
                 break;
             }
         }
-        // A distant solution is another crossing; keep the certified guess.
+        // The guess is off by a curve error divided by the crossing angle. A
+        // more distant solution is another crossing; then keep the guess.
+        let limit = self.o.tolerance_mm / sine.clamp(1e-3, 1.);
         let moved = distance(self.on_line(line, x)?[0], self.on_line(line, guess)?[0]);
-        Ok(if moved <= self.o.tolerance_mm {
-            x
-        } else {
-            guess
-        })
+        Ok(if moved <= limit { x } else { guess })
     }
     fn keep(
         &mut self,
