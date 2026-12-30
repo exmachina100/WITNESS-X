@@ -6,6 +6,7 @@ on:
       - experiment/x04-integration
       - experiment/x04-seven-gap-capability-candidate-v4
       - experiment/x04-photon-flush-boolean-capability-candidate
+      - experiment/x04-photon-flush-boolean-capability-candidate-v2
     paths:
       - src/open_trim_mesh.rs
       - examples/wx_native_open_trim_mesh.rs
