@@ -1,0 +1,35 @@
+name: Multiverse physical tradeoff evidence
+on:
+  push:
+    branches:
+      - research/multiverse-multiobjective-candidate
+    paths:
+      - src/multiverse.rs
+      - tests/multiverse_tradeoffs.rs
+      - tests/support/multiverse_tradeoff_fixture.rs
+      - examples/native_multiverse_tradeoffs.rs
+      - .github/workflows/multiverse-tradeoffs.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.101.0 test --release --test multiverse --test multiverse_tradeoffs -- --nocapture
+      - run: cargo +1.101.0 clippy --test multiverse --test multiverse_tradeoffs --example native_multiverse --example native_multiverse_tradeoffs -- -D warnings
+      - run: cargo +1.101.0 fmt --check
+      - name: Generate exact native multiobjective alternatives
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cargo +1.101.0 run --release --example native_multiverse_tradeoffs -- --out tradeoff-evidence
+          git rev-parse HEAD > tradeoff-evidence/source-sha.txt
+          rustc +1.101.0 -vV > tradeoff-evidence/toolchain.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: multiverse-physical-tradeoffs
+          path: tradeoff-evidence/
