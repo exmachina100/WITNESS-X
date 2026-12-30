@@ -1,11 +1,15 @@
 //! GENOME research: sampled intrinsic signatures and exact bounded feature
 //! transplantation. Correspondence is normalized chart parameter, not semantics.
+mod rational;
 use crate::{
     cross,
     differential::{analyze, certify_projected_normal, NormalCertificate},
     norm,
     nurbs::Surface,
     Error, Point,
+};
+pub use rational::{
+    capture_rational_feature, transplant_rational_feature, RationalFeature, RationalFeatureTransfer,
 };
 
 const GRID: usize = 9;
