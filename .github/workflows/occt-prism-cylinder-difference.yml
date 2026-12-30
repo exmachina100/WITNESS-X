@@ -34,6 +34,7 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --example occt_prism_cylinder_difference_native -- -D warnings
       - run: cargo +stable test --release --test native_planar_extrusion --test native_cylinder_boolean
+      - run: python -m unittest discover -s tests -p test_wx_k100_frozen_operation_suite_v2.py -v
       - run: python tools/wx_k100_frozen_operation_suite_v2.py --output /tmp/wx-frozen-operations-v2
       - uses: actions/upload-artifact@v4
         if: always()
