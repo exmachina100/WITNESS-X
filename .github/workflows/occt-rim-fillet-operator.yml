@@ -4,9 +4,11 @@ on:
     branches:
       - recovery/post35-native-dual-rim-fillet
       - recovery/post36-native-box-corner-fillet
+      - recovery/post37-native-selective-parallel-fillet
       - experiment/x04-integration
       - experiment/x04-seven-gap-capability-candidate
       - experiment/x04-seven-gap-capability-candidate-v2
+      - experiment/x04-seven-gap-capability-candidate-v3
   workflow_dispatch:
 jobs:
   matched-rim-fillet:
@@ -23,3 +25,5 @@ jobs:
       - run: python tools/occt_rim_fillet_operator.py /tmp/rim-operator.txt
       - run: WX_BOX_FILLET=/tmp/box-operator.txt cargo +stable test --release --test native_box_corner_fillet -- --nocapture
       - run: python tools/occt_box_fillet_operator.py /tmp/box-operator.txt
+      - run: WX_PARALLEL_EDGE_FILLET=/tmp/parallel-operator.txt cargo +stable test --release --test native_parallel_edge_fillet -- --nocapture
+      - run: python tools/occt_parallel_edge_fillet_operator.py /tmp/parallel-operator.txt

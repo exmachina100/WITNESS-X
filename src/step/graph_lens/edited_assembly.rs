@@ -431,3 +431,9 @@ impl StepFile {
         })
     }
 }
+
+mod nested;
+pub use nested::{
+    export_nested_edited_assembly, AssemblyDefinition, AssemblyDefinitionSpec, AssemblyTarget,
+    NestedEditedAssembly, NestedOccurrence, NestedOccurrenceSpec, WorldInstance,
+};

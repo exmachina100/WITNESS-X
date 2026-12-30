@@ -88,7 +88,13 @@ fn unsupported_contacts_still_refuse_and_transverse_fallback_works() {
     let opts = ShellBooleanOptions::default();
     let a = boxed(&UNIT, [0.; 3], [1.; 3]);
     let partial = boxed(&UNIT, [1., 0.2, 0.3], [2., 1.4, 0.8]);
-    assert!(boolean_shells_regularized(&a, &partial, Union, opts).is_err());
+    assert!(boolean_shells(&a, &partial, Union, opts).is_err());
+    // C37 adds certified cross-perimeter rectangular contact to the
+    // separate regularized API while preserving strict refusal.
+    let joined = boolean_shells_regularized(&a, &partial, Union, opts).unwrap();
+    assert_eq!(joined.shells().len(), 1);
+    assert!((joined.measure().volume_mm3 - 1.6).abs() < 1e-8);
+    assert!((joined.measure().area_mm2 - 9.8).abs() < 1e-8);
     let grazing = cylinder(&UNIT, [1.25, 0.5], 0.25, [0.3, 1.5], 0.3);
     assert!(boolean_shells_regularized(&a, &grazing, Union, opts).is_err());
     for touching in [

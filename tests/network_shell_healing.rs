@@ -205,3 +205,90 @@ fn polynomial_multiknot_shell_reconciles_transitive_basis_without_moving_protect
     )
     .is_err());
 }
+
+#[test]
+fn exact_rational_knot_union_preserves_original_homogeneous_geometry() {
+    use witness_x::{
+        healing::reconcile_and_repair_rational_rectangular_native_shell,
+        refine::{insert_knot, Direction},
+    };
+    let mut faces = fixture(0.0001220703125, false);
+    for f in &mut faces {
+        let s = f.region.surface();
+        let poles = s.poles().iter().map(|p| p.map(|x| 3. * x)).collect();
+        let w = [1., 0.5, 1.];
+        let weights = (0..3)
+            .flat_map(|i| (0..3).map(move |j| w[i] * w[j]))
+            .collect();
+        let refined = Surface::new(s.axes().0.clone(), s.axes().1.clone(), poles, weights).unwrap();
+        f.region = FreeTrimRegion::untrimmed(refined).unwrap();
+    }
+    let f = &mut faces[2];
+    let refined = insert_knot(f.region.surface(), Direction::U, 0.5).unwrap();
+    f.region = FreeTrimRegion::untrimmed(refined).unwrap();
+    let old = faces.clone();
+    assert!(repair_rectangular_native_shell(&faces, &[1], 0.003, 1e-7).is_err());
+    let result =
+        reconcile_and_repair_rational_rectangular_native_shell(&faces, &[1], 0.003, 1e-7).unwrap();
+    assert_eq!(faces, old);
+    assert!(result.matches_sources(&faces));
+    assert_eq!(result.exact_insertions, 3);
+    assert_eq!(
+        (
+            result.repair.shell.faces().len(),
+            result.repair.shell.edges().len(),
+            result.repair.shell.vertex_count()
+        ),
+        (6, 12, 8)
+    );
+    let mut measured = 0.0_f64;
+    for f in result.repair.shell.faces() {
+        let source = old.iter().find(|q| q.id == f.id).unwrap();
+        assert_eq!(f.region.loops(), source.region.loops());
+        assert!(f.region.surface().weights().iter().any(|&w| w != 1.));
+        for j in 0..=20 {
+            for k in 0..=20 {
+                let uv = [j as f64 / 20., k as f64 / 20.];
+                let p = source
+                    .region
+                    .surface()
+                    .jet_ordered(uv[0], uv[1], 0)
+                    .unwrap()[0][0];
+                let q = f.region.surface().jet_ordered(uv[0], uv[1], 0).unwrap()[0][0];
+                let d = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
+                assert!(d <= result.repair.max_support_displacement_upper_mm + 1e-13);
+                if f.id == 1 {
+                    assert!(d < 1e-13);
+                }
+                measured = measured.max(d);
+            }
+        }
+    }
+    assert!(result
+        .repair
+        .shell
+        .edges()
+        .iter()
+        .any(|e| e.evidence.stations > 17));
+    assert!(result
+        .repair
+        .shell
+        .edges()
+        .iter()
+        .all(|e| e.evidence.lift_gap_bound_mm <= 1e-7));
+    println!(
+        "rational exact insertions {}, measured displacement {}, whole bound {}",
+        result.exact_insertions, measured, result.repair.max_support_displacement_upper_mm
+    );
+    // .8 interior weight combined with arbitrary positions generally cannot
+    // be exactly dehomogenized in binary64: refuse rather than rounding.
+    let mut inexact = fixture(0.000125, true);
+    let f = &mut inexact[2];
+    f.region =
+        FreeTrimRegion::untrimmed(insert_knot(f.region.surface(), Direction::U, 0.5).unwrap())
+            .unwrap();
+    assert!(
+        reconcile_and_repair_rational_rectangular_native_shell(&inexact, &[1], 0.003, 1e-7)
+            .is_err()
+    );
+}

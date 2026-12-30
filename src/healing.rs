@@ -506,6 +506,114 @@ fn exact_poly_insert(
     Ok(next)
 }
 
+// Exact homogeneous Boehm insertion for strictly positive rational
+// weights. Each coefficient construction, Euclidean division and final
+// common denominator normalization must round-trip in binary64.
+fn exact_rational_insert(
+    s: &Surface,
+    dir: crate::refine::Direction,
+    t: f64,
+) -> Result<Surface, ShellHealError> {
+    use crate::refine::Direction;
+    use ShellHealError::*;
+    let (u, v) = s.axes();
+    let axis = match dir {
+        Direction::U => u,
+        Direction::V => v,
+    };
+    let [lo, hi] = axis.domain();
+    if !t.is_finite() || t <= lo || t >= hi || axis.pole_count() >= 256 {
+        return Err(UnsupportedProfile);
+    }
+    let p = axis.degree();
+    let knots = axis.knots();
+    let span = knots
+        .partition_point(|x| *x <= t)
+        .checked_sub(1)
+        .ok_or(UnsupportedProfile)?;
+    let mult = knots.iter().filter(|&&x| x == t).count();
+    if mult >= p {
+        return Err(UnsupportedProfile);
+    }
+    let mut new_knots = knots.to_vec();
+    new_knots.insert(span + 1, t);
+    let axis = Axis::new(p, new_knots).map_err(|_| UnsupportedProfile)?;
+    let (new_u, new_v) = match dir {
+        Direction::U => (axis, v.clone()),
+        Direction::V => (u.clone(), axis),
+    };
+    let nu = u.pole_count();
+    let old = |i: usize, j: usize| {
+        let index = match dir {
+            Direction::U => j * nu + i,
+            Direction::V => i * nu + j,
+        };
+        (s.poles()[index], s.weights()[index])
+    };
+    let mut poles = Vec::new();
+    let mut weights = Vec::new();
+    for row in 0..new_v.pole_count() {
+        for col in 0..new_u.pole_count() {
+            let (i, j) = match dir {
+                Direction::U => (col, row),
+                Direction::V => (row, col),
+            };
+            let (point, w) = if i <= span - p {
+                old(i, j)
+            } else if i > span - mult {
+                old(i - 1, j)
+            } else {
+                let numerator = safe_sum(t, -knots[i]).ok_or(UnsupportedProfile)?;
+                let denominator = safe_sum(knots[i + p], -knots[i]).ok_or(UnsupportedProfile)?;
+                let alpha = numerator / denominator;
+                if exact_product(alpha, denominator) != Some(numerator) {
+                    return Err(UnsupportedProfile);
+                }
+                let beta = safe_sum(1., -alpha).ok_or(UnsupportedProfile)?;
+                let (a, wa) = old(i - 1, j);
+                let (b, wb) = old(i, j);
+                let aw = exact_product(beta, wa).ok_or(UnsupportedProfile)?;
+                let bw = exact_product(alpha, wb).ok_or(UnsupportedProfile)?;
+                let w = safe_sum(aw, bw).ok_or(UnsupportedProfile)?;
+                if w <= 0. {
+                    return Err(UnsupportedProfile);
+                }
+                let mut point = [0.; 3];
+                for (k, x) in point.iter_mut().enumerate() {
+                    let ah = exact_product(a[k], wa)
+                        .and_then(|h| exact_product(h, beta))
+                        .ok_or(UnsupportedProfile)?;
+                    let bh = exact_product(b[k], wb)
+                        .and_then(|h| exact_product(h, alpha))
+                        .ok_or(UnsupportedProfile)?;
+                    let h = safe_sum(ah, bh).ok_or(UnsupportedProfile)?;
+                    *x = h / w;
+                    if exact_product(*x, w) != Some(h) {
+                        return Err(UnsupportedProfile);
+                    }
+                }
+                (point, w)
+            };
+            poles.push(point);
+            weights.push(w);
+        }
+    }
+    let max = weights.iter().copied().fold(0., f64::max);
+    let mut normalized = Vec::with_capacity(weights.len());
+    for &w in &weights {
+        let q = w / max;
+        if exact_product(q, max) != Some(w) {
+            return Err(UnsupportedProfile);
+        }
+        normalized.push(q);
+    }
+    let next = Surface::new(new_u, new_v, poles, weights).map_err(|_| UnsupportedProfile)?;
+    if next.weights() != normalized {
+        return Err(UnsupportedProfile);
+    }
+    Ok(next)
+}
+
 /// Admit unit-weight equal-degree spline faces with exact binary64
 /// knot-insertion arithmetic. Propagate all oriented knot unions before
 /// assigning shared-pole equalities. Exact homogeneous polynomial refinement
@@ -518,6 +626,39 @@ pub fn reconcile_and_repair_rectangular_native_shell(
     budget_mm: f64,
     sewing_tolerance_mm: f64,
 ) -> Result<ReconciledShellRepair, ShellHealError> {
+    reconcile_rectangular_impl(
+        faces,
+        protected_face_ids,
+        budget_mm,
+        sewing_tolerance_mm,
+        false,
+    )
+}
+
+/// Opt-in rational extension of exact knot-union repair. Every intermediate
+/// homogeneous coefficient and normalized weight must remain exact. Existing
+/// protected-geometry and denominator-compatibility repair checks are retained.
+pub fn reconcile_and_repair_rational_rectangular_native_shell(
+    faces: &[crate::sewing::NativeSewFace],
+    protected_face_ids: &[u64],
+    budget_mm: f64,
+    sewing_tolerance_mm: f64,
+) -> Result<ReconciledShellRepair, ShellHealError> {
+    reconcile_rectangular_impl(
+        faces,
+        protected_face_ids,
+        budget_mm,
+        sewing_tolerance_mm,
+        true,
+    )
+}
+fn reconcile_rectangular_impl(
+    faces: &[crate::sewing::NativeSewFace],
+    protected_face_ids: &[u64],
+    budget_mm: f64,
+    sewing_tolerance_mm: f64,
+    rational: bool,
+) -> Result<ReconciledShellRepair, ShellHealError> {
     use crate::{refine::Direction, trim::FreeTrimRegion};
     use std::collections::BTreeMap;
     use ShellHealError::*;
@@ -529,7 +670,7 @@ pub fn reconcile_and_repair_rectangular_native_shell(
     let mut edges = BTreeMap::<u64, Vec<(usize, usize)>>::new();
     for (i, f) in ordered.iter().enumerate() {
         let s = f.region.surface();
-        if s.weights().iter().any(|&w| w != 1.)
+        if (!rational && s.weights().iter().any(|&w| w != 1.))
             || s.poles()
                 .iter()
                 .flatten()
@@ -607,7 +748,11 @@ pub fn reconcile_and_repair_rectangular_native_shell(
                     };
                     for _ in 0..count {
                         let f = &mut ordered[idx];
-                        let next = exact_poly_insert(f.region.surface(), dir, target)?;
+                        let next = if rational {
+                            exact_rational_insert(f.region.surface(), dir, target)?
+                        } else {
+                            exact_poly_insert(f.region.surface(), dir, target)?
+                        };
                         f.region = FreeTrimRegion::new(next, f.region.loops()[0].clone(), vec![])
                             .map_err(|_| InvalidCandidate)?;
                         inserts += 1;

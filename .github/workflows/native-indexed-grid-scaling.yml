@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/post36-native-indexed-grid-scaling
       - experiment/x04-seven-gap-capability-candidate-v2
+      - experiment/x04-seven-gap-capability-candidate-v3
       - experiment/x04-integration
     paths:
       - src/orthogonal.rs

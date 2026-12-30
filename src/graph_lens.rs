@@ -535,3 +535,6 @@ pub use variable_thickness::{
 
 mod frustum_wall_offset;
 pub use frustum_wall_offset::{thicken_native_frustum_normal, FrustumWallError, NativeFrustumWall};
+
+mod sphere_wall;
+pub use sphere_wall::{thicken_native_sphere_normal, NativeSphereWall, SphereWallError};
