@@ -111,7 +111,8 @@ fn valid_tolerance(t: f64) -> bool {
 // followed by canonical homogeneous substitution of the native UV path.
 // Positive rational weights and Bezier control hull ensure the entire
 // parameter curve remains inside this cell, not merely sampled points.
-fn pullback(
+/// Homogeneous Bernstein poles of the lifted path, relative to `origin`.
+pub(crate) fn pullback(
     s: &Surface,
     c: &UvCurve,
     side: usize,

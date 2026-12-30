@@ -1,5 +1,7 @@
 //! Revision-safe Boolean edits of one solid.
-use super::{boolean_shells, NativeSolid, ShellBooleanError, ShellBooleanOptions, R};
+use super::{
+    boolean_shells, boolean_shells_flush, NativeSolid, ShellBooleanError, ShellBooleanOptions, R,
+};
 use crate::{brep_boolean::NativeBooleanOperation, sewing::NativeHoledTrimShell};
 
 /// A computed result bound to the exact revision it was previewed on.
@@ -65,6 +67,23 @@ impl SolidShellDocument {
             revision: self.revision,
             base: self.solid.clone(),
             solid: boolean_shells(shell, tool, operation, options)?,
+        })
+    }
+    /// Preview an explicit tolerance-aware flush/contact edit. The
+    /// original strict `preview` method remains unchanged.
+    pub fn preview_flush(
+        &self,
+        tool: &NativeHoledTrimShell,
+        operation: NativeBooleanOperation,
+        options: ShellBooleanOptions,
+    ) -> R<SolidProposal> {
+        let [shell] = self.solid.shells() else {
+            return Err(ShellBooleanError::MultipleShells);
+        };
+        Ok(SolidProposal {
+            revision: self.revision,
+            base: self.solid.clone(),
+            solid: boolean_shells_flush(shell, tool, operation, options)?,
         })
     }
     pub fn commit(&mut self, p: SolidProposal) -> R<()> {

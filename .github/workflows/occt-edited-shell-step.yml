@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/post34-edited-solid-step
       - experiment/x04-integration
+      - recovery/post39-claude-flush-reconciliation
       - experiment/x04-solid-fillets-g3-step-candidate
       - experiment/x04-seven-gap-capability-candidate
       - experiment/x04-seven-gap-capability-candidate-v2
@@ -27,6 +28,9 @@ jobs:
         shell: bash
       - run: WX_FILLET_STEP=/tmp/wx-edited-shell/fillet.stp cargo +stable test --release --test native_solid_fillet_step -- --nocapture
       - run: python tools/occt_edited_shell_step_reference.py /tmp/wx-edited-shell/fillet.stp $(cat /tmp/wx-edited-shell/fillet.stp.metrics) | tee /tmp/wx-edited-shell/fillet-readback.txt
+        shell: bash
+      - run: WX_FLUSH_STEP=/tmp/wx-edited-shell/flush-bore.stp cargo +stable test --release --test flush_step_handoff flush_bore_native_solid_round_trips_through_edited_ap242 -- --nocapture
+      - run: python tools/occt_edited_shell_step_reference.py /tmp/wx-edited-shell/flush-bore.stp $(cat /tmp/wx-edited-shell/flush-bore.stp.metrics) | tee /tmp/wx-edited-shell/flush-bore-readback.txt
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
