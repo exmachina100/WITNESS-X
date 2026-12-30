@@ -58,3 +58,8 @@ The Boolean result's mouth currently has many paired fitted cubic arcs;
 an exact analytic circular rim recovery and selected-chain topology map
 with certified source support and trims are needed before inserting a
 torus band. No frozen criteria or existing public signatures changed.
+
+The separate full circular mouth profile was subsequently implemented
+in [actual blind-pocket mouth recovery](j14-blind-pocket-mouth-recovery.md).
+The exterior-top operator itself deliberately continues to refuse
+mouth IDs; combined intersecting inner/outer chains remain unsupported.

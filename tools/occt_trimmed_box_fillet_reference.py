@@ -69,15 +69,14 @@ ix=4.*(1.-math.pi/4.)
 expected=base-70.*ix+8.*(5./3.-math.pi/2.)
 expected_area=1200.+38.*28.+70.*18.+math.pi*70.-8.*(math.pi/2.-1.)+70.*20.-2.*ix+100.*math.pi
 assert abs(volume-expected)<1e-5 and abs(area-expected_area)<1e-5
-run(True) # Independent evidence of the intentionally unsupported mouth operation.
-if len(sys.argv)>1:
-    lines=open(sys.argv[1],encoding="utf-8").read().splitlines()
-    native=[line.split()[1:] for line in lines if line.startswith("NATIVE_AREA_VOLUME ")]
+mouth_result,mouth_volume,mouth_area=run(True)
+def compare_native(lines, volume_tag, point_tag, result, volume, area, count):
+    native=[line.split()[1:] for line in lines if line.startswith(volume_tag+" ")]
     assert len(native)==1
     nv,na=map(float,native[0])
     assert abs(nv-volume)<1e-5 and abs(na-area)<1e-4
-    points=[tuple(map(float,line.split()[1:])) for line in lines if line.startswith("BLEND_P ")]
-    assert len(points)==42
+    points=[tuple(map(float,line.split()[1:])) for line in lines if line.startswith(point_tag+" ")]
+    assert len(points)==count
     it=TopExp_Explorer(result,TopAbs_SHELL)
     assert it.More()
     shell=it.Current()
@@ -90,4 +89,15 @@ if len(sys.argv)>1:
         assert distance.IsDone()
         worst=max(worst,distance.Value())
     assert worst<=1e-6
-    print("Same-input native comparison",nv,na,"landmarks",len(points),"max gap mm",worst)
+    print("Same-input native comparison",volume_tag,nv,na,"landmarks",len(points),"max gap mm",worst)
+
+if len(sys.argv)>1:
+    lines=open(sys.argv[1],encoding="utf-8").read().splitlines()
+    checked=0
+    if any(l.startswith("NATIVE_AREA_VOLUME ") for l in lines):
+        compare_native(lines,"NATIVE_AREA_VOLUME","BLEND_P",result,volume,area,42)
+        checked+=1
+    if any(l.startswith("NATIVE_MOUTH_AREA_VOLUME ") for l in lines):
+        compare_native(lines,"NATIVE_MOUTH_AREA_VOLUME","MOUTH_P",mouth_result,mouth_volume,mouth_area,324)
+        checked+=1
+    assert checked>0
