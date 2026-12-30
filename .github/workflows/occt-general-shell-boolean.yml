@@ -18,6 +18,7 @@ on:
       - recovery/post39-claude-flush-reconciliation
       - recovery/post39-flush-lint-correction
       - recovery/post41-flush-contact-evidence
+      - recovery/post43-claude-oblique-round-tools
       - recovery/post38-polygon-shell-contacts
       - recovery/post37-crossed-shell-contacts
       - recovery/post36-contained-shell-contacts

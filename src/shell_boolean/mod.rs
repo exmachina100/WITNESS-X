@@ -922,7 +922,7 @@ fn without_cuts(
             for c in f.region.loops().iter().flatten() {
                 let uv = c.poles()[0];
                 let q = f.region.surface().jet_ordered(uv[0], uv[1], 0)?[0][0];
-                if let Some(answer) = measure::contains(ops[1 - x].shell, q)? {
+                if let Some(answer) = measure::contains(ops[1 - x].shell, q, tolerance_mm)? {
                     return Ok(answer);
                 }
             }
@@ -1054,18 +1054,22 @@ pub fn boolean_shells_flush(
         return flush_sane(solid, volumes, operation);
     }
     match boolean_shells(a, b, operation, options) {
-        // An edge in the extension of a face can require the same
-        // contact arrangement even without a detected initial contact.
-        Err(error @ (ShellBooleanError::Clip { .. } | ShellBooleanError::EdgeContact { .. })) => {
-            match flush_contact::boolean(&ops, operation, &options, true) {
-                Ok(Some(solid)) => flush_sane(solid, volumes, operation),
-                Err(
-                    contact @ (ShellBooleanError::NonManifoldContact { .. }
-                    | ShellBooleanError::ContactUnresolved),
-                ) => Err(contact),
-                _ => Err(error),
-            }
-        }
+        // An edge in the extension of a face or mismatched independently
+        // clipped edge fragments can require the shared contact arrangement
+        // even without a detected initial contact. The alternative must
+        // still pass the unchanged coverage/classification/sewing gates.
+        Err(
+            error @ (ShellBooleanError::Clip { .. }
+            | ShellBooleanError::EdgeContact { .. }
+            | ShellBooleanError::EdgeMismatch { .. }),
+        ) => match flush_contact::boolean(&ops, operation, &options, true) {
+            Ok(Some(solid)) => flush_sane(solid, volumes, operation),
+            Err(
+                contact @ (ShellBooleanError::NonManifoldContact { .. }
+                | ShellBooleanError::ContactUnresolved),
+            ) => Err(contact),
+            _ => Err(error),
+        },
         Ok(solid) => flush_sane(solid, volumes, operation),
         Err(error) => Err(error),
     }

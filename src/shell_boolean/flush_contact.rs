@@ -1861,7 +1861,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
             for &(s, _) in &p.arcs {
                 let u = &spans[s].uses[0];
                 let q = path(self.surface(u.operand, u.face), &u.curve, 0.5)?[0];
-                if let Some(x) = measure::contains(self.ops[other].shell, q)? {
+                if let Some(x) = measure::contains(self.ops[other].shell, q, self.o.tolerance_mm)? {
                     found = Some(if x { Side::In } else { Side::Out });
                     break;
                 }
