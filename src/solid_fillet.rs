@@ -437,3 +437,6 @@ impl CylinderRimSolid {
         })
     }
 }
+
+mod box_fillet;
+pub use box_fillet::{BoxFillet, OrthogonalBoxSolid};
