@@ -15,6 +15,7 @@ pub mod enclosure;
 pub mod energy;
 pub mod exchange;
 pub mod extraordinary_subd;
+pub mod g2_transition;
 pub mod graph_lens;
 pub mod healing;
 pub mod iges;
