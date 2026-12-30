@@ -418,6 +418,7 @@ pub struct ReconciledShellRepair {
     original: Vec<crate::sewing::NativeSewFace>,
     pub repair: RectangularShellRepair,
     pub exact_insertions: usize,
+    pub exact_elevations: usize,
 }
 impl ReconciledShellRepair {
     pub fn matches_sources(&self, faces: &[crate::sewing::NativeSewFace]) -> bool {
@@ -614,6 +615,136 @@ fn exact_rational_insert(
     Ok(next)
 }
 
+// Exact degree elevation of each rational Bezier span. Existing knots are
+// refined to full degree multiplicity first, with exact C37 insertion.
+// The elevated representation retains full interior multiplicities (C0
+// encoding, not a claim of diminished underlying geometric continuity).
+fn exact_rational_elevate(
+    original: &Surface,
+    dir: crate::refine::Direction,
+) -> Result<(Surface, usize), ShellHealError> {
+    use crate::refine::Direction;
+    use ShellHealError::*;
+    let axis = match dir {
+        Direction::U => original.axes().0,
+        Direction::V => original.axes().1,
+    };
+    let p = axis.degree();
+    let q = p + 1;
+    if q > 6 {
+        return Err(UnsupportedProfile);
+    }
+    let [lo, hi] = axis.domain();
+    let mut interior = axis
+        .knots()
+        .iter()
+        .copied()
+        .filter(|x| lo < *x && *x < hi)
+        .collect::<Vec<_>>();
+    interior.dedup();
+    let mut refined = original.clone();
+    let mut insertions = 0;
+    for &t in &interior {
+        let axis = match dir {
+            Direction::U => refined.axes().0,
+            Direction::V => refined.axes().1,
+        };
+        let m = axis.knots().iter().filter(|&&x| x == t).count();
+        for _ in m..p {
+            refined = exact_rational_insert(&refined, dir, t)?;
+            insertions += 1;
+        }
+    }
+    let (u, v) = refined.axes();
+    let axis = match dir {
+        Direction::U => u,
+        Direction::V => v,
+    };
+    let n = interior.len() + 1;
+    if axis.pole_count() != n * p + 1 || n * q + 1 >= 256 {
+        return Err(UnsupportedProfile);
+    }
+    let mut knots = vec![lo; q + 1];
+    for &t in &interior {
+        knots.extend(std::iter::repeat_n(t, q));
+    }
+    knots.extend(std::iter::repeat_n(hi, q + 1));
+    let axis = Axis::new(q, knots).map_err(|_| UnsupportedProfile)?;
+    let (new_u, new_v) = match dir {
+        Direction::U => (axis, v.clone()),
+        Direction::V => (u.clone(), axis),
+    };
+    let nu = u.pole_count();
+    let old = |i: usize, j: usize| {
+        let k = match dir {
+            Direction::U => j * nu + i,
+            Direction::V => i * nu + j,
+        };
+        (refined.poles()[k], refined.weights()[k])
+    };
+    let mix = |a: f64, b: f64, k: usize| -> Option<f64> {
+        // H'_k = [k H_(k-1) +(q-k) H_k] / q; use exact
+        // integer numerator rather than rounded non-dyadic alpha.
+        let x = exact_product(k as f64, a)?;
+        let y = exact_product((q - k) as f64, b)?;
+        let numerator = safe_sum(x, y)?;
+        let value = numerator / q as f64;
+        (exact_product(value, q as f64) == Some(numerator)).then_some(value)
+    };
+    let mut poles = Vec::new();
+    let mut weights = Vec::new();
+    for row in 0..new_v.pole_count() {
+        for col in 0..new_u.pole_count() {
+            let (i, j) = match dir {
+                Direction::U => (col, row),
+                Direction::V => (row, col),
+            };
+            let segment = (i / q).min(n - 1);
+            let k = i - segment * q;
+            let start = segment * p;
+            let (point, w) = if k == 0 {
+                old(start, j)
+            } else if k == q {
+                old(start + p, j)
+            } else {
+                let (a, wa) = old(start + k - 1, j);
+                let (b, wb) = old(start + k, j);
+                let w = mix(wa, wb, k).ok_or(UnsupportedProfile)?;
+                if w <= 0. {
+                    return Err(UnsupportedProfile);
+                }
+                let mut point = [0.; 3];
+                for (d, x) in point.iter_mut().enumerate() {
+                    let ah = exact_product(a[d], wa).ok_or(UnsupportedProfile)?;
+                    let bh = exact_product(b[d], wb).ok_or(UnsupportedProfile)?;
+                    let h = mix(ah, bh, k).ok_or(UnsupportedProfile)?;
+                    *x = h / w;
+                    if exact_product(*x, w) != Some(h) {
+                        return Err(UnsupportedProfile);
+                    }
+                }
+                (point, w)
+            };
+            poles.push(point);
+            weights.push(w);
+        }
+    }
+    let max = weights.iter().copied().fold(0., f64::max);
+    let mut normalized = Vec::new();
+    for &w in &weights {
+        let x = w / max;
+        if exact_product(x, max) != Some(w) {
+            return Err(UnsupportedProfile);
+        }
+        normalized.push(x);
+    }
+    let result = Surface::new(new_u, new_v, poles, weights).map_err(|_| UnsupportedProfile)?;
+    if result.weights() != normalized {
+        return Err(UnsupportedProfile);
+    }
+    Ok((result, insertions))
+}
+
 /// Admit unit-weight equal-degree spline faces with exact binary64
 /// knot-insertion arithmetic. Propagate all oriented knot unions before
 /// assigning shared-pole equalities. Exact homogeneous polynomial refinement
@@ -631,6 +762,7 @@ pub fn reconcile_and_repair_rectangular_native_shell(
         protected_face_ids,
         budget_mm,
         sewing_tolerance_mm,
+        false,
         false,
     )
 }
@@ -650,6 +782,26 @@ pub fn reconcile_and_repair_rational_rectangular_native_shell(
         budget_mm,
         sewing_tolerance_mm,
         true,
+        false,
+    )
+}
+
+/// Opt-in mixed-degree exact rational reconciliation. Degree propagation
+/// occurs before compatible pole constraints, with exact homogeneous
+/// elevation and retained source UV domains, topology and protected shape.
+pub fn reconcile_and_repair_mixed_rational_rectangular_native_shell(
+    faces: &[crate::sewing::NativeSewFace],
+    protected_face_ids: &[u64],
+    budget_mm: f64,
+    sewing_tolerance_mm: f64,
+) -> Result<ReconciledShellRepair, ShellHealError> {
+    reconcile_rectangular_impl(
+        faces,
+        protected_face_ids,
+        budget_mm,
+        sewing_tolerance_mm,
+        true,
+        true,
     )
 }
 fn reconcile_rectangular_impl(
@@ -658,6 +810,7 @@ fn reconcile_rectangular_impl(
     budget_mm: f64,
     sewing_tolerance_mm: f64,
     rational: bool,
+    mixed: bool,
 ) -> Result<ReconciledShellRepair, ShellHealError> {
     use crate::{refine::Direction, trim::FreeTrimRegion};
     use std::collections::BTreeMap;
@@ -688,9 +841,10 @@ fn reconcile_rectangular_impl(
         }
     }
     let mut inserts = 0;
+    let mut elevations = 0;
     let side = [Edge::VMin, Edge::UMax, Edge::VMax, Edge::UMin];
     for _ in 0..=4096 {
-        let before = inserts;
+        let before = (inserts, elevations);
         for uses in edges.values() {
             let &[(a, j), (b, k)] = uses.as_slice() else {
                 return Err(InvalidTopology);
@@ -707,9 +861,36 @@ fn reconcile_rectangular_impl(
             let reverse = !same ^ (j >= 2) ^ (k >= 2);
             let (aa, _) = edge_indices(ordered[a].region.surface(), side[j]);
             let (bb, _) = edge_indices(ordered[b].region.surface(), side[k]);
-            if aa.degree() != bb.degree() || aa.domain() != bb.domain() {
+            if aa.domain() != bb.domain() {
                 return Err(UnsupportedProfile);
             }
+            let degrees = [aa.degree(), bb.degree()];
+            if degrees[0] != degrees[1] {
+                if !mixed {
+                    return Err(UnsupportedProfile);
+                }
+                let target = degrees[0].max(degrees[1]);
+                for (index, edge, degree) in [(a, j, degrees[0]), (b, k, degrees[1])] {
+                    let dir = if edge.is_multiple_of(2) {
+                        Direction::U
+                    } else {
+                        Direction::V
+                    };
+                    for _ in degree..target {
+                        let f = &mut ordered[index];
+                        let (next, prep) = exact_rational_elevate(f.region.surface(), dir)?;
+                        f.region = FreeTrimRegion::new(next, f.region.loops()[0].clone(), vec![])
+                            .map_err(|_| InvalidCandidate)?;
+                        elevations += 1;
+                        inserts += prep;
+                        if inserts + elevations > 4096 {
+                            return Err(UnsupportedProfile);
+                        }
+                    }
+                }
+            }
+            let (aa, _) = edge_indices(ordered[a].region.surface(), side[j]);
+            let (bb, _) = edge_indices(ordered[b].region.surface(), side[k]);
             let [lo, hi] = aa.domain();
             let reflect = |x: f64| {
                 if reverse {
@@ -756,7 +937,7 @@ fn reconcile_rectangular_impl(
                         f.region = FreeTrimRegion::new(next, f.region.loops()[0].clone(), vec![])
                             .map_err(|_| InvalidCandidate)?;
                         inserts += 1;
-                        if inserts > 4096 {
+                        if inserts + elevations > 4096 {
                             return Err(UnsupportedProfile);
                         }
                     }
@@ -771,7 +952,7 @@ fn reconcile_rectangular_impl(
                 return Err(UnsupportedProfile);
             }
         }
-        if inserts == before {
+        if (inserts, elevations) == before {
             let repair = repair_rectangular_impl(
                 &ordered,
                 protected_face_ids,
@@ -783,6 +964,7 @@ fn reconcile_rectangular_impl(
                 original: faces.to_vec(),
                 repair,
                 exact_insertions: inserts,
+                exact_elevations: elevations,
             });
         }
     }

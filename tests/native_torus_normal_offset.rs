@@ -186,3 +186,68 @@ fn collapse_horn_spindle_wrong_source_and_inverted_layer_refuse() {
         Err(TorusNormalOffsetError::InvalidLayerOrder)
     ));
 }
+
+#[test]
+fn native_closed_toroidal_wall_sectors_retain_real_original_supports_and_caps() {
+    use witness_x::graph_lens::thicken_native_torus_sector;
+    for (axes, sign, start, count) in [
+        ([0, 1, 2], 1, 0, 1),
+        ([2, 1, 0], -1, 3, 2),
+        ([0, 2, 1], 1, 2, 3),
+    ] {
+        let (original, s) = source(axes, sign, 5., 1.5);
+        let snapshot = original.clone();
+        let spec = TorusLayerSpec {
+            inner_distance_mm: -0.25,
+            outer_distance_mm: 0.5,
+            position_tolerance_mm: 1e-8,
+            normal_tolerance_deg: 1e-7,
+        };
+        let q = thicken_native_torus_sector(&original, s, spec, start, count).unwrap();
+        assert!(q.enclosure_verified());
+        let n = 2 * count + 2;
+        assert_eq!(
+            (
+                q.shell().faces().len(),
+                q.shell().edges().len(),
+                q.shell().vertex_count(),
+                q.shell().genus()
+            ),
+            (4 * n, 8 * n, 4 * n, 1)
+        );
+        assert_eq!(q.original(), &snapshot);
+        assert_eq!(
+            q.shell()
+                .faces()
+                .iter()
+                .filter(|f| q.original_side(f.id).is_none())
+                .count(),
+            8
+        );
+        for f in q.shell().faces() {
+            if let Some((id, inner)) = q.original_side(f.id) {
+                let src = original.shell.faces().iter().find(|p| p.id == id).unwrap();
+                assert_eq!(f.region.surface().axes(), src.region.surface().axes());
+                assert_eq!(f.region.surface().weights(), src.region.surface().weights());
+                assert_eq!(f.region.loops(), src.region.loops());
+                assert_eq!(f.reversed, src.reversed ^ inner);
+            }
+        }
+        let analytic = 2. * std::f64::consts::PI.powi(2) * 5. * (4. - 1.5625) * count as f64 / 4.;
+        let v = q.volume_bounds_mm3();
+        assert!(v[0] <= analytic && analytic <= v[1]);
+        assert!(q.max_true_normal_gap_mm < 1e-11);
+        assert!(q.max_thickness_gap_mm < 1e-11);
+        assert!(q.max_cap_plane_gap_mm < 1e-11);
+        assert!(q.max_cap_normal_angle_deg < 1e-8);
+        assert!(q
+            .shell()
+            .edges()
+            .iter()
+            .all(|e| e.evidence.lift_gap_bound_mm <= spec.position_tolerance_mm));
+        println!("sector {start}/{count}: {} source stations, normal {}, thickness {}, cap {}, volume {:?}",q.source_stations,q.max_true_normal_gap_mm,q.max_thickness_gap_mm,q.max_cap_plane_gap_mm,v);
+        assert_eq!(original, snapshot);
+        assert!(thicken_native_torus_sector(&original, s, spec, 0, 4).is_err());
+        assert!(thicken_native_torus_sector(&original, s, spec, 4, 1).is_err());
+    }
+}

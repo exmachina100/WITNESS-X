@@ -292,3 +292,212 @@ fn exact_rational_knot_union_preserves_original_homogeneous_geometry() {
             .is_err()
     );
 }
+
+fn mixed_degree_fixture(scale: f64) -> Vec<NativeSewFace> {
+    let corners = [
+        [0., 0., 0.],
+        [3., 0., 0.],
+        [3., 3., 0.],
+        [0., 3., 0.],
+        [0., 0., 3.],
+        [3., 0., 3.],
+        [3., 3., 3.75],
+        [0., 3., 3.],
+    ];
+    let weights = [1., 0.5, 1., 0.5, 0.5, 1., 0.5, 1.];
+    let axis = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+    [
+        [0usize, 3, 2, 1],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [1, 2, 6, 5],
+        [2, 3, 7, 6],
+        [3, 0, 4, 7],
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, v)| {
+        let indices = [v[0], v[1], v[3], v[2]];
+        let poles = indices.map(|k| {
+            let mut p = corners[k].map(|x| x * scale);
+            p[0] += 3. * i as f64 / 8192.;
+            p
+        });
+        let w = indices.map(|k| weights[k]);
+        let s = Surface::new(axis.clone(), axis.clone(), poles.to_vec(), w.to_vec()).unwrap();
+        NativeSewFace {
+            id: i as u64 + 1,
+            region: FreeTrimRegion::untrimmed(s).unwrap(),
+            reversed: false,
+            arcs: (0..4)
+                .map(|j| {
+                    let a = v[j] as u64;
+                    let b = v[(j + 1) % 4] as u64;
+                    NativeSewArc {
+                        edge_id: 100 + 10 * a.min(b) + a.max(b),
+                        vertices: [a + 1, b + 1],
+                    }
+                })
+                .collect(),
+        }
+    })
+    .collect::<Vec<_>>()
+}
+
+#[test]
+fn exact_mixed_rational_degree_propagates_with_protected_source_shape() {
+    use witness_x::{
+        healing::{
+            reconcile_and_repair_mixed_rational_rectangular_native_shell,
+            reconcile_and_repair_rational_rectangular_native_shell,
+        },
+        refine::{elevate_degree, Direction},
+    };
+    let mut faces = mixed_degree_fixture(1.);
+    let f = &mut faces[2];
+    f.region = FreeTrimRegion::untrimmed(elevate_degree(f.region.surface(), Direction::U).unwrap())
+        .unwrap();
+    let original = faces.clone();
+    assert!(
+        reconcile_and_repair_rational_rectangular_native_shell(&faces, &[1], 0.003, 1e-7).is_err()
+    );
+    let out =
+        reconcile_and_repair_mixed_rational_rectangular_native_shell(&faces, &[1], 0.003, 1e-7)
+            .unwrap();
+    assert!(out.matches_sources(&faces));
+    assert_eq!(faces, original);
+    assert_eq!(out.exact_elevations, 3);
+    assert_eq!(
+        (
+            out.repair.shell.faces().len(),
+            out.repair.shell.edges().len(),
+            out.repair.shell.vertex_count()
+        ),
+        (6, 12, 8)
+    );
+    let mut measured = 0.0_f64;
+    for f in out.repair.shell.faces() {
+        let src = original.iter().find(|x| x.id == f.id).unwrap();
+        assert_eq!(f.region.loops(), src.region.loops());
+        assert!(f.region.surface().weights().iter().any(|&w| w != 1.));
+        for i in 0..=20 {
+            for j in 0..=20 {
+                let uv = [i as f64 / 20., j as f64 / 20.];
+                let a = src.region.surface().jet_ordered(uv[0], uv[1], 0).unwrap()[0][0];
+                let b = f.region.surface().jet_ordered(uv[0], uv[1], 0).unwrap()[0][0];
+                let d = (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]);
+                if f.id == 1 {
+                    assert!(d < 1e-13);
+                }
+                assert!(d <= out.repair.max_support_displacement_upper_mm + 1e-13);
+                measured = measured.max(d);
+            }
+        }
+    }
+    assert!(out
+        .repair
+        .shell
+        .edges()
+        .iter()
+        .all(|e| e.evidence.lift_gap_bound_mm <= 1e-7));
+    println!(
+        "mixed exact elevations {}, exact insertions {}, measured displacement {}, whole bound {}",
+        out.exact_elevations,
+        out.exact_insertions,
+        measured,
+        out.repair.max_support_displacement_upper_mm
+    );
+}
+
+#[test]
+fn exact_multispan_rational_elevation_and_knot_union_in_one_shell() {
+    use witness_x::{
+        healing::reconcile_and_repair_mixed_rational_rectangular_native_shell,
+        refine::{elevate_degree, insert_knot, Direction},
+    };
+    // Scale by 35 so the exact 5/7 denominator quotients appearing
+    // during quadratic half-knot insertion are representable.
+    let mut faces = mixed_degree_fixture(35.);
+    let f = &mut faces[0];
+    f.region =
+        FreeTrimRegion::untrimmed(insert_knot(f.region.surface(), Direction::V, 0.5).unwrap())
+            .unwrap();
+    let f = &mut faces[2];
+    f.region = FreeTrimRegion::untrimmed(elevate_degree(f.region.surface(), Direction::U).unwrap())
+        .unwrap();
+    let original = faces.clone();
+    let out =
+        reconcile_and_repair_mixed_rational_rectangular_native_shell(&faces, &[1], 0.003, 1e-7)
+            .unwrap();
+    assert_eq!(original, faces);
+    assert_eq!(out.exact_elevations, 3);
+    assert!(out.exact_insertions > 0);
+    let protected = out.repair.shell.faces().iter().find(|f| f.id == 1).unwrap();
+    assert!(protected.region.surface().axes().1.knots().contains(&0.5));
+    for i in 0..=20 {
+        for j in 0..=20 {
+            let uv = [i as f64 / 20., j as f64 / 20.];
+            let a = original[0]
+                .region
+                .surface()
+                .jet_ordered(uv[0], uv[1], 0)
+                .unwrap()[0][0];
+            let b = protected
+                .region
+                .surface()
+                .jet_ordered(uv[0], uv[1], 0)
+                .unwrap()[0][0];
+            assert!((a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]) < 1e-12);
+        }
+    }
+    assert_eq!(
+        (
+            out.repair.shell.faces().len(),
+            out.repair.shell.edges().len(),
+            out.repair.shell.vertex_count()
+        ),
+        (6, 12, 8)
+    );
+    assert!(out
+        .repair
+        .shell
+        .edges()
+        .iter()
+        .any(|e| e.evidence.stations > 17));
+    assert!(out
+        .repair
+        .shell
+        .edges()
+        .iter()
+        .all(|e| e.evidence.lift_gap_bound_mm <= 1e-7));
+    println!(
+        "mixed multicell elevations {}, exact insertions {}, bound {}",
+        out.exact_elevations, out.exact_insertions, out.repair.max_support_displacement_upper_mm
+    );
+    // The same exact construction must refuse a nonrepresentable degree
+    // elevation rather than silently allowing a larger budget.
+    let mut inexact = mixed_degree_fixture(1.);
+    let f = &mut inexact[0];
+    let s = f.region.surface();
+    let mut p = s.poles().to_vec();
+    p[0][0] = 0.000125;
+    f.region = FreeTrimRegion::untrimmed(
+        Surface::new(
+            s.axes().0.clone(),
+            s.axes().1.clone(),
+            p,
+            s.weights().to_vec(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let f = &mut inexact[2];
+    f.region = FreeTrimRegion::untrimmed(elevate_degree(f.region.surface(), Direction::U).unwrap())
+        .unwrap();
+    let snapshot = inexact.clone();
+    assert!(matches!(
+        reconcile_and_repair_mixed_rational_rectangular_native_shell(&inexact, &[], 0.003, 1e-7),
+        Err(ShellHealError::UnsupportedProfile)
+    ));
+    assert_eq!(inexact, snapshot);
+}
