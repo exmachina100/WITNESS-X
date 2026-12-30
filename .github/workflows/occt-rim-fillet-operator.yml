@@ -15,6 +15,7 @@ on:
       - experiment/x04-photon-flush-boolean-capability-candidate-v2
       - research/design-intelligence-combined-candidate
       - experiment/x04-design-intelligence-capability-candidate
+      - experiment/x04-trimmed-variable-rolling-sheet-candidate
   workflow_dispatch:
 jobs:
   matched-rim-fillet:
@@ -35,3 +36,14 @@ jobs:
       - run: python tools/occt_parallel_edge_fillet_operator.py /tmp/parallel-operator.txt
       - run: WX_TOP_CHAIN_FILLET=/tmp/top-chain-operator.txt cargo +stable test --release --test native_top_chain_fillet -- --nocapture
       - run: python tools/occt_top_chain_fillet_operator.py /tmp/top-chain-operator.txt
+      - name: Independent analytic native trimmed variable rolling sheet
+        if: hashFiles('tests/native_variable_rolling_sheet.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +stable test --release --test native_variable_rolling_sheet -- --nocapture 2>&1 | tee /tmp/wx-native-variable-rolling-sheet.txt
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('tests/native_variable_rolling_sheet.rs') != ''
+        with:
+          name: native-variable-rolling-sheet-analytic
+          path: /tmp/wx-native-variable-rolling-sheet.txt
+          if-no-files-found: ignore

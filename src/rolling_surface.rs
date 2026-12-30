@@ -477,3 +477,6 @@ pub fn build_variable_rolling_surface(
         max_envelope_mm: fit.max_envelope_mm,
     })
 }
+
+/// Bounded native trimmed and sewn open variable rolling sheet.
+pub mod trimmed;
