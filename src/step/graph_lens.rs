@@ -781,3 +781,7 @@ pub use edited_assembly::{
     export_edited_assembly, AssemblyOccurrence, AssemblyOccurrenceSpec, AssemblyPlacement,
     EditedAssembly,
 };
+pub use edited_assembly::{
+    export_nested_edited_assembly, AssemblyDefinition, AssemblyDefinitionSpec, AssemblyTarget,
+    NestedEditedAssembly, NestedOccurrence, NestedOccurrenceSpec, WorldInstance,
+};
