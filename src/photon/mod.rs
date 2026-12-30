@@ -1181,3 +1181,19 @@ pub use protected_trim_mode::{
     ProtectedThreePanelNetworkOptions, ProtectedThreePanelNetworkPreview, ThreePanelSeamProof,
     ThreePanelSourceProof,
 };
+
+pub use network_document::{
+    PhotonProtectedOrientedNetworkDocument, PhotonProtectedOrientedNetworkProposal,
+};
+pub use protected_trim_mode::{
+    preview_protected_oriented_three_panel_network, ExactOpticalChartFrame,
+    ProtectedOrientedNetworkPreview,
+};
+
+pub use network_document::{
+    PhotonProtectedG3MovingSeamModeDocument, PhotonProtectedG3MovingSeamModeProposal,
+};
+pub use protected_trim_mode::{
+    g3_moving_seam_mode_coefficients, preview_protected_g3_moving_seam_modes,
+    ProtectedG3MovingSeamModePreview, ProtectedG3SourceProof,
+};
