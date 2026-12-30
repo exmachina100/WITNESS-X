@@ -21,6 +21,7 @@ pub mod graph_lens;
 pub mod healing;
 pub mod iges;
 pub mod intersection;
+pub mod living;
 pub mod mass_properties;
 pub mod mesh_export;
 pub mod native_cylindrical_shell_offset;
