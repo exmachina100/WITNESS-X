@@ -33,6 +33,7 @@ on:
       - experiment/x04-photon-flush-boolean-capability-candidate-v2
       - research/design-intelligence-combined-candidate
       - experiment/x04-design-intelligence-capability-candidate
+      - experiment/x04-offset-sweep-contact-capability-candidate
   workflow_dispatch:
 jobs:
   native-ellipse-lens:

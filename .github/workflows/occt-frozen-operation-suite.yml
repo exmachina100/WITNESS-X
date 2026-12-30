@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - recovery/c38-expanded-operation-suite
+      - recovery/post41-rail-monotonicity
       - experiment/x04-*-capability-candidate
       - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-curved-fillets-capability-candidate
@@ -13,9 +14,10 @@ on:
       - experiment/x04-seven-gap-capability-candidate-v4
       - experiment/x04-photon-flush-boolean-capability-candidate
       - experiment/x04-photon-flush-boolean-capability-candidate-v2
+      - experiment/x04-integration
       - research/design-intelligence-combined-candidate
       - experiment/x04-design-intelligence-capability-candidate
-      - experiment/x04-integration
+      - experiment/x04-offset-sweep-contact-capability-candidate
   workflow_dispatch:
 jobs:
   real-matched-operators:

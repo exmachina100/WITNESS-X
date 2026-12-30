@@ -42,7 +42,7 @@ def run(output, toolchain):
             or sum(x["native_expected"]=="accept" and x["valid_offset"] for x in offsets)!=3
             or sum(x["native_expected"]=="refuse" and not x["valid_offset"] for x in offsets)!=1):
         raise ValueError("incomplete frozen C37 operation suite")
-    if c38["occt_version"]!="7.8.1.1" or c38["failures"] or c38["matched_passed"]!=2 or len(c38["results"])!=3:
+    if c38["occt_version"]!="7.8.1.1" or c38["failures"] or c38["matched_passed"]!=3 or len(c38["results"])!=3:
         raise ValueError("incomplete frozen C38 operation suite")
     cases=[]
     for x in c36["cases"]:

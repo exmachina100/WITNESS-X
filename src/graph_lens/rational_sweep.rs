@@ -68,6 +68,7 @@ type R<T> = Result<T, NativeRationalSweepError>;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SweepMonotonicCertificate {
     /// Positive whole-domain derivative numerator Bernstein coefficient count.
+    /// For subdivided rail proofs this counts all certified leaf coefficients.
     pub derivative_coefficients: usize,
     pub projected_derivative_lower_mm_per_native_parameter: f64,
 }
@@ -174,7 +175,13 @@ fn monotone(c: &IsoCurve, dir: [i8; 3], section: bool) -> R<SweepMonotonicCertif
         .map(|&p| projection(p, c.poles()[0], dir))
         .collect::<R<Vec<_>>>()?;
     if values.windows(2).any(|p| p[0] >= p[1]) {
-        return Err(refusal);
+        // Section admission stays unchanged. A rail with a nonmonotone
+        // control polygon can nonetheless have a strictly positive actual
+        // rational projection derivative. Prove that over its entire span.
+        if section {
+            return Err(refusal);
+        }
+        return signed_rail_monotone(c, &values, refusal);
     }
     let mut coeff = vec![Positive::exact(0.); 2 * n - 1];
     for i in 1..=n {
@@ -217,6 +224,136 @@ fn monotone(c: &IsoCurve, dir: [i8; 3], section: bool) -> R<SweepMonotonicCertif
         projected_derivative_lower_mm_per_native_parameter: lower,
     })
 }
+/// Signed outward enclosure for the rational derivative numerator. The
+/// magnitude of every pair coefficient is bounded with Positive; signed
+/// cancellation and de Casteljau combinations use both directed bounds.
+#[derive(Clone, Copy)]
+struct SignedBernstein {
+    lo: f64,
+    hi: f64,
+}
+impl SignedBernstein {
+    fn exact(x: f64) -> Self {
+        Self { lo: x, hi: x }
+    }
+    fn from_magnitude(x: Positive, positive: bool) -> Self {
+        if positive {
+            Self { lo: x.lo, hi: x.hi }
+        } else {
+            Self {
+                lo: -x.hi,
+                hi: -x.lo,
+            }
+        }
+    }
+    fn valid(self) -> bool {
+        self.lo.is_finite() && self.hi.is_finite() && self.lo <= self.hi
+    }
+    fn add(self, other: Self) -> Self {
+        Self {
+            lo: (self.lo + other.lo).next_down(),
+            hi: (self.hi + other.hi).next_up(),
+        }
+    }
+    fn midpoint(self, other: Self) -> Self {
+        let sum = self.add(other);
+        Self {
+            lo: (sum.lo * 0.5).next_down(),
+            hi: (sum.hi * 0.5).next_up(),
+        }
+    }
+}
+
+/// Certify the *original* derivative numerator polynomial over all
+/// normalized subintervals, not derivatives reparametrized to each child.
+/// The Bernstein convex hull is a whole-domain lower bound on every
+/// admitted leaf. All uncertain or nonpositive leaves fail closed.
+fn subdivided_positive_lower(
+    coefficients: Vec<SignedBernstein>,
+    refusal: NativeRationalSweepError,
+) -> R<(f64, usize)> {
+    const MAX_DEPTH: usize = 16;
+    const MAX_NODES: usize = 4096;
+    let mut nodes = 0;
+    let mut lower = f64::INFINITY;
+    let mut count = 0;
+    let mut pending = vec![(coefficients, 0usize)];
+    while let Some((mut c, depth)) = pending.pop() {
+        nodes += 1;
+        if nodes > MAX_NODES || c.iter().any(|x| !x.valid()) {
+            return Err(refusal);
+        }
+        if c.iter().all(|x| x.lo > 0.) {
+            lower = lower.min(c.iter().map(|x| x.lo).fold(f64::INFINITY, f64::min));
+            count += c.len();
+            continue;
+        }
+        // Endpoints are exact Bernstein interpolation stations. If either
+        // lower interval is not positive, no strict proof can be made.
+        if depth == MAX_DEPTH || c[0].lo <= 0. || c[c.len() - 1].lo <= 0. {
+            return Err(refusal);
+        }
+        let mut left = vec![c[0]];
+        let mut right = vec![c[c.len() - 1]];
+        while c.len() > 1 {
+            c = c.windows(2).map(|w| w[0].midpoint(w[1])).collect();
+            left.push(c[0]);
+            right.push(c[c.len() - 1]);
+        }
+        right.reverse();
+        pending.push((right, depth + 1));
+        pending.push((left, depth + 1));
+    }
+    if !lower.is_finite() || lower <= 0. || count == 0 {
+        return Err(refusal);
+    }
+    Ok((lower, count))
+}
+
+fn signed_rail_monotone(
+    c: &IsoCurve,
+    values: &[f64],
+    refusal: NativeRationalSweepError,
+) -> R<SweepMonotonicCertificate> {
+    use NativeRationalSweepError::InexactArithmetic;
+    let n = c.axis().degree();
+    let mut coeff = vec![SignedBernstein::exact(0.); 2 * n - 1];
+    for i in 1..=n {
+        for j in 0..i {
+            let delta = exact_sub(values[i], values[j]).ok_or(InexactArithmetic)?;
+            if delta == 0. {
+                continue;
+            }
+            let k = i + j - 1;
+            let magnitude = Positive::exact(delta.abs())
+                .mul(Positive::exact(c.weights()[i]))
+                .mul(Positive::exact(c.weights()[j]))
+                .mul(Positive::exact((i - j) as f64))
+                .mul(Positive::exact(choose(n, i)))
+                .mul(Positive::exact(choose(n, j)))
+                .div_exact(choose(2 * n - 2, k));
+            if !magnitude.lo.is_finite() || !magnitude.hi.is_finite() {
+                return Err(refusal);
+            }
+            coeff[k] = coeff[k].add(SignedBernstein::from_magnitude(magnitude, delta > 0.));
+        }
+    }
+    let (lower, derivative_coefficients) = subdivided_positive_lower(coeff, refusal.clone())?;
+    let [lo, hi] = c.axis().domain();
+    let span = exact_sub(hi, lo).ok_or(InexactArithmetic)?;
+    if span <= 0. {
+        return Err(InexactArithmetic);
+    }
+    let lower = Positive::exact(lower).div_exact(span).lo;
+    if !lower.is_finite() || lower <= 0. {
+        return Err(refusal);
+    }
+    Ok(SweepMonotonicCertificate {
+        derivative_coefficients,
+        projected_derivative_lower_mm_per_native_parameter: lower,
+    })
+}
+
 fn nonstraight(c: &IsoCurve) -> R<bool> {
     let delta = c
         .poles()

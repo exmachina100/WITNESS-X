@@ -933,3 +933,612 @@ pub fn refit_surface_normal_offset(
     }
     Ok(result)
 }
+
+/// Bounded all-parameter-pair audit of the true constant-normal offset
+/// field. Unlike the local screen, a positive result excludes coincident
+/// images of distinct parameters throughout the closed requested rectangle.
+/// Periodic seam identification and arbitrary trimmed-domain admission are
+/// not supported: use a nonperiodic containing rectangle, or expect refusal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OffsetGlobalSpec {
+    pub local: OffsetHealthSpec,
+    pub max_pair_checks: usize,
+    pub max_pair_depth: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OffsetGlobalState {
+    CertifiedRectangle,
+    LocalHealth(OffsetHealthState),
+    DiscontinuousNormal,
+    NonlocalContactWitness,
+    Unresolved,
+    BudgetExhausted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OffsetGlobalContact {
+    pub uv_a: [f64; 2],
+    pub uv_b: [f64; 2],
+    /// Original evaluated offset points; upper gap independently enclosed
+    /// with outward intervals on both original native supports.
+    pub points: [Point; 2],
+    pub distance_upper_mm: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OffsetGlobalAudit {
+    pub state: OffsetGlobalState,
+    pub uv: NativeUvBox,
+    pub local_checked_boxes: usize,
+    pub checked_pairs: usize,
+    pub checked_interval_boxes: usize,
+    pub monotone_pairs: usize,
+    pub separated_pairs: usize,
+    /// Number of pair regions still pending when stopped.
+    pub pending_pairs: usize,
+    pub unresolved: Option<[NativeUvBox; 2]>,
+    pub witness: Option<OffsetGlobalContact>,
+}
+
+const MAX_GLOBAL_PAIRS: usize = 65_536;
+// Conservative refusal witness threshold, not a relaxation of any kernel
+// acceptance gate. A witness is a rigorously bounded near contact, not a
+// claim that an exact intersection root was analytically isolated.
+const NONLOCAL_PAIR_WITNESS_MM: f64 = 1e-8;
+
+fn region_nodes(surface: &Surface, uv: NativeUvBox) -> Vec<Node> {
+    let (u, v) = surface.axes();
+    let us = axis_spans(u, uv[0]);
+    let vs = axis_spans(v, uv[1]);
+    let mut nodes = Vec::new();
+    for &(j, vr, ve) in &vs {
+        for &(i, ur, ue) in &us {
+            nodes.push(Node {
+                uv: [ur, vr],
+                span: [i, j],
+                original_extents: [ue, ve],
+                depth: 0,
+            });
+        }
+    }
+    nodes
+}
+
+fn center(uv: NativeUvBox) -> [f64; 2] {
+    uv.map(|[lo, hi]| lo + (hi - lo) * 0.5)
+}
+fn uv_hull(a: NativeUvBox, b: NativeUvBox) -> NativeUvBox {
+    std::array::from_fn(|i| [a[i][0].min(b[i][0]), a[i][1].max(b[i][1])])
+}
+// Split-order heuristic only: original offset tangent variation selects
+// the more informative native direction (e.g. a curved extrusion is
+// split along its bent section before subdividing straight rulings).
+// No sample contributes to a positive certificate.
+fn split_priority(surface: &Surface, uv: NativeUvBox, domain: NativeUvBox, d: f64) -> (usize, f64) {
+    let width = |k: usize| (uv[k][1] - uv[k][0]) / (domain[k][1] - domain[k][0]);
+    let sample = |p: [f64; 2]| {
+        let j = surface.jet_ordered(p[0], p[1], 2).ok()?;
+        offset_sample(&j, d).ok()
+    };
+    let score = |axis: usize| {
+        let mut a = center(uv);
+        let mut b = a;
+        a[axis] = uv[axis][0];
+        b[axis] = uv[axis][1];
+        let Some((a, b)) = sample(a).zip(sample(b)) else {
+            return 0.;
+        };
+        let changes =
+            a.du.into_iter()
+                .zip(b.du)
+                .map(|(a, b)| (a - b).abs())
+                .sum::<f64>()
+                * (uv[0][1] - uv[0][0])
+                + a.dv
+                    .into_iter()
+                    .zip(b.dv)
+                    .map(|(a, b)| (a - b).abs())
+                    .sum::<f64>()
+                    * (uv[1][1] - uv[1][0]);
+        if changes.is_finite() {
+            changes
+        } else {
+            0.
+        }
+    };
+    let scores = [score(0), score(1)];
+    let axis = usize::from(scores[1] > scores[0]);
+    if scores[axis] > 1e-12 {
+        (axis, scores[axis])
+    } else {
+        let axis = usize::from(width(1) > width(0));
+        (axis, 0.)
+    }
+}
+fn box_split(uv: NativeUvBox, preferred: usize) -> Option<[NativeUvBox; 2]> {
+    for axis in [preferred, 1 - preferred] {
+        if let Some(mid) = midpoint(uv[axis]) {
+            let mut a = uv;
+            let mut b = uv;
+            a[axis][1] = mid;
+            b[axis][0] = mid;
+            return Some([a, b]);
+        }
+    }
+    None
+}
+
+fn point_node(surface: &Surface, uv: [f64; 2]) -> Option<Node> {
+    let (u, v) = surface.axes();
+    let span = |axis: &Axis, t| {
+        (axis.degree()..axis.pole_count()).find(|&i| {
+            let [lo, hi] = [axis.knots()[i], axis.knots()[i + 1]];
+            lo < hi && lo <= t && t <= hi
+        })
+    };
+    let i = span(u, uv[0])?;
+    let j = span(v, uv[1])?;
+    Some(Node {
+        uv: uv.map(|t| [t, t]),
+        span: [i, j],
+        original_extents: [
+            u.knots()[i + 1] - u.knots()[i],
+            v.knots()[j + 1] - v.knots()[j],
+        ],
+        depth: 0,
+    })
+}
+fn native_offset_point(surface: &Surface, uv: [f64; 2], d: f64) -> Option<Point> {
+    offset_sample(&surface.jet_ordered(uv[0], uv[1], 2).ok()?, d)
+        .ok()
+        .map(|s| s.point)
+}
+
+fn certify_contact(
+    surface: &Surface,
+    d: f64,
+    uv_a: [f64; 2],
+    uv_b: [f64; 2],
+    points: [Point; 2],
+) -> Option<OffsetGlobalContact> {
+    if uv_a == uv_b
+        || (0..3).any(|i| (points[0][i] - points[1][i]).abs() > NONLOCAL_PAIR_WITNESS_MM)
+    {
+        return None;
+    }
+    let a = offset_interval(&original_jets(surface, point_node(surface, uv_a)?).ok()?, d)
+        .ok()?
+        .0;
+    let b = offset_interval(&original_jets(surface, point_node(surface, uv_b)?).ok()?, d)
+        .ok()?
+        .0;
+    let distance_upper_mm = norm_square(sub_vec(a, b).ok()?)
+        .ok()?
+        .sqrt_nonnegative()
+        .ok()?
+        .hi;
+    (distance_upper_mm <= NONLOCAL_PAIR_WITNESS_MM).then_some(OffsetGlobalContact {
+        uv_a,
+        uv_b,
+        points,
+        distance_upper_mm,
+    })
+}
+
+/// Bounded deterministic witness scan of well-separated native stations.
+/// This finds exact/near contacts along selected constant-parameter lines;
+/// failure to find a witness grants no certificate.
+fn line_contact(surface: &Surface, uv: NativeUvBox, d: f64) -> Option<OffsetGlobalContact> {
+    for axis in 0..2 {
+        let fixed = 1 - axis;
+        for j in 0..=2 {
+            let mut p = center(uv);
+            p[fixed] = uv[fixed][0] + (uv[fixed][1] - uv[fixed][0]) * f64::from(j) / 2.;
+            let samples: Vec<_> = (0..=64)
+                .filter_map(|i| {
+                    p[axis] = uv[axis][0] + (uv[axis][1] - uv[axis][0]) * f64::from(i) / 64.;
+                    native_offset_point(surface, p, d).map(|x| (i, p, x))
+                })
+                .collect();
+            for (i, a, pa) in &samples {
+                for (j, b, pb) in &samples {
+                    if j - i < 4 {
+                        continue;
+                    }
+                    if let Some(w) = certify_contact(surface, d, *a, *b, [*pa, *pb]) {
+                        return Some(w);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+type Projector = [Point; 2];
+fn projection_at(surface: &Surface, uv: [f64; 2], d: f64) -> Option<Projector> {
+    let s = offset_sample(&surface.jet_ordered(uv[0], uv[1], 2).ok()?, d).ok()?;
+    let dp = |a: Point, b: Point| a.into_iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    let (e, f, g) = (dp(s.du, s.du), dp(s.du, s.dv), dp(s.dv, s.dv));
+    let det = e * g - f * f;
+    if !det.is_finite() || det <= 0. {
+        return None;
+    }
+    let rows = [
+        std::array::from_fn(|i| (g * s.du[i] - f * s.dv[i]) / det),
+        std::array::from_fn(|i| (e * s.dv[i] - f * s.du[i]) / det),
+    ];
+    rows.iter().flatten().all(|x| x.is_finite()).then_some(rows)
+}
+fn projected_margin(p: Projector, du: [I; 3], dv: [I; 3]) -> R<f64> {
+    let project = |r: Point, x: [I; 3]| -> R<I> {
+        x[0].scale(r[0])?
+            .add(x[1].scale(r[1])?)?
+            .add(x[2].scale(r[2])?)
+    };
+    let a = project(p[0], du)?;
+    let b = project(p[0], dv)?;
+    let c = project(p[1], du)?;
+    let e = project(p[1], dv)?;
+    // Gershgorin lower bound on the symmetric part of D(P F).
+    let off = b.add(c)?.scale(0.5)?;
+    let upper = off.lo.abs().max(off.hi.abs());
+    Ok(I::point(a.lo.min(e.lo))?.sub(I::point(upper)?)?.lo)
+}
+
+fn projected_native_positive(surface: &Surface, uv: [f64; 2], d: f64, p: Projector) -> bool {
+    let Ok(jet) = surface.jet_ordered(uv[0], uv[1], 2) else {
+        return false;
+    };
+    let Ok(s) = offset_sample(&jet, d) else {
+        return false;
+    };
+    let du = s.du.map(|x| I { lo: x, hi: x });
+    let dv = s.dv.map(|x| I { lo: x, hi: x });
+    projected_margin(p, du, dv).is_ok_and(|m| m > 0.)
+}
+
+/// Strict monotonicity of a fixed linear projection over the convex UV
+/// hull proves injectivity for ALL parameter pairs therein, including
+/// self-pairs and neighbours sharing a corner/edge. A piecewise C1 chart
+/// with continuous offset can integrate along every line crossing knots;
+/// only positive symmetric derivative bounds on every one-sided cell
+/// produce a certificate. No adjacency exclusion by index is used.
+// An exact stored native V extrusion of a planar rational curve along
+// a world coordinate admits a tighter interval reduction. Equal row
+// weights make the rational denominator independent of V; equal row
+// coordinates outside the extrusion axis and constant different row
+// coordinates on that axis imply S=(C(u), affine(v)). The true normal
+// and both offset derivative columns are therefore independent of V.
+// No approximate difference or sampled identity is used.
+#[derive(Clone, Copy)]
+struct AxisExtrusion {
+    world_axis: usize,
+    endpoints: [f64; 2],
+}
+fn axis_extrusion(surface: &Surface) -> Option<AxisExtrusion> {
+    let (u, v) = surface.axes();
+    if v.degree() != 1 || v.pole_count() != 2 {
+        return None;
+    }
+    let n = u.pole_count();
+    if (0..n).any(|i| surface.weights()[i] != surface.weights()[n + i]) {
+        return None;
+    }
+    for k in 0..3 {
+        let z = [surface.poles()[0][k], surface.poles()[n][k]];
+        if z[0] == z[1] {
+            continue;
+        }
+        let exact = (0..n).all(|i| {
+            let a = surface.poles()[i];
+            let b = surface.poles()[n + i];
+            a[k] == z[0] && b[k] == z[1] && (0..3).all(|j| j == k || a[j] == b[j])
+        });
+        if exact {
+            return Some(AxisExtrusion {
+                world_axis: k,
+                endpoints: z,
+            });
+        }
+    }
+    None
+}
+fn extrusion_restrict(mut node: Node, profile: Option<AxisExtrusion>) -> Node {
+    if profile.is_some() {
+        let v = center(node.uv)[1];
+        node.uv[1] = [v, v];
+    }
+    node
+}
+fn monotone_region(
+    surface: &Surface,
+    uv: NativeUvBox,
+    spec: OffsetGlobalSpec,
+    checked: &mut usize,
+    primary: bool,
+) -> bool {
+    let Some(p) = projection_at(surface, center(uv), spec.local.distance_mm) else {
+        return false;
+    };
+    for i in 0..=8 {
+        let u = uv[0][0] + (uv[0][1] - uv[0][0]) * f64::from(i) / 8.;
+        for v in [uv[1][0], center(uv)[1], uv[1][1]] {
+            if !projected_native_positive(surface, [u, v], spec.local.distance_mm, p) {
+                return false;
+            }
+        }
+    }
+    // Do not let one unprovable hull consume every remaining interval
+    // evaluation. The caller can subdivide pair regions and try again.
+    // This is a scheduling bound only; a failed attempt grants no proof.
+    let limit = if primary {
+        spec.local.max_boxes
+    } else {
+        checked.saturating_add(1024).min(spec.local.max_boxes)
+    };
+    let profile = axis_extrusion(surface);
+    let mut stack: Vec<_> = region_nodes(surface, uv)
+        .into_iter()
+        .map(|n| extrusion_restrict(n, profile))
+        .collect();
+    while let Some(node) = stack.pop() {
+        if *checked >= limit {
+            return false;
+        }
+        *checked += 1;
+        let result = original_jets(surface, node)
+            .and_then(|j| global_offset_interval(&j, spec.local.distance_mm))
+            .and_then(|(_, du, dv)| projected_margin(p, du, dv));
+        if result.is_ok_and(|margin| margin > 0.) {
+            continue;
+        }
+        if node.depth >= spec.local.max_depth
+            || !projected_native_positive(surface, center(node.uv), spec.local.distance_mm, p)
+        {
+            return false;
+        }
+        let Some([a, b]) = split(node) else {
+            return false;
+        };
+        stack.extend([b, a]);
+    }
+    true
+}
+
+// At zero offset no normal derivative is needed. For nonzero offsets
+// retain the exact original normal field interval implementation.
+fn global_offset_interval(j: &Jets, distance: f64) -> R<([I; 3], [I; 3], [I; 3])> {
+    if distance == 0. {
+        Ok((j.point, j.du, j.dv))
+    } else {
+        offset_interval(j, distance)
+    }
+}
+fn offset_box(
+    surface: &Surface,
+    uv: NativeUvBox,
+    spec: OffsetGlobalSpec,
+    checked: &mut usize,
+) -> Option<[I; 3]> {
+    let mut result: Option<[I; 3]> = None;
+    let profile = axis_extrusion(surface);
+    for original in region_nodes(surface, uv) {
+        let node = extrusion_restrict(original, profile);
+        if *checked >= spec.local.max_boxes {
+            return None;
+        }
+        *checked += 1;
+        let j = original_jets(surface, node).ok()?;
+        let d = spec.local.distance_mm;
+        // Use a mean-value enclosure from the original native cell center
+        // as well as the direct interval. This cancels exact straight
+        // rulings instead of letting their coordinate width degrade
+        // unrelated coordinates through the tensor-basis dependency.
+        let mut offset = match global_offset_interval(&j, d) {
+            Ok((mut point, du, dv)) => {
+                if *checked < spec.local.max_boxes {
+                    *checked += 1;
+                    let mid = center(node.uv);
+                    let mut station = node;
+                    station.uv = mid.map(|t| [t, t]);
+                    if let Ok((p, _, _)) =
+                        original_jets(surface, station).and_then(|j| global_offset_interval(&j, d))
+                    {
+                        let delta = |axis: usize| -> R<I> {
+                            let lo = I::point(node.uv[axis][0])?.sub(I::point(mid[axis])?)?;
+                            let hi = I::point(node.uv[axis][1])?.sub(I::point(mid[axis])?)?;
+                            Ok(lo.hull(hi))
+                        };
+                        let tighten = || -> R<[I; 3]> {
+                            let m = add_vec(
+                                p,
+                                add_vec(scaled_vec(du, delta(0)?)?, scaled_vec(dv, delta(1)?)?)?,
+                            )?;
+                            Ok([
+                                point[0].intersect(m[0])?,
+                                point[1].intersect(m[1])?,
+                                point[2].intersect(m[2])?,
+                            ])
+                        };
+                        if let Ok(tighter) = tighten() {
+                            point = tighter;
+                        }
+                    }
+                }
+                point
+            }
+            Err(_) => {
+                let d = d.abs();
+                add_vec(j.point, [I { lo: -d, hi: d }; 3]).ok()?
+            }
+        };
+        if let Some(p) = profile {
+            let domain = surface.axes().1.domain();
+            let t = I::checked(original.uv[1][0], original.uv[1][1])
+                .ok()?
+                .sub(I::point(domain[0]).ok()?)
+                .ok()?
+                .div_pos(
+                    I::point(domain[1])
+                        .ok()?
+                        .sub(I::point(domain[0]).ok()?)
+                        .ok()?,
+                )
+                .ok()?;
+            offset[p.world_axis] = I::point(p.endpoints[0])
+                .ok()?
+                .add(
+                    I::point(p.endpoints[1])
+                        .ok()?
+                        .sub(I::point(p.endpoints[0]).ok()?)
+                        .ok()?
+                        .mul(t)
+                        .ok()?,
+                )
+                .ok()?;
+        }
+        result = Some(match result {
+            Some(old) => std::array::from_fn(|i| old[i].hull(offset[i])),
+            None => offset,
+        });
+    }
+    result
+}
+
+fn separated(a: [I; 3], b: [I; 3]) -> bool {
+    (0..3).any(|i| a[i].hi < b[i].lo || b[i].hi < a[i].lo)
+}
+fn separated_parameters(a: NativeUvBox, b: NativeUvBox) -> bool {
+    (0..2).any(|i| a[i][1] < b[i][0] || b[i][1] < a[i][0])
+}
+
+/// All-pair coverage is inductive: start at R×R, subdivide a diagonal
+/// pair into A×A, A×B, B×B (symmetry), or an off-diagonal pair into two
+/// subpairs. Terminal pairs are proved by strict projection monotonicity
+/// on their convex parameter hull, or disjoint outward world boxes.
+/// Any exhausted/uncertain pair prevents success. This is an immutable
+/// support-rectangle diagnostic, not a trimmed B-rep or repair operator.
+pub fn audit_surface_offset_global(
+    surface: &Surface,
+    spec: OffsetGlobalSpec,
+) -> Result<OffsetGlobalAudit, OffsetHealthError> {
+    if spec.max_pair_checks == 0
+        || spec.max_pair_checks > MAX_GLOBAL_PAIRS
+        || spec.max_pair_depth > MAX_DEPTH
+    {
+        return Err(OffsetHealthError::InvalidSpec);
+    }
+    let local = audit_surface_offset_health(surface, spec.local)?;
+    let mut report = OffsetGlobalAudit {
+        state: OffsetGlobalState::CertifiedRectangle,
+        uv: local.uv,
+        local_checked_boxes: local.checked_boxes,
+        checked_pairs: 0,
+        checked_interval_boxes: 0,
+        monotone_pairs: 0,
+        separated_pairs: 0,
+        pending_pairs: 0,
+        unresolved: None,
+        witness: None,
+    };
+    if local.interior_knot_continuity.contains(&Some(0)) {
+        report.state = OffsetGlobalState::DiscontinuousNormal;
+        return Ok(report);
+    }
+    if local.state != OffsetHealthState::CertifiedCells {
+        report.state = OffsetGlobalState::LocalHealth(local.state);
+        return Ok(report);
+    }
+    if let Some(w) = line_contact(surface, local.uv, spec.local.distance_mm) {
+        report.state = OffsetGlobalState::NonlocalContactWitness;
+        report.witness = Some(w);
+        return Ok(report);
+    }
+    let mut stack = vec![(local.uv, local.uv, 0)];
+    while let Some((a, b, depth)) = stack.pop() {
+        if report.checked_pairs >= spec.max_pair_checks
+            || report.checked_interval_boxes >= spec.local.max_boxes
+        {
+            report.state = OffsetGlobalState::BudgetExhausted;
+            report.unresolved = Some([a, b]);
+            report.pending_pairs = stack.len() + 1;
+            return Ok(report);
+        }
+        report.checked_pairs += 1;
+        if a != b {
+            let aa = offset_box(surface, a, spec, &mut report.checked_interval_boxes);
+            let bb = offset_box(surface, b, spec, &mut report.checked_interval_boxes);
+            if aa.zip(bb).is_some_and(|(a, b)| separated(a, b)) {
+                report.separated_pairs += 1;
+                continue;
+            }
+            if separated_parameters(a, b) {
+                let ua = center(a);
+                let ub = center(b);
+                if let Some((pa, pb)) = native_offset_point(surface, ua, spec.local.distance_mm)
+                    .zip(native_offset_point(surface, ub, spec.local.distance_mm))
+                {
+                    if let Some(w) =
+                        certify_contact(surface, spec.local.distance_mm, ua, ub, [pa, pb])
+                    {
+                        report.state = OffsetGlobalState::NonlocalContactWitness;
+                        report.witness = Some(w);
+                        report.pending_pairs = stack.len() + 1;
+                        return Ok(report);
+                    }
+                }
+            }
+        }
+        if monotone_region(
+            surface,
+            uv_hull(a, b),
+            spec,
+            &mut report.checked_interval_boxes,
+            depth == 0,
+        ) {
+            report.monotone_pairs += 1;
+            continue;
+        }
+        let exhausted = report.checked_interval_boxes >= spec.local.max_boxes;
+        if depth >= spec.max_pair_depth || exhausted {
+            report.state = if exhausted {
+                OffsetGlobalState::BudgetExhausted
+            } else {
+                OffsetGlobalState::Unresolved
+            };
+            report.unresolved = Some([a, b]);
+            report.pending_pairs = stack.len() + 1;
+            return Ok(report);
+        }
+        if a == b {
+            if let Some([x, y]) = box_split(
+                a,
+                split_priority(surface, a, local.uv, spec.local.distance_mm).0,
+            ) {
+                stack.extend([(y, y, depth + 1), (x, y, depth + 1), (x, x, depth + 1)]);
+                continue;
+            }
+        } else {
+            let (axis_a, score_a) = split_priority(surface, a, local.uv, spec.local.distance_mm);
+            let (axis_b, score_b) = split_priority(surface, b, local.uv, spec.local.distance_mm);
+            let width =
+                |r: NativeUvBox, k: usize| (r[k][1] - r[k][0]) / (local.uv[k][1] - local.uv[k][0]);
+            if score_a > score_b || (score_a == score_b && width(a, axis_a) >= width(b, axis_b)) {
+                if let Some([x, y]) = box_split(a, axis_a) {
+                    stack.extend([(y, b, depth + 1), (x, b, depth + 1)]);
+                    continue;
+                }
+            } else if let Some([x, y]) = box_split(b, axis_b) {
+                stack.extend([(a, y, depth + 1), (a, x, depth + 1)]);
+                continue;
+            }
+        }
+        report.state = OffsetGlobalState::Unresolved;
+        report.unresolved = Some([a, b]);
+        report.pending_pairs = stack.len() + 1;
+        return Ok(report);
+    }
+    Ok(report)
+}
