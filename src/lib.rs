@@ -17,6 +17,7 @@ pub mod exchange;
 pub mod extraordinary_subd;
 pub mod g2_transition;
 pub mod g3_transition;
+pub mod genome;
 pub mod graph_lens;
 pub mod healing;
 pub mod iges;
