@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/g46-original-prism-cylinder-difference
       - experiment/x04-*-capability-candidate
+      - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-integration
       - experiment/x04-*-capability-candidate
       - experiment/x04-integration

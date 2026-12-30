@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/c38-expanded-operation-suite
       - experiment/x04-*-capability-candidate
+      - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-integration
   workflow_dispatch:
 jobs:

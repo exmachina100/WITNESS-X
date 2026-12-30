@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/g40-native-iges-geometry
       - experiment/x04-*-capability-candidate
+      - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-integration
   workflow_dispatch:
 jobs:
