@@ -23,6 +23,7 @@ pub mod iges;
 pub mod intersection;
 pub mod mass_properties;
 pub mod mesh_export;
+pub mod native_cylindrical_shell_offset;
 pub mod network;
 pub mod nurbs;
 pub mod open_trim_mesh;

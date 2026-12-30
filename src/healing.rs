@@ -198,3 +198,191 @@ pub fn propose_bounded_seam_repair(
         candidate,
     })
 }
+
+/// Whole-shell repair for explicitly identified rectangular native faces.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ShellHealError {
+    InvalidTopology,
+    UnsupportedProfile,
+    IncompatibleSeam(SeamHealError),
+    ProtectedConflict,
+    OutsideBudget { upper_mm: f64, budget_mm: f64 },
+    InvalidCandidate,
+    Sewing(crate::sewing::NativeSewError),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct RectangularShellRepair {
+    original: Vec<crate::sewing::NativeSewFace>,
+    pub shell: crate::sewing::NativeTrimShell,
+    pub changed_poles: usize,
+    /// Conservative whole-support L1 displacement bound across every face.
+    pub max_support_displacement_upper_mm: f64,
+    /// Individual original face identity and maximum support displacement.
+    pub face_bounds_mm: Vec<(u64, f64)>,
+    pub min_projected_normal_lower_bound: f64,
+}
+impl RectangularShellRepair {
+    pub fn matches_sources(&self, faces: &[crate::sewing::NativeSewFace]) -> bool {
+        self.original == faces
+    }
+}
+fn representative(parents: &[usize], mut i: usize) -> usize {
+    while parents[i] != i {
+        i = parents[i];
+    }
+    i
+}
+
+/// Assemble all compatible pole equalities at once from original edge IDs,
+/// including transitive shared corners. A component takes the immutable
+/// protected value if present; otherwise its lowest face-ID/pole value.
+/// Every original pole is checked directly against the final value (no
+/// transitive budget inflation). No inferred topology or tolerance inflation.
+/// The returned shell proves manifold closure and paired lifts, not embedding.
+pub fn repair_rectangular_native_shell(
+    faces: &[crate::sewing::NativeSewFace],
+    protected_face_ids: &[u64],
+    budget_mm: f64,
+    sewing_tolerance_mm: f64,
+) -> Result<RectangularShellRepair, ShellHealError> {
+    use crate::{sewing::sew_closed_native_trim_shell, trim::FreeTrimRegion};
+    use std::collections::{BTreeMap, BTreeSet};
+    use ShellHealError::*;
+    if faces.is_empty()
+        || faces.len() > 256
+        || !budget_mm.is_finite()
+        || !(0. < budget_mm && budget_mm <= MAX_REPAIR_MM)
+        || !sewing_tolerance_mm.is_finite()
+        || !(0. < sewing_tolerance_mm && sewing_tolerance_mm <= MAX_REPAIR_MM)
+    {
+        return Err(InvalidTopology);
+    }
+    let mut ordered = faces.to_vec();
+    ordered.sort_by_key(|f| f.id);
+    if ordered.windows(2).any(|f| f[0].id == f[1].id)
+        || protected_face_ids
+            .iter()
+            .any(|id| !ordered.iter().any(|f| f.id == *id))
+    {
+        return Err(InvalidTopology);
+    }
+    let mut edges = BTreeMap::<u64, Vec<(usize, usize)>>::new();
+    let mut starts = Vec::new();
+    let mut poles = Vec::new();
+    let mut protected = BTreeSet::new();
+    for (i, f) in ordered.iter().enumerate() {
+        let s = f.region.surface();
+        let expected = FreeTrimRegion::untrimmed(s.clone()).map_err(|_| UnsupportedProfile)?;
+        if f.region.loops() != expected.loops() || f.arcs.len() != 4 {
+            return Err(UnsupportedProfile);
+        }
+        starts.push(poles.len());
+        if protected_face_ids.contains(&f.id) {
+            protected.extend(poles.len()..poles.len() + s.poles().len());
+        }
+        poles.extend_from_slice(s.poles());
+        if poles.len() > 65536 {
+            return Err(UnsupportedProfile);
+        }
+        for (j, a) in f.arcs.iter().enumerate() {
+            if a.vertices[1] != f.arcs[(j + 1) % 4].vertices[0] || a.vertices[0] == a.vertices[1] {
+                return Err(InvalidTopology);
+            }
+            edges.entry(a.edge_id).or_default().push((i, j));
+        }
+    }
+    let mut parents: Vec<_> = (0..poles.len()).collect();
+    let side = [Edge::VMin, Edge::UMax, Edge::VMax, Edge::UMin];
+    for uses in edges.values() {
+        let &[(a, j), (b, k)] = uses.as_slice() else {
+            return Err(InvalidTopology);
+        };
+        if a == b {
+            return Err(InvalidTopology);
+        }
+        let x = ordered[a].arcs[j].vertices;
+        let y = ordered[b].arcs[k].vertices;
+        let same = x == y;
+        if !same && x != [y[1], y[0]] {
+            return Err(InvalidTopology);
+        }
+        // Domain-ring indices 2 and 3 traverse descending native coordinates.
+        let reverse = !same ^ (j >= 2) ^ (k >= 2);
+        let audit = audit_compatible_seam_gap(
+            ordered[a].region.surface(),
+            side[j],
+            ordered[b].region.surface(),
+            side[k],
+            reverse,
+        )
+        .map_err(IncompatibleSeam)?;
+        for (p, q) in audit.correspondence {
+            let p = representative(&parents, starts[a] + p);
+            let q = representative(&parents, starts[b] + q);
+            parents[p.max(q)] = p.min(q);
+        }
+    }
+    let mut anchors = BTreeMap::new();
+    for &i in &protected {
+        let r = representative(&parents, i);
+        if let Some(&p) = anchors.get(&r) {
+            if poles[p] != poles[i] {
+                return Err(ProtectedConflict);
+            }
+        } else {
+            anchors.insert(r, i);
+        }
+    }
+    let mut changed_poles = 0;
+    let mut max_support_displacement_upper_mm = 0.0_f64;
+    let mut face_bounds_mm = Vec::new();
+    let mut min_projected_normal_lower_bound = f64::INFINITY;
+    for (i, f) in ordered.iter_mut().enumerate() {
+        let s = f.region.surface();
+        let mut local = Vec::new();
+        let mut bound = 0.0_f64;
+        for j in 0..s.poles().len() {
+            let p = starts[i] + j;
+            let r = representative(&parents, p);
+            let value = poles[*anchors.get(&r).unwrap_or(&r)];
+            let displacement = upper_l1(poles[p], value);
+            if displacement > budget_mm {
+                return Err(OutsideBudget {
+                    upper_mm: displacement,
+                    budget_mm,
+                });
+            }
+            changed_poles += usize::from(poles[p] != value);
+            bound = bound.max(displacement);
+            local.push(value);
+        }
+        let (u, v) = s.axes();
+        let repaired = Surface::new(u.clone(), v.clone(), local, s.weights().to_vec())
+            .map_err(|_| InvalidCandidate)?;
+        let mid = |d: [f64; 2]| d[0] + 0.5 * (d[1] - d[0]);
+        let jets = s
+            .jet(mid(u.domain()), mid(v.domain()))
+            .map_err(|_| InvalidCandidate)?;
+        let n = crate::differential::analyze(&jets)
+            .map_err(|_| InvalidCandidate)?
+            .normal;
+        crate::differential::certify_rational_surface_normal(s, n)
+            .map_err(|_| UnsupportedProfile)?;
+        let cert = crate::differential::certify_rational_surface_normal(&repaired, n)
+            .map_err(|_| InvalidCandidate)?;
+        min_projected_normal_lower_bound = min_projected_normal_lower_bound.min(cert.lower_bound);
+        f.region = FreeTrimRegion::new(repaired, f.region.loops()[0].clone(), vec![])
+            .map_err(|_| InvalidCandidate)?;
+        face_bounds_mm.push((f.id, bound));
+        max_support_displacement_upper_mm = max_support_displacement_upper_mm.max(bound);
+    }
+    let shell = sew_closed_native_trim_shell(&ordered, sewing_tolerance_mm).map_err(Sewing)?;
+    Ok(RectangularShellRepair {
+        original: faces.to_vec(),
+        shell,
+        changed_poles,
+        max_support_displacement_upper_mm,
+        face_bounds_mm,
+        min_projected_normal_lower_bound,
+    })
+}
