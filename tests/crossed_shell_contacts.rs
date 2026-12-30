@@ -94,14 +94,26 @@ fn genuinely_curved_sides_remain_exact_and_their_original_uv_edges_split() {
 }
 
 #[test]
-fn zero_area_contact_and_crossed_rational_ring_not_guessed() {
+fn zero_area_contact_refuses_and_crossed_rational_ring_is_exact() {
     let opts = ShellBooleanOptions::default();
     let a = boxed(&UNIT, [0., 0., -1.], [4., 3., 0.]);
     // A shared line is not a regular closed manifold union.
     let edge = boxed(&UNIT, [4., 1., 0.], [5., 2., 1.]);
     assert!(boolean_shells_regularized(&a, &edge, Union, opts).is_err());
     let round = cylinder(&UNIT, [3.8, 1.1], 0.6, [0., 2.], 0.25);
-    assert!(boolean_shells_regularized(&a, &round, Union, opts).is_err());
+    // The convex cap lane has no rational rings; the general method does. The
+    // disc loses the circular segment beyond x = 4 from the shared cap.
+    let (r, d) = (0.6_f64, 0.2_f64);
+    let disc = std::f64::consts::PI * r * r;
+    let shared = disc - (r * r * (d / r).acos() - d * (r * r - d * d).sqrt());
+    let area = 38. + 2. * disc + 4. * std::f64::consts::PI * r - 2. * shared;
+    for (x, y) in [(&a, &round), (&round, &a)] {
+        let out = boolean_shells_regularized(x, y, Union, opts).unwrap();
+        assert_eq!((out.shells().len(), out.shells()[0].genus()), (1, 0));
+        assert!((out.measure().volume_mm3 - 12. - 2. * disc).abs() < 1e-8);
+        assert!((out.measure().area_mm2 - area).abs() < 1e-7);
+    }
+    assert!(boolean_shells(&a, &round, Union, opts).is_err());
     let separated = boxed(&UNIT, [5., 1., 0.], [6., 2., 1.]);
     assert_eq!(
         boolean_shells_regularized(&a, &separated, Union, opts)

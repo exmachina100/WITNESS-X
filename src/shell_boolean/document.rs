@@ -1,5 +1,8 @@
 //! Revision-safe Boolean edits of one solid.
-use super::{boolean_shells, NativeSolid, ShellBooleanError, ShellBooleanOptions, R};
+use super::{
+    boolean_shells, boolean_shells_regularized, NativeSolid, ShellBooleanError,
+    ShellBooleanOptions, R,
+};
 use crate::{brep_boolean::NativeBooleanOperation, sewing::NativeHoledTrimShell};
 
 /// A computed result bound to the exact revision it was previewed on.
@@ -58,13 +61,29 @@ impl SolidShellDocument {
         operation: NativeBooleanOperation,
         options: ShellBooleanOptions,
     ) -> R<SolidProposal> {
+        self.propose(|shell| boolean_shells(shell, tool, operation, options))
+    }
+    /// Like [`Self::preview`], but bodies may touch along flush faces, edges
+    /// and corners.
+    pub fn preview_regularized(
+        &self,
+        tool: &NativeHoledTrimShell,
+        operation: NativeBooleanOperation,
+        options: ShellBooleanOptions,
+    ) -> R<SolidProposal> {
+        self.propose(|shell| boolean_shells_regularized(shell, tool, operation, options))
+    }
+    fn propose(
+        &self,
+        make: impl FnOnce(&NativeHoledTrimShell) -> R<NativeSolid>,
+    ) -> R<SolidProposal> {
         let [shell] = self.solid.shells() else {
             return Err(ShellBooleanError::MultipleShells);
         };
         Ok(SolidProposal {
             revision: self.revision,
             base: self.solid.clone(),
-            solid: boolean_shells(shell, tool, operation, options)?,
+            solid: make(shell)?,
         })
     }
     pub fn commit(&mut self, p: SolidProposal) -> R<()> {

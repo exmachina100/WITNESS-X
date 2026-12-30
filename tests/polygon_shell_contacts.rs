@@ -99,12 +99,29 @@ fn non_dyadic_clip_nodes_and_genuinely_curved_original_sides() {
 }
 
 #[test]
-fn nonadmitted_input_lattice_and_zero_area_contact_refuse() {
+fn decimal_input_is_exact_and_zero_area_contact_refuses() {
     let opts = ShellBooleanOptions::default();
     let a = boxed(&UNIT, [0., 0., -1.], [4., 3., 0.]);
-    // No exact bounded lattice certificate can be given for 0.1.
-    let bad = polygon_prism(&[[1., 0.1], [5., 1.], [2., 3.5]], 2., 0.);
-    assert!(boolean_shells_regularized(&a, &bad, Union, opts).is_err());
+    // No exact bounded lattice certificate can be given for 0.1, so the
+    // convex cap lane declines and the general method answers. Beyond x = 4
+    // the triangle has base 11/6 - 0.775, beyond y = 3 base 2.6 - 63/34.
+    let points = [[1., 0.1], [5., 1.], [2., 3.5]];
+    let decimal = polygon_prism(&points, 2., 0.);
+    let shared = 6.35 - (11. / 6. - 0.775) / 2. - (2.6 - 63. / 34.) / 4.;
+    let around: f64 = (0..3)
+        .map(|i| {
+            let (p, q): ([f64; 2], [f64; 2]) = (points[i], points[(i + 1) % 3]);
+            (p[0] - q[0]).hypot(p[1] - q[1])
+        })
+        .sum();
+    let area = 38. + 2. * 6.35 + 2. * around - 2. * shared;
+    for (x, y) in [(&a, &decimal), (&decimal, &a)] {
+        let out = boolean_shells_regularized(x, y, Union, opts).unwrap();
+        assert_eq!((out.shells().len(), out.shells()[0].genus()), (1, 0));
+        assert!((out.measure().volume_mm3 - 12. - 2. * 6.35).abs() < 1e-9);
+        assert!((out.measure().area_mm2 - area).abs() < 1e-9);
+    }
+    assert!(boolean_shells(&a, &decimal, Union, opts).is_err());
     let touch = polygon_prism(&[[4., 1.], [5., 0.5], [5., 1.5]], 2., 0.);
     assert!(boolean_shells_regularized(&a, &touch, Union, opts).is_err());
     let separate = polygon_prism(&[[5., 1.], [6., 0.5], [6., 1.5]], 2., 0.);

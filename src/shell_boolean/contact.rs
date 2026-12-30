@@ -226,13 +226,14 @@ fn join(
     NativeSolid::new(vec![(shell, sources)])
 }
 
-/// Regularized volumetric Boolean for exact coincident shells and fully
-/// matching, contained or certified crossing convex coordinate-planar cap contacts,
-/// with fallback to the strict
-/// transverse Boolean for other operands. Surface-only intersections are
-/// empty. No tolerance inflation, support refit, tessellation or guessed
-/// overlap. Curved crossing-cap unions, general tangent contacts, curved
-/// interfaces, edge crossings and uncertified overlap remain strict refusals.
+/// Regularized volumetric Boolean. Exact coincident shells and fully
+/// matching, contained or certified crossing convex coordinate-planar cap
+/// contacts are joined directly. Every other operand pair goes through the
+/// general shared vertex and span method for flush faces, shared edges and
+/// corners, and through the strict transverse Boolean if nothing touches.
+/// Surface-only intersections are empty. No tolerance inflation, support
+/// refit, tessellation or guessed overlap. Smooth tangency, results that
+/// touch themselves and uncertified overlap remain typed refusals.
 pub fn boolean_shells_regularized(
     a: &NativeHoledTrimShell,
     b: &NativeHoledTrimShell,
@@ -282,5 +283,5 @@ pub fn boolean_shells_regularized(
             Union => unreachable!("excluded above"),
         };
     }
-    boolean_shells(a, b, operation, options)
+    touching_or_strict(a, b, operation, options)
 }

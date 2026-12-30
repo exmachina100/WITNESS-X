@@ -37,6 +37,33 @@ original supports, without a mesh. `SolidShellDocument` adds preview, commit,
 undo, redo and stale refusal. `NativeSolid::face_source` names the original
 face under every output face.
 
+## Contact (J04)
+
+`boolean_shells` stays strict and refuses every contact.
+`boolean_shells_regularized` first tries the exact coordinate-plane cap joins
+(`shell_boolean/contact.rs`). For any other pair, if a vertex, edge or face of
+one body lies on the other within the sewing tolerance (1e-6 mm by default),
+`shell_boolean/touching.rs` replaces stages 2 to 5. It is also tried when an edge merely lies in the extension of a face.
+
+- **Coincident faces** are pairs whose poles all lie within half the tolerance
+  of one plane, or that share the identical native surface. The second kind
+  lets a removed piece be added back. No other overlap is admitted.
+- **Shared vertices first.** Corners on edges, edges crossing edges and edges
+  crossing faces become one vertex list. Edge pieces of both bodies between
+  the same vertices and along the same path become one shared span.
+- **One parametrization.** Each span is written in the UV of every face it
+  bounds or crosses, exactly for affine planes and by certified cubics
+  otherwise. Spans split wherever a certificate needs it, for all faces at once.
+- **Tracing past the outline.** Branches along a face outline are traced on
+  supports continued by 5 or 7 percent, then cut back to the native domains.
+- **Four answers.** A piece is inside, outside, or on the other body with equal
+  or opposite normals, judged from the other body's face or edge wedge.
+- **Pinched faces** that touch themselves at a corner are parted by one
+  straight native line, which can remain as an extra edge in the result.
+
+A result touching itself along an edge or at a corner is refused as
+`NonManifoldContact`. If nothing changes, the original shell is returned.
+
 Two supporting changes: knot-cell screening now also separates along surface
 normals, and `trim::Refinement` lets a shell coordinate exact edge halving.
 
@@ -56,26 +83,53 @@ frame and in a skew frame.
 | 600 random box placements and frames | 6.5e-9 mm3 |
 | 200 random round tools, radii, frames and seams | 1.3e-8 mm3 |
 
-All 800 random cases were accepted, with no wrong result. The committed gate
-runs 48 and 16 of them; set `WX_RANDOM_CASES=600` for the full run.
+All 800 random crossing cases were accepted, with no wrong result. The committed gate
+runs 48 and 16 of them; set `WX_RANDOM_CASES=600` for the full run. The flush
+gate runs 24 grid boxes, 8 chains and 8 round tools. Its full runs used the
+same variable with 3000 (grid) and 1500 (chains, round tools); round tools now
+need 3000 for the same 500 placements.
+
+Flush contact through `boolean_shells_regularized`, in
+`tests/flush_shell_boolean.rs` and `tests/flush_round_shell_boolean.rs`. Grid boxes are checked by counting cells.
+
+| Case | Accepted | Largest volume error |
+|---|---:|---:|
+| 3000 random boxes on a shared grid, all contact kinds | 2887 | below 1e-9 mm3 |
+| 1500 random chains, each result the next operand | 5127 steps | below 1e-9 mm3 |
+| 500 random flush bosses, bores and refills of a curved block, 4 operations each | 2000 | 3.5e-9 mm3 |
+
+The 113 refused grid operations and 343 refused chain steps are exactly those
+whose true result touches itself along an edge or at a corner. No other
+operation was refused.
+
+Faces that are nearly flush were swept from 1e-15 to 1e-3 mm and the same in
+radians of tilt. Up to 3e-7 all are accepted. From there to about 1e-5, and for
+larger tilts, some are refused. No accepted volume was wrong by more than the
+gap itself plus 2e-6 mm3.
 
 **Independent kernel.** `tools/occt_general_shell_boolean_reference.py` rebuilds
 the same operand surfaces and outlines in OCCT 7.8.1.1 and runs its own
-Boolean. All 30 operations match: largest gaps 1.0e-8 mm3 in volume, 5.2e-8 mm2
-in area, 1.0e-8 mm in centroid. [Report](evidence/general-shell-boolean-occt-v1.json).
+Boolean. All 66 operations match, 36 of them flush: largest gaps 1.1e-8 mm3 in
+volume, 8.9e-8 mm2 in area, 1.1e-8 mm in centroid.
+[Report](evidence/general-shell-boolean-occt-v2.json),
+[earlier 30 operations](evidence/general-shell-boolean-occt-v1.json).
 This is not a timing comparison, a WX-K100 score, or a Parasolid comparison.
 
-**Refused by type**, never guessed: shared or partly shared faces, shared edge
-or corner, identical bodies, flush overlap, edges meeting edges, a tool grazing
-a wall from inside or outside, and an inside-out operand.
+**Refused by type**, never guessed: smooth tangency such as a tool grazing a
+wall from inside or outside, results that are not solids, near contact that
+cannot be decided within tolerance, and an inside-out operand.
 
-Native time on the evidence machine was 70 to 335 ms per operation. It is
+Native time on the evidence machine was 41 to 335 ms per operation. It is
 unoptimized and single threaded.
 
 ## Limits
 
-- Coplanar, tangent, overlapping and edge-to-edge contacts are refused. Common
-  modelling steps such as flush faces therefore still need J04.
+- Smooth tangency is refused. So are overlapping curved faces unless they are
+  the identical native surface, for example two equal cylinders with different
+  seams.
+- Coplanar neighbours in a result stay separate faces. Nothing merges them.
+- Contact is searched numerically. A miss cannot pass the arrangement contact
+  check and sewing, so it costs a refusal, but this is tested, not proven.
 - Coverage is a bounded search with stated resolution (`COVER_DEPTH`), not a
   completeness theorem. Volume error estimates are observed, not intervals.
 - Operands must be embedded. Orientation is checked; self-intersection is not.
