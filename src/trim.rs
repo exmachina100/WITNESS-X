@@ -3259,10 +3259,26 @@ mod free;
 pub use free::ArcHit;
 pub use free::{FreeTrimDocument, FreeTrimProposal};
 pub use free::{FreeTrimRegion, SegmentHit};
+mod arrangement;
+pub use arrangement::{
+    arrange_free_region, ArrangementCut, ArrangementError, CutEnd, FaceArrangement, OutlineContact,
+};
+pub(crate) use arrangement::{arrange_refined, Refinement, MAX_REFINEMENT};
+mod clip;
+pub use clip::{
+    clip_paired_branch, imprint_trimmed_faces, ClipError, ClippedBranch, ClippedEnd, SideImprint,
+    TrimmedImprint, TrimmedImprintError,
+};
+mod imprint;
+pub use imprint::{
+    imprint_paired_branches, ImprintArcOrigin, ImprintArcUse, ImprintError, ImprintFace,
+    PairedBranchImprint,
+};
 mod partition;
 pub use partition::{
-    partition_free_region_by_closed_pcurves, partition_free_region_by_open_pcurves,
-    partition_paired_free_regions_by_open_pcurves, FreeTrimPartition, FreeTrimPartitionChild,
-    FreeTrimPartitionError, PairedFreeTrimPartition, PairedFreeTrimPartitionError, PartitionSide,
-    TrimArcOrigin, TrimBoundaryPoint, TrimHoleOwnership, TrimPartitionArcUse,
+    partition_free_region_between_domain_edges, partition_free_region_by_closed_pcurves,
+    partition_free_region_by_open_pcurves, partition_paired_free_regions_by_open_pcurves,
+    FreeTrimPartition, FreeTrimPartitionChild, FreeTrimPartitionError, PairedFreeTrimPartition,
+    PairedFreeTrimPartitionError, PartitionSide, TrimArcOrigin, TrimBoundaryPoint,
+    TrimHoleOwnership, TrimPartitionArcUse,
 };

@@ -1,0 +1,27 @@
+name: Independent OCCT general shell Boolean
+on:
+  push:
+    branches:
+      - experiment/x04-claude-general-geometry-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+jobs:
+  independent-general-shell-boolean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: mkdir -p /tmp/wx-general-shell-boolean
+      - run: cargo +stable run --release --example wx_general_shell_boolean > /tmp/wx-general-shell-boolean/cases.json
+      - run: python tools/occt_general_shell_boolean_reference.py /tmp/wx-general-shell-boolean/cases.json /tmp/wx-general-shell-boolean/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-general-shell-boolean
+          path: /tmp/wx-general-shell-boolean/
+          if-no-files-found: ignore
