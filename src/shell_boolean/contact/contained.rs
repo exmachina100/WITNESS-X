@@ -5,6 +5,7 @@ use super::*;
 use crate::trim::{FreeTrimRegion, UvCurve};
 
 mod crossed;
+mod polygon;
 
 /// A regular coordinate-aligned affine chart; different native parameter
 /// intervals, translations, extents and axis permutations are supported.
@@ -264,7 +265,7 @@ fn sew_partition(
 }
 
 /// Bounded partial-cap union: prefer a single containing-cap hole, then
-/// use the certified cross-perimeter rectangular cell partition.
+/// use the certified cross-perimeter rectangular or convex polygon partition.
 pub(super) fn union(
     a: &NativeHoledTrimShell,
     b: &NativeHoledTrimShell,
@@ -315,5 +316,8 @@ pub(super) fn union(
             }
         }
     }
-    crossed::union(a, b, tolerance)
+    if let Some(solid) = crossed::union(a, b, tolerance)? {
+        return Ok(Some(solid));
+    }
+    polygon::union(a, b, tolerance)
 }
