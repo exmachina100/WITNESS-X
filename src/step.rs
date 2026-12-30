@@ -14,6 +14,10 @@ pub use graph_lens::{
     export_crossing_difference_wedge, export_graph_wedge, CrossingDifferenceWedgeStepExport,
     GraphWedgeStepImport,
 };
+pub use graph_lens::{
+    export_edited_products, EditedProduct, EditedProductIdentity, EditedProductSpec,
+    EditedProductsExport,
+};
 pub use graph_lens::{export_edited_shell, export_edited_solid, EditedShellStepExport};
 pub use graph_lens::{
     export_fused_graph_slab, export_graph_lens, export_graph_slab, FusedGraphSlabStepExport,
