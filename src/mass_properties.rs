@@ -347,14 +347,26 @@ impl Poly {
     fn mul(&self, b: &Self) -> Self {
         let (u, v) = (self.u + b.u, self.v + b.v);
         let mut c = vec![Z; (u + 1) * (v + 1)];
+        // Native product factors are independent by axis. Precompute the
+        // very same outward-rounded intervals once per coefficient pair;
+        // retain each contribution and accumulation in its original order.
+        let factors = |a: usize, b: usize| {
+            (0..=a)
+                .flat_map(|i| {
+                    (0..=b).map(move |k| {
+                        I::exact(choose(a, i) * choose(b, k)).div(I::exact(choose(a + b, i + k)))
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        let uf = factors(self.u, b.u);
+        let vf = factors(self.v, b.v);
         for j in 0..=self.v {
             for i in 0..=self.u {
                 for l in 0..=b.v {
                     for k in 0..=b.u {
-                        let a = I::exact(choose(self.u, i) * choose(b.u, k))
-                            .div(I::exact(choose(u, i + k)));
-                        let z = I::exact(choose(self.v, j) * choose(b.v, l))
-                            .div(I::exact(choose(v, j + l)));
+                        let a = uf[i * (b.u + 1) + k];
+                        let z = vf[j * (b.v + 1) + l];
                         let index = (j + l) * (u + 1) + i + k;
                         c[index] = c[index].add(self.at(i, j).mul(b.at(k, l)).mul(a).mul(z));
                     }
@@ -400,8 +412,11 @@ impl Poly {
                 a * (self.u + 1) + b
             }
         };
+        let mut row = vec![Z; d + 1];
         for b in 0..=fixed {
-            let mut row: Vec<_> = (0..=d).map(|a| self.c[index(a, b)]).collect();
+            for (a, value) in row.iter_mut().enumerate() {
+                *value = self.c[index(a, b)];
+            }
             left.c[index(0, b)] = row[0];
             right.c[index(d, b)] = row[d];
             for level in 1..=d {
@@ -497,14 +512,16 @@ pub fn graph_slab_mass_properties(
         return Err(MassPropertiesError::NativeVolumeMismatch);
     }
     let mut first = [Z; 3];
-    first[x] = vpoly.mul(&px).integral();
-    first[y] = vpoly.mul(&py).integral();
+    let mx = vpoly.mul(&px);
+    let my = vpoly.mul(&py);
+    first[x] = mx.integral();
+    first[y] = my.integral();
     first[z] = z1.integral();
     let mut second = [[Z; 3]; 3];
-    second[x][x] = vpoly.mul(&px).mul(&px).integral();
-    second[y][y] = vpoly.mul(&py).mul(&py).integral();
+    second[x][x] = mx.mul(&px).integral();
+    second[y][y] = my.mul(&py).integral();
     second[z][z] = z2.integral();
-    second[x][y] = vpoly.mul(&px).mul(&py).integral();
+    second[x][y] = mx.mul(&py).integral();
     second[y][x] = second[x][y];
     second[x][z] = z1.mul(&px).integral();
     second[z][x] = second[x][z];
@@ -700,19 +717,23 @@ fn hull(values: impl IntoIterator<Item = I>) -> I {
         },
     )
 }
-fn split_homogeneous(p: &[[I; 3]]) -> (Vec<[I; 3]>, Vec<[I; 3]>) {
-    let mut layer = p.to_vec();
-    let mut a = vec![layer[0]];
-    let mut b = vec![layer[layer.len() - 1]];
-    while layer.len() > 1 {
-        layer = layer
-            .windows(2)
-            .map(|q| std::array::from_fn(|k| q[0][k].add(q[1][k]).scale(0.5)))
-            .collect();
-        a.push(layer[0]);
-        b.push(layer[layer.len() - 1]);
+// The caller has already admitted only degree 1–3 Bezier spans.
+// Four stack controls replace the recursive Vec layers and child allocations.
+fn split_homogeneous(p: &[[I; 3]]) -> ([[I; 3]; 4], [[I; 3]; 4]) {
+    let n = p.len();
+    let mut layer = [[Z; 3]; 4];
+    layer[..n].copy_from_slice(p);
+    let mut a = [[Z; 3]; 4];
+    let mut b = [[Z; 3]; 4];
+    a[0] = layer[0];
+    b[n - 1] = layer[n - 1];
+    for level in 1..n {
+        for i in 0..n - level {
+            layer[i] = std::array::from_fn(|k| layer[i][k].add(layer[i + 1][k]).scale(0.5));
+        }
+        a[level] = layer[0];
+        b[n - 1 - level] = layer[n - 1 - level];
     }
-    b.reverse();
     (a, b)
 }
 /// Integrals over one subdivided original rational Bezier span in local
@@ -747,8 +768,8 @@ fn green_at_depth(p: &[[I; 3]], depth: usize) -> [I; 7] {
         return green_piece(p);
     }
     let (a, b) = split_homogeneous(p);
-    let a = green_at_depth(&a, depth - 1);
-    let b = green_at_depth(&b, depth - 1);
+    let a = green_at_depth(&a[..p.len()], depth - 1);
+    let b = green_at_depth(&b[..p.len()], depth - 1);
     std::array::from_fn(|k| a[k].add(b[k]))
 }
 fn intersect(a: I, b: I) -> R<I> {
@@ -916,5 +937,106 @@ mod tests {
         assert!(!overflow.finite());
         assert!(!overflow.mul(Z).finite());
         assert!(!overflow.square().sqrt().finite());
+    }
+    fn bits(a: I) -> [u64; 2] {
+        [a.lower.to_bits(), a.upper.to_bits()]
+    }
+
+    #[test]
+    fn cached_product_factors_match_original_dense_interval_products() {
+        // Reference is the original coefficient loop, including original
+        // interval rounding and accumulation even for zero or invalid inputs.
+        for (p, q, r, t) in [(1, 2, 3, 1), (6, 4, 5, 6), (12, 11, 6, 5)] {
+            let make = |u: usize, v: usize| Poly {
+                u,
+                v,
+                c: (0..(u + 1) * (v + 1))
+                    .map(|i| I::exact((i as f64 - 3.) / 7.).scale(0.1))
+                    .collect(),
+            };
+            let a = make(p, q);
+            let mut b = make(r, t);
+            b.c[0] = I::invalid();
+            for rhs in [&make(r, t), &b] {
+                let (u, v) = (p + r, q + t);
+                let mut expected = vec![Z; (u + 1) * (v + 1)];
+                for j in 0..=q {
+                    for i in 0..=p {
+                        for l in 0..=t {
+                            for k in 0..=r {
+                                let x = I::exact(choose(p, i) * choose(r, k))
+                                    .div(I::exact(choose(u, i + k)));
+                                let y = I::exact(choose(q, j) * choose(t, l))
+                                    .div(I::exact(choose(v, j + l)));
+                                let index = (j + l) * (u + 1) + i + k;
+                                expected[index] =
+                                    expected[index].add(a.at(i, j).mul(rhs.at(k, l)).mul(x).mul(y));
+                            }
+                        }
+                    }
+                }
+                let got = a.mul(rhs);
+                assert_eq!((got.u, got.v), (u, v));
+                for (&x, &y) in got.c.iter().zip(&expected) {
+                    assert_eq!(bits(x), bits(y));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fixed_subdivision_matches_original_heap_layers_and_green_sums() {
+        fn old_split(p: &[[I; 3]]) -> (Vec<[I; 3]>, Vec<[I; 3]>) {
+            let mut layer = p.to_vec();
+            let mut a = vec![layer[0]];
+            let mut b = vec![layer[layer.len() - 1]];
+            while layer.len() > 1 {
+                layer = layer
+                    .windows(2)
+                    .map(|q| std::array::from_fn(|k| q[0][k].add(q[1][k]).scale(0.5)))
+                    .collect();
+                a.push(layer[0]);
+                b.push(layer[layer.len() - 1]);
+            }
+            b.reverse();
+            (a, b)
+        }
+        fn old_green(p: &[[I; 3]], depth: usize) -> [I; 7] {
+            if depth == 0 {
+                return green_piece(p);
+            }
+            let (a, b) = old_split(p);
+            let a = old_green(&a, depth - 1);
+            let b = old_green(&b, depth - 1);
+            std::array::from_fn(|k| a[k].add(b[k]))
+        }
+        for n in 2..=4 {
+            let mut controls = (0..n)
+                .map(|i| {
+                    let w = I::exact(0.5 + i as f64 / 7.);
+                    [
+                        I::exact(i as f64 - 1.).mul(w),
+                        I::exact((i * i) as f64 / 3.).mul(w),
+                        w,
+                    ]
+                })
+                .collect::<Vec<_>>();
+            for _ in 0..2 {
+                let (a, b) = old_split(&controls);
+                let (got_a, got_b) = split_homogeneous(&controls);
+                for (got, expected) in [(&got_a[..n], a), (&got_b[..n], b)] {
+                    for (&x, &y) in got.iter().flatten().zip(expected.iter().flatten()) {
+                        assert_eq!(bits(x), bits(y));
+                    }
+                }
+                for depth in [0, 1, 4, 8] {
+                    assert_eq!(
+                        green_at_depth(&controls, depth).map(bits),
+                        old_green(&controls, depth).map(bits)
+                    );
+                }
+                controls[0][0] = I::invalid();
+            }
+        }
     }
 }

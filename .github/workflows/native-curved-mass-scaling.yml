@@ -1,0 +1,48 @@
+name: Native curved mass scaling evidence
+on:
+  push:
+    branches:
+      - recovery/post37-native-curved-mass-scaling
+      - experiment/x04-integration
+    paths:
+      - src/mass_properties.rs
+      - tests/native_curved_mass.rs
+      - examples/native_curved_mass_scaling.rs
+      - tools/native_curved_mass_compare.py
+      - .github/workflows/native-curved-mass-scaling.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Compile independent baseline and candidate release binaries
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: '1'
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD | tee curved-mass-environment.txt
+          rustc +1.101.0 -vV | tee -a curved-mass-environment.txt
+          lscpu | tee -a curved-mass-environment.txt
+          baseline=4787f08dcd9f3d88a1a12ec562c480caab93bcb9
+          git worktree add --detach "$RUNNER_TEMP/mass-baseline" "$baseline"
+          git -C "$RUNNER_TEMP/mass-baseline" rev-parse HEAD | tee -a curved-mass-environment.txt
+          cp examples/native_curved_mass_scaling.rs "$RUNNER_TEMP/mass-baseline/examples/"
+          (cd "$RUNNER_TEMP/mass-baseline" && cargo +1.101.0 build --release --example native_curved_mass_scaling)
+          cargo +1.101.0 build --release --example native_curved_mass_scaling
+          python tools/native_curved_mass_compare.py \
+            "$RUNNER_TEMP/mass-baseline/target/release/examples/native_curved_mass_scaling" \
+            target/release/examples/native_curved_mass_scaling | tee curved-mass-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-curved-mass-evidence
+          path: |
+            curved-mass-environment.txt
+            curved-mass-evidence.json
