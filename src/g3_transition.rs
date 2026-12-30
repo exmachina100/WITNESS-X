@@ -348,10 +348,24 @@ pub fn bridge_trimmed_g3(
 ) -> Result<TrimmedG3Transition, Error> {
     let (a, b) = common_trim_basis(selected_strip(left, true)?, selected_strip(right, false)?)?;
     let bridge = bridge_rational_g3(&a, &b, [1., 1.], normal_direction)?;
+    let (maxima, stations) = audit_original_trim_seams(&bridge.surface, left, right)?;
+    Ok(TrimmedG3Transition {
+        bridge,
+        max_original_residuals: maxima,
+        original_stations: stations,
+        originals: [left.face.clone(), right.face.clone()],
+    })
+}
+
+fn audit_original_trim_seams(
+    surface: &Surface,
+    left: TrimG3Side<'_>,
+    right: TrimG3Side<'_>,
+) -> Result<([f64; 4], usize), Error> {
     let mut maxima = [0.0_f64; 4];
     let mut stations = 0;
     let mut fractions: Vec<_> = (0..=128).map(|i| i as f64 / 128.).collect();
-    let axis = bridge.surface.axes().0;
+    let axis = surface.axes().0;
     if !interior_breaks(axis).is_empty() {
         for span in axis.knots().windows(2).filter(|w| w[0] < w[1]) {
             for t in [0., 0.00001, 0.25, 0.5, 0.75, 0.99999, 1.] {
@@ -378,7 +392,7 @@ pub fn bridge_trimmed_g3(
                 return Err(Error::Singular);
             }
             let original = side.face.surface().jet_ordered(c[0][0], c[0][1], 3)?;
-            let out = bridge.surface.jet_ordered(f, q, 3)?;
+            let out = surface.jet_ordered(f, q, 3)?;
             let r = compare_ordered(
                 &original,
                 &out,
@@ -403,10 +417,193 @@ pub fn bridge_trimmed_g3(
     if maxima[0] > 1e-8 || maxima[1] > 0.1 || maxima[2] > 1e-7 || maxima[3] > 1e-8 {
         return Err(Error::ConstraintViolation);
     }
-    Ok(TrimmedG3Transition {
-        bridge,
-        max_original_residuals: maxima,
-        original_stations: stations,
-        originals: [left.face.clone(), right.face.clone()],
+    Ok((maxima, stations))
+}
+
+/// Exact interior guide-section constraint on the bounded trimmed G3 bridge.
+/// Original trim boundaries and guide remain immutable.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GuidedTrimmedG3Transition {
+    pub surface: Surface,
+    pub guide_parameter: f64,
+    pub max_original_residuals: [f64; 4],
+    pub original_stations: usize,
+    pub max_guide_position_gap_mm: f64,
+    pub max_guide_derivative_gap: f64,
+    pub guide_stations: usize,
+    pub max_boundary_jet_gap: f64,
+    pub max_sampled_movement_mm: f64,
+    pub normal_lower_bound: f64,
+    pub normal_pair_count: usize,
+    sources: [crate::trim::FreeTrimRegion; 2],
+    guide: crate::nurbs::IsoCurve,
+}
+
+impl GuidedTrimmedG3Transition {
+    pub fn matches_faces(
+        &self,
+        left: &crate::trim::FreeTrimRegion,
+        right: &crate::trim::FreeTrimRegion,
+    ) -> bool {
+        &self.sources[0] == left && &self.sources[1] == right
+    }
+
+    pub fn matches_guide(&self, guide: &crate::nurbs::IsoCurve) -> bool {
+        &self.guide == guide
+    }
+}
+
+/// The guide is a complete rational curve in the exact common native U basis
+/// and parameter correspondence of the unconstrained trimmed G3 bridge.
+/// It is enforced at a selected interior transverse parameter, not fit to
+/// samples. Degree elevation followed by altering only row 4 of degree 8
+/// multiplies the homogeneous correction by 70*v^4*(1-v)^4: all boundary
+/// homogeneous derivatives through third order remain invariant. Negative
+/// reconstructed weights, unmatched basis and failed normal or seam guards
+/// refuse. There is no global aesthetic fairness or embedding claim.
+pub fn guide_trimmed_g3(
+    left: TrimG3Side<'_>,
+    right: TrimG3Side<'_>,
+    guide: &crate::nurbs::IsoCurve,
+    guide_parameter: f64,
+    normal_direction: Point,
+) -> Result<GuidedTrimmedG3Transition, Error> {
+    use crate::refine::{elevate_degree, Direction};
+    if !(0.2..=0.8).contains(&guide_parameter) {
+        return Err(Error::InvalidInput);
+    }
+    let base = bridge_trimmed_g3(left, right, normal_direction)?;
+    if guide.axis() != base.bridge.surface.axes().0 {
+        return Err(Error::InvalidInput);
+    }
+    let elevated = elevate_degree(&base.bridge.surface, Direction::V)?;
+    let (u, v) = elevated.axes();
+    if v.degree() != 8 || v.pole_count() != 9 {
+        return Err(Error::ConstraintViolation);
+    }
+    let n = u.pole_count();
+    let basis = v.basis_derivatives(guide_parameter, 0)?;
+    let factor = basis[4][0];
+    if !factor.is_finite() || factor <= 0. {
+        return Err(Error::ConstraintViolation);
+    }
+    let slice_weights: Vec<f64> = (0..n)
+        .map(|i| {
+            basis
+                .iter()
+                .enumerate()
+                .map(|(j, b)| b[0] * elevated.weights()[j * n + i])
+                .sum()
+        })
+        .collect();
+    // IsoCurve weights are max-normalized. Fix its projective gauge
+    // to the largest denominator coefficient of the original section.
+    let gauge = slice_weights.iter().copied().fold(0., f64::max);
+    let mut poles = elevated.poles().to_vec();
+    let mut weights = elevated.weights().to_vec();
+    for (i, &slice_w) in slice_weights.iter().enumerate() {
+        let k = 4 * n + i;
+        let old = poles[k];
+        let target_w = gauge * guide.weights()[i];
+        let new_w = weights[k] + (target_w - slice_w) / factor;
+        if !new_w.is_finite() || new_w <= 0. {
+            return Err(Error::ConstraintViolation);
+        }
+        // Work in a translated homogeneous gauge about the original
+        // central pole to avoid cancellation under rigid translation.
+        let mut slice_offset = [0.; 3];
+        for (j, b) in basis.iter().enumerate() {
+            let index = j * n + i;
+            for (xyz, x) in slice_offset.iter_mut().enumerate() {
+                *x += b[0] * weights[index] * (poles[index][xyz] - old[xyz]);
+            }
+        }
+        poles[k] = std::array::from_fn(|xyz| {
+            old[xyz]
+                + (target_w * (guide.poles()[i][xyz] - old[xyz]) - slice_offset[xyz])
+                    / (factor * new_w)
+        });
+        weights[k] = new_w;
+    }
+    let surface = Surface::new(u.clone(), v.clone(), poles, weights)?;
+    let cert = crate::differential::certify_guided_transition_normal(&surface, normal_direction)?;
+    // A full iso-curve coefficient comparison independently verifies the
+    // derived guide equation, including its rational denominator.
+    let realized = surface.iso_curve(Direction::U, guide_parameter)?;
+    if realized.axis() != guide.axis()
+        || realized
+            .weights()
+            .iter()
+            .zip(guide.weights())
+            .any(|(x, y)| (x - y).abs() > 1e-12)
+        || realized
+            .poles()
+            .iter()
+            .zip(guide.poles())
+            .any(|(x, y)| crate::distance(*x, *y) > 1e-8)
+    {
+        return Err(Error::ConstraintViolation);
+    }
+    let (max_original_residuals, original_stations) =
+        audit_original_trim_seams(&surface, left, right)?;
+    let mut max_guide_position_gap_mm = 0.0_f64;
+    let mut max_guide_derivative_gap = 0.0_f64;
+    let mut max_boundary_jet_gap = 0.0_f64;
+    let mut max_sampled_movement_mm = 0.0_f64;
+    let mut guide_stations = 0;
+    for span in surface.axes().0.knots().windows(2).filter(|w| w[0] < w[1]) {
+        for k in 0..=32 {
+            let t = if k == 32 {
+                span[1]
+            } else {
+                span[0] + (span[1] - span[0]) * k as f64 / 32.
+            };
+            let reference = guide.jet(t)?;
+            let actual = surface.jet_ordered(t, guide_parameter, 3)?;
+            max_guide_position_gap_mm =
+                max_guide_position_gap_mm.max(crate::distance(reference[0], actual[0][0]));
+            for d in 1..=3 {
+                max_guide_derivative_gap =
+                    max_guide_derivative_gap.max(crate::distance(reference[d], actual[d][0]));
+            }
+            for edge in [0., 1.] {
+                let a = base.bridge.surface.jet_ordered(t, edge, 3)?;
+                let b = surface.jet_ordered(t, edge, 3)?;
+                for (x, row) in a.iter().enumerate() {
+                    for (y, p) in row.iter().enumerate().take(4 - x) {
+                        max_boundary_jet_gap =
+                            max_boundary_jet_gap.max(crate::distance(*p, b[x][y]));
+                    }
+                }
+            }
+            for j in 0..=16 {
+                let q = j as f64 / 16.;
+                let a = base.bridge.surface.jet_ordered(t, q, 0)?[0][0];
+                let b = surface.jet_ordered(t, q, 0)?[0][0];
+                max_sampled_movement_mm = max_sampled_movement_mm.max(crate::distance(a, b));
+            }
+            guide_stations += 1;
+        }
+    }
+    if max_guide_position_gap_mm > 1e-8
+        || max_guide_derivative_gap > 1e-7
+        || max_boundary_jet_gap > 1e-7
+    {
+        return Err(Error::ConstraintViolation);
+    }
+    Ok(GuidedTrimmedG3Transition {
+        surface,
+        guide_parameter,
+        max_original_residuals,
+        original_stations,
+        max_guide_position_gap_mm,
+        max_guide_derivative_gap,
+        guide_stations,
+        max_boundary_jet_gap,
+        max_sampled_movement_mm,
+        normal_lower_bound: cert.lower_bound,
+        normal_pair_count: cert.pairs,
+        sources: [left.face.clone(), right.face.clone()],
+        guide: guide.clone(),
     })
 }

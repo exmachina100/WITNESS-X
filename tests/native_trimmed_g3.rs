@@ -191,3 +191,113 @@ fn independently_knotted_original_trim_bridge() {
     };
     assert!(bridge_trimmed_g3(bad, right, [0., 0., 1.]).is_err());
 }
+
+#[test]
+fn exact_rational_interior_guide_preserves_two_original_multicell_g3_seams() {
+    use witness_x::{
+        differential::{compare_ordered, NormalAlignment},
+        g3_transition::guide_trimmed_g3,
+        nurbs::IsoCurve,
+        refine::Direction,
+    };
+    let a = multicell_face(false, false);
+    let b = multicell_face(true, false);
+    let snapshot = (a.clone(), b.clone());
+    let left = TrimG3Side {
+        face: &a,
+        ring: 0,
+        arc: 2,
+        span: [0., 1.],
+        reverse: true,
+        inward: [0., -0.15],
+    };
+    let right = TrimG3Side {
+        face: &b,
+        ring: 0,
+        arc: 0,
+        span: [0., 1.],
+        reverse: false,
+        inward: [0., 0.15],
+    };
+    let base = bridge_trimmed_g3(left, right, [0., 0., 1.]).unwrap();
+    let v = 0.43;
+    let old = base.bridge.surface.iso_curve(Direction::U, v).unwrap();
+    let mut points = old.poles().to_vec();
+    let mut weights = old.weights().to_vec();
+    for (i, (p, w)) in points.iter_mut().zip(&mut weights).enumerate() {
+        p[2] += 0.045 + 0.018 * (i as f64 * 0.8).sin();
+        *w *= 1. + 0.0007 * (i as f64 * 0.55).cos();
+    }
+    let guide = IsoCurve::new(old.axis().clone(), points, weights).unwrap();
+    let out = guide_trimmed_g3(left, right, &guide, v, [0., 0., 1.]).unwrap();
+    assert!(out.matches_faces(&a, &b));
+    assert!(out.matches_guide(&guide));
+    assert!(!out.matches_guide(&old));
+    assert_eq!((a.clone(), b.clone()), snapshot);
+    assert_eq!(out.surface.axes().1.degree(), 8);
+    assert!(out.max_sampled_movement_mm > 0.025);
+    let mut max_guides = [0.0_f64; 4];
+    let mut max_boundaries = [0.0_f64; 4];
+    let mut stations = 0;
+    for span in out
+        .surface
+        .axes()
+        .0
+        .knots()
+        .windows(2)
+        .filter(|w| w[0] < w[1])
+    {
+        for i in 0..=37 {
+            let t = span[0] + (span[1] - span[0]) * i as f64 / 37.;
+            let expected = guide.jet(t).unwrap();
+            let got = out.surface.jet_ordered(t, v, 3).unwrap();
+            for (d, m) in max_guides.iter_mut().enumerate() {
+                let d = (0..3)
+                    .map(|k| (expected[d][k] - got[d][0][k]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                *m = m.max(d);
+            }
+            for (source, tv) in [(left, 0.), (right, 1.)] {
+                let trim = &source.face.loops()[source.ring][source.arc];
+                let uv = trim.jet(if source.reverse { 1. - t } else { t }).unwrap()[0];
+                let original = source.face.surface().jet_ordered(uv[0], uv[1], 3).unwrap();
+                let bridge = out.surface.jet_ordered(t, tv, 3).unwrap();
+                let r = compare_ordered(&original, &bridge, NormalAlignment::Same, 3).unwrap();
+                for (m, x) in max_boundaries.iter_mut().zip([
+                    r.position_gap_mm,
+                    r.normal_angle_deg.unwrap(),
+                    r.shape_operator_gap.unwrap(),
+                    r.curvature_gradient_gap.unwrap(),
+                ]) {
+                    *m = m.max(x);
+                }
+            }
+            stations += 1;
+        }
+    }
+    println!(
+        "multicell guided G3 {} independent guide stations, {} source stations, guide {:?}, original {:?}, movement {}, boundary jets {}, rank lower {}, pairs {}",
+        stations, 2 * stations, max_guides, max_boundaries, out.max_sampled_movement_mm,
+        out.max_boundary_jet_gap, out.normal_lower_bound, out.normal_pair_count
+    );
+    assert!(max_guides[0] < 1e-8 && max_guides[1..].iter().all(|x| *x < 1e-7));
+    assert!(
+        max_boundaries[0] < 1e-8
+            && max_boundaries[1] < 0.1
+            && max_boundaries[2] < 1e-7
+            && max_boundaries[3] < 1e-8
+    );
+    let mut impossible_weights = guide.weights().to_vec();
+    impossible_weights[0] = 0.001;
+    let impossible = IsoCurve::new(
+        guide.axis().clone(),
+        guide.poles().to_vec(),
+        impossible_weights,
+    )
+    .unwrap();
+    assert!(guide_trimmed_g3(left, right, &impossible, v, [0., 0., 1.]).is_err());
+    assert!(guide_trimmed_g3(left, right, &guide, 0.01, [0., 0., 1.]).is_err());
+    let wrong_axis = IsoCurve::new(axis(1), vec![[0.; 3], [1.; 3]], vec![1.; 2]).unwrap();
+    assert!(guide_trimmed_g3(left, right, &wrong_axis, v, [0., 0., 1.]).is_err());
+}
