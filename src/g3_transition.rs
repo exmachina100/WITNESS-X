@@ -166,3 +166,155 @@ pub fn bridge_rational_g3(
         transverse_scales,
     })
 }
+
+/// Immutable trim selection with an inward native-UV transverse vector.
+/// Full or partial native pcurve interval; reverse controls correspondence.
+#[derive(Clone, Copy, Debug)]
+pub struct TrimG3Side<'a> {
+    pub face: &'a crate::trim::FreeTrimRegion,
+    pub ring: usize,
+    pub arc: usize,
+    pub span: [f64; 2],
+    pub reverse: bool,
+    pub inward: [f64; 2],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrimmedG3Transition {
+    pub bridge: RationalG3Transition,
+    pub max_original_residuals: [f64; 4],
+    pub original_stations: usize,
+    originals: [crate::trim::FreeTrimRegion; 2],
+}
+impl TrimmedG3Transition {
+    pub fn matches_faces(
+        &self,
+        left: &crate::trim::FreeTrimRegion,
+        right: &crate::trim::FreeTrimRegion,
+    ) -> bool {
+        &self.originals[0] == left && &self.originals[1] == right
+    }
+}
+
+fn unit_axis(degree: usize) -> Result<Axis, Error> {
+    Axis::new(
+        degree,
+        [vec![0.; degree + 1], vec![1.; degree + 1]].concat(),
+    )
+}
+
+fn selected_strip(side: TrimG3Side<'_>, left: bool) -> Result<Surface, Error> {
+    let curve = side
+        .face
+        .loops()
+        .get(side.ring)
+        .and_then(|r| r.get(side.arc))
+        .ok_or(Error::InvalidInput)?;
+    let mid = curve.jet((side.span[0] + side.span[1]) * 0.5)?[0];
+    let inward = (1..=4).any(|k| {
+        let s = 0.1_f64.powi(k);
+        let a = std::array::from_fn(|i| mid[i] - s * side.inward[i]);
+        let b = std::array::from_fn(|i| mid[i] + s * side.inward[i]);
+        side.face.clip_segment(a, b).is_ok_and(|segs| {
+            segs.len() == 1 && (segs[0][0] - 0.5).abs() <= 1e-6 && (segs[0][1] - 1.).abs() <= 1e-8
+        })
+    });
+    if !inward {
+        return Err(Error::ConstraintViolation);
+    }
+    // Exact original support-equivalent pullback, not the approximate
+    // extension fallback: no crossing slanted native-cell boundaries.
+    let strip =
+        crate::boundary::trim_edge_strip(side.face, side.ring, side.arc, side.span, side.inward)
+            .map_err(|_| Error::ConstraintViolation)?;
+    let (u, v) = strip.axes();
+    if u.pole_count() != u.degree() + 1 || v.pole_count() != v.degree() + 1 || u.degree() > 6 {
+        return Err(Error::InvalidInput);
+    }
+    let (nu, nv) = (u.pole_count(), v.pole_count());
+    let mut poles = Vec::with_capacity(nu * nv);
+    let mut weights = Vec::with_capacity(nu * nv);
+    for j in 0..nv {
+        for i in 0..nu {
+            let k = (if left { nv - 1 - j } else { j }) * nu
+                + if side.reverse { nu - 1 - i } else { i };
+            poles.push(strip.poles()[k]);
+            weights.push(strip.weights()[k]);
+        }
+    }
+    Surface::new(
+        unit_axis(u.degree())?,
+        unit_axis(v.degree())?,
+        poles,
+        weights,
+    )
+}
+
+/// G3 construction over actual selected rational trim arcs. Bounded
+/// native single-cell pullback; both composed along bases elevated to
+/// their exact common degree, independent native UV scales and reversal.
+/// A strip's transverse orientation must enter the retained face.
+/// Returns local projected normal certificate; not global embedding.
+pub fn bridge_trimmed_g3(
+    left: TrimG3Side<'_>,
+    right: TrimG3Side<'_>,
+    normal_direction: Point,
+) -> Result<TrimmedG3Transition, Error> {
+    let mut a = selected_strip(left, true)?;
+    let mut b = selected_strip(right, false)?;
+    use crate::refine::{elevate_degree, Direction};
+    while a.axes().0.degree() < b.axes().0.degree() {
+        a = elevate_degree(&a, Direction::U)?;
+    }
+    while b.axes().0.degree() < a.axes().0.degree() {
+        b = elevate_degree(&b, Direction::U)?;
+    }
+    let bridge = bridge_rational_g3(&a, &b, [1., 1.], normal_direction)?;
+    let mut maxima = [0.0_f64; 4];
+    let mut stations = 0;
+    for (side, q, sign) in [(left, 0., -1.), (right, 1., 1.)] {
+        let curve = &side.face.loops()[side.ring][side.arc];
+        for i in 0..=128 {
+            let f = i as f64 / 128.;
+            let t = side.span[0]
+                + (side.span[1] - side.span[0]) * if side.reverse { 1. - f } else { f };
+            let c = curve.jet(t)?;
+            let orientation = sign
+                * if side.reverse { -1. } else { 1. }
+                * (c[1][0] * side.inward[1] - c[1][1] * side.inward[0]);
+            if !orientation.is_finite() || orientation == 0. {
+                return Err(Error::Singular);
+            }
+            let original = side.face.surface().jet_ordered(c[0][0], c[0][1], 3)?;
+            let out = bridge.surface.jet_ordered(f, q, 3)?;
+            let r = compare_ordered(
+                &original,
+                &out,
+                if orientation > 0. {
+                    NormalAlignment::Same
+                } else {
+                    NormalAlignment::Opposite
+                },
+                3,
+            )?;
+            for (m, x) in maxima.iter_mut().zip([
+                r.position_gap_mm,
+                r.normal_angle_deg.ok_or(Error::ConstraintViolation)?,
+                r.shape_operator_gap.ok_or(Error::ConstraintViolation)?,
+                r.curvature_gradient_gap.ok_or(Error::ConstraintViolation)?,
+            ]) {
+                *m = m.max(x);
+            }
+            stations += 1;
+        }
+    }
+    if maxima[0] > 1e-8 || maxima[1] > 0.1 || maxima[2] > 1e-7 || maxima[3] > 1e-8 {
+        return Err(Error::ConstraintViolation);
+    }
+    Ok(TrimmedG3Transition {
+        bridge,
+        max_original_residuals: maxima,
+        original_stations: stations,
+        originals: [left.face.clone(), right.face.clone()],
+    })
+}

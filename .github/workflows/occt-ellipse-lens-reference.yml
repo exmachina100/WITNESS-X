@@ -25,6 +25,7 @@ on:
       - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-curved-fillets-capability-candidate
       - experiment/x04-solid-fillets-g3-step-candidate
+      - experiment/x04-seven-gap-capability-candidate
   workflow_dispatch:
 jobs:
   native-ellipse-lens:

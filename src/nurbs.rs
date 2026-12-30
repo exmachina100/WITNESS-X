@@ -79,6 +79,15 @@ impl Axis {
     /// Evaluate only the requested basis derivative order (0–3).
     /// Entries above that order are zero. Native knot side convention is unchanged.
     pub fn basis_derivatives(&self, t: f64, order: usize) -> Result<Vec<[f64; 4]>, Error> {
+        let (first, active) = self.active_basis(t, order)?;
+        let mut dense = vec![[0.0; 4]; self.count];
+        dense[first..first + self.degree + 1].copy_from_slice(&active[..=self.degree]);
+        Ok(dense)
+    }
+
+    // Only p+1 basis functions have support at a selected one-sided span.
+    // One extra zero sentinel represents the recursion neighbour at span+1.
+    fn active_basis(&self, t: f64, order: usize) -> Result<(usize, [[f64; 4]; 14]), Error> {
         if order > 3 {
             return Err(Error::InvalidInput);
         }
@@ -91,33 +100,35 @@ impl Axis {
         } else {
             self.knots.partition_point(|k| *k <= t) - 1
         };
-        let mut old = vec![[0.0; 4]; self.knots.len() - 1];
-        old[span][0] = 1.0;
+        let first = span - self.degree;
+        let mut old = [[0.0; 4]; 14];
+        old[self.degree][0] = 1.0;
         for degree in 1..=self.degree {
-            let mut next = vec![[0.0; 4]; old.len() - 1];
-            for (i, dest) in next
+            let mut next = [[0.0; 4]; 14];
+            for (offset, dest) in next
                 .iter_mut()
                 .enumerate()
-                .take(span + 1)
-                .skip(span.saturating_sub(degree))
+                .take(self.degree + 1)
+                .skip(self.degree - degree)
             {
+                let i = first + offset;
                 let a = self.knots[i + degree] - self.knots[i];
                 let b = self.knots[i + degree + 1] - self.knots[i + 1];
-                if a > 0.0 && old[i][0] != 0.0 {
-                    dest[0] += ((t - self.knots[i]) / a) * old[i][0];
+                if a > 0.0 && old[offset][0] != 0.0 {
+                    dest[0] += ((t - self.knots[i]) / a) * old[offset][0];
                 }
-                if b > 0.0 && old[i + 1][0] != 0.0 {
-                    dest[0] += ((self.knots[i + degree + 1] - t) / b) * old[i + 1][0];
+                if b > 0.0 && old[offset + 1][0] != 0.0 {
+                    dest[0] += ((self.knots[i + degree + 1] - t) / b) * old[offset + 1][0];
                 }
                 for (order, value) in dest.iter_mut().enumerate().take(order + 1).skip(1) {
                     if order > degree {
                         break;
                     }
-                    if a > 0.0 && old[i][order - 1] != 0.0 {
-                        *value += (degree as f64 / a) * old[i][order - 1];
+                    if a > 0.0 && old[offset][order - 1] != 0.0 {
+                        *value += (degree as f64 / a) * old[offset][order - 1];
                     }
-                    if b > 0.0 && old[i + 1][order - 1] != 0.0 {
-                        *value -= (degree as f64 / b) * old[i + 1][order - 1];
+                    if b > 0.0 && old[offset + 1][order - 1] != 0.0 {
+                        *value -= (degree as f64 / b) * old[offset + 1][order - 1];
                     }
                 }
             }
@@ -126,7 +137,7 @@ impl Axis {
         if !old.iter().flatten().all(|x| x.is_finite()) {
             return Err(Error::Singular);
         }
-        Ok(old)
+        Ok((first, old))
     }
 }
 
@@ -136,6 +147,7 @@ pub struct Surface {
     v: Axis,
     poles: Vec<Point>,
     weights: Vec<f64>,
+    unit_weights: bool,
 }
 
 impl Surface {
@@ -158,6 +170,7 @@ impl Surface {
             u,
             v,
             poles,
+            unit_weights: weights.iter().all(|&w| w == 1.0),
             weights,
         })
     }
@@ -182,8 +195,10 @@ impl Surface {
     /// Native surface derivatives through the requested total order.
     /// Higher derivatives are not computed; their entries are zero.
     pub fn jet_ordered(&self, u: f64, v: f64, order: usize) -> Result<Jet, Error> {
-        let bu = self.u.basis_derivatives(u, order)?;
-        let bv = self.v.basis_derivatives(v, order)?;
+        let (first_u, bu) = self.u.active_basis(u, order)?;
+        let (first_v, bv) = self.v.active_basis(v, order)?;
+        let bu = &bu[..=self.u.degree];
+        let bv = &bv[..=self.v.degree];
         let mut h = [[[0.0; 4]; 4]; 4];
         for (a, row) in h.iter_mut().enumerate().take(order + 1) {
             for (b, entry) in row.iter_mut().enumerate().take(order + 1 - a) {
@@ -195,7 +210,7 @@ impl Surface {
                         if u_basis[a] == 0.0 {
                             continue;
                         }
-                        let k = j * self.u.count + i;
+                        let k = (first_v + j) * self.u.count + first_u + i;
                         let f = u_basis[a] * v_basis[b] * self.weights[k];
                         for (sum, coord) in entry.iter_mut().zip(self.poles[k]) {
                             *sum += f * coord;
@@ -208,7 +223,7 @@ impl Surface {
         // With unit weights the denominator is identically one by the
         // partition of unity. Do not turn roundoff in its derivatives into
         // fictitious rational derivatives or normalized hard constraints.
-        if self.weights.iter().all(|&w| w == 1.0) {
+        if self.unit_weights {
             for (a, row) in h.iter_mut().enumerate().take(order + 1) {
                 for (b, entry) in row.iter_mut().enumerate().take(order + 1 - a) {
                     entry[3] = if a + b == 0 { 1.0 } else { 0.0 };
@@ -268,8 +283,10 @@ impl Surface {
         v: f64,
         order: usize,
     ) -> Result<Vec<PoleSensitivity>, Error> {
-        let bu = self.u.basis_derivatives(u, order)?;
-        let bv = self.v.basis_derivatives(v, order)?;
+        let (first_u, bu) = self.u.active_basis(u, order)?;
+        let (first_v, bv) = self.v.active_basis(v, order)?;
+        let bu = &bu[..=self.u.degree];
+        let bv = &bv[..=self.v.degree];
         let mut denominator = [[0.0; 4]; 4];
         let mut terms = Vec::new();
         for (j, vb) in bv.iter().enumerate() {
@@ -280,7 +297,7 @@ impl Surface {
                 if ub.iter().all(|x| *x == 0.0) {
                     continue;
                 }
-                let index = j * self.u.count + i;
+                let index = (first_v + j) * self.u.count + first_u + i;
                 let mut weighted = [[0.0; 4]; 4];
                 for (a, row) in weighted.iter_mut().enumerate().take(order + 1) {
                     for (b, value) in row.iter_mut().enumerate().take(order + 1 - a) {
@@ -297,7 +314,7 @@ impl Surface {
             }
         }
         // The constant-weight case is exactly polynomial, not rational.
-        if self.weights.iter().all(|&w| w == 1.0) {
+        if self.unit_weights {
             denominator = [[0.0; 4]; 4];
             denominator[0][0] = 1.0;
         }
@@ -473,6 +490,7 @@ pub struct IsoCurve {
     axis: Axis,
     poles: Vec<Point>,
     weights: Vec<f64>,
+    unit_weights: bool,
 }
 
 impl IsoCurve {
@@ -494,6 +512,7 @@ impl IsoCurve {
         Ok(Self {
             axis,
             poles,
+            unit_weights: weights.iter().all(|&w| w == 1.0),
             weights,
         })
     }
@@ -513,9 +532,10 @@ impl IsoCurve {
     }
 
     pub fn jet_ordered(&self, t: f64, order: usize) -> Result<[Point; 4], Error> {
-        let basis = self.axis.basis_derivatives(t, order)?;
+        let (first, basis) = self.axis.active_basis(t, order)?;
         let mut h = [[0.0; 4]; 4];
-        for (k, b) in basis.iter().enumerate() {
+        for (offset, b) in basis[..=self.axis.degree].iter().enumerate() {
+            let k = first + offset;
             for (d, row) in h.iter_mut().enumerate().take(order + 1) {
                 let f = b[d] * self.weights[k];
                 if f == 0.0 {
@@ -527,7 +547,7 @@ impl IsoCurve {
                 row[3] += f;
             }
         }
-        if self.weights.iter().all(|&w| w == 1.0) {
+        if self.unit_weights {
             for (d, row) in h.iter_mut().enumerate().take(order + 1) {
                 row[3] = if d == 0 { 1.0 } else { 0.0 };
             }
@@ -604,6 +624,7 @@ impl Surface {
         Ok(IsoCurve {
             axis: axis.clone(),
             poles,
+            unit_weights: weights.iter().all(|&w| w == 1.0),
             weights,
         })
     }

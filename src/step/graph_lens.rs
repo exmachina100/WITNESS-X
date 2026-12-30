@@ -769,3 +769,9 @@ pub use clipped::{
 mod torus;
 pub(super) use torus::torus_patch_admitted;
 pub use torus::{export_rational_torus, RationalTorusStepImport};
+
+mod edited_products;
+pub use edited_products::{
+    export_edited_products, EditedProduct, EditedProductIdentity, EditedProductSpec,
+    EditedProductsExport,
+};

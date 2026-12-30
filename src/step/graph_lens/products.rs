@@ -473,7 +473,7 @@ fn value(v: &Value, offset: u64) -> String {
         ),
     }
 }
-fn write_entity(w: &mut Writer, e: &Entity, offset: u64) {
+pub(super) fn write_entity(w: &mut Writer, e: &Entity, offset: u64) {
     let items = e
         .components
         .iter()

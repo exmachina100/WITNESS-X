@@ -5,6 +5,7 @@ on:
       - recovery/post34-edited-solid-step
       - experiment/x04-integration
       - experiment/x04-solid-fillets-g3-step-candidate
+      - experiment/x04-seven-gap-capability-candidate
   workflow_dispatch:
 jobs:
   independent-edited-shell-step:

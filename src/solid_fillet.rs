@@ -94,7 +94,17 @@ fn vertical(layer: usize, i: usize) -> u64 {
     100 + vertex(layer, i)
 }
 fn strip(id: u64, s: Surface, upper: f64, i: usize, layer: usize) -> Result<NativeSewFace> {
-    let p = [[0., 0.], [1., 0.], [1., upper], [0., upper]];
+    strip_range(id, s, 0., upper, i, layer)
+}
+fn strip_range(
+    id: u64,
+    s: Surface,
+    lower: f64,
+    upper: f64,
+    i: usize,
+    layer: usize,
+) -> Result<NativeSewFace> {
+    let p = [[0., lower], [1., lower], [1., upper], [0., upper]];
     let curves = (0..4)
         .map(|j| line(p[j], p[(j + 1) % 4]))
         .collect::<Result<Vec<_>>>()?;
@@ -298,6 +308,125 @@ impl CylinderRimSolid {
         if !m.volume_mm3.is_finite()
             || m.volume_mm3 <= 0.
             || (m.volume_mm3 - exact).abs() > 1e-7 * exact.max(1.)
+        {
+            return Err(SolidFilletError::Measurement);
+        }
+        Ok(RimFillet {
+            original: self.clone(),
+            shell,
+            volume_mm3: m.volume_mm3,
+        })
+    }
+}
+
+impl CylinderRimSolid {
+    /// Round both circular rims simultaneously with independent constant radii.
+    /// Refuses interfering fillets; the original six rational supports remain
+    /// immutable and the result is one checked embedded closed solid.
+    pub fn fillet_rims(&self, bottom: f64, top: f64) -> Result<RimFillet> {
+        if [bottom, top]
+            .iter()
+            .any(|r| !r.is_finite() || *r <= 1e-4 || self.radius - r <= 1e-4)
+            || self.height - bottom - top <= 1e-4
+        {
+            return Err(SolidFilletError::InvalidInput);
+        }
+        let d = directions(self.phase);
+        let mut faces = Vec::new();
+        for i in 0..4 {
+            let original = &self.shell.faces()[i];
+            faces.push(strip_range(
+                original.id,
+                original.region.surface().clone(),
+                bottom / self.height,
+                (self.height - top) / self.height,
+                i,
+                1,
+            )?);
+            // Positive angular chart and increasing axial meridian give
+            // outward orientation on both curved bands.
+            let q = quarter(&d, i);
+            let ztop = self.z + self.height;
+            for (id, layer, meridian) in [
+                (
+                    7 + i as u64,
+                    0,
+                    [
+                        (self.radius - bottom, self.z, 1.),
+                        (self.radius, self.z, W),
+                        (self.radius, self.z + bottom, 1.),
+                    ],
+                ),
+                (
+                    11 + i as u64,
+                    2,
+                    [
+                        (self.radius, ztop - top, 1.),
+                        (self.radius, ztop, W),
+                        (self.radius - top, ztop, 1.),
+                    ],
+                ),
+            ] {
+                let mut poles = Vec::new();
+                let mut weights = Vec::new();
+                for (rad, z, wm) in meridian {
+                    for (xy, wa) in q.into_iter().zip([1., W, 1.]) {
+                        poles.push(world(self.center, xy, rad, z));
+                        weights.push(wa * wm);
+                    }
+                }
+                let torus = Surface::new(axis(2)?, axis(2)?, poles, weights)
+                    .map_err(|_| SolidFilletError::Geometry)?;
+                faces.push(strip(id, torus, 1., i, layer)?);
+            }
+        }
+        for (id, layer, r, reversed) in [(5, 0, bottom, true), (6, 3, top, false)] {
+            faces.push(cap(
+                self.shell.faces()[id as usize - 1].region.surface().clone(),
+                self.radius,
+                self.radius - r,
+                &d,
+                id,
+                layer,
+                reversed,
+            )?);
+        }
+        // Both original rim vertex sets and sharp edges are gone. Keep
+        // the four original side seam edge IDs, whose surviving segments
+        // lie on the unchanged side support; all other edges are new.
+        for face in &mut faces {
+            for arc in &mut face.arcs {
+                arc.edge_id = if (105..=108).contains(&arc.edge_id) {
+                    arc.edge_id - 4
+                } else {
+                    arc.edge_id + 200
+                };
+                for vertex in &mut arc.vertices {
+                    *vertex += 30;
+                }
+            }
+        }
+        let shell =
+            sew_closed_native_region_shell(&faces, SEAM).map_err(|_| SolidFilletError::Sewing)?;
+        let m = measure_shell(&shell).map_err(|_| SolidFilletError::Measurement)?;
+        let pi = std::f64::consts::PI;
+        let end_volume = |r: f64| {
+            let a = self.radius - r;
+            a * a * r + a * pi * r * r / 2. + 2. * r * r * r / 3.
+        };
+        let end_area = |r: f64| {
+            let a = self.radius - r;
+            a * a + 2. * r * (a * pi / 2. + r)
+        };
+        let middle = self.height - bottom - top;
+        let volume =
+            pi * (self.radius * self.radius * middle + end_volume(bottom) + end_volume(top));
+        let area = pi * (2. * self.radius * middle + end_area(bottom) + end_area(top));
+        if !m.volume_mm3.is_finite()
+            || m.volume_mm3 <= 0.
+            || (m.volume_mm3 - volume).abs() > 1e-7 * volume.max(1.)
+            || !m.area_mm2.is_finite()
+            || (m.area_mm2 - area).abs() > 1e-7 * area.max(1.)
         {
             return Err(SolidFilletError::Measurement);
         }
