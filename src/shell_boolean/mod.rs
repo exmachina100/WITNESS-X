@@ -35,10 +35,12 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod compound;
 mod contact;
 mod document;
 mod flush_contact;
 mod measure;
+pub use compound::{boolean_solids_flush, CompoundBooleanError};
 pub use contact::boolean_shells_regularized;
 pub use document::{SolidProposal, SolidShellDocument};
 pub use measure::{measure_shell, ShellMeasure};
@@ -157,6 +159,7 @@ type R<T> = Result<T, ShellBooleanError>;
 pub struct NativeSolid {
     shells: Vec<NativeHoledTrimShell>,
     sources: Vec<BTreeMap<u64, NativeBooleanSourceFace>>,
+    source_shells: Vec<BTreeMap<u64, usize>>,
     measure: ShellMeasure,
 }
 impl NativeSolid {
@@ -166,6 +169,11 @@ impl NativeSolid {
     /// Original operand face whose support an output face lies on.
     pub fn face_source(&self, shell: usize, face_id: u64) -> Option<NativeBooleanSourceFace> {
         self.sources.get(shell)?.get(&face_id).copied()
+    }
+    /// Source shell index within the operand returned by `face_source`.
+    /// The original single-shell operations use index zero.
+    pub fn face_source_shell(&self, shell: usize, face_id: u64) -> Option<usize> {
+        self.source_shells.get(shell)?.get(&face_id).copied()
     }
     /// Sum over all shells, cavities counted negative.
     pub fn measure(&self) -> ShellMeasure {
@@ -190,10 +198,15 @@ impl NativeSolid {
         if !parts.is_empty() {
             sum.centroid_mm = sum.centroid_mm.map(|x| x / sum.volume_mm3);
         }
+        let source_shells = parts
+            .iter()
+            .map(|(_, sources)| sources.keys().map(|&id| (id, 0)).collect())
+            .collect();
         let (shells, sources) = parts.into_iter().unzip();
         Ok(Self {
             shells,
             sources,
+            source_shells,
             measure: sum,
         })
     }

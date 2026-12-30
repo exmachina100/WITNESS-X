@@ -1,6 +1,7 @@
 //! Revision-safe Boolean edits of one solid.
 use super::{
-    boolean_shells, boolean_shells_flush, NativeSolid, ShellBooleanError, ShellBooleanOptions, R,
+    boolean_shells, boolean_shells_flush, boolean_solids_flush, CompoundBooleanError, NativeSolid,
+    ShellBooleanError, ShellBooleanOptions, R,
 };
 use crate::{brep_boolean::NativeBooleanOperation, sewing::NativeHoledTrimShell};
 
@@ -34,6 +35,23 @@ impl SolidShellDocument {
         let solid = NativeSolid::single(shell, 0)?;
         let volume_mm3 = solid.measure().volume_mm3;
         if volume_mm3 <= 0. {
+            return Err(ShellBooleanError::InvalidOperand {
+                operand: 0,
+                volume_mm3,
+            });
+        }
+        Ok(Self {
+            solid,
+            revision: 0,
+            past: vec![],
+            future: vec![],
+        })
+    }
+    /// Open an already constructed native solid, including closed cavities.
+    /// Subsequent compound previews revalidate its signed shell nesting.
+    pub fn from_solid(solid: NativeSolid) -> R<Self> {
+        let volume_mm3 = solid.measure().volume_mm3;
+        if !volume_mm3.is_finite() || volume_mm3 <= 0. {
             return Err(ShellBooleanError::InvalidOperand {
                 operand: 0,
                 volume_mm3,
@@ -84,6 +102,20 @@ impl SolidShellDocument {
             revision: self.revision,
             base: self.solid.clone(),
             solid: boolean_shells_flush(shell, tool, operation, options)?,
+        })
+    }
+    /// Additive compound edit. The old single-shell methods keep their
+    /// existing contract; this one accepts signed cavity and island shells.
+    pub fn preview_solid_flush(
+        &self,
+        tool: &NativeSolid,
+        operation: NativeBooleanOperation,
+        options: ShellBooleanOptions,
+    ) -> Result<SolidProposal, CompoundBooleanError> {
+        Ok(SolidProposal {
+            revision: self.revision,
+            base: self.solid.clone(),
+            solid: boolean_solids_flush(&self.solid, tool, operation, options)?,
         })
     }
     pub fn commit(&mut self, p: SolidProposal) -> R<()> {
