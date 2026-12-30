@@ -4,7 +4,7 @@
 use super::{keyed_face, rect, BoxFillet, OrthogonalBoxSolid};
 use crate::{
     nurbs::Surface,
-    sewing::sew_closed_native_region_shell,
+    sewing::{sew_closed_native_region_shell, NativeHoledTrimShell},
     shell_boolean::measure_shell,
     solid_fillet::{axis, line, Result, SolidFilletError, SEAM, UV, W},
     trim::UvCurve,
@@ -49,6 +49,125 @@ impl OrthogonalBoxSolid {
         let [length, width, height] = std::array::from_fn(|k| self.max[k] - self.min[k]);
         let [r0, rm, r1] = radii;
         let b = [r0, 2. * rm - (r0 + r1) * 0.5, r1];
+        let shell = self.build_south_top_conic(edge_id, b, W)?;
+        let m = measure_shell(&shell).map_err(|_| SolidFilletError::Measurement)?;
+        // Analytic removed volume from the exact perpendicular circular
+        // sections. Independent physical-angle area quadrature; difficult
+        // poorly-conditioned cases refuse instead of relaxing the gate.
+        let [a, c, d] = [b[0], 2. * (b[1] - b[0]), b[0] - 2. * b[1] + b[2]];
+        let square = a * a + a * c + (c * c + 2. * a * d) / 3. + c * d / 2. + d * d / 5.;
+        let pi = std::f64::consts::PI;
+        let volume = length * width * height - (1. - pi / 4.) * length * square;
+        let area_band = length
+            * simpson(128, |t| {
+                let r = a + c * t + d * t * t;
+                let derivative = (c + 2. * d * t) / length;
+                r * pi / 2.
+                    * simpson(128, |v| {
+                        let theta = v * pi / 2.;
+                        (1. + derivative * derivative * (theta.sin() + theta.cos() - 1.).powi(2))
+                            .sqrt()
+                    })
+            });
+        let area = 2. * (length * width + length * height + width * height)
+            - 2. * length * (a + c / 2. + d / 3.)
+            - (1. - pi / 4.) * (r0 * r0 + r1 * r1)
+            + area_band;
+        if shell.genus() != 0
+            || !m.volume_mm3.is_finite()
+            || m.volume_mm3 <= 0.
+            || (m.volume_mm3 - volume).abs() > 1e-7 * volume.max(1.)
+            || !m.area_mm2.is_finite()
+            || (m.area_mm2 - area).abs() > 1e-7 * area.max(1.)
+        {
+            return Err(SolidFilletError::Measurement);
+        }
+        Ok(BoxFillet {
+            original: self.clone(),
+            shell,
+        })
+    }
+
+    /// True linear-radius rolling-sphere envelope for the actual selected
+    /// south/top X edge. The sphere centre station x (not the world X of
+    /// a general surface point) has law r(x)=r0+a*x. Restricted to |a|<=0.5
+    /// and positive radius/clearance on the original edge. The envelope's
+    /// end-plane clipping is represented exactly by its world-X conic
+    /// reparameterization; it is not the perpendicular circular-section
+    /// operator above. The centre path is analytically extended at the
+    /// end planes only as needed to form the clipped envelope.
+    pub fn fillet_linear_rolling_south_top_edge(
+        &self,
+        edge_id: u64,
+        radii: [f64; 2],
+    ) -> Result<BoxFillet> {
+        let [length, width, height] = std::array::from_fn(|k| self.max[k] - self.min[k]);
+        let [r0, r1] = radii;
+        let a = (r1 - r0) / length;
+        if !a.is_finite() || a.abs() > 0.5 || radii.iter().any(|r| !r.is_finite() || *r <= 1e-4) {
+            return Err(SolidFilletError::InvalidInput);
+        }
+        // n0=(0,-1,0), n1=(0,0,1), T=(a,-1,1).
+        // The unit sphere-plane circle n·(1,a,-a)=-a has
+        // angular middle weight 1/sqrt(2(1+a²)). Reparameterization
+        // X=x+r(x)*n_x divides by 1+a*n_x; this produces M below.
+        let meridian_weight = (1. + a * a).sqrt() * W;
+        let shell =
+            self.build_south_top_conic(edge_id, [r0, 0.5 * (r0 + r1), r1], meridian_weight)?;
+        let m = measure_shell(&shell).map_err(|_| SolidFilletError::Measurement)?;
+        // Independent fixed-world-X conic integration: normalized
+        // depth z=(1-v)^2/D, normalized y=v^2/D.
+        let section = |v: f64| {
+            let d = 1. + 2. * (meridian_weight - 1.) * v * (1. - v);
+            let dd = 2. * (meridian_weight - 1.) * (1. - 2. * v);
+            let y = v * v / d;
+            let z = (1. - v).powi(2) / d;
+            let dy = (2. * v * d - v * v * dd) / (d * d);
+            let dz = (-2. * (1. - v) * d - (1. - v).powi(2) * dd) / (d * d);
+            (
+                z * dy,
+                (dy * dy + dz * dz + a * a * (z * dy - y * dz).powi(2)).sqrt(),
+            )
+        };
+        let k = simpson(256, |v| section(v).0);
+        let l = simpson(256, |v| section(v).1);
+        let volume = length * width * height - k * length * (r0 * r0 + r0 * r1 + r1 * r1) / 3.;
+        let area = 2. * (length * width + length * height + width * height)
+            - length * (r0 + r1)
+            - k * (r0 * r0 + r1 * r1)
+            + length * (r0 + r1) * 0.5 * l;
+        if shell.genus() != 0
+            || !m.volume_mm3.is_finite()
+            || m.volume_mm3 <= 0.
+            || (m.volume_mm3 - volume).abs() > 1e-7 * volume.max(1.)
+            || !m.area_mm2.is_finite()
+            || (m.area_mm2 - area).abs() > 1e-7 * area.max(1.)
+        {
+            return Err(SolidFilletError::Measurement);
+        }
+        Ok(BoxFillet {
+            original: self.clone(),
+            shell,
+        })
+    }
+
+    fn build_south_top_conic(
+        &self,
+        edge_id: u64,
+        b: [f64; 3],
+        meridian_weight: f64,
+    ) -> Result<NativeHoledTrimShell> {
+        let err = SolidFilletError::InvalidInput;
+        let top = &self.shell.faces()[5];
+        if edge_id != top.arcs[0].edge_id
+            || !meridian_weight.is_finite()
+            || meridian_weight <= 0.
+            || meridian_weight > 1.
+        {
+            return Err(err);
+        }
+        let [length, width, height] = std::array::from_fn(|k| self.max[k] - self.min[k]);
+        let [r0, _, r1] = b;
         // The complete Bernstein convex hull, not the three stations.
         if b.iter()
             .any(|r| !r.is_finite() || *r <= 1e-4 || width - *r <= 1e-4 || height - *r <= 1e-4)
@@ -77,7 +196,7 @@ impl OrthogonalBoxSolid {
                 line([0., 0.], [1., 0.])?,
                 line([1., 0.], [1., 1.])?,
                 line([1., 1.], a)?,
-                quadratic([a, [0., 1.], c], [1., W, 1.])?,
+                quadratic([a, [0., 1.], c], [1., meridian_weight, 1.])?,
                 line(c, [0., 0.])?,
             ];
             faces.push(keyed_face(
@@ -122,13 +241,12 @@ impl OrthogonalBoxSolid {
             &[tw, te, 8, 7],
             top.reversed,
         )?);
-        // S(t,v) = (X0+L*t, Y0+r(t)*(1-cos(theta(v))),
-        // Z1-r(t)+r(t)*sin(theta(v))). Angular rational quadratic;
-        // r(t) is exact positive quadratic Bernstein, and x affine.
-        // Tensor product rational weights factor and preserve both laws.
+        // World-X section conic, positive tensor weights. With W it is
+        // a circular section; with the linear rolling-envelope weight it
+        // is the exact oblique sphere envelope re-expressed at fixed X.
         let mut poles = vec![];
         let mut weights = vec![];
-        for (y, z, w) in [(0., -1., 1.), (0., 0., W), (1., 0., 1.)] {
+        for (y, z, w) in [(0., -1., 1.), (0., 0., meridian_weight), (1., 0., 1.)] {
             for i in 0..3 {
                 poles.push([
                     self.min[0] + length * u[i],
@@ -149,41 +267,6 @@ impl OrthogonalBoxSolid {
         )?);
         let shell =
             sew_closed_native_region_shell(&faces, SEAM).map_err(|_| SolidFilletError::Sewing)?;
-        let m = measure_shell(&shell).map_err(|_| SolidFilletError::Measurement)?;
-        // Analytic removed volume from the exact perpendicular circular
-        // sections. Independent physical-angle area quadrature; difficult
-        // poorly-conditioned cases refuse instead of relaxing the gate.
-        let [a, c, d] = [b[0], 2. * (b[1] - b[0]), b[0] - 2. * b[1] + b[2]];
-        let square = a * a + a * c + (c * c + 2. * a * d) / 3. + c * d / 2. + d * d / 5.;
-        let pi = std::f64::consts::PI;
-        let volume = length * width * height - (1. - pi / 4.) * length * square;
-        let area_band = length
-            * simpson(128, |t| {
-                let r = a + c * t + d * t * t;
-                let derivative = (c + 2. * d * t) / length;
-                r * pi / 2.
-                    * simpson(128, |v| {
-                        let theta = v * pi / 2.;
-                        (1. + derivative * derivative * (theta.sin() + theta.cos() - 1.).powi(2))
-                            .sqrt()
-                    })
-            });
-        let area = 2. * (length * width + length * height + width * height)
-            - 2. * length * (a + c / 2. + d / 3.)
-            - (1. - pi / 4.) * (r0 * r0 + r1 * r1)
-            + area_band;
-        if shell.genus() != 0
-            || !m.volume_mm3.is_finite()
-            || m.volume_mm3 <= 0.
-            || (m.volume_mm3 - volume).abs() > 1e-7 * volume.max(1.)
-            || !m.area_mm2.is_finite()
-            || (m.area_mm2 - area).abs() > 1e-7 * area.max(1.)
-        {
-            return Err(SolidFilletError::Measurement);
-        }
-        Ok(BoxFillet {
-            original: self.clone(),
-            shell,
-        })
+        Ok(shell)
     }
 }

@@ -94,3 +94,8 @@ Genuine distinct OCCT variable rolling-law result valid at the same
 three stations: volume23920.87394098484 mm³ and
 area5149.167258839603 mm². These are not equivalent geometry or
 a parity comparison; a general moving-sphere envelope remains open.
+
+A later independent exact true rolling-sphere successor is available
+for the bounded *linear* centre-station law, see
+[j14-linear-rolling-envelope-solid.md](j14-linear-rolling-envelope-solid.md).
+The original nonlinear perpendicular-section API remains unchanged.
