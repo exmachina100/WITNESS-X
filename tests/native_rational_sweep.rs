@@ -205,16 +205,52 @@ fn folds_nonplanar_straight_and_unsupported_transport_fail_closed() {
         sweep_native_rational_section(&c, &r, follow),
         Err(NativeRationalSweepError::UnsupportedOrientation)
     ));
-    let fold = IsoCurve::new(
+    // The historical control-polygon "fold" is actually monotone:
+    // projected derivative in v has minimum 0.6, not a fold.
+    let valid = IsoCurve::new(
         r.axis().clone(),
         vec![[0., 0., 0.], [1., 2., 3.], [2., 1., 2.], [3., 3., 5.]],
         vec![1.; 4],
     )
     .unwrap();
-    assert!(matches!(
-        sweep_native_rational_section(&c, &fold, spec(1)),
-        Err(NativeRationalSweepError::UnprovedRailMonotonicity)
-    ));
+    let admitted = sweep_native_rational_section(&c, &valid, spec(1)).unwrap();
+    assert!(
+        admitted
+            .certificate
+            .rail
+            .projected_derivative_lower_mm_per_native_parameter
+            > 0.
+    );
+    assert!(
+        admitted
+            .certificate
+            .rail
+            .projected_derivative_lower_mm_per_native_parameter
+            <= 0.6
+    );
+    for (z, midpoint_negative) in [([0., 4., -4., 0.], true), ([0., 1., 0., 1.], false)] {
+        let bad = IsoCurve::new(
+            r.axis().clone(),
+            vec![
+                [0., 0., z[0]],
+                [1., 2., z[1]],
+                [2., 1., z[2]],
+                [3., 3., z[3]],
+            ],
+            vec![1.; 4],
+        )
+        .unwrap();
+        let mid = bad.jet_ordered(6.5, 1).unwrap()[1][2];
+        if midpoint_negative {
+            assert!(mid < 0.);
+        } else {
+            assert!(mid.abs() < 1e-14);
+        }
+        assert!(matches!(
+            sweep_native_rational_section(&c, &bad, spec(1)),
+            Err(NativeRationalSweepError::UnprovedRailMonotonicity)
+        ));
+    }
     let folded = IsoCurve::new(
         c.axis().clone(),
         vec![[3., 0., 2.], [0., 3., 2.], [3., 0., 2.]],
@@ -251,4 +287,109 @@ fn folds_nonplanar_straight_and_unsupported_transport_fail_closed() {
         sweep_native_rational_section(&inexact, &r, spec(1)),
         Err(NativeRationalSweepError::InexactArithmetic)
     ));
+}
+
+#[test]
+fn valid_nonmonotone_control_rail_sweeps_with_whole_derivative_proof() {
+    let c = section();
+    // Actual frozen C38 unsupported gauge is strictly increasing:
+    // dz/dv=(12-30t+27t^2)/5 >= 11/15 over t=(v-4)/5.
+    let frozen = IsoCurve::new(
+        axis(3, 4., 9.),
+        vec![[1., -2., -1.], [2., 0., 3.], [5., -3., 2.], [4., 2., 5.]],
+        vec![1.; 4],
+    )
+    .unwrap();
+    let q = sweep_native_rational_section(&c, &frozen, spec(1)).unwrap();
+    assert!(
+        q.certificate
+            .rail
+            .projected_derivative_lower_mm_per_native_parameter
+            > 0.
+    );
+    assert!(
+        q.certificate
+            .rail
+            .projected_derivative_lower_mm_per_native_parameter
+            <= 11. / 15.
+    );
+    assert_eq!(q.source_rail, frozen);
+    // Polynomial derivative [12,-9,12] in normalized Bernstein form:
+    // minimum1.5 at t=.5, requires subdivision of a negative coefficient.
+    // Same genuine rational rail has independent positive weight structure.
+    for rational in [false, true] {
+        for reverse in [false, true] {
+            let mut p = vec![[0., 0., 0.], [1., 2., 4.], [2., 1., 1.], [3., 3., 5.]];
+            let mut w = if rational {
+                vec![1., 0.75, 0.75, 1.]
+            } else {
+                vec![1.; 4]
+            };
+            if reverse {
+                p.reverse();
+                w.reverse();
+            }
+            let r = IsoCurve::new(axis(3, 4., 9.), p, w).unwrap();
+            let s =
+                sweep_native_rational_section(&c, &r, spec(if reverse { -1 } else { 1 })).unwrap();
+            assert_eq!(s.source_section, c);
+            assert_eq!(s.source_rail, r);
+            let cert = s.certificate.rail;
+            assert!(cert.projected_derivative_lower_mm_per_native_parameter > 0.);
+            assert!(cert.derivative_coefficients > 5);
+            let mut observed = f64::INFINITY;
+            let mut max_pos = 0.0_f64;
+            let mut max_jet = 0.0_f64;
+            let r0 = r.jet_ordered(4., 0).unwrap()[0];
+            for i in 0..=200 {
+                let t = i as f64 / 200.;
+                let v = 4. + 5. * t;
+                let rj = r.jet_ordered(v, 2).unwrap();
+                let projected = rj[1][2] * if reverse { -1. } else { 1. };
+                observed = observed.min(projected);
+                // Independent scalar rational derivative via Bernstein power polynomial.
+                let s0 = if reverse { 1. - t } else { t };
+                let (w0, dw0, n, dn) = if rational {
+                    // W=1-3/4*t+3/4*t^2; Q=9*t-63/4*t²+47/4*t³.
+                    (
+                        1. - 0.75 * s0 + 0.75 * s0 * s0,
+                        -0.75 + 1.5 * s0,
+                        9. * s0 - 15.75 * s0 * s0 + 11.75 * s0 * s0 * s0,
+                        9. - 31.5 * s0 + 35.25 * s0 * s0,
+                    )
+                } else {
+                    (
+                        1.,
+                        0.,
+                        12. * s0 - 21. * s0 * s0 + 14. * s0 * s0 * s0,
+                        12. - 42. * s0 + 42. * s0 * s0,
+                    )
+                };
+                let expected = (dn * w0 - n * dw0) / (5. * w0 * w0);
+                assert!(
+                    (projected - expected).abs() < 1e-11,
+                    "{rational} {reverse} {t}: {projected} vs {expected}"
+                );
+                assert!(projected >= cert.projected_derivative_lower_mm_per_native_parameter);
+                for u in [-3., -1.3, 0.7, 7.] {
+                    let a = c.jet_ordered(u, 2).unwrap();
+                    let j = s.region.surface().jet_ordered(u, v, 2).unwrap();
+                    let expected = std::array::from_fn(|k| a[0][k] + rj[0][k] - r0[k]);
+                    max_pos = max_pos.max(distance(expected, j[0][0]));
+                    max_jet = max_jet
+                        .max(distance(a[1], j[1][0]))
+                        .max(distance(rj[1], j[0][1]))
+                        .max(distance(a[2], j[2][0]))
+                        .max(distance(rj[2], j[0][2]))
+                        .max(norm(j[1][1]));
+                    assert!(
+                        norm(cross(j[1][0], j[0][1]))
+                            >= s.certificate.jacobian_area_lower_mm2_per_native_uv
+                    );
+                }
+            }
+            assert!(max_pos < 1e-11 && max_jet < 1e-11);
+            println!("nonmonotone rail rational={rational} reversed={reverse} samples804 observed {observed:e} certified {:e}, {} positive coefficients, pos {max_pos:e} jets {max_jet:e}",cert.projected_derivative_lower_mm_per_native_parameter,cert.derivative_coefficients);
+        }
+    }
 }

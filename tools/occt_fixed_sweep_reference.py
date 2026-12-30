@@ -37,7 +37,7 @@ COUNTS = {"section": 23, "rail": 21}
 EXPECTED = {
     "nonplanar_polynomial": ("accepted", "", 1),
     "nonplanar_rational_reversed": ("accepted", "", -1),
-    "unproved_rail_control_gauge": ("unsupported", "UnprovedRailMonotonicity", 1),
+    "unproved_rail_control_gauge": ("accepted", "", 1),  # Same frozen inputs, certified positive derivative.
 }
 C = [(3., 0., 2.), (3., 3., 2.), (0., 3., 2.)]
 R = [(1., -2., -1.), (2., 0., 0.), (5., -3., 3.), (4., 2., 5.)]
@@ -315,7 +315,7 @@ def main():
                     "native-stations.csv","native-boundaries.csv","occt-stations.csv","occt-boundaries.csv"]})
     (root/"report.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
     print(json.dumps(report,indent=2,allow_nan=False))
-    if failures or report["matched_passed"]!=2:
+    if failures or report["matched_passed"]!=3:
         raise SystemExit(1)
 
 if __name__=="__main__":

@@ -4,10 +4,7 @@ use std::{
     path::Path,
 };
 use witness_x::{
-    graph_lens::{
-        sweep_native_rational_section, NativeRationalSweepError, NativeRationalSweepSpec,
-        SweepOrientation,
-    },
+    graph_lens::{sweep_native_rational_section, NativeRationalSweepSpec, SweepOrientation},
     nurbs::{Axis, IsoCurve},
     Point,
 };
@@ -52,7 +49,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("unproved_rail_control_gauge", false, false, true),
     ] {
         // The two positive fixtures use the exact original coefficients and
-        // domains from C26. The third lacks its monotone-control certificate.
+        // domains from C26. The third is the exact historical false-refusal
+        // fixture, now proved by actual signed derivative coefficients.
         let section = IsoCurve::new(
             axis(2, -3., 7.),
             vec![[3., 0., 2.], [3., 3., 2.], [0., 3., 2.]],
@@ -107,17 +105,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         );
         assert_eq!([section.clone(), rail.clone()], originals);
-        if folded {
-            assert!(matches!(
-                result,
-                Err(NativeRationalSweepError::UnprovedRailMonotonicity)
-            ));
-            writeln!(
-                cases,
-                "{id},unsupported,UnprovedRailMonotonicity,{sign},0,0,"
-            )?;
-            continue;
-        }
         let q = result?;
         assert_eq!(q.source_section, section);
         assert_eq!(q.source_rail, rail);

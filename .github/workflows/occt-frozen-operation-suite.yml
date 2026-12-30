@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - recovery/c38-expanded-operation-suite
+      - recovery/post41-rail-monotonicity
       - experiment/x04-*-capability-candidate
       - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-curved-fillets-capability-candidate

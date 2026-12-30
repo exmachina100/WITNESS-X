@@ -1,0 +1,131 @@
+{
+  "schema": "WX-K100-frozen-expanded-operation-suite-v1",
+  "occt_version": "7.8.1.1",
+  "matched_operations_passed": 12,
+  "measured_nonmatched_cases": 1,
+  "cases": [
+    {
+      "group": "C36",
+      "id": "axis0-union.stp",
+      "operation": "union",
+      "native": "accepted",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C36",
+      "id": "axis0-intersection.stp",
+      "operation": "intersection",
+      "native": "accepted",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C36",
+      "id": "axis0-difference.stp",
+      "operation": "difference",
+      "native": "accepted",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C36",
+      "id": "axis1-union.stp",
+      "operation": "union",
+      "native": "accepted",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C36",
+      "id": "axis1-intersection.stp",
+      "operation": "intersection",
+      "native": "accepted",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C36",
+      "id": "axis1-difference.stp",
+      "operation": "difference",
+      "native": "accepted",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C37",
+      "id": "quarter_outward",
+      "operation": "signed_normal_offset",
+      "native": "accept",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C37",
+      "id": "short_inward_reverse_u",
+      "operation": "signed_normal_offset",
+      "native": "accept",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C37",
+      "id": "quarter_inward_reverse_uv",
+      "operation": "signed_normal_offset",
+      "native": "accept",
+      "occt": "accepted",
+      "matched_pass": true
+    },
+    {
+      "group": "C37",
+      "id": "quarter_collapse",
+      "operation": "signed_normal_offset",
+      "native": "refuse",
+      "occt": "operator_constructed_but_singular",
+      "matched_pass": false
+    },
+    {
+      "group": "C38",
+      "id": "nonplanar_polynomial",
+      "operation": "fixed_frame_translation_sweep",
+      "native": "accepted",
+      "occt": "accepted_comparable",
+      "matched_pass": true
+    },
+    {
+      "group": "C38",
+      "id": "nonplanar_rational_reversed",
+      "operation": "fixed_frame_translation_sweep",
+      "native": "accepted",
+      "occt": "accepted_comparable",
+      "matched_pass": true
+    },
+    {
+      "group": "C38",
+      "id": "unproved_rail_control_gauge",
+      "operation": "fixed_frame_translation_sweep",
+      "native": "accepted",
+      "occt": "accepted_comparable",
+      "matched_pass": true
+    }
+  ],
+  "unavailable": [
+    {
+      "provider": "Parasolid",
+      "reason": "no licensed matched provider access"
+    },
+    {
+      "provider": "OCCT",
+      "operation": "C27 native exact C2 station loft",
+      "reason": "no verified same quintic station interpolation law; not compared"
+    }
+  ],
+  "source_report_sha256": {
+    "C36/occt-matched-curved-boolean-results.json": "d96a8f9e0c71b99edb90a739ff9f2088c0025ec0a51238a2c5562be69763f0f7",
+    "C37/report.json": "388f76d40502fa74ba01eafa3b7d051c429fbc0315ea100146c425b801d7ecff",
+    "C38/report.json": "be35a542153c176305168b143550433b1b0b4b802ef6134d855f968df23d3c51"
+  },
+  "formal_wx_k100_score": null,
+  "formal_rank": null,
+  "scope": "bounded selected operators; no test-count inflation or inference of commercial parity"
+}

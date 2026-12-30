@@ -1,0 +1,128 @@
+{
+  "schema": "WX-C38-fixed-sweep-matched-v1",
+  "occt_version": "7.8.1.1",
+  "method": "original rational curves -> OCCT MakePipeShell fixed trihedron",
+  "position_tolerance_mm": 1e-08,
+  "first_jet_tolerance": 1e-08,
+  "normal_tolerance_deg": 0.1,
+  "occt_pipe_tolerance": 1e-10,
+  "matched_passed": 3,
+  "results": [
+    {
+      "id": "nonplanar_polynomial",
+      "operation": "fixed_frame_translation_sweep",
+      "native_status": "accepted",
+      "source_position_gap_mm": 2.5121479338940403e-15,
+      "source_first_jet_gap": 9.742167503148516e-16,
+      "source_stations": 44,
+      "matched": true,
+      "occt_status": "accepted_comparable",
+      "occt_topology": [
+        1,
+        4,
+        4
+      ],
+      "occt_brep_valid": true,
+      "occt_reported_approximation_error_mm": 9.737944068378519e-15,
+      "native_topology": [
+        1,
+        4,
+        4
+      ],
+      "output_stations": 483,
+      "boundary_stations": 88,
+      "position_gap_mm": 6.526751786450488e-15,
+      "first_jet_gap_mm_per_native_parameter": 3.4112268649252394e-15,
+      "normal_angle_gap_deg": 9.411397264362299e-14,
+      "analytic_source_correspondence_gap": 5.475099487534308e-15,
+      "actual_edge_curve_gap_mm": 4.0943002132167226e-15,
+      "min_occt_jacobian_area": 0.3124784827426758,
+      "native_whole_jacobian_lower": 0.04499999999999988
+    },
+    {
+      "id": "nonplanar_rational_reversed",
+      "operation": "fixed_frame_translation_sweep",
+      "native_status": "accepted",
+      "source_position_gap_mm": 3.815356980893987e-15,
+      "source_first_jet_gap": 1.4261072965499199e-15,
+      "source_stations": 44,
+      "matched": true,
+      "occt_status": "accepted_comparable",
+      "occt_topology": [
+        1,
+        4,
+        4
+      ],
+      "occt_brep_valid": true,
+      "occt_reported_approximation_error_mm": 2.0948925405535553e-11,
+      "native_topology": [
+        1,
+        4,
+        4
+      ],
+      "output_stations": 483,
+      "boundary_stations": 88,
+      "position_gap_mm": 1.5282913843594244e-11,
+      "first_jet_gap_mm_per_native_parameter": 2.4399616672380507e-10,
+      "normal_angle_gap_deg": 9.986791015225502e-09,
+      "analytic_source_correspondence_gap": 2.439956639197196e-10,
+      "actual_edge_curve_gap_mm": 1.5282727817279165e-11,
+      "min_occt_jacobian_area": 0.20124611797497002,
+      "native_whole_jacobian_lower": 0.02249999999999994
+    },
+    {
+      "id": "unproved_rail_control_gauge",
+      "operation": "fixed_frame_translation_sweep",
+      "native_status": "accepted",
+      "source_position_gap_mm": 1.9860273225978185e-15,
+      "source_first_jet_gap": 1.159106867033638e-15,
+      "source_stations": 44,
+      "matched": true,
+      "occt_status": "accepted_comparable",
+      "occt_topology": [
+        1,
+        4,
+        4
+      ],
+      "occt_brep_valid": true,
+      "occt_reported_approximation_error_mm": 1.0506738546189672e-14,
+      "native_topology": [
+        1,
+        4,
+        4
+      ],
+      "output_stations": 483,
+      "boundary_stations": 88,
+      "position_gap_mm": 6.466036496704424e-15,
+      "first_jet_gap_mm_per_native_parameter": 4.497431116530025e-15,
+      "normal_angle_gap_deg": 1.0032846880945155e-13,
+      "analytic_source_correspondence_gap": 5.4025784115714076e-15,
+      "actual_edge_curve_gap_mm": 4.884981308350689e-15,
+      "min_occt_jacobian_area": 0.23000440993448473,
+      "native_whole_jacobian_lower": 0.022499999999999874
+    }
+  ],
+  "failures": [],
+  "unavailable": [
+    {
+      "provider": "Parasolid",
+      "reason": "no licensed matched provider access"
+    },
+    {
+      "provider": "OCCT",
+      "operation": "C27 native exact C2 station loft",
+      "reason": "no verified same quintic station interpolation law; not compared"
+    }
+  ],
+  "formal_wx_k100_score": null,
+  "formal_rank": null,
+  "evidence_sha256": {
+    "cases.csv": "d4b80a01e0997753780ebbbacce1c6cc1d4e172aaec858cac710a213cec0adc7",
+    "source-poles.csv": "269358ca205454bdeed34399bc34526d270f58319531a271e6f4e671074c8e0b",
+    "source-stations.csv": "960ca420faa0029c9a901c9541da2d31d88855a7112e4a748bac461a9b727dc1",
+    "native-stations.csv": "626638a983733a74ff5c7d7fa2d8989f1778996b8edc1f8ae8e553cb7169c43c",
+    "native-boundaries.csv": "91f8d88cd5cea8686094eb48282b31729fd574ee531622a4512cb903b8cba9a6",
+    "occt-stations.csv": "a1ac5260ca073b96eea0a6d0aa4d4ba08ba235f0dad4cc29231405c860a1e53f",
+    "occt-boundaries.csv": "0c9c93905794f356a3d68b5f5dd5aed7ee19a52b8545e9a0cfab63b871edebce"
+  }
+}
