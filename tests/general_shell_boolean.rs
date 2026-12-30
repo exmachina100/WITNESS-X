@@ -222,14 +222,10 @@ fn separate_nested_and_touching_bodies_are_told_apart() {
     assert_eq!(hollow.shells().len(), 2);
     assert!((hollow.measure().volume_mm3 - va + vi).abs() < 1e-11);
     assert!(run(&inner, &a, Difference).shells().is_empty());
-    // Coplanar bases are an overlap this operator must refuse, not guess.
+    // Coplanar bases are one shared face, not an ambiguous overlap.
     let flush = boxed(&skew(), [0.2, 0.2, 0.], [0.6, 0.6, 0.5]);
-    for op in [Union, Intersection, Difference] {
-        let r = boolean_shells(&a, &flush, op, ShellBooleanOptions::default());
-        assert!(
-            matches!(r, Err(ShellBooleanError::Unresolved { .. })),
-            "{r:?}"
-        );
+    for (op, v) in [(Union, va), (Intersection, 0.08), (Difference, va - 0.08)] {
+        assert!((run(&a, &flush, op).measure().volume_mm3 - v).abs() < 1e-9);
     }
 }
 
@@ -255,7 +251,8 @@ fn document_previews_commits_undoes_and_refuses_stale_proposals() {
     d.redo().unwrap();
     assert_eq!((d.solid(), d.revision()), (&made, 3));
     let failed = d.preview(
-        &boxed(&UNIT, [0.7, 0.2, 0.], [0.9, 0.7, 0.4]),
+        // Smooth tangency with the wall x = 0.
+        &cylinder(&UNIT, [0.25, 0.5], 0.25, [0.3, 0.5], 0.3),
         Difference,
         o,
     );
@@ -418,43 +415,140 @@ fn random_round_tools_are_exact_or_refused_never_wrong() {
 }
 
 #[test]
-fn degenerate_contacts_are_refused_by_type() {
+fn random_flush_round_tools_are_exact_or_refused_never_wrong() {
+    // Turned bores and bosses whose end lies in the base plane of the
+    // curved block, then the bore filled again with the same tool.
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut random = |lo: f64, hi: f64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        lo + (hi - lo) * (state >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let (mut accepted, mut refused, mut worst) = (0, vec![], 0.0_f64);
+    let va = block_volume();
+    for case in 0..case_count() / 3 {
+        let m: Frame = {
+            let (s, c) = random(0., 2. * PI).sin_cos();
+            let (t, d) = random(0., PI).sin_cos();
+            [[c, s, 0.], [-s * d, c * d, t], [s * t, -c * t, d]]
+        };
+        let r = random(0.03, 0.42);
+        let turn = random(0., PI / 2.);
+        let kind = case % 4;
+        // A boss below the base may hang over its outline.
+        let edge = if kind == 0 { 0.4 * r } else { r + 0.01 };
+        let c = [random(edge, 1. - edge), random(edge, 1. - edge)];
+        let z = match kind {
+            0 => [-random(0.1, 0.8), 0.],
+            1 => [0., random(0.1, 0.9)],
+            _ => [0., 2.5],
+        };
+        let area = PI * r * r;
+        let vb = area * (z[1] - z[0]);
+        let common = match kind {
+            0 => 0.,
+            1 => vb,
+            _ => area + disc_integral(c, r),
+        };
+        let (a, b) = (block(&m), cylinder(&m, c, r, z, turn));
+        let o = ShellBooleanOptions::default();
+        let mut judge = |q: &Result<NativeSolid, ShellBooleanError>, exact: f64| match q {
+            Ok(q) => {
+                let e = (q.measure().volume_mm3 - exact).abs();
+                assert!(e < 1e-7, "case {case} c={c:?} r={r} z={z:?} error {e:e}");
+                worst = worst.max(e);
+                accepted += 1;
+            }
+            Err(e) => refused.push((case, c, r, z, turn, e.clone())),
+        };
+        judge(&boolean_shells(&a, &b, Union, o), va + vb - common);
+        judge(&boolean_shells(&a, &b, Intersection, o), common);
+        let cut = boolean_shells(&a, &b, Difference, o);
+        judge(&cut, va - common);
+        if let Ok(cut) = &cut {
+            judge(
+                &boolean_shells(&cut.shells()[0], &b, Union, o),
+                va + vb - common,
+            );
+        }
+    }
+    println!(
+        "BOOL flush round accepted={accepted} refused={} worst={worst:.2e}",
+        refused.len()
+    );
+    for r in &refused {
+        println!(
+            "  {}",
+            format!("{r:?}").chars().take(420).collect::<String>()
+        );
+    }
+    assert!(refused.is_empty(), "{} refusals", refused.len());
+}
+
+#[test]
+fn degenerate_contacts_are_exact_or_refused_by_type() {
     let cube = boxed(&UNIT, [0.; 3], [1.; 3]);
-    let cases = [
-        ("shared face", boxed(&UNIT, [1., 0., 0.], [2., 1., 1.])),
+    // Exact union, intersection and difference; None must be refused.
+    type Case = (&'static str, NativeHoledTrimShell, [Option<f64>; 3]);
+    let cases: [Case; 9] = [
+        (
+            "shared face",
+            boxed(&UNIT, [1., 0., 0.], [2., 1., 1.]),
+            [Some(2.), Some(0.), Some(1.)],
+        ),
         (
             "partly shared face",
             boxed(&UNIT, [1., 0.2, 0.3], [2., 1.4, 0.8]),
+            [Some(1.6), Some(0.), Some(1.)],
         ),
-        ("shared edge", boxed(&UNIT, [1., 1., 0.], [2., 2., 1.])),
-        ("shared corner", boxed(&UNIT, [1.; 3], [2.; 3])),
-        ("identical", cube.clone()),
+        (
+            "shared edge",
+            boxed(&UNIT, [1., 1., 0.], [2., 2., 1.]),
+            [None, Some(0.), Some(1.)],
+        ),
+        (
+            "shared corner",
+            boxed(&UNIT, [1.; 3], [2.; 3]),
+            [None, Some(0.), Some(1.)],
+        ),
+        ("identical", cube.clone(), [Some(1.), Some(1.), Some(0.)]),
         (
             "flush overlap",
             boxed(&UNIT, [0.2, 0.2, 0.], [0.7, 0.8, 1.4]),
+            [Some(1.12), Some(0.3), Some(0.7)],
         ),
         (
             "crossing edges",
             boxed(&UNIT, [0.5, 0.5, 1. - 1e-13], [1.5, 1.5, 2.]),
+            [Some(2.), Some(0.), Some(1.)],
         ),
         (
             "grazing tool",
             cylinder(&UNIT, [0.25, 0.5], 0.25, [0.3, 1.5], 0.),
+            [None; 3],
         ),
         (
             "grazing outside",
             cylinder(&UNIT, [1.25, 0.5], 0.25, [0.3, 1.5], 0.3),
+            [None; 3],
         ),
     ];
-    // Contacts are judged before the operation matters, so rotate through.
-    for (i, (name, b)) in cases.into_iter().enumerate() {
-        let op = [Union, Intersection, Difference][i % 3];
-        let r = boolean_shells(&cube, &b, op, ShellBooleanOptions::default());
-        let e = r.map(|r| r.measure()).expect_err(name);
-        println!(
-            "REFUSED {name} {op:?}: {}",
-            format!("{e:?}").chars().take(60).collect::<String>()
-        );
+    for (name, b, exact) in cases {
+        for (op, exact) in [Union, Intersection, Difference].into_iter().zip(exact) {
+            let r = boolean_shells(&cube, &b, op, ShellBooleanOptions::default());
+            match (r, exact) {
+                (Ok(r), Some(v)) => {
+                    let e = (r.measure().volume_mm3 - v).abs();
+                    assert!(e < 1e-9, "{name} {op:?} {e:e}");
+                }
+                (Err(e), None) => println!(
+                    "REFUSED {name} {op:?}: {}",
+                    format!("{e:?}").chars().take(60).collect::<String>()
+                ),
+                (r, _) => panic!("{name} {op:?} {:?}", r.map(|r| r.measure())),
+            }
+        }
     }
     // An inside-out operand has negative volume.
     let mut faces = cube.faces().to_vec();

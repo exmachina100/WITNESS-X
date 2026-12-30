@@ -312,6 +312,177 @@ fn grid_boxes_match_cell_counting_for_every_contact_kind() {
     assert!(bad.is_empty());
 }
 
+/// Volume, area and whether the filled cells touch only along an edge or at
+/// a corner. Six cells per axis with an empty margin.
+fn count(cells: &[bool; 216]) -> (f64, f64, bool) {
+    let full = |p: [usize; 3]| cells[p[0] + 6 * p[1] + 36 * p[2]];
+    let (mut volume, mut sides, mut singular) = (0, 0, false);
+    for (c, &here) in cells.iter().enumerate() {
+        let p = [c % 6, c / 6 % 6, c / 36];
+        volume += usize::from(here);
+        for k in 0..3 {
+            if p[k] < 5 {
+                let mut q = p;
+                q[k] += 1;
+                sides += usize::from(full(p) != full(q));
+            }
+        }
+        if p.contains(&5) {
+            continue;
+        }
+        let at: Vec<bool> = (0..8)
+            .map(|c| full(std::array::from_fn(|k| p[k] + (c >> k & 1))))
+            .collect();
+        for value in [true, false] {
+            let set: Vec<usize> = (0..8).filter(|&c| at[c] == value).collect();
+            let mut seen: Vec<usize> = set.iter().take(1).copied().collect();
+            let mut q = 0;
+            while q < seen.len() {
+                for bit in [1, 2, 4] {
+                    let c = seen[q] ^ bit;
+                    if at[c] == value && !seen.contains(&c) {
+                        seen.push(c);
+                    }
+                }
+                q += 1;
+            }
+            singular |= seen.len() != set.len();
+        }
+    }
+    (volume as f64 / 64., sides as f64 / 16., singular)
+}
+
+#[test]
+fn chains_of_flush_cuts_and_joins_stay_exact() {
+    // Every result is the next operand, so faces become L-shaped, holed and
+    // coplanar with their own neighbours.
+    let mut state = 0xfeed_5eed_0bad_cafe_u64;
+    let mut pick = |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 20) % n
+    };
+    let n = std::env::var("WX_RANDOM_CASES").map_or(24, |n| n.parse::<usize>().unwrap());
+    let (mut accepted, mut refused, mut ends) = (0, 0, 0);
+    let mut bad = vec![];
+    for case in 0..n {
+        let m = if case % 2 == 0 { UNIT } else { skew() };
+        let mut body = boxed(&m, [0.; 3], [1.; 3]);
+        let mut cells = [false; 216];
+        let inside = |c: usize, r: [[usize; 2]; 3]| {
+            let p = [c % 6, c / 6 % 6, c / 36];
+            (0..3).all(|k| p[k] > r[k][0] && p[k] <= r[k][1])
+        };
+        for (c, x) in cells.iter_mut().enumerate() {
+            *x = inside(c, [[0, 4]; 3]);
+        }
+        let mut history = vec![];
+        for _ in 0..5 {
+            let r: [[usize; 2]; 3] = std::array::from_fn(|_| {
+                let l = pick(4) as usize;
+                [l, l + 1 + pick(4 - l as u64) as usize]
+            });
+            let op = [Difference, Difference, Union, Intersection][pick(4) as usize];
+            if op == Intersection && r.iter().any(|x| x[1] - x[0] < 3) {
+                continue;
+            }
+            history.push((op, r));
+            let q = |k: usize| r.map(|x| x[k] as f64 * 0.25);
+            let mut next = cells;
+            for (c, x) in next.iter_mut().enumerate() {
+                let b = inside(c, r);
+                *x = match op {
+                    Union => *x || b,
+                    Intersection => *x && b,
+                    Difference => *x && !b,
+                };
+            }
+            let (volume, area, singular) = count(&next);
+            match attempt(&body, &boxed(&m, q(0), q(1)), op) {
+                Ok(s) => {
+                    let v = s.measure();
+                    assert!((v.volume_mm3 - volume).abs() < 1e-9, "{case} {history:?}");
+                    assert!((v.area_mm2 - area).abs() < 1e-9, "{case} {history:?}");
+                    assert!(!singular, "{case} {history:?} accepted a singular result");
+                    accepted += 1;
+                    if s.shells().len() != 1 {
+                        ends += 1;
+                        break;
+                    }
+                    body = s.shells()[0].clone();
+                    cells = next;
+                }
+                // Another tool is tried on the unchanged body.
+                Err(_) if singular => refused += 1,
+                Err(e) => {
+                    bad.push((case, history, e));
+                    break;
+                }
+            }
+        }
+    }
+    println!(
+        "FLUSH chains steps={accepted} singular refused={refused} ended={ends} other refused={}",
+        bad.len()
+    );
+    for r in &bad {
+        println!(
+            "  {}",
+            format!("{r:?}").chars().take(600).collect::<String>()
+        );
+    }
+    assert!(bad.is_empty());
+}
+
+#[test]
+fn nearly_flush_faces_are_right_within_tolerance_or_refused() {
+    // Gaps, overlaps and tilts from far below to far above the 1e-6 mm
+    // sewing tolerance. The answer may treat a gap below tolerance as closed
+    // but may never be wrong by more than that.
+    let a = boxed(&UNIT, [0.; 3], [1.; 3]);
+    let (mut accepted, mut refused) = (0, 0);
+    let mut sizes = std::collections::BTreeMap::new();
+    for size in [
+        1e-15, 1e-12, 1e-9, 1e-8, 1e-7, 3e-7, 9e-7, 1.1e-6, 2e-6, 5e-6, 1e-5, 1e-4, 1e-3,
+    ] {
+        for sign in [-1., 1.] {
+            for tilt in [false, true] {
+                let e: f64 = size * sign;
+                let m: Frame = if tilt {
+                    // About the x axis through the origin.
+                    let (s, c) = e.sin_cos();
+                    [[1., 0., 0.], [0., c, s], [0., -s, c]]
+                } else {
+                    UNIT
+                };
+                let z = if tilt { 1. } else { 1. + e };
+                for (x, y) in [([0., 1.], [0., 1.]), ([0.2, 0.7], [-0.4, 0.6])] {
+                    let b = boxed(&m, [x[0], y[0], z], [x[1], y[1], z + 0.5]);
+                    let vb = 0.5 * (x[1] - x[0]) * (y[1] - y[0]);
+                    // Overlap is at most size times the shared area.
+                    for (op, v) in OPS.into_iter().zip([1. + vb, 0., 1.]) {
+                        match attempt(&a, &b, op) {
+                            Ok(r) => {
+                                let gap = (r.measure().volume_mm3 - v).abs();
+                                assert!(gap <= 1.01 * size + 2e-6, "{e:e} {tilt} {op:?} {gap:e}");
+                                accepted += 1;
+                            }
+                            Err(r) => {
+                                assert!(size > 4e-7, "{e:e} {tilt} {op:?} {r:?}");
+                                refused += 1;
+                                *sizes.entry(format!("{size:e} tilt={tilt}")).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("FLUSH near accepted={accepted} refused={refused} {sizes:?}");
+    assert!(accepted > refused);
+}
+
 #[test]
 fn results_that_are_not_solids_are_refused() {
     let a = boxed(&UNIT, [0.; 3], [1.; 3]);

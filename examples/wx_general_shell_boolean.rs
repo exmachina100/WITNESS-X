@@ -47,17 +47,61 @@ fn operand(s: &NativeHoledTrimShell) -> String {
 fn main() {
     let mut out = vec![];
     for (frame, m) in [("unit", UNIT), ("skew", skew())] {
+        let all = vec![Union, Intersection, Difference];
+        let apart = vec![Union, Difference];
         let tools = [
-            ("pocket", boxed(&m, [0.15, 0.22, 0.5], [0.7, 0.81, 2.5])),
-            ("through", boxed(&m, [0.15, 0.22, -0.6], [0.7, 0.81, 2.5])),
-            ("corner", boxed(&m, [0.6, 0.55, 0.7], [1.5, 1.7, 2.6])),
-            ("round", cylinder(&m, [K, K], 0.27, [0.5, 2.4], 0.3)),
-            ("bore", cylinder(&m, [0.45, 0.55], 0.27, [-0.3, 2.4], 0.3)),
+            (
+                "pocket",
+                boxed(&m, [0.15, 0.22, 0.5], [0.7, 0.81, 2.5]),
+                &all,
+            ),
+            (
+                "through",
+                boxed(&m, [0.15, 0.22, -0.6], [0.7, 0.81, 2.5]),
+                &all,
+            ),
+            ("corner", boxed(&m, [0.6, 0.55, 0.7], [1.5, 1.7, 2.6]), &all),
+            ("round", cylinder(&m, [K, K], 0.27, [0.5, 2.4], 0.3), &all),
+            (
+                "bore",
+                cylinder(&m, [0.45, 0.55], 0.27, [-0.3, 2.4], 0.3),
+                &all,
+            ),
+            // Flush with the base, with base and one wall, with three faces.
+            (
+                "flush-base",
+                boxed(&m, [0.15, 0.22, 0.], [0.7, 0.81, 2.5]),
+                &all,
+            ),
+            (
+                "flush-wall",
+                boxed(&m, [0., 0.22, 0.], [0.55, 0.81, 2.5]),
+                &all,
+            ),
+            ("flush-corner", boxed(&m, [0.; 3], [0.55, 0.62, 0.7]), &all),
+            (
+                "flush-bore",
+                cylinder(&m, [0.45, 0.55], 0.27, [0., 2.4], 0.3),
+                &all,
+            ),
+            // Only a shared patch of the base plane; no common volume.
+            (
+                "boss",
+                cylinder(&m, [0.45, 0.55], 0.27, [-0.6, 0.], 0.3),
+                &apart,
+            ),
+            (
+                "overhang",
+                cylinder(&m, [0.9, 0.5], 0.27, [-0.6, 0.], 0.3),
+                &apart,
+            ),
+            ("plinth", boxed(&m, [0., 0., -0.5], [1., 1., 0.]), &apart),
         ];
         let a = block(&m);
-        for (name, b) in tools {
-            let results: Vec<_> = [Union, Intersection, Difference]
-                .map(|op| {
+        for (name, b, operations) in tools {
+            let results: Vec<_> = operations
+                .iter()
+                .map(|&op| {
                     let start = Instant::now();
                     let r = boolean_shells(&a, &b, op, ShellBooleanOptions::default())
                         .expect("fixture must be accepted");
@@ -73,7 +117,7 @@ fn main() {
                         r.shells().len()
                     )
                 })
-                .into();
+                .collect();
             out.push(format!(
                 "{{\"case\":\"{frame}-{name}\",\"a\":{},\"b\":{},\"results\":[{}]}}",
                 operand(&a),

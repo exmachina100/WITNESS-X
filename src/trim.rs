@@ -3260,11 +3260,12 @@ pub use free::ArcHit;
 pub use free::{FreeTrimDocument, FreeTrimProposal};
 pub use free::{FreeTrimRegion, SegmentHit};
 mod arrangement;
+pub(crate) use arrangement::{arrange_edges, arrange_refined, Refinement, MAX_REFINEMENT};
 pub use arrangement::{
     arrange_free_region, ArrangementCut, ArrangementError, CutEnd, FaceArrangement, OutlineContact,
 };
-pub(crate) use arrangement::{arrange_refined, Refinement, MAX_REFINEMENT};
 mod clip;
+pub(crate) use clip::crossings;
 pub use clip::{
     clip_paired_branch, imprint_trimmed_faces, ClipError, ClippedBranch, ClippedEnd, SideImprint,
     TrimmedImprint, TrimmedImprintError,

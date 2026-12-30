@@ -164,11 +164,12 @@ fn crossing_cones(a: &UvCurve, b: &UvCurve, w: Uv) -> bool {
 /// dropped only when apart, and accepted only when disjoint tangent cones
 /// allow at most one crossing and Newton finds it inside. `slack` extends
 /// acceptance past the true end of an open branch, in span fractions.
-fn crossings(
+pub(crate) fn crossings(
     span: &UvCurve,
     arc: &UvCurve,
     bounds: [[f64; 2]; 2],
     slack: [f64; 2],
+    arc_slack: f64,
     budget: &mut usize,
 ) -> Option<Vec<[f64; 2]>> {
     let w = bounds.map(|b| b[1] - b[0]);
@@ -219,9 +220,13 @@ fn crossings(
             }
             let fuzz = 1e-13 * reach.max(l.abs().max(r.abs()));
             let edge = 1e-13 * (n - m).max(m.abs().max(n.abs()));
+            let ends = arc.axis().domain();
+            let near = arc_slack * (ends[1] - ends[0]);
+            let before = if m == ends[0] { near } else { 0. };
+            let after = if n == ends[1] { near } else { 0. };
             if ok
                 && (l - low - fuzz..=r + high + fuzz).contains(&s)
-                && (m - edge..=n + edge).contains(&t)
+                && (m - before - edge..=n + after + edge).contains(&t)
             {
                 if !found.iter().any(|q| (q[0] - s).abs() <= 1e-9 * reach) {
                     found.push([s, t]);
@@ -479,7 +484,7 @@ impl Clipper<'_> {
                             if !self.closed && i == 0 { 1e-9 } else { 0. },
                             if !self.closed && i + 1 == n { 1e-9 } else { 0. },
                         ];
-                        let hits = crossings(span, arc, self.bounds[side], slack, &mut budget)
+                        let hits = crossings(span, arc, self.bounds[side], slack, 0., &mut budget)
                             .ok_or(ClipError::UnresolvedCrossing { side, segment })?;
                         for [s, t] in hits {
                             let s = s.clamp(range[0], range[1]);

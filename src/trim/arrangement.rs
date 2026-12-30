@@ -223,7 +223,7 @@ struct Edge {
 }
 type Key = [u64; 2];
 /// Edges in face order, each with its direction of use.
-type Traversal = Vec<(usize, bool)>;
+pub(crate) type Traversal = Vec<(usize, bool)>;
 /// Native parameter, vertex, cut and end index of one outline contact.
 type Mark = (f64, Uv, usize, usize);
 fn key(p: Uv) -> Key {
@@ -557,22 +557,11 @@ fn arrange(
             });
         }
     }
-    let name = |e: usize| match edges[e].origin {
-        ImprintArcOrigin::Cut { branch, segment } => (branch, segment),
-        ImprintArcOrigin::Original(_) => unreachable!("cut edges follow boundary edges"),
-    };
-    // Directions leaving each vertex: (edge, leaves along its own sense).
-    let mut at: BTreeMap<Key, Vec<(usize, bool, Uv)>> = BTreeMap::new();
-    for (i, e) in edges.iter().enumerate() {
-        let [l, r] = e.curve.axis().domain();
-        let out = chart.unit(e.curve.jet(l)?[1])?;
-        let back = chart.unit(e.curve.jet(r)?[1].map(|x| -x))?;
-        at.entry(key(first(&e.curve)))
-            .or_default()
-            .push((i, true, out));
-        at.entry(key(last(&e.curve)))
-            .or_default()
-            .push((i, false, back));
+    // Every declared end needs a second edge at the same vertex.
+    let mut incident: BTreeMap<Key, usize> = BTreeMap::new();
+    for e in &edges {
+        *incident.entry(key(first(&e.curve))).or_default() += 1;
+        *incident.entry(key(last(&e.curve))).or_default() += 1;
     }
     for (cut, c) in cuts.iter().enumerate() {
         for end in 0..2 * usize::from(c.ends.is_some()) {
@@ -581,10 +570,145 @@ fn arrange(
             } else {
                 last(&c.curves[c.curves.len() - 1])
             };
-            if at[&key(uv)].len() < 2 {
+            if incident[&key(uv)] < 2 {
                 return Err(DanglingEnd { cut, end, uv });
             }
         }
+    }
+    let curves: Vec<UvCurve> = edges.iter().map(|e| e.curve.clone()).collect();
+    let name = |e: usize| match edges[e].origin {
+        ImprintArcOrigin::Cut { branch, segment } => (branch, segment),
+        ImprintArcOrigin::Original(_) => unreachable!("cut edges follow boundary edges"),
+    };
+    let faces = traverse(source, &chart, &curves, boundary, whole, &name, &mut None)?
+        .into_iter()
+        .map(|(region, rings)| {
+            let mut arcs = Vec::new();
+            for (loop_index, ring) in rings.into_iter().enumerate() {
+                for (segment_index, (e, forward)) in ring.into_iter().enumerate() {
+                    arcs.push(ImprintArcUse {
+                        origin: edges[e].origin,
+                        source_span: edges[e].curve.axis().domain(),
+                        target: TrimSegment {
+                            loop_index,
+                            segment_index,
+                        },
+                        reversed: edges[e].reversed == forward,
+                    });
+                }
+            }
+            ImprintFace { region, arcs }
+        })
+        .collect();
+    Ok(FaceArrangement {
+        source: source.clone(),
+        cuts: cuts.to_vec(),
+        faces,
+    })
+}
+
+/// Whether two arcs share one end vertex and nothing else. Loop neighbours
+/// are guarded by the region; opposite edges of a crossing need this test.
+/// Near the vertex both control hulls must lie strictly on different sides
+/// of the line halving their directions; the far halves must be separated.
+fn meet_only_at_vertex(
+    a: &UvCurve,
+    b: &UvCurve,
+    chart: &Chart,
+    bounds: [[f64; 2]; 2],
+    budget: &mut usize,
+) -> Result<bool, Error> {
+    let shared: Vec<(bool, bool)> = [(true, true), (true, false), (false, true), (false, false)]
+        .into_iter()
+        .filter(|&(x, y)| {
+            let end = |c: &UvCurve, start| key(if start { first(c) } else { last(c) });
+            end(a, x) == end(b, y)
+        })
+        .collect();
+    let [(x, y)] = shared[..] else {
+        return Ok(false);
+    };
+    let from = |c: &UvCurve, start: bool| {
+        if start {
+            Ok(c.clone())
+        } else {
+            c.reversed_bezier()
+        }
+    };
+    let (mut a, mut b) = (from(a, x)?, from(b, y)?);
+    let v = first(&a);
+    for _ in 0..=MAX_REFINEMENT {
+        let da = chart.unit(a.jet(a.axis().domain()[0])?[1])?;
+        let db = chart.unit(b.jet(b.axis().domain()[0])?[1])?;
+        let m = [da[0] - db[0], da[1] - db[1]];
+        let side = |c: &UvCurve, s: f64| {
+            c.poles()[1..].iter().all(|p| {
+                s * (0..2)
+                    .map(|k| (p[k] - v[k]) / chart.width[k] * m[k])
+                    .sum::<f64>()
+                    > 0.
+            })
+        };
+        if side(&a, 1.) && side(&b, -1.) {
+            return Ok(true);
+        }
+        let half = |c: &UvCurve| {
+            let [l, r] = c.axis().domain();
+            c.split_bezier(l + (r - l) * 0.5)
+        };
+        let ((na, fa), (nb, fb)) = (half(&a)?, half(&b)?);
+        if [(&na, &fb), (&fa, &nb), (&fa, &fb)]
+            .into_iter()
+            .any(|(p, q)| refined_arc_separation(p, q, bounds, budget).is_err())
+        {
+            return Ok(false);
+        }
+        (a, b) = (na, nb);
+    }
+    Ok(false)
+}
+
+/// One region per face with the edges of its rings in order.
+pub(crate) type TraversedFace = (FreeTrimRegion, Vec<Traversal>);
+
+/// Divide a region along edges that already meet only at identical end
+/// poles. The first `boundary` edges are the complete outline and holes with
+/// material on their left; the others are cuts, which may also end at
+/// original outline vertices. Contact errors name the edge as `cut`.
+/// `pinched` receives a loop that passes one vertex twice, which no single
+/// region can represent; the result is then an error.
+pub(crate) fn arrange_edges(
+    source: &FreeTrimRegion,
+    edges: &[UvCurve],
+    boundary: usize,
+    pinched: &mut Option<Traversal>,
+) -> Result<Vec<TraversedFace>, ArrangementError> {
+    let chart = Chart::new(source);
+    let mut whole = 0.;
+    for (i, ring) in source.loops().iter().enumerate() {
+        whole += chart.area(ring)?.abs() * if i == 0 { 1. } else { -1. };
+    }
+    traverse(source, &chart, edges, boundary, whole, &|e| (e, 0), pinched)
+}
+
+fn traverse(
+    source: &FreeTrimRegion,
+    chart: &Chart,
+    edges: &[UvCurve],
+    boundary: usize,
+    whole: f64,
+    name: &dyn Fn(usize) -> (usize, usize),
+    pinched: &mut Option<Traversal>,
+) -> Result<Vec<TraversedFace>, ArrangementError> {
+    use ArrangementError::*;
+    // Directions leaving each vertex: (edge, leaves along its own sense).
+    let mut at: BTreeMap<Key, Vec<(usize, bool, Uv)>> = BTreeMap::new();
+    for (i, e) in edges.iter().enumerate() {
+        let [l, r] = e.axis().domain();
+        let out = chart.unit(e.jet(l)?[1])?;
+        let back = chart.unit(e.jet(r)?[1].map(|x| -x))?;
+        at.entry(key(first(e))).or_default().push((i, true, out));
+        at.entry(key(last(e))).or_default().push((i, false, back));
     }
     for (k, v) in at.iter().filter(|(_, v)| v.len() > 2) {
         for (i, a) in v.iter().enumerate() {
@@ -601,7 +725,7 @@ fn arrange(
         }
     }
     let successor = |e: usize, forward: bool| -> Option<(usize, bool)> {
-        let c = &edges[e].curve;
+        let c = &edges[e];
         let v = &at[&key(if forward { last(c) } else { first(c) })];
         let (_, _, d) = *v.iter().find(|x| x.0 == e && x.1 != forward)?;
         // First edge clockwise from where we came: tightest left face.
@@ -651,8 +775,8 @@ fn arrange(
     for i in boundary..edges.len() {
         for j in 0..i {
             if !adjacent.contains(&(j, i))
-                && refined_arc_separation(&edges[j].curve, &edges[i].curve, bounds, &mut budget)
-                    .is_err()
+                && refined_arc_separation(&edges[j], &edges[i], bounds, &mut budget).is_err()
+                && !meet_only_at_vertex(&edges[j], &edges[i], chart, bounds, &mut budget)?
             {
                 let (cut, segment) = name(i);
                 return Err(Contact { cut, segment });
@@ -662,6 +786,19 @@ fn arrange(
     if let Some(cut) = slit {
         return Err(Slit { cut });
     }
+    *pinched = loops
+        .iter()
+        .find(|ring| {
+            let mut seen = std::collections::BTreeSet::new();
+            !ring.iter().all(|&(e, forward)| {
+                seen.insert(key(if forward {
+                    first(&edges[e])
+                } else {
+                    last(&edges[e])
+                }))
+            })
+        })
+        .cloned();
     let mut outers = Vec::new();
     let mut inner = Vec::new();
     let mut total = 0.;
@@ -670,9 +807,9 @@ fn arrange(
             .iter()
             .map(|&(e, forward)| {
                 if forward {
-                    Ok(edges[e].curve.clone())
+                    Ok(edges[e].clone())
                 } else {
-                    edges[e].curve.reversed_bezier()
+                    edges[e].reversed_bezier()
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -709,36 +846,16 @@ fn arrange(
         let owner = owner.ok_or(Geometry(Error::ConstraintViolation))?;
         outers[owner].1.push(hole);
     }
-    let faces = outers
+    outers
         .into_iter()
         .enumerate()
         .map(|(face, (_, rings))| {
-            let mut arcs = Vec::new();
-            let mut curves = Vec::with_capacity(rings.len());
-            for (loop_index, (ring, c)) in rings.into_iter().enumerate() {
-                for (segment_index, (e, forward)) in ring.into_iter().enumerate() {
-                    arcs.push(ImprintArcUse {
-                        origin: edges[e].origin,
-                        source_span: edges[e].curve.axis().domain(),
-                        target: TrimSegment {
-                            loop_index,
-                            segment_index,
-                        },
-                        reversed: edges[e].reversed == forward,
-                    });
-                }
-                curves.push(c);
-            }
+            let (used, mut curves): (Vec<_>, Vec<_>) = rings.into_iter().unzip();
             let holes = curves.split_off(1);
             let region =
                 FreeTrimRegion::new(source.surface().clone(), curves.swap_remove(0), holes)
                     .map_err(|source| InvalidFace { face, source })?;
-            Ok(ImprintFace { region, arcs })
+            Ok((region, used))
         })
-        .collect::<Result<_, ArrangementError>>()?;
-    Ok(FaceArrangement {
-        source: source.clone(),
-        cuts: cuts.to_vec(),
-        faces,
-    })
+        .collect()
 }
