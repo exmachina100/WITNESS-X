@@ -21,6 +21,7 @@ on:
       - experiment/x04-twentythird-capability-candidate
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-integration
+      - experiment/x04-certified-bounded-ssi-capability-candidate
     paths:
       - STATUS.md
       - src/mass_properties.rs

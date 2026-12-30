@@ -4,6 +4,7 @@ on:
     branches:
       - experiment/x04-quadratic-graph-ssi-candidate
       - experiment/x04-integration
+      - experiment/x04-certified-bounded-ssi-capability-candidate
   workflow_dispatch:
 jobs:
   independent-quadratic-graph:

@@ -21,6 +21,7 @@ on:
       - recovery/post38-polygon-shell-contacts
       - recovery/post37-crossed-shell-contacts
       - recovery/post36-contained-shell-contacts
+      - experiment/x04-certified-bounded-ssi-capability-candidate
   workflow_dispatch:
 jobs:
   independent-general-shell-boolean:

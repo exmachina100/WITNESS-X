@@ -34,6 +34,7 @@ on:
       - research/design-intelligence-combined-candidate
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
+      - experiment/x04-certified-bounded-ssi-capability-candidate
   workflow_dispatch:
 jobs:
   actual-matched-boolean:

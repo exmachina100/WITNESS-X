@@ -7,6 +7,7 @@ on:
       - experiment/x04-integration
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
+      - experiment/x04-certified-bounded-ssi-capability-candidate
     paths:
       - STATUS.md
       - src/multiverse.rs
