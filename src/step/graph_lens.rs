@@ -759,7 +759,10 @@ mod slab_reparameterization {
 }
 
 mod edited_shell;
-pub use edited_shell::{export_edited_shell, export_edited_solid, EditedShellStepExport};
+pub use edited_shell::{
+    export_edited_shell, export_edited_shell_with_tolerance, export_edited_solid,
+    EditedShellStepExport,
+};
 mod clipped;
 pub use clipped::{
     export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,

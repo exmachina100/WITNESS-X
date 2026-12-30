@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/c38-expanded-operation-suite
       - recovery/post41-rail-monotonicity
+      - recovery/post43-claude-oblique-round-tools
       - experiment/x04-*-capability-candidate
       - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-curved-fillets-capability-candidate
@@ -19,6 +20,7 @@ on:
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
       - experiment/x04-rolling-crossed-g3-chart-capability-candidate
+      - experiment/x04-app-geometry-capability-candidate
   workflow_dispatch:
 jobs:
   real-matched-operators:

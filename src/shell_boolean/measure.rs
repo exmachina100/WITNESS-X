@@ -7,6 +7,7 @@
 //! error estimate and not an interval bound.
 use crate::{
     cross, distance,
+    enclosure::SurfaceBounds,
     nurbs::Axis,
     sewing::{NativeHoledTrimShell, NativeSewFace},
     Error, Point,
@@ -200,10 +201,154 @@ pub fn measure_shell(shell: &NativeHoledTrimShell) -> Result<ShellMeasure, Error
     })
 }
 
+/// Outward hull of every original support. Positive rational weights give
+/// a conservative bound even when trimmed regions are not rectangles.
+fn support_hull(shell: &NativeHoledTrimShell) -> Result<[Point; 2], Error> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for face in shell.faces() {
+        let b = SurfaceBounds::from_surface(face.region.surface())?;
+        for k in 0..3 {
+            lo[k] = lo[k].min(b.min()[k]);
+            hi[k] = hi[k].max(b.max()[k]);
+        }
+    }
+    Ok([lo, hi])
+}
+
+/// Exact restricted solid certificate: six entire single-cell affine
+/// axis-aligned rectangles are exactly the six boundary faces of a box.
+/// A support's bounding box alone does not imply this. Verify ordered
+/// control points, all original trim arcs, and all six distinct sides.
+fn rectangular_box(shell: &NativeHoledTrimShell) -> Option<[Point; 2]> {
+    if shell.faces().len() != 6 || shell.edges().len() != 12 || shell.vertex_count() != 8 {
+        return None;
+    }
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for face in shell.faces() {
+        for p in face.region.surface().poles() {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+    }
+    if (0..3).any(|k| lo[k] >= hi[k]) {
+        return None;
+    }
+    let mut seen = [[false; 2]; 3];
+    for face in shell.faces() {
+        let s = face.region.surface();
+        if s.axes().0.degree() != 1 || s.axes().1.degree() != 1 || s.weights() != [1.; 4] {
+            return None;
+        }
+        let [a, b, c, d] = *<&[Point; 4]>::try_from(s.poles()).ok()?;
+        let axis = |p: Point| {
+            let mut delta = (0..3).filter(|&k| p[k] != a[k]);
+            let k = delta.next()?;
+            delta.next().is_none().then_some(k)
+        };
+        let u = axis(b)?;
+        let v = axis(c)?;
+        if u == v {
+            return None;
+        }
+        let w = (0..3).find(|&k| k != u && k != v)?;
+        if d[u] != b[u] || d[v] != c[v] || d[w] != a[w] {
+            return None;
+        }
+        for k in [u, v] {
+            let q = if k == u { b } else { c };
+            if a[k].min(q[k]) != lo[k] || a[k].max(q[k]) != hi[k] {
+                return None;
+            }
+        }
+        let side = if a[w] == lo[w] {
+            0
+        } else if a[w] == hi[w] {
+            1
+        } else {
+            return None;
+        };
+        // Orientation comes from the exact rectangle traversal, not
+        // the fact that the poles' box is convex. Do not classify an
+        // inward-oriented (cavity) shell as an outward material box.
+        let positive = ((u + 1) % 3 == v) == ((b[u] > a[u]) == (c[v] > a[v]));
+        let outward_positive = positive == (normal_sign(face).ok()? > 0.);
+        if outward_positive != (side == 1) {
+            return None;
+        }
+        if std::mem::replace(&mut seen[w][side], true) {
+            return None;
+        }
+        let [ring] = face.region.loops() else {
+            return None;
+        };
+        if ring.len() != 4 {
+            return None;
+        }
+        let bounds = [s.axes().0.domain(), s.axes().1.domain()];
+        let mut sides = [[false; 2]; 2];
+        for arc in ring {
+            if arc.axis().degree() != 1 || arc.poles().len() != 2 {
+                return None;
+            }
+            let [p, q] = *<&[[f64; 2]; 2]>::try_from(arc.poles()).ok()?;
+            let k = (0..2).find(|&k| {
+                let j = 1 - k;
+                p[k] == q[k] && p[j].min(q[j]) == bounds[j][0] && p[j].max(q[j]) == bounds[j][1]
+            })?;
+            let side = bounds[k].iter().position(|&x| x == p[k])?;
+            if std::mem::replace(&mut sides[k][side], true) {
+                return None;
+            }
+        }
+        if !sides.into_iter().flatten().all(|x| x) {
+            return None;
+        }
+    }
+    seen.into_iter().flatten().all(|x| x).then_some([lo, hi])
+}
+
 /// Whether a point strictly off the shell lies inside it, from the total
 /// solid angle. The answer is an integer; resolution is raised until two
 /// consecutive values agree on it closely, or the point stays unresolved.
-pub(super) fn contains(shell: &NativeHoledTrimShell, q: Point) -> Result<Option<bool>, Error> {
+pub(super) fn contains(
+    shell: &NativeHoledTrimShell,
+    q: Point,
+    tolerance_mm: f64,
+) -> Result<Option<bool>, Error> {
+    if !q.iter().all(|x| x.is_finite()) || !tolerance_mm.is_finite() || tolerance_mm < 0. {
+        return Err(Error::InvalidInput);
+    }
+    let [lo, hi] = support_hull(shell)?;
+    if (0..3).any(|k| {
+        q[k] < (lo[k] - tolerance_mm).next_down() || q[k] > (hi[k] + tolerance_mm).next_up()
+    }) {
+        return Ok(Some(false));
+    }
+    // A thin inner body may produce points close to a large planar face;
+    // fixed-order solid-angle quadrature there can stay unresolved even
+    // when all geometry is exact. For the proved rectangular profile the
+    // six exact halfspaces decide these points, with the existing caller
+    // tolerance and an outward rounding margin. Near-boundary points are
+    // intentionally unresolved, not snapped or classified by sampling.
+    if let Some([lo, hi]) = rectangular_box(shell) {
+        let scale = lo
+            .into_iter()
+            .chain(hi)
+            .chain(q)
+            .fold(1.0_f64, |a, x| a.max(x.abs()));
+        let margin = (tolerance_mm + 128. * f64::EPSILON * scale).next_up();
+        if (0..3).any(|k| q[k] < (lo[k] - margin).next_down() || q[k] > (hi[k] + margin).next_up())
+        {
+            return Ok(Some(false));
+        }
+        if (0..3).all(|k| q[k] > (lo[k] + margin).next_up() && q[k] < (hi[k] - margin).next_down())
+        {
+            return Ok(Some(true));
+        }
+        return Ok(None);
+    }
     let mut last: Option<f64> = None;
     for parts in [1, 2, 4, 8] {
         let mut total = 0.;

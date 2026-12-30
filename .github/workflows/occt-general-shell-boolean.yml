@@ -15,11 +15,13 @@ on:
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
       - experiment/x04-rolling-crossed-g3-chart-capability-candidate
+      - experiment/x04-app-geometry-capability-candidate
       - recovery/post42-exact-curved-chart-contact
       - experiment/x04-integration
       - recovery/post39-claude-flush-reconciliation
       - recovery/post39-flush-lint-correction
       - recovery/post41-flush-contact-evidence
+      - recovery/post43-claude-oblique-round-tools
       - recovery/post38-polygon-shell-contacts
       - recovery/post37-crossed-shell-contacts
       - recovery/post36-contained-shell-contacts

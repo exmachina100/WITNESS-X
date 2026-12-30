@@ -1,6 +1,6 @@
 use super::{
-    arc_box, cross, dot, length, refined_arc_separation, sub, Error, Jet, Point, Surface,
-    TrimLocation, Uv, UvCurve, EPS, MAX_VERTICES,
+    arc_box, boxes_separated, cross, dot, length, refined_arc_separation, sub, Error, Jet, Point,
+    Surface, TrimLocation, Uv, UvCurve, EPS, MAX_VERTICES,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -274,6 +274,20 @@ fn locate(ring: &[UvCurve], p: Uv, b: Bounds) -> Result<TrimLocation, Error> {
     })
 }
 
+/// Positive rational weights confine every curve, and the enclosed
+/// simple ring, to its normalized control hull box. Strict separation
+/// (the original EPS margin) proves two hole rings neither intersect nor
+/// contain one another; ambiguous boxes use the original exact refinement.
+fn ring_box(ring: &[UvCurve], bounds: Bounds) -> Bounds {
+    let mut out = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+    for curve in ring {
+        for (axis, interval) in out.iter_mut().zip(arc_box(curve, bounds)) {
+            axis[0] = axis[0].min(interval[0]);
+            axis[1] = axis[1].max(interval[1]);
+        }
+    }
+    out
+}
 /// Non-radial univariate rational Bezier loops over a NURBS support.
 /// Loop zero is the outer boundary. Subsequent loops subtract disjoint holes.
 #[derive(Clone, Debug, PartialEq)]
@@ -281,6 +295,7 @@ pub struct FreeTrimRegion {
     surface: Surface,
     rings: Vec<Vec<UvCurve>>,
     bounds: Bounds,
+    ring_boxes: Vec<Bounds>,
 }
 impl FreeTrimRegion {
     pub fn new(
@@ -288,17 +303,37 @@ impl FreeTrimRegion {
         outer: Vec<UvCurve>,
         holes: Vec<Vec<UvCurve>>,
     ) -> Result<Self, Error> {
-        if holes.len() > 16
-            || outer.len() + holes.iter().map(Vec::len).sum::<usize>() > MAX_VERTICES
+        // Keep the existing global arc and refinement budgets, rather
+        // than imposing a second arbitrary limit of 16 holes. Every
+        // ring has at least three arcs, so the total cap also bounds
+        // the number of broad-phase ring pairs (at most 84 holes).
+        if outer.len() < 3
+            || outer.len() > MAX_VERTICES
+            || holes.len() > (MAX_VERTICES - 3) / 3
+            || holes.iter().any(|r| r.len() < 3)
+        {
+            return Err(Error::InvalidInput);
+        }
+        if holes
+            .iter()
+            .try_fold(outer.len(), |sum, ring| {
+                sum.checked_add(ring.len()).filter(|n| *n <= MAX_VERTICES)
+            })
+            .is_none()
         {
             return Err(Error::InvalidInput);
         }
         let bounds = [surface.axes().0.domain(), surface.axes().1.domain()];
         let rings: Vec<_> = std::iter::once(outer).chain(holes).collect();
         let mut budget = 65536;
+        let mut ring_boxes = Vec::with_capacity(rings.len());
         for (i, r) in rings.iter().enumerate() {
             validate(r, bounds, &mut budget)?;
+            let bb = ring_box(r, bounds);
             for (j, other) in rings[..i].iter().enumerate() {
+                if j != 0 && boxes_separated(bb, ring_boxes[j]) {
+                    continue;
+                }
                 for a in r {
                     for b in other {
                         refined_arc_separation(a, b, bounds, &mut budget)?;
@@ -315,11 +350,13 @@ impl FreeTrimRegion {
                     return Err(Error::ConstraintViolation);
                 }
             }
+            ring_boxes.push(bb);
         }
         Ok(Self {
             surface,
             rings,
             bounds,
+            ring_boxes,
         })
     }
     /// The complete native support, bounded by its four straight domain
@@ -356,7 +393,11 @@ impl FreeTrimRegion {
         if outer != TrimLocation::Inside {
             return Ok(outer);
         }
-        for r in &self.rings[1..] {
+        let q = normalized(p, self.bounds);
+        for (r, bb) in self.rings[1..].iter().zip(&self.ring_boxes[1..]) {
+            if boxes_separated([[q[0]; 2], [q[1]; 2]], *bb) {
+                continue;
+            }
             match locate(r, p, self.bounds)? {
                 TrimLocation::Inside => return Ok(TrimLocation::Outside),
                 TrimLocation::Boundary => return Ok(TrimLocation::Boundary),

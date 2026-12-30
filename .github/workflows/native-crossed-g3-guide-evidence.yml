@@ -5,6 +5,7 @@ on:
       - experiment/x04-crossed-rational-g3-guides-candidate
       - experiment/x04-integration
       - experiment/x04-rolling-crossed-g3-chart-capability-candidate
+      - experiment/x04-app-geometry-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read

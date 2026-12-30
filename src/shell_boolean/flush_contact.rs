@@ -537,6 +537,8 @@ struct Fuse<'a, 'b> {
     /// Per face of A, whether each face of B has the same support.
     same: Vec<Vec<bool>>,
     corners: BTreeMap<(usize, usize, usize), Uv>,
+    analytic: bool,
+    used_analytic: bool,
 }
 
 fn contact_error(ops: &[Operand<'_>; 2], faces: [usize; 2]) -> ShellBooleanError {
@@ -592,6 +594,8 @@ impl<'a, 'b> Fuse<'a, 'b> {
             hulls,
             same,
             corners: BTreeMap::new(),
+            analytic: false,
+            used_analytic: false,
         };
         for (operand, op) in ops.iter().enumerate() {
             let mut names: BTreeMap<u64, usize> = BTreeMap::new();
@@ -887,6 +891,21 @@ impl<'a, 'b> Fuse<'a, 'b> {
                     continue;
                 }
                 let own = [self.surface(0, i), self.surface(1, j)];
+                if self.analytic {
+                    if let Some(sections) = super::axis_sections::complete(
+                        own[0],
+                        own[1],
+                        self.o.intersection.trace.curves.tolerance_mm,
+                        self.o.tolerance_mm,
+                    ) {
+                        self.used_analytic |= !sections.is_empty();
+                        for section in sections {
+                            found.push(([i, j], vec![section], false));
+                        }
+                        continue;
+                    }
+                }
+
                 for b in pair_branches(fa, fb, [&wide[0][i], &wide[1][j]], self.o)? {
                     for (segments, closed) in native_part(&b.segments, b.closed, own)? {
                         found.push(([i, j], segments, closed));
@@ -1939,7 +1958,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
             for &(s, _) in &p.arcs {
                 let u = &spans[s].uses[0];
                 let q = path(self.surface(u.operand, u.face), &u.curve, 0.5)?[0];
-                if let Some(x) = measure::contains(self.ops[other].shell, q)? {
+                if let Some(x) = measure::contains(self.ops[other].shell, q, self.o.tolerance_mm)? {
                     found = Some(if x { Side::In } else { Side::Out });
                     break;
                 }
@@ -2104,7 +2123,24 @@ pub(super) fn boolean(
     o: &ShellBooleanOptions,
     always: bool,
 ) -> R<Option<NativeSolid>> {
+    run(ops, operation, o, always, false)
+}
+pub(super) fn boolean_analytic(
+    ops: &[Operand<'_>; 2],
+    operation: NativeBooleanOperation,
+    o: &ShellBooleanOptions,
+) -> R<Option<NativeSolid>> {
+    run(ops, operation, o, true, true)
+}
+fn run(
+    ops: &[Operand<'_>; 2],
+    operation: NativeBooleanOperation,
+    o: &ShellBooleanOptions,
+    always: bool,
+    analytic: bool,
+) -> R<Option<NativeSolid>> {
     let mut fuse = Fuse::new(ops, o)?;
+    fuse.analytic = analytic;
     let corners = |fuse: &Fuse<'_, '_>| -> [BTreeSet<usize>; 2] {
         [0, 1].map(|k| {
             let lines = fuse.lines.iter().filter(|l| l.operand == k);
@@ -2120,6 +2156,9 @@ pub(super) fn boolean(
     }
     while fuse.settle(0)? {}
     fuse.trace()?;
+    if analytic && !fuse.used_analytic {
+        return Ok(None);
+    }
     for _ in 0..MAX_ROUNDS {
         fuse.corners.clear();
         let mut spans = match fuse.spans()? {

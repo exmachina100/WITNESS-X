@@ -15,6 +15,16 @@ use crate::{
 use std::collections::BTreeMap;
 
 const EDGE_MM: f64 = 1e-6;
+/// Preserve the original STEP surface-deviation target for explicit
+/// 3D edge approximation and sewing, not a blanket tolerance increase.
+const MAX_EDGE_MM: f64 = 0.001;
+fn edge_tolerance(value: f64) -> Result<f64, StepError> {
+    if value.is_finite() && value > 0. && value <= MAX_EDGE_MM {
+        Ok(value)
+    } else {
+        Err(Error::InvalidInput.into())
+    }
+}
 const MAX_PARTS: usize = 32;
 
 #[derive(Clone, Debug)]
@@ -48,7 +58,7 @@ fn split(c: &UvCurve, n: usize) -> Result<Vec<UvCurve>, StepError> {
     x.extend(split(&r, n / 2)?);
     Ok(x)
 }
-fn certify(s: &Surface, c: &UvCurve, p: &[Point]) -> Result<f64, StepError> {
+fn certify(s: &Surface, c: &UvCurve, p: &[Point], edge_mm: f64) -> Result<f64, StepError> {
     let q = Surface::new(
         axis(3, 0., 1.)?,
         axis(1, 0., 1.)?,
@@ -56,7 +66,7 @@ fn certify(s: &Surface, c: &UvCurve, p: &[Point]) -> Result<f64, StepError> {
         vec![1.; 8],
     )?;
     let uv = UvCurve::new(axis(1, 0., 1.)?, vec![[0., 0.], [1., 0.]], vec![1.; 2])?;
-    Ok(validate_paired_pcurves(s, &q, c, &uv, EDGE_MM)
+    Ok(validate_paired_pcurves(s, &q, c, &uv, edge_mm)
         .map_err(|_| fail())?
         .lift_gap_bound_mm)
 }
@@ -66,6 +76,7 @@ fn edge_curve(
     b: &Surface,
     cb: &UvCurve,
     ends: [Point; 2],
+    edge_mm: f64,
 ) -> Result<(IsoCurve, f64), StepError> {
     for n in [1, 2, 4, 8, 16, MAX_PARTS] {
         let aa = split(ca, n)?;
@@ -85,7 +96,7 @@ fn edge_curve(
             let c2 = std::array::from_fn(|d| q[d] - h * k[1][d]);
             let p4 = [p, c1, c2, q];
             for (s, c) in [(a, &aa[i]), (b, &bb[i])] {
-                match certify(s, c, &p4) {
+                match certify(s, c, &p4, edge_mm) {
                     Ok(e) => bound = bound.max(e),
                     Err(_) => {
                         good = false;
@@ -168,11 +179,29 @@ pub fn export_edited_solid(s: &NativeSolid) -> Result<EditedShellStepExport, Ste
 pub fn export_edited_shell(
     shell: &NativeHoledTrimShell,
 ) -> Result<EditedShellStepExport, StepError> {
+    export_edited_shell_with_tolerance(shell, EDGE_MM)
+}
+
+/// Export actual original native support and trim geometry; certify the
+/// constructed shared 3D edge and the read-back within the explicit
+/// caller-provided mm tolerance (0 < tolerance <= 0.001). The old API
+/// continues to require 1e-6 mm. Invalid/unattainable budgets refuse.
+pub fn export_edited_shell_with_tolerance(
+    shell: &NativeHoledTrimShell,
+    edge_mm: f64,
+) -> Result<EditedShellStepExport, StepError> {
+    let edge_mm = edge_tolerance(edge_mm)?;
     if measure_shell(shell).map_err(|_| fail())?.volume_mm3 <= 0. {
         return Err(fail());
     }
     let native = shell.faces();
     let mut w=Writer{text:"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X edited native shell'),'2;1');\nFILE_NAME('edited.stp','1970-01-01T00:00:00',(''),(''),'Witness X','Witness X','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#6)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n#5=PARAMETRIC_REPRESENTATION_CONTEXT('','');\n#6=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.000001),#1,'distance_accuracy_value','');\n".into(),next:6};
+    if edge_mm != EDGE_MM {
+        w.text = w.text.replace(
+            "LENGTH_MEASURE(0.000001)",
+            &format!("LENGTH_MEASURE({})", real(edge_mm)),
+        );
+    }
     let mut supports = BTreeMap::new();
     let mut pcs = BTreeMap::new();
     let mut vp = BTreeMap::new();
@@ -193,7 +222,7 @@ pub fn export_edited_shell(
             {
                 let q = s.jet_ordered(p[0], p[1], 0)?[0][0];
                 match vp.get(&v) {
-                    Some(p) if point_gap(*p, q) > EDGE_MM => return Err(fail()),
+                    Some(p) if point_gap(*p, q) > edge_mm => return Err(fail()),
                     Some(_) => {}
                     None => {
                         vp.insert(v, q);
@@ -230,6 +259,7 @@ pub fn export_edited_shell(
             b.region.surface(),
             &cb,
             arc.vertices.map(|x| vp[&x]),
+            edge_mm,
         )?;
         max = max.max(bound);
         let cid = write_curve(&mut w, &c);
@@ -302,7 +332,7 @@ pub fn export_edited_shell(
     let pds = w.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{pd})"));
     w.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{pds},#{rep})"));
     w.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
-    let read = StepFile::parse(&w.text)?.edited_native_shell(solid_id)?;
+    let read = StepFile::parse(&w.text)?.edited_native_shell_with_tolerance(solid_id, edge_mm)?;
     if (
         read.genus(),
         read.vertex_count(),
@@ -381,6 +411,18 @@ impl StepFile {
     /// Read the bounded writer profile from STEP records, re-evaluate all
     /// referenced original pcurve/3D curve lifts and independently resew.
     pub fn edited_native_shell(&self, id: u64) -> Result<NativeHoledTrimShell, StepError> {
+        self.edited_native_shell_with_tolerance(id, EDGE_MM)
+    }
+
+    /// Re-certify original pcurves and independently sew using an
+    /// explicit caller budget in mm (0 < tolerance <= 0.001). Never
+    /// silently adopt a looser tolerance from the STEP header.
+    pub fn edited_native_shell_with_tolerance(
+        &self,
+        id: u64,
+        edge_mm: f64,
+    ) -> Result<NativeHoledTrimShell, StepError> {
+        let edge_mm = edge_tolerance(edge_mm)?;
         if self.schema() != Schema::Ap242 || self.length_scale_mm()? != 1. {
             return Err(fail());
         }
@@ -458,10 +500,10 @@ impl StepFile {
                     let uv = found.ok_or_else(fail)?;
                     let start = uv.lifted_jet(&s, uv.axis().domain()[0])?[0];
                     let end = uv.lifted_jet(&s, uv.axis().domain()[1])?[0];
-                    let forward = point_gap(start, points[0]) <= EDGE_MM
-                        && point_gap(end, points[1]) <= EDGE_MM;
-                    let reverse = point_gap(start, points[1]) <= EDGE_MM
-                        && point_gap(end, points[0]) <= EDGE_MM;
+                    let forward = point_gap(start, points[0]) <= edge_mm
+                        && point_gap(end, points[1]) <= edge_mm;
+                    let reverse = point_gap(start, points[1]) <= edge_mm
+                        && point_gap(end, points[0]) <= edge_mm;
                     if forward == reverse {
                         return Err(fail());
                     }
@@ -480,13 +522,13 @@ impl StepFile {
                     }
                     expected.extend([1.; 4]);
                     if c.axis().knots() != expected
-                        || point_gap(c.poles()[0], points[0]) > EDGE_MM
-                        || point_gap(*c.poles().last().ok_or_else(fail)?, points[1]) > EDGE_MM
+                        || point_gap(c.poles()[0], points[0]) > edge_mm
+                        || point_gap(*c.poles().last().ok_or_else(fail)?, points[1]) > edge_mm
                     {
                         return Err(fail());
                     }
                     for (k, uv) in split(&uv, n)?.iter().enumerate() {
-                        certify(&s, uv, &c.poles()[3 * k..=3 * k + 3])?;
+                        certify(&s, uv, &c.poles()[3 * k..=3 * k + 3], edge_mm)?;
                     }
                     let (uv, vs) = if flag(&o[4])? {
                         (uv, verts)
@@ -515,7 +557,7 @@ impl StepFile {
                 arcs,
             });
         }
-        let result = sew_closed_native_region_shell(&faces, EDGE_MM).map_err(|_| fail())?;
+        let result = sew_closed_native_region_shell(&faces, edge_mm).map_err(|_| fail())?;
         if measure_shell(&result).map_err(|_| fail())?.volume_mm3 <= 0. {
             return Err(fail());
         }

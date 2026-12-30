@@ -35,10 +35,13 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod axis_sections;
+mod compound;
 mod contact;
 mod document;
 mod flush_contact;
 mod measure;
+pub use compound::{boolean_solids_flush, CompoundBooleanError};
 pub use contact::boolean_shells_regularized;
 pub use document::{SolidProposal, SolidShellDocument};
 pub use measure::{measure_shell, ShellMeasure};
@@ -157,6 +160,7 @@ type R<T> = Result<T, ShellBooleanError>;
 pub struct NativeSolid {
     shells: Vec<NativeHoledTrimShell>,
     sources: Vec<BTreeMap<u64, NativeBooleanSourceFace>>,
+    source_shells: Vec<BTreeMap<u64, usize>>,
     measure: ShellMeasure,
 }
 impl NativeSolid {
@@ -166,6 +170,11 @@ impl NativeSolid {
     /// Original operand face whose support an output face lies on.
     pub fn face_source(&self, shell: usize, face_id: u64) -> Option<NativeBooleanSourceFace> {
         self.sources.get(shell)?.get(&face_id).copied()
+    }
+    /// Source shell index within the operand returned by `face_source`.
+    /// The original single-shell operations use index zero.
+    pub fn face_source_shell(&self, shell: usize, face_id: u64) -> Option<usize> {
+        self.source_shells.get(shell)?.get(&face_id).copied()
     }
     /// Sum over all shells, cavities counted negative.
     pub fn measure(&self) -> ShellMeasure {
@@ -190,10 +199,15 @@ impl NativeSolid {
         if !parts.is_empty() {
             sum.centroid_mm = sum.centroid_mm.map(|x| x / sum.volume_mm3);
         }
+        let source_shells = parts
+            .iter()
+            .map(|(_, sources)| sources.keys().map(|&id| (id, 0)).collect())
+            .collect();
         let (shells, sources) = parts.into_iter().unzip();
         Ok(Self {
             shells,
             sources,
+            source_shells,
             measure: sum,
         })
     }
@@ -922,7 +936,7 @@ fn without_cuts(
             for c in f.region.loops().iter().flatten() {
                 let uv = c.poles()[0];
                 let q = f.region.surface().jet_ordered(uv[0], uv[1], 0)?[0][0];
-                if let Some(answer) = measure::contains(ops[1 - x].shell, q)? {
+                if let Some(answer) = measure::contains(ops[1 - x].shell, q, tolerance_mm)? {
                     return Ok(answer);
                 }
             }
@@ -1033,6 +1047,28 @@ pub fn boolean_shells_flush(
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
 ) -> R<NativeSolid> {
+    let first = boolean_shells_flush_original(a, b, operation, options);
+    if !matches!(
+        &first,
+        Err(ShellBooleanError::Unresolved { .. } | ShellBooleanError::Arrangement { .. })
+    ) {
+        return first;
+    }
+    // A structural plane/extrusion proof can resolve a scale-sensitive
+    // missed branch without moving the source or relaxing millimetres.
+    let ops = [Operand::new(a)?, Operand::new(b)?];
+    let volumes = [measure_shell(a)?.volume_mm3, measure_shell(b)?.volume_mm3];
+    match flush_contact::boolean_analytic(&ops, operation, &options) {
+        Ok(Some(solid)) => flush_sane(solid, volumes, operation),
+        _ => first,
+    }
+}
+fn boolean_shells_flush_original(
+    a: &NativeHoledTrimShell,
+    b: &NativeHoledTrimShell,
+    operation: NativeBooleanOperation,
+    options: ShellBooleanOptions,
+) -> R<NativeSolid> {
     if !options.tolerance_mm.is_finite()
         || !(options.intersection.trace.curves.tolerance_mm..=0.01).contains(&options.tolerance_mm)
         || !(1..=1 << 24).contains(&options.coverage_budget)
@@ -1054,18 +1090,22 @@ pub fn boolean_shells_flush(
         return flush_sane(solid, volumes, operation);
     }
     match boolean_shells(a, b, operation, options) {
-        // An edge in the extension of a face can require the same
-        // contact arrangement even without a detected initial contact.
-        Err(error @ (ShellBooleanError::Clip { .. } | ShellBooleanError::EdgeContact { .. })) => {
-            match flush_contact::boolean(&ops, operation, &options, true) {
-                Ok(Some(solid)) => flush_sane(solid, volumes, operation),
-                Err(
-                    contact @ (ShellBooleanError::NonManifoldContact { .. }
-                    | ShellBooleanError::ContactUnresolved),
-                ) => Err(contact),
-                _ => Err(error),
-            }
-        }
+        // An edge in the extension of a face or mismatched independently
+        // clipped edge fragments can require the shared contact arrangement
+        // even without a detected initial contact. The alternative must
+        // still pass the unchanged coverage/classification/sewing gates.
+        Err(
+            error @ (ShellBooleanError::Clip { .. }
+            | ShellBooleanError::EdgeContact { .. }
+            | ShellBooleanError::EdgeMismatch { .. }),
+        ) => match flush_contact::boolean(&ops, operation, &options, true) {
+            Ok(Some(solid)) => flush_sane(solid, volumes, operation),
+            Err(
+                contact @ (ShellBooleanError::NonManifoldContact { .. }
+                | ShellBooleanError::ContactUnresolved),
+            ) => Err(contact),
+            _ => Err(error),
+        },
         Ok(solid) => flush_sane(solid, volumes, operation),
         Err(error) => Err(error),
     }
