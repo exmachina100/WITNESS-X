@@ -4,7 +4,7 @@ use witness_x::{
     sewing::{sew_closed_native_trim_shell, NativeSewArc, NativeSewFace},
     trim::FreeTrimRegion,
 };
-fn faces(gap: f64) -> Vec<NativeSewFace> {
+fn fixture(gap: f64, rational: bool) -> Vec<NativeSewFace> {
     let corners = [
         [0., 0., 0.],
         [1., 0., 0.],
@@ -46,13 +46,20 @@ fn faces(gap: f64) -> Vec<NativeSewFace> {
                 });
                 if j == 1 && k == 1 {
                     let d = [2, 2, 1, 0, 1, 0][i];
-                    point[d] += if [0, 2, 5].contains(&i) { -0.05 } else { 0.05 };
+                    let bulge = if rational { 0.05 } else { 0.0625 };
+                    point[d] += if [0, 2, 5].contains(&i) {
+                        -bulge
+                    } else {
+                        bulge
+                    };
                 }
                 net.push(point);
             }
         }
         let mut weights = vec![1.; 9];
-        weights[4] = 0.8;
+        if rational {
+            weights[4] = 0.8;
+        }
         let s = Surface::new(a.clone(), a.clone(), net, weights).unwrap();
         NativeSewFace {
             id: i as u64 + 1,
@@ -74,7 +81,7 @@ fn faces(gap: f64) -> Vec<NativeSewFace> {
 }
 #[test]
 fn repairs_all_incident_corners_without_sequential_drift() {
-    let a = faces(0.000125);
+    let a = fixture(0.000125, true);
     let old = a.clone();
     assert!(sew_closed_native_trim_shell(&a, 1e-7).is_err());
     let r = repair_rectangular_native_shell(&a, &[1], 0.001, 1e-7).unwrap();
@@ -112,7 +119,7 @@ fn repairs_all_incident_corners_without_sequential_drift() {
 }
 #[test]
 fn protected_conflict_and_transitive_budget_refuse() {
-    let a = faces(0.000125);
+    let a = fixture(0.000125, true);
     assert!(matches!(
         repair_rectangular_native_shell(&a, &[1, 3], 0.001, 1e-7),
         Err(ShellHealError::ProtectedConflict)
@@ -121,4 +128,80 @@ fn protected_conflict_and_transitive_budget_refuse() {
     let mut bad = a.clone();
     bad[0].arcs[0].vertices.swap(0, 1);
     assert!(repair_rectangular_native_shell(&bad, &[], 0.001, 1e-7).is_err());
+}
+
+#[test]
+fn polynomial_multiknot_shell_reconciles_transitive_basis_without_moving_protected_geometry() {
+    use witness_x::{
+        healing::reconcile_and_repair_rectangular_native_shell,
+        refine::{insert_knot, Direction},
+    };
+    let mut faces = fixture(0.0001220703125, false);
+    let face = &mut faces[2];
+    let surface = insert_knot(face.region.surface(), Direction::U, 0.5).unwrap();
+    face.region = FreeTrimRegion::untrimmed(surface).unwrap();
+    let original = faces.clone();
+    assert!(repair_rectangular_native_shell(&faces, &[1], 0.001, 1e-7).is_err());
+    let result = reconcile_and_repair_rectangular_native_shell(&faces, &[1], 0.001, 1e-7).unwrap();
+    assert!(result.exact_insertions >= 3);
+    assert!(result.matches_sources(&faces));
+    assert_eq!(faces, original);
+    assert_eq!(
+        (
+            result.repair.shell.faces().len(),
+            result.repair.shell.edges().len(),
+            result.repair.shell.vertex_count()
+        ),
+        (6, 12, 8)
+    );
+    assert!(result.repair.max_support_displacement_upper_mm <= 0.001);
+    assert!(result
+        .repair
+        .shell
+        .edges()
+        .iter()
+        .any(|e| e.evidence.stations > 17));
+    assert!(result
+        .repair
+        .shell
+        .edges()
+        .iter()
+        .all(|e| e.evidence.lift_gap_bound_mm <= 1e-7));
+
+    let mut peak = 0.0_f64;
+    for f in result.repair.shell.faces() {
+        let old = faces.iter().find(|q| q.id == f.id).unwrap();
+        assert_eq!(f.region.loops(), old.region.loops());
+        for i in 0..=20 {
+            for j in 0..=20 {
+                let p = old
+                    .region
+                    .surface()
+                    .jet_ordered(i as f64 / 20., j as f64 / 20., 0)
+                    .unwrap()[0][0];
+                let q = f
+                    .region
+                    .surface()
+                    .jet_ordered(i as f64 / 20., j as f64 / 20., 0)
+                    .unwrap()[0][0];
+                let d = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
+                assert!(d <= result.repair.max_support_displacement_upper_mm + 1e-14);
+                if f.id == 1 {
+                    assert!(d < 1e-14);
+                }
+                peak = peak.max(d);
+            }
+        }
+    }
+    println!(
+        "exact knot insertions {}, peak measured displacement {}, bound {}",
+        result.exact_insertions, peak, result.repair.max_support_displacement_upper_mm
+    );
+    assert!(reconcile_and_repair_rectangular_native_shell(
+        &fixture(0.000125, true),
+        &[1],
+        0.001,
+        1e-7
+    )
+    .is_err());
 }

@@ -532,3 +532,6 @@ pub use variable_thickness::{
     thicken_native_cylinder_variable_normal, NativeVariableThicknessError,
     NativeVariableThicknessLayer, NativeVariableThicknessSpec,
 };
+
+mod frustum_wall_offset;
+pub use frustum_wall_offset::{thicken_native_frustum_normal, FrustumWallError, NativeFrustumWall};

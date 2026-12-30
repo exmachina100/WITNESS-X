@@ -1,0 +1,49 @@
+name: Native indexed-grid scaling evidence
+on:
+  push:
+    branches:
+      - recovery/post36-native-indexed-grid-scaling
+      - experiment/x04-seven-gap-capability-candidate-v2
+      - experiment/x04-integration
+    paths:
+      - src/orthogonal.rs
+      - tests/native_orthogonal_indexed_grid.rs
+      - examples/native_orthogonal_indexed_scaling.rs
+      - tools/native_indexed_grid_compare.py
+      - .github/workflows/native-indexed-grid-scaling.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Compile independent baseline and candidate release binaries
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: '1'
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD | tee indexed-grid-environment.txt
+          rustc +1.101.0 -vV | tee -a indexed-grid-environment.txt
+          lscpu | tee -a indexed-grid-environment.txt
+          baseline=e58b6c0955c285ffbfa3334aa7b8ec65d96aac3c
+          git worktree add --detach "$RUNNER_TEMP/grid-baseline" "$baseline"
+          git -C "$RUNNER_TEMP/grid-baseline" rev-parse HEAD | tee -a indexed-grid-environment.txt
+          cp examples/native_orthogonal_indexed_scaling.rs "$RUNNER_TEMP/grid-baseline/examples/"
+          (cd "$RUNNER_TEMP/grid-baseline" && cargo +1.101.0 build --release --example native_orthogonal_indexed_scaling)
+          cargo +1.101.0 build --release --example native_orthogonal_indexed_scaling
+          python tools/native_indexed_grid_compare.py \
+            "$RUNNER_TEMP/grid-baseline/target/release/examples/native_orthogonal_indexed_scaling" \
+            target/release/examples/native_orthogonal_indexed_scaling | tee indexed-grid-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-indexed-grid-evidence
+          path: |
+            indexed-grid-environment.txt
+            indexed-grid-evidence.json

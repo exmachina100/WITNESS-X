@@ -451,7 +451,15 @@ pub fn sew_closed_native_trim_shell(
     faces: &[NativeSewFace],
     tolerance_mm: f64,
 ) -> Result<NativeTrimShell, NativeSewError> {
-    sew_impl(faces, tolerance_mm, false, false, 0, false, false)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        0,
+        false,
+        SewBoundaryProfile::Disk,
+    )
 }
 /// Actual orientable multi-ring incidence for the bounded rectangle minus
 /// strict rational quadrant ring profile. Exactly one holed face; all
@@ -464,7 +472,16 @@ pub fn sew_closed_native_holed_trim_shell(
     if faces.iter().filter(|f| f.region.loops().len() > 1).count() != 1 {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, true, false, 0, false, false).map(NativeHoledTrimShell)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        true,
+        false,
+        0,
+        false,
+        SewBoundaryProfile::Disk,
+    )
+    .map(NativeHoledTrimShell)
 }
 /// Ring-aware native sewing of one or two certified circular annular cap faces
 /// on original identity-XY planar supports. All other faces are disks.
@@ -480,7 +497,16 @@ pub fn sew_closed_native_circular_annulus_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, true, 0, false, false).map(NativeHoledTrimShell)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        true,
+        0,
+        false,
+        SewBoundaryProfile::Disk,
+    )
+    .map(NativeHoledTrimShell)
 }
 /// Separate native circular offset hole-face profile. Exactly two
 /// identity-XY cap faces, each with the same count (one or two) of
@@ -505,7 +531,16 @@ pub fn sew_closed_native_offset_circular_holes_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 3, false, false).map(NativeHoledTrimShell)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        3,
+        false,
+        SewBoundaryProfile::Disk,
+    )
+    .map(NativeHoledTrimShell)
 }
 /// One exact original affine YZ planar rectangle with a strict CW
 /// rectangular native hole; other faces disks. Separate from previous
@@ -524,7 +559,16 @@ pub fn sew_closed_native_rectangular_hole_shell(
     if !admitted_original_rectangular_hole(f) {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 0, true, false).map(NativeHoledTrimShell)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        0,
+        true,
+        SewBoundaryProfile::Disk,
+    )
+    .map(NativeHoledTrimShell)
 }
 /// Native offset-hole topology for blind cavities: exactly one identity
 /// XY holed cap, with one or two strictly nested separated exact circles.
@@ -541,7 +585,16 @@ pub fn sew_closed_native_offset_blind_holes_shell(
     if holes.len() != 1 || !admitted_offset_circle_holes(holes[0]) {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 3, false, false).map(NativeHoledTrimShell)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        3,
+        false,
+        SewBoundaryProfile::Disk,
+    )
+    .map(NativeHoledTrimShell)
 }
 /// Separate mixed offset-hole topology: the lower identity-XY cap has
 /// one exact through-hole, the upper cap the same through-hole plus
@@ -589,7 +642,16 @@ pub fn sew_closed_native_mixed_offset_holes_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 3, false, false).map(NativeHoledTrimShell)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        3,
+        false,
+        SewBoundaryProfile::Disk,
+    )
+    .map(NativeHoledTrimShell)
 }
 
 /// Explicit multi-mixed cap admission for three or four bounded offset
@@ -641,7 +703,16 @@ pub fn sew_closed_native_multi_mixed_offset_holes_shell(
     {
         return Err(NativeSewError::InvalidInput);
     }
-    sew_impl(faces, tolerance_mm, false, false, 5, false, false).map(NativeHoledTrimShell)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        5,
+        false,
+        SewBoundaryProfile::Disk,
+    )
+    .map(NativeHoledTrimShell)
 }
 
 /// Closed shell of arbitrary admitted free regions, each a disk or a face
@@ -653,7 +724,116 @@ pub fn sew_closed_native_region_shell(
     faces: &[NativeSewFace],
     tolerance_mm: f64,
 ) -> Result<NativeHoledTrimShell, NativeSewError> {
-    sew_impl(faces, tolerance_mm, false, false, 0, false, true).map(NativeHoledTrimShell)
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        0,
+        false,
+        SewBoundaryProfile::Region,
+    )
+    .map(NativeHoledTrimShell)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SewBoundaryProfile {
+    Disk,
+    Region,
+    MulticellRectangle,
+}
+
+/// Same closed manifold contract with opt-in multi-cell validation for
+/// complete rectangular line boundaries. Original edge identities and
+/// native pcurves remain intact; subdivisions exist only for evidence.
+pub(crate) fn sew_closed_native_multicell_rectangular_shell(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeTrimShell, NativeSewError> {
+    if faces.iter().any(|f| {
+        FreeTrimRegion::untrimmed(f.region.surface().clone())
+            .map_or(true, |r| r.loops() != f.region.loops())
+    }) {
+        return Err(NativeSewError::InvalidInput);
+    }
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        0,
+        false,
+        SewBoundaryProfile::MulticellRectangle,
+    )
+}
+
+fn exact_midpoint(a: f64, b: f64) -> Option<f64> {
+    let x = a * 0.5;
+    let y = b * 0.5;
+    // Avoid underflow in halving and require error-free addition.
+    if x * 2. != a || y * 2. != b {
+        return None;
+    }
+    let m = x + y;
+    let z = m - x;
+    (m.is_finite() && (x - (m - z)) + (y - z) == 0.).then_some(m)
+}
+fn split_exact_linear_pcurve(c: &UvCurve) -> Result<(UvCurve, UvCurve), PcurveError> {
+    if c.axis().degree() != 1 || c.poles().len() != 2 || c.weights() != [1., 1.] {
+        return Err(PcurveError::InvalidInput);
+    }
+    let [a, b] = c.axis().domain();
+    let m = exact_midpoint(a, b).ok_or(PcurveError::InvalidInput)?;
+    let p = c.poles();
+    let mid = [
+        exact_midpoint(p[0][0], p[1][0]).ok_or(PcurveError::InvalidInput)?,
+        exact_midpoint(p[0][1], p[1][1]).ok_or(PcurveError::InvalidInput)?,
+    ];
+    let (left, right) = c.split_bezier(m)?;
+    if left.weights() != [1., 1.]
+        || right.weights() != [1., 1.]
+        || left.poles() != [p[0], mid]
+        || right.poles() != [mid, p[1]]
+    {
+        return Err(PcurveError::InvalidInput);
+    }
+    Ok((left, right))
+}
+fn validate_rectangular_multicell(
+    a: &crate::nurbs::Surface,
+    b: &crate::nurbs::Surface,
+    ca: &UvCurve,
+    cb: &UvCurve,
+    tol: f64,
+) -> Result<PcurveEvidence, PcurveError> {
+    let mut work = vec![(ca.clone(), cb.clone(), 0)];
+    let mut total = PcurveEvidence {
+        lift_gap_bound_mm: 0.,
+        max_sample_gap_mm: 0.,
+        denominator_lower_bound: f64::INFINITY,
+        floating_margin_mm: 0.,
+        stations: 0,
+    };
+    while let Some((ca, cb, depth)) = work.pop() {
+        match validate_paired_pcurves(a, b, &ca, &cb, tol) {
+            Ok(e) => {
+                total.lift_gap_bound_mm = total.lift_gap_bound_mm.max(e.lift_gap_bound_mm);
+                total.max_sample_gap_mm = total.max_sample_gap_mm.max(e.max_sample_gap_mm);
+                total.denominator_lower_bound =
+                    total.denominator_lower_bound.min(e.denominator_lower_bound);
+                total.floating_margin_mm = total.floating_margin_mm.max(e.floating_margin_mm);
+                total.stations += e.stations;
+            }
+            Err(PcurveError::UnsupportedCell { .. }) if depth < 12 => {
+                let (al, ar) = split_exact_linear_pcurve(&ca)?;
+                let (bl, br) = split_exact_linear_pcurve(&cb)?;
+                work.push((ar, br, depth + 1));
+                work.push((al, bl, depth + 1));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(total)
 }
 
 fn sew_impl(
@@ -663,8 +843,9 @@ fn sew_impl(
     allow_circle: bool,
     offset_hole_ring_limit: usize,
     allow_rectangular_hole: bool,
-    allow_any_holes: bool,
+    boundary_profile: SewBoundaryProfile,
 ) -> Result<NativeTrimShell, NativeSewError> {
+    let allow_any_holes = boundary_profile == SewBoundaryProfile::Region;
     if !tolerance_mm.is_finite()
         || !(0. < tolerance_mm && tolerance_mm <= 0.01)
         || !(2..=256).contains(&faces.len())
@@ -826,7 +1007,12 @@ fn sew_impl(
                 })?;
             &reversed
         };
-        let evidence = validate_paired_pcurves(
+        let validator = if boundary_profile == SewBoundaryProfile::MulticellRectangle {
+            validate_rectangular_multicell
+        } else {
+            validate_paired_pcurves
+        };
+        let evidence = validator(
             fa.region.surface(),
             fb.region.surface(),
             ca,

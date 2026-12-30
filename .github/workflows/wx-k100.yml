@@ -63,6 +63,7 @@ on:
       - experiment/x04-curved-fillets-capability-candidate
       - experiment/x04-solid-fillets-g3-step-candidate
       - experiment/x04-seven-gap-capability-candidate
+      - experiment/x04-seven-gap-capability-candidate-v2
     paths:
       - STATUS.md
       - 'src/step.rs'

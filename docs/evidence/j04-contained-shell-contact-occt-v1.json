@@ -1,0 +1,64 @@
+{
+  "schema": "contained-shell-contact-occt-v1",
+  "occt_version": "7.8.1.1",
+  "matched": 4,
+  "total": 4,
+  "rows": [
+    {
+      "kind": "round",
+      "reversed": false,
+      "occt_valid": true,
+      "native_volume_mm3": 14.261946710585216,
+      "native_area_mm2": 45.539822368618324,
+      "occt_volume_mm3": 14.261946710584652,
+      "occt_area_mm2": 45.5398223686155,
+      "volume_gap_mm3": 5.631051180898794e-13,
+      "area_gap_mm2": 2.8208546609675977e-12,
+      "centroid_gap_mm": 3.433305242931959e-14,
+      "whole_edge_bound_mm": 4.0116146388740847e-10,
+      "matched": true
+    },
+    {
+      "kind": "round",
+      "reversed": true,
+      "occt_valid": true,
+      "native_volume_mm3": 14.26194671058522,
+      "native_area_mm2": 45.539822368618324,
+      "occt_volume_mm3": 14.261946710584652,
+      "occt_area_mm2": 45.5398223686155,
+      "volume_gap_mm3": 5.666578317686799e-13,
+      "area_gap_mm2": 2.8208546609675977e-12,
+      "centroid_gap_mm": 4.8099988118342585e-14,
+      "whole_edge_bound_mm": 4.0116145092937385e-10,
+      "matched": true
+    },
+    {
+      "kind": "rect",
+      "reversed": false,
+      "occt_valid": true,
+      "native_volume_mm3": 14.250000000000014,
+      "native_area_mm2": 47.00000000000006,
+      "occt_volume_mm3": 14.25,
+      "occt_area_mm2": 47.0,
+      "volume_gap_mm3": 1.4210854715202004e-14,
+      "area_gap_mm2": 5.684341886080802e-14,
+      "centroid_gap_mm": 9.42055475210265e-16,
+      "whole_edge_bound_mm": 9.094974773304902e-11,
+      "matched": true
+    },
+    {
+      "kind": "rect",
+      "reversed": true,
+      "occt_valid": true,
+      "native_volume_mm3": 14.250000000000004,
+      "native_area_mm2": 47.000000000000064,
+      "occt_volume_mm3": 14.25,
+      "occt_area_mm2": 47.0,
+      "volume_gap_mm3": 3.552713678800501e-15,
+      "area_gap_mm2": 6.394884621840902e-14,
+      "centroid_gap_mm": 2.8522145930998398e-15,
+      "whole_edge_bound_mm": 9.094974773304902e-11,
+      "matched": true
+    }
+  ]
+}

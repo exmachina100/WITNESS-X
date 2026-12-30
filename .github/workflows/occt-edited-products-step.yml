@@ -5,6 +5,7 @@ on:
       - recovery/post35-native-edited-multiproduct
       - experiment/x04-integration
       - experiment/x04-seven-gap-capability-candidate
+      - experiment/x04-seven-gap-capability-candidate-v2
   workflow_dispatch:
 jobs:
   independent-edited-products-step:

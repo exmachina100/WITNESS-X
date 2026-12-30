@@ -257,12 +257,27 @@ impl OrthogonalSolid {
             std::array::from_fn(|k| boxes.iter().flat_map(|b| [b.min[k], b.max[k]]).collect());
         sort_cuts(&mut cuts)?;
         let d = dimensions(&cuts);
+        // Each admitted box has one bit. A grid cell belongs to a box
+        // exactly when all three interval memberships contain that bit.
+        // The maximum 128 boxes fit in u128, including bit 127.
+        let masks: [Vec<u128>; 3] = std::array::from_fn(|k| {
+            cuts[k][..d[k]]
+                .iter()
+                .map(|&lo| {
+                    boxes.iter().enumerate().fold(0u128, |mask, (i, b)| {
+                        if lo >= b.min[k] && lo < b.max[k] {
+                            mask | (1u128 << i)
+                        } else {
+                            mask
+                        }
+                    })
+                })
+                .collect()
+        });
         let occupied = (0..d.iter().product())
             .map(|i| {
-                let lo = coordinates(point(i, d), &cuts);
-                boxes
-                    .iter()
-                    .any(|b| (0..3).all(|k| lo[k] >= b.min[k] && lo[k] < b.max[k]))
+                let [x, y, z] = point(i, d);
+                masks[0][x] & masks[1][y] & masks[2][z] != 0
             })
             .collect();
         Self::build(cuts, occupied)
@@ -340,11 +355,42 @@ impl OrthogonalSolid {
             std::array::from_fn(|k| self.cuts[k].iter().chain(&other.cuts[k]).copied().collect());
         sort_cuts(&mut cuts)?;
         let d = dimensions(&cuts);
+        // In this combined cut grid a coordinate maps to the same source
+        // interval for every cell on that axis. Compute each mapping once.
+        let maps = |source: &Self| -> [Vec<Option<usize>>; 3] {
+            let sd = dimensions(&source.cuts);
+            std::array::from_fn(|k| {
+                cuts[k][..d[k]]
+                    .iter()
+                    .map(|&lo| {
+                        let n = source.cuts[k].partition_point(|&x| x <= lo);
+                        if n == 0 || n > sd[k] {
+                            None
+                        } else {
+                            Some(n - 1)
+                        }
+                    })
+                    .collect()
+            })
+        };
+        let a_maps = maps(self);
+        let b_maps = maps(other);
+        let a_d = dimensions(&self.cuts);
+        let b_d = dimensions(&other.cuts);
+        let contains = |p: GridPoint,
+                        source: &Self,
+                        map: &[Vec<Option<usize>>; 3],
+                        sd: GridPoint| {
+            match (map[0][p[0]], map[1][p[1]], map[2][p[2]]) {
+                (Some(x), Some(y), Some(z)) => source.occupied[index([x, y, z], sd)],
+                _ => false,
+            }
+        };
         let occupied = (0..d.iter().product())
             .map(|i| {
-                let lo = coordinates(point(i, d), &cuts);
-                let a = self.contains_cell(lo);
-                let b = other.contains_cell(lo);
+                let p = point(i, d);
+                let a = contains(p, self, &a_maps, a_d);
+                let b = contains(p, other, &b_maps, b_d);
                 match op {
                     BooleanOp::Union => a || b,
                     BooleanOp::Intersection => a && b,

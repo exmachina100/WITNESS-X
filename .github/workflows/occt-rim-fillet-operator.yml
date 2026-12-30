@@ -3,8 +3,10 @@ on:
   push:
     branches:
       - recovery/post35-native-dual-rim-fillet
+      - recovery/post36-native-box-corner-fillet
       - experiment/x04-integration
       - experiment/x04-seven-gap-capability-candidate
+      - experiment/x04-seven-gap-capability-candidate-v2
   workflow_dispatch:
 jobs:
   matched-rim-fillet:
@@ -19,3 +21,5 @@ jobs:
       - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
       - run: WX_FILLET_OPERATOR=/tmp/rim-operator.txt cargo +stable test --release --test native_dual_rim_fillet -- --nocapture
       - run: python tools/occt_rim_fillet_operator.py /tmp/rim-operator.txt
+      - run: WX_BOX_FILLET=/tmp/box-operator.txt cargo +stable test --release --test native_box_corner_fillet -- --nocapture
+      - run: python tools/occt_box_fillet_operator.py /tmp/box-operator.txt
