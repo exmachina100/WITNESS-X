@@ -9,6 +9,7 @@ on:
       - experiment/x04-seven-gap-capability-candidate-v2
       - experiment/x04-seven-gap-capability-candidate-v3
       - experiment/x04-seven-gap-capability-candidate-v4
+      - research/design-intelligence-combined-candidate
       - experiment/x04-integration
       - recovery/post38-polygon-shell-contacts
       - recovery/post37-crossed-shell-contacts

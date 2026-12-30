@@ -1,0 +1,37 @@
+name: Multiverse native constraint evidence
+on:
+  push:
+    branches:
+      - research/multiverse-capability-candidate
+      - research/design-intelligence-combined-candidate
+    paths:
+      - src/multiverse.rs
+      - src/lib.rs
+      - tests/multiverse.rs
+      - tests/support/multiverse_fixture.rs
+      - examples/native_multiverse.rs
+      - .github/workflows/multiverse.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.101.0 test --release --test multiverse -- --nocapture
+      - run: cargo +1.101.0 clippy --test multiverse --example native_multiverse -- -D warnings
+      - run: cargo +1.101.0 fmt --check
+      - name: Generate exact native alternative artifacts
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cargo +1.101.0 run --release --example native_multiverse -- --out multiverse-evidence
+          git rev-parse HEAD > multiverse-evidence/source-sha.txt
+          rustc +1.101.0 -vV > multiverse-evidence/toolchain.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: multiverse-native-alternatives
+          path: multiverse-evidence/

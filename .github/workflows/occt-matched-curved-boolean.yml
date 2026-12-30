@@ -29,6 +29,7 @@ on:
       - experiment/x04-seven-gap-capability-candidate-v2
       - experiment/x04-seven-gap-capability-candidate-v3
       - experiment/x04-seven-gap-capability-candidate-v4
+      - research/design-intelligence-combined-candidate
   workflow_dispatch:
 jobs:
   actual-matched-boolean:

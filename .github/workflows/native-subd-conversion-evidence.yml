@@ -11,6 +11,7 @@ on:
       - experiment/x04-seven-gap-capability-candidate-v2
       - experiment/x04-seven-gap-capability-candidate-v3
       - experiment/x04-seven-gap-capability-candidate-v4
+      - research/design-intelligence-combined-candidate
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-twentysecond-capability-candidate
       - experiment/x04-twentythird-capability-candidate

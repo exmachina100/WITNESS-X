@@ -5,6 +5,7 @@ on:
       - recovery/post38-native-open-trim-scaling
       - experiment/x04-integration
       - experiment/x04-seven-gap-capability-candidate-v4
+      - research/design-intelligence-combined-candidate
     paths:
       - src/open_trim_mesh.rs
       - examples/wx_native_open_trim_mesh.rs

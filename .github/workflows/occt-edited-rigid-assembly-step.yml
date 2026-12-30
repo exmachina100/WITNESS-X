@@ -5,6 +5,7 @@ on:
       - recovery/post38-native-rigid-edited-assembly
       - experiment/x04-integration
       - experiment/x04-seven-gap-capability-candidate-v4
+      - research/design-intelligence-combined-candidate
   workflow_dispatch:
 jobs:
   independent-edited-rigid-assembly-step:
