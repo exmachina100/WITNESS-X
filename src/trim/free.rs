@@ -217,12 +217,21 @@ fn validate(ring: &[UvCurve], b: Bounds, budget: &mut usize) -> Result<(), Error
         // A separating line through the joint excludes any other adjacent contact.
         let u = direction(sub(end, p[n - 2]))?;
         let v = direction(sub(normalized(next.poles[1], b), end))?;
-        let sep = direction([u[0] + v[0], u[1] + v[1]])?;
-        if p[..n - 1].iter().any(|&x| dot(sep, sub(end, x)) <= EPS)
-            || next.poles[1..]
-                .iter()
-                .any(|&x| dot(sep, sub(normalized(x, b), end)) <= EPS)
-        {
+        // The old equal-angle bisector is one possible separator,
+        // not a necessary one. For example an exact quarter circle
+        // joined to its radial line has a far control endpoint on the
+        // bisector. Try a bounded family of weighted directions, but
+        // retain the original strict all-control EPS separation proof.
+        let separated = [1., 2., 0.5, 4., 0.25].into_iter().any(|w| {
+            let Ok(sep) = direction([u[0] + w * v[0], u[1] + w * v[1]]) else {
+                return false;
+            };
+            p[..n - 1].iter().all(|&x| dot(sep, sub(end, x)) > EPS)
+                && next.poles[1..]
+                    .iter()
+                    .all(|&x| dot(sep, sub(normalized(x, b), end)) > EPS)
+        });
+        if !separated {
             return Err(Error::ConstraintViolation);
         }
         for (j, c) in ring.iter().enumerate().skip(i + 2) {

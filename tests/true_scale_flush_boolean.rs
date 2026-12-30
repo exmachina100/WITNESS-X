@@ -58,7 +58,20 @@ fn assemble(parts: Vec<(Surface, Vec<UvCurve>)>, center: [f64; 3]) -> NativeHole
             }
         })
         .collect::<Vec<_>>();
-    sew_closed_native_region_shell(&faces, 1e-6).unwrap()
+    // The app's Shell::sewn input construction retries only seam/vertex
+    // failures at its explicit documented tolerances. Raw operation still
+    // uses unchanged default 1e-6 mm.
+    for tol in [1e-6, 1e-5, 1e-4, 1e-3] {
+        match sew_closed_native_region_shell(&faces, tol) {
+            Ok(shell) => return shell,
+            Err(
+                witness_x::sewing::NativeSewError::VertexGap { .. }
+                | witness_x::sewing::NativeSewError::Seam { .. },
+            ) => {}
+            Err(e) => panic!("original app input sewing: {e:?}"),
+        }
+    }
+    panic!("original app input sewing exhausted")
 }
 fn box_app(hi: [f64; 3]) -> NativeHoledTrimShell {
     let s = OrthogonalSolid::from_boxes(&[Box3::new([0.; 3], hi).unwrap()]).unwrap();
@@ -219,4 +232,78 @@ fn raw_true_scale_axial_cylinder_boss() {
             evidence(&a, &b, op, v);
         }
     }
+}
+
+#[test]
+fn raw_app_4500mm_wheel_arch() {
+    let scale = 10.;
+    let hi = [450., 180., 140.].map(|x| x * scale);
+    let a = box_app(hi);
+    let b = cyl_app(
+        [90., 50., 10.].map(|x| x * scale),
+        [[1., 0., 0.], [0., 0., 1.], [0., -1., 0.]],
+        36. * scale,
+        50. * scale,
+    );
+    let (r, h, d) = (36. * scale, 50. * scale, 10. * scale);
+    let area = std::f64::consts::PI * r * r;
+    let common = h * (area - r * r * (d / r).acos() + d * (r * r - d * d).sqrt());
+    let va = hi.into_iter().product::<f64>();
+    let vb = area * h;
+    for (op, v) in [
+        (Union, va + vb - common),
+        (Difference, va - common),
+        (Intersection, common),
+    ] {
+        evidence(&a, &b, op, v);
+    }
+}
+fn sequence(k: f64) {
+    let mut plate = box_app([450., 200., 12.].map(|x| x * k));
+    let mut left = 450. * 200. * 12. * k * k * k;
+    for i in 0..32 {
+        let (x, y) = (25. + 50. * (i % 8) as f64, 25. + 50. * (i / 8) as f64);
+        let r = (4. + (i % 5) as f64 * 3.) * k;
+        let h = cyl_app([x * k, y * k, 0.], UNIT, r, 12. * k);
+        let out = boolean_shells_flush(&plate, &h, Difference, ShellBooleanOptions::default())
+            .unwrap_or_else(|e| panic!("scale {k} hole {}: {:?}", i + 1, e));
+        left -= std::f64::consts::PI * r * r * 12. * k;
+        assert!((out.measure().volume_mm3 - left).abs() <= 1e-6 * left.abs());
+        assert_eq!(out.shells().len(), 1);
+        assert_eq!(out.shells()[0].genus(), i + 1);
+        assert!(out.shells()[0]
+            .edges()
+            .iter()
+            .all(|e| e.evidence.lift_gap_bound_mm <= 1e-6));
+        for f in out.shells()[0].faces() {
+            let src = out.face_source(0, f.id).unwrap();
+            let a = if src.operand == 0 { &plate } else { &h };
+            assert_eq!(
+                f.region.surface(),
+                a.faces()
+                    .iter()
+                    .find(|g| g.id == src.face_id)
+                    .unwrap()
+                    .region
+                    .surface()
+            );
+        }
+        plate = out.shells()[0].clone();
+        eprintln!(
+            "scale {k} hole {}: {}F/{}E/{}V, volume error {:.9e}",
+            i + 1,
+            plate.faces().len(),
+            plate.edges().len(),
+            plate.vertex_count(),
+            (out.measure().volume_mm3 - left).abs()
+        );
+    }
+}
+#[test]
+fn raw_app_32_sequential_small_holes() {
+    sequence(0.01);
+}
+#[test]
+fn raw_app_32_sequential_full_holes() {
+    sequence(1.);
 }
