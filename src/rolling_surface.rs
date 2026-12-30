@@ -5,7 +5,10 @@ use crate::{
     differential::certify_rational_surface_normal,
     intersection::validate_paired_pcurves,
     nurbs::{Axis, Surface},
-    rolling_ball::{trace_rolling_ball_contacts, ContactError, ContactRequest, ContactStation},
+    rolling_ball::{
+        trace_rolling_ball_contacts, ContactError, ContactRequest, ContactStation,
+        VariableContactStation, VariableContactTrace,
+    },
     trim::UvCurve,
     Point,
 };
@@ -154,6 +157,40 @@ pub fn build_rolling_surface(
     options: SweepOptions,
 ) -> Result<RollingSurface, SweepError> {
     let t = request.stations;
+    let dense = dense_grid(t, options)?;
+    let trace = trace_rolling_ball_contacts(
+        a,
+        b,
+        ContactRequest {
+            stations: &dense,
+            ..request
+        },
+    )
+    .map_err(SweepError::Contact)?;
+    let radii = trace.signed_radii();
+    let samples = trace
+        .contacts()
+        .iter()
+        .map(|st| {
+            Ok(SweepSample {
+                contact: st.clone(),
+                section: section(st, radii)?,
+                radius: radii[0].abs(),
+                envelope: None,
+            })
+        })
+        .collect::<Result<Vec<_>, SweepError>>()?;
+    let fit = fit_sections(a, b, t, &dense, &samples, options)?;
+    Ok(RollingSurface {
+        surface: fit.surface,
+        sources: [a.clone(), b.clone()],
+        spans: fit.spans,
+        report: fit.report,
+        signed_radii: radii,
+    })
+}
+
+fn dense_grid(t: &[f64], options: SweepOptions) -> Result<Vec<f64>, SweepError> {
     if !(3..=85).contains(&t.len())
         || t.windows(2).any(|w| w[0] >= w[1])
         || !options.tolerance_mm.is_finite()
@@ -177,21 +214,31 @@ pub fn build_rolling_surface(
             }
         }));
     }
-    let trace = trace_rolling_ball_contacts(
-        a,
-        b,
-        ContactRequest {
-            stations: &dense,
-            ..request
-        },
-    )
-    .map_err(SweepError::Contact)?;
-    let radii = trace.signed_radii();
-    let anchors = trace.contacts().iter().step_by(4).collect::<Vec<_>>();
-    let sections = anchors
-        .iter()
-        .map(|s| section(s, radii))
-        .collect::<Result<Vec<_>, _>>()?;
+    Ok(dense)
+}
+
+struct SweepSample {
+    contact: ContactStation,
+    section: [H; 3],
+    radius: f64,
+    envelope: Option<(Point, f64)>,
+}
+struct FittedSweep {
+    surface: Surface,
+    spans: Vec<ContactSpan>,
+    report: SweepReport,
+    max_envelope_mm: f64,
+}
+fn fit_sections(
+    a: &Surface,
+    b: &Surface,
+    t: &[f64],
+    dense: &[f64],
+    samples: &[SweepSample],
+    options: SweepOptions,
+) -> Result<FittedSweep, SweepError> {
+    let anchors = samples.iter().step_by(4).collect::<Vec<_>>();
+    let sections = anchors.iter().map(|s| s.section).collect::<Vec<_>>();
     let mut poles = Vec::new();
     let mut weights = Vec::new();
     for row in 0..3 {
@@ -224,7 +271,7 @@ pub fn build_rolling_surface(
     let y: [Vec<[f64; 2]>; 2] = std::array::from_fn(|j| {
         anchors
             .iter()
-            .map(|s| [s.parameters[2 * j], s.parameters[2 * j + 1]])
+            .map(|s| [s.contact.parameters[2 * j], s.contact.parameters[2 * j + 1]])
             .collect()
     });
     let mut spans = Vec::new();
@@ -270,9 +317,11 @@ pub fn build_rolling_surface(
         });
     }
     let mut signs = [0.; 2];
-    for (index, st) in trace.contacts().iter().enumerate() {
+    let mut max_envelope_mm = 0.0_f64;
+    for (index, sample) in samples.iter().enumerate() {
+        let st = &sample.contact;
         let t = dense[index];
-        let h = section(st, radii)?;
+        let h = sample.section;
         for j in 0..=12 {
             let v = j as f64 / 12.;
             let q = surface
@@ -283,7 +332,12 @@ pub fn build_rolling_surface(
                 .max(len(sub(q[0][0], eval_section(h, v))));
             report.max_radius_error_mm = report
                 .max_radius_error_mm
-                .max((len(sub(q[0][0], st.center)) - radii[0].abs()).abs());
+                .max((len(sub(q[0][0], st.center)) - sample.radius).abs());
+            if let Some((velocity, dr)) = sample.envelope {
+                let residual = (dot(sub(q[0][0], st.center), velocity) + sample.radius * dr).abs()
+                    / len(velocity);
+                max_envelope_mm = max_envelope_mm.max(residual);
+            }
             if j == 0 || j == 12 {
                 let side = usize::from(j == 12);
                 let normal = unit(cross(q[1][0], q[0][1]))?;
@@ -308,20 +362,118 @@ pub fn build_rolling_surface(
             }
         }
     }
-    if report.max_section_error_mm > options.tolerance_mm
+    if max_envelope_mm > options.tolerance_mm
+        || report.max_section_error_mm > options.tolerance_mm
         || report.max_radius_error_mm > options.tolerance_mm
         || report.max_normal_angle_deg > options.angle_deg
     {
         return Err(SweepError::Tolerance {
-            section_mm: report.max_section_error_mm.max(report.max_radius_error_mm),
+            section_mm: report
+                .max_section_error_mm
+                .max(report.max_radius_error_mm)
+                .max(max_envelope_mm),
             angle_deg: report.max_normal_angle_deg,
         });
     }
-    Ok(RollingSurface {
+    Ok(FittedSweep {
         surface,
-        sources: [a.clone(), b.clone()],
         spans,
         report,
-        signed_radii: radii,
+        max_envelope_mm,
+    })
+}
+/// Native variable-radius envelope refit. Its exact reference section is a
+/// small circle on the moving sphere, not a great circle through its center.
+#[derive(Clone, Debug)]
+pub struct VariableRollingSurface {
+    surface: Surface,
+    spans: Vec<ContactSpan>,
+    sources: [Surface; 2],
+    signs: [f64; 2],
+    report: SweepReport,
+    max_envelope_mm: f64,
+}
+impl VariableRollingSurface {
+    pub fn surface(&self) -> &Surface {
+        &self.surface
+    }
+    pub fn spans(&self) -> &[ContactSpan] {
+        &self.spans
+    }
+    pub fn report(&self) -> SweepReport {
+        self.report
+    }
+    pub fn max_sampled_envelope_residual_mm(&self) -> f64 {
+        self.max_envelope_mm
+    }
+    pub fn normal_signs(&self) -> [f64; 2] {
+        self.signs
+    }
+    pub fn matches_sources(&self, a: &Surface, b: &Surface) -> bool {
+        self.sources[0] == *a && self.sources[1] == *b
+    }
+}
+fn variable_section(st: &VariableContactStation) -> Result<SweepSample, SweepError> {
+    let c = &st.contact;
+    let speed = len(st.center_derivative);
+    let fraction = st.radius_derivative / speed;
+    if !speed.is_finite() || speed <= 1e-12 || !fraction.is_finite() || fraction.abs() >= 1. - 1e-9
+    {
+        return Err(SweepError::UnsupportedArc);
+    }
+    let direction = unit(st.center_derivative)?;
+    let q: Point = std::array::from_fn(|i| c.center[i] - st.radius * fraction * direction[i]);
+    let rho = st.radius * (1. - fraction * fraction).sqrt();
+    let delta = c.points.map(|p| sub(p, q));
+    // Both actual original contacts must belong to the same envelope plane
+    // and correct section radius before rational fitting is admitted.
+    for d in delta {
+        if dot(d, direction).abs() > 1e-8 || (len(d) - rho).abs() > 1e-8 {
+            return Err(SweepError::UnsupportedArc);
+        }
+    }
+    let n = [unit(delta[0])?, unit(delta[1])?];
+    let w = ((1. + dot(n[0], n[1])) * 0.5).sqrt();
+    if !w.is_finite() || !(0.05..=0.999999).contains(&w) {
+        return Err(SweepError::UnsupportedArc);
+    }
+    let mid: Point = std::array::from_fn(|i| w * q[i] + rho * (n[0][i] + n[1][i]) / (2. * w));
+    Ok(SweepSample {
+        contact: c.clone(),
+        radius: st.radius,
+        section: [
+            [c.points[0][0], c.points[0][1], c.points[0][2], 1.],
+            [mid[0], mid[1], mid[2], w],
+            [c.points[1][0], c.points[1][1], c.points[1][2], 1.],
+        ],
+        envelope: Some((st.center_derivative, st.radius_derivative)),
+    })
+}
+/// Replays original variable contacts on their exact immutable source charts,
+/// then fits the small-circle envelope with certified whole boundary lifts
+/// and sampled radius/envelope/tangency evidence. No global embedding claim.
+pub fn build_variable_rolling_surface(
+    a: &Surface,
+    b: &Surface,
+    trace: &VariableContactTrace,
+    stations: &[f64],
+    options: SweepOptions,
+) -> Result<VariableRollingSurface, SweepError> {
+    if !trace.matches_sources(a, b) {
+        return Err(SweepError::InvalidInput);
+    }
+    let dense = dense_grid(stations, options)?;
+    let samples = dense
+        .iter()
+        .map(|&t| variable_section(&trace.evaluate_at(t).map_err(SweepError::Contact)?))
+        .collect::<Result<Vec<_>, _>>()?;
+    let fit = fit_sections(a, b, stations, &dense, &samples, options)?;
+    Ok(VariableRollingSurface {
+        surface: fit.surface,
+        spans: fit.spans,
+        report: fit.report,
+        sources: [a.clone(), b.clone()],
+        signs: trace.normal_signs(),
+        max_envelope_mm: fit.max_envelope_mm,
     })
 }

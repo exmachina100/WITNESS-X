@@ -5,6 +5,7 @@ on:
       - recovery/native-mesh-export-next
       - experiment/x04-*-capability-candidate
       - experiment/x04-claude-general-geometry-candidate
+      - experiment/x04-curved-fillets-capability-candidate
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-twentysecond-capability-candidate
       - experiment/x04-twentythird-capability-candidate

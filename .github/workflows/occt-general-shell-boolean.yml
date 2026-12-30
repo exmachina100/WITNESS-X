@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/x04-claude-general-geometry-candidate
+      - experiment/x04-curved-fillets-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 jobs:

@@ -23,6 +23,7 @@ on:
       - experiment/x04-offset-healing-capability-candidate
       - experiment/x04-industrial-blend-capability-candidate
       - experiment/x04-claude-general-geometry-candidate
+      - experiment/x04-curved-fillets-capability-candidate
   workflow_dispatch:
 jobs:
   native-ellipse-lens:
