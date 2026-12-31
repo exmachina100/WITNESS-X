@@ -31,6 +31,7 @@ on:
       - experiment/x04-complete-oblique-conic-capability-candidate
       - experiment/x04-partial-oblique-conic-capability-candidate
       - experiment/x04-root-free-oblique-conic-capability-candidate
+      - experiment/x04-strict-rational-step-capability-candidate
   workflow_dispatch:
 jobs:
   actual-independent-iges144:
