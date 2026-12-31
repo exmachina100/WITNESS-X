@@ -170,19 +170,53 @@ fn compact_true_scale_oblique_cylinder_cut() {
 }
 
 #[test]
-fn cap_clipped_profile_remains_outside_complete_section_scope() {
+fn compact_true_scale_cap_clipped_oblique_cylinder() {
     let a = app_box([450., 300., 200.], 1.);
     let b = round([100., 150., -40.], [3., 0., 4.], [80.; 2], 340., 1.);
-    let first = boolean_shells_flush(&a, &b, Difference, ShellBooleanOptions::default());
-    assert!(
-        matches!(
-            first,
-            Err(
-                witness_x::shell_boolean::ShellBooleanError::Unresolved { .. }
-                    | witness_x::shell_boolean::ShellBooleanError::Arrangement { .. }
-            )
-        ),
-        "partial-cap case is not part of the full-section acceptance"
-    );
-    println!("PARTIAL_CAP_LIMIT retained raw typed refusal");
+    let before = (a.clone(), b.clone());
+    // Actual independent OCCT on the same public original primitives.
+    let mut fails = vec![];
+    for (op, volume, area) in [
+        (Union, 28830682.529688697, 608330.2636929138),
+        (Difference, 21994576.915477306, 649761.1239059481),
+        (Intersection, 5005423.0845227, 172784.76262832037),
+    ] {
+        match boolean_shells_flush(&a, &b, op, ShellBooleanOptions::default()) {
+            Ok(s) => {
+                assert_eq!(s.shells().len(), 1);
+                let shell = &s.shells()[0];
+                let originals = [&a, &b];
+                for f in shell.faces() {
+                    let origin = s.face_source(0, f.id).unwrap();
+                    let source = originals[origin.operand]
+                        .faces()
+                        .iter()
+                        .find(|x| x.id == origin.face_id)
+                        .unwrap();
+                    assert_eq!(source.region.surface(), f.region.surface());
+                }
+                assert!(shell.faces().iter().all(|f| f.arcs.len() < 32));
+                let v = s.measure().volume_mm3;
+                let ar = s.measure().area_mm2;
+                assert!((v - volume).abs() < 1e-4, "{op:?} {v} {volume}");
+                assert!((ar - area).abs() < 1e-4, "{op:?} {ar} {area}");
+                let max = shell
+                    .edges()
+                    .iter()
+                    .map(|e| e.evidence.lift_gap_bound_mm)
+                    .fold(0., f64::max);
+                assert!(max <= ShellBooleanOptions::default().tolerance_mm);
+                println!("RAW_PARTIAL_CONIC {op:?} volume={v:.12} area={ar:.12} F/E/V={}/{}/{} genus={} max_gap={max:.12e}",shell.faces().len(),shell.edges().len(),shell.vertex_count(),shell.genus());
+            }
+            Err(e) => {
+                println!(
+                    "RAW_PARTIAL_CONIC_REFUSED {op:?}: {}",
+                    format!("{e:?}").chars().take(300).collect::<String>()
+                );
+                fails.push(op);
+            }
+        }
+    }
+    assert_eq!(before, (a, b));
+    assert!(fails.is_empty(), "{fails:?}");
 }
