@@ -58,6 +58,22 @@ fn axis(degree: usize) -> Result<Axis> {
     )
     .map_err(|_| SolidFilletError::Geometry)
 }
+/// Exact directed loop equality up to starting-arc rotation. No reversal,
+/// refit, tolerance, or source trim/edge identity change is permitted.
+fn directed_loop_offset(actual: &[UvCurve], reference: &[UvCurve]) -> Option<usize> {
+    if actual.is_empty() || actual.len() != reference.len() {
+        return None;
+    }
+    let n = actual.len();
+    let mut matches = (0..n).filter(|&offset| {
+        actual
+            .iter()
+            .enumerate()
+            .all(|(i, curve)| *curve == reference[(i + offset) % n])
+    });
+    let offset = matches.next()?;
+    matches.next().is_none().then_some(offset)
+}
 fn line(a: UV, b: UV) -> Result<UvCurve> {
     UvCurve::new(axis(1)?, vec![a, b], vec![1.; 2]).map_err(|_| SolidFilletError::Geometry)
 }
@@ -440,3 +456,12 @@ impl CylinderRimSolid {
 
 mod box_fillet;
 pub use box_fillet::{BoxFillet, OrthogonalBoxSolid};
+
+mod trimmed_box;
+pub use trimmed_box::{fillet_trimmed_box_top_edges, TrimmedBoxTopFillet};
+
+mod blind_mouth;
+pub use blind_mouth::{fillet_blind_box_pocket_mouth, BlindMouthFillet};
+
+mod disjoint_box;
+pub use disjoint_box::{fillet_disjoint_blind_box_chains, DisjointBlindBoxFillet};

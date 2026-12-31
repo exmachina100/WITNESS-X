@@ -1048,20 +1048,91 @@ pub fn boolean_shells_flush(
     options: ShellBooleanOptions,
 ) -> R<NativeSolid> {
     let first = boolean_shells_flush_original(a, b, operation, options);
-    if !matches!(
-        &first,
-        Err(ShellBooleanError::Unresolved { .. } | ShellBooleanError::Arrangement { .. })
-    ) {
+    let peak = |shell: &NativeHoledTrimShell| {
+        shell
+            .faces()
+            .iter()
+            .map(|f| f.arcs.len())
+            .max()
+            .unwrap_or(0)
+    };
+    let result_peak = |solid: &NativeSolid| solid.shells().iter().map(peak).max().unwrap_or(0);
+    let input_peak = peak(a).max(peak(b));
+    // An already certified transverse trace may be unnecessarily
+    // fragmented. Reserve the existing arc budget: try the independently
+    // certified exact analytic path when a single edit adds more than
+    // 1/16 of that budget and uses over 1/8 on any face. Neither is an
+    // admission limit, and the original result is retained if the
+    // alternative cannot prove a more compact equivalent topology.
+    let compact = first.as_ref().is_ok_and(|s| {
+        let p = result_peak(s);
+        s.shells().len() == 1
+            && p > crate::trim::MAX_VERTICES / 8
+            && p > input_peak.saturating_add(crate::trim::MAX_VERTICES / 16)
+    });
+    if !compact
+        && !matches!(
+            &first,
+            Err(ShellBooleanError::Unresolved { .. } | ShellBooleanError::Arrangement { .. })
+        )
+    {
         return first;
     }
     // A structural plane/extrusion proof can resolve a scale-sensitive
-    // missed branch without moving the source or relaxing millimetres.
+    // missed branch or eliminate redundant tracing spans without moving
+    // the source or relaxing millimetres.
     let ops = [Operand::new(a)?, Operand::new(b)?];
     let volumes = [measure_shell(a)?.volume_mm3, measure_shell(b)?.volume_mm3];
     match flush_contact::boolean_analytic(&ops, operation, &options) {
-        Ok(Some(solid)) => flush_sane(solid, volumes, operation),
+        Ok(Some(solid)) => {
+            let exact = flush_sane(solid, volumes, operation);
+            if let Ok(original) = &first {
+                match exact {
+                    Ok(candidate)
+                        if result_peak(&candidate) < result_peak(original)
+                            && compact_equivalent(original, &candidate, options.tolerance_mm) =>
+                    {
+                        Ok(candidate)
+                    }
+                    _ => first,
+                }
+            } else {
+                exact
+            }
+        }
         _ => first,
     }
+}
+
+/// A conservative veto on replacing an already valid original result:
+/// same connected positive shell topology and original source-face set, strictly
+/// fewer sewn edges, and agreement of world-space integral measures.
+/// This is not used to accept an uncertified result or change tolerances.
+fn compact_equivalent(a: &NativeSolid, b: &NativeSolid, tolerance: f64) -> bool {
+    let signature = |s: &NativeSolid| {
+        let mut out: Vec<_> = s
+            .shells
+            .iter()
+            .zip(&s.sources)
+            .map(|(shell, source)| {
+                (
+                    shell.genus(),
+                    source.values().copied().collect::<BTreeSet<_>>(),
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    let n = |s: &NativeSolid| s.shells.iter().map(|x| x.edges().len()).sum::<usize>();
+    if a.shells.len() != 1 || b.shells.len() != 1 || n(b) >= n(a) || signature(a) != signature(b) {
+        return false;
+    }
+    let (a, b) = (a.measure(), b.measure());
+    let agrees = |x: f64, y: f64| (x - y).abs() <= 1e-8 * x.abs().max(y.abs());
+    agrees(a.volume_mm3, b.volume_mm3)
+        && agrees(a.area_mm2, b.area_mm2)
+        && crate::distance(a.centroid_mm, b.centroid_mm) <= tolerance
 }
 fn boolean_shells_flush_original(
     a: &NativeHoledTrimShell,

@@ -73,6 +73,9 @@ on:
       - experiment/x04-offset-sweep-contact-capability-candidate
       - experiment/x04-rolling-crossed-g3-chart-capability-candidate
       - experiment/x04-app-geometry-capability-candidate
+      - experiment/x04-app-stress-solid-fillet-capability-candidate
+      - experiment/x04-app-stress-quarter-bolt-capability-candidate
+      - experiment/x04-trimmed-solid-variable-fillet-capability-candidate
     paths:
       - STATUS.md
       - 'src/step.rs'

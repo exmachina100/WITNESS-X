@@ -7,7 +7,7 @@ use crate::{Error, Jet, Point, CHOOSE};
 
 type Uv = [f64; 2];
 const EPS: f64 = 1e-10;
-const MAX_VERTICES: usize = 256;
+pub(crate) const MAX_VERTICES: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrimLocation {

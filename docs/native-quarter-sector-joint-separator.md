@@ -1,0 +1,7 @@
+# Exact quarter-sector joint separator
+
+WITNESS-3DX app e04cef9 documents a valid 90-degree disc sector that the free-trim constructor rejects. Reproduce the original center UV (.5,.5), radial line to rim, exact positive rational quadratic quarter circle with cardinal control corner, and line back to center. The prior one-candidate equal-angle bisector can put a distant control pole exactly on the line, even when another strict linear separator exists.
+
+The adjacent control-hull proof remains unchanged: every original nonendpoint control point on the incoming and outgoing arcs must lie strictly on its respective side by the original normalized EPS. Try the original bisector first, then a finite set of weighted incoming/outgoing tangent sums. Each proposed direction is normalized and independently verified against all original controls; no sampling-based relaxation and no tolerance changes. Failure of all candidates remains a typed refusal. This proves a separator for the admitted sector, not arbitrary adjacent curves or tangency. Existing nonadjacent and containment proofs unchanged.
+
+Actual exact C43 tree baseline: quarter sector ConstraintViolation, genuinely overlapping adjacent control fixture refused. Pinned Rust1.101 dev profile final: 2/2 new native tests, both traversal senses exact original support/rings, classify original inside/outside/center and evaluate 129 original circular boundary positions with radius residual <1e-12 mm; overlap still refuses. Existing free trim9/9 and partition7/7 pass.

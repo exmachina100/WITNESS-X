@@ -6,6 +6,8 @@ on:
       - recovery/post43-many-holes
       - recovery/post43-explicit-step-tolerance
       - experiment/x04-app-geometry-capability-candidate
+      - experiment/x04-app-stress-solid-fillet-capability-candidate
+      - experiment/x04-app-stress-quarter-bolt-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
@@ -24,11 +26,18 @@ jobs:
       - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1
         if: hashFiles('tests/edited_shell_explicit_tolerance.rs') != ''
       - run: mkdir -p /tmp/wx-app-scale-holes-step
+      - name: Require complete actual C44 fixture inventory
+        if: github.ref_name == 'experiment/x04-app-stress-quarter-bolt-capability-candidate' || github.ref_name == 'experiment/x04-app-stress-solid-fillet-capability-candidate' || hashFiles('tests/native_quarter_sector.rs', 'tests/app_bolt_circle_complexity.rs') != ''
+        run: |
+          set -eu
+          test -s tests/true_scale_flush_boolean.rs
+          test -s tests/native_quarter_sector.rs
+          test -s tests/app_bolt_circle_complexity.rs
       - name: Actual raw part-scale axial Boolean
         if: hashFiles('tests/true_scale_flush_boolean.rs') != ''
         run: |
           set -o pipefail
-          cargo +1.101.0 test --release --test true_scale_flush_boolean -- --nocapture | tee /tmp/wx-app-scale-holes-step/raw-boolean.log
+          cargo +1.101.0 test --release --test true_scale_flush_boolean -- --nocapture 2>&1 | tee /tmp/wx-app-scale-holes-step/raw-boolean.log
       - name: Actual 17th through hole and native 18/32-hole plates
         if: hashFiles('tests/native_large_through_holes.rs') != ''
         run: |
@@ -45,6 +54,16 @@ jobs:
         run: |
           set -o pipefail
           cargo +1.101.0 test --release --test c43_app_geometry_cross_handoff -- --nocapture | tee /tmp/wx-app-scale-holes-step/combined-handoff.log
+      - name: Actual original rational quarter-sector and overlapping joint refusal
+        if: hashFiles('tests/native_quarter_sector.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --test native_quarter_sector -- --nocapture 2>&1 | tee /tmp/wx-app-scale-holes-step/quarter-sector.log
+      - name: Actual raw and scaled analytic bolt circle complexity
+        if: hashFiles('tests/app_bolt_circle_complexity.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --test app_bolt_circle_complexity -- --nocapture 2>&1 | tee /tmp/wx-app-scale-holes-step/bolt-circle.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
