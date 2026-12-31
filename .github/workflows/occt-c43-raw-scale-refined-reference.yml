@@ -1,0 +1,40 @@
+name: Independent scoped true-scale lift proof retry
+on:
+  push:
+    branches:
+      - recovery/post43-raw-scale-proof-retry
+      - experiment/x04-true-scale-pcurve-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scoped-refined-lift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: mkdir -p /tmp/wx-raw-scale-refined
+      - name: Exact proof-only subdivision controls
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --lib proof_only_subdivision_bounds_full_rational_interval_without_moving_curve -- --nocapture | tee /tmp/wx-raw-scale-refined/proof.txt
+          grep -F "proof_only_subdivision_bounds_full_rational_interval_without_moving_curve ... ok" /tmp/wx-raw-scale-refined/proof.txt
+      - name: New synthetic arrangement retry fixtures
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --test c43_raw_scale actual_replay_more_oblique_raw_cases -- --nocapture | tee /tmp/wx-raw-scale-refined/native.txt
+          grep -F "actual_replay_more_oblique_raw_cases ... ok" /tmp/wx-raw-scale-refined/native.txt
+      - name: Independent OCCT comparison and artifact
+        run: python tools/occt_raw_scale_refined_reference.py --check docs/evidence/c43-raw-scale-refined-occt-v1.json --native-log /tmp/wx-raw-scale-refined/native.txt > /tmp/wx-raw-scale-refined/occt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scoped-refined-lift-boolean
+          path: /tmp/wx-raw-scale-refined/
+          if-no-files-found: ignore

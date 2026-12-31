@@ -36,6 +36,7 @@ on:
       - experiment/x04-offset-sweep-contact-capability-candidate
       - experiment/x04-rolling-crossed-g3-chart-capability-candidate
       - experiment/x04-app-geometry-capability-candidate
+      - experiment/x04-true-scale-pcurve-capability-candidate
   workflow_dispatch:
 jobs:
   native-ellipse-lens:

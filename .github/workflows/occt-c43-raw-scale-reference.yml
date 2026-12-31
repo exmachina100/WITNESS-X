@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/post43-raw-scale-pcurve
       - recovery/post43-raw-scale-proof-retry
+      - experiment/x04-true-scale-pcurve-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
@@ -24,7 +25,6 @@ jobs:
           set -o pipefail
           cargo +1.101.0 test --release --test c43_raw_scale -- --nocapture | tee /tmp/wx-raw-scale/native.txt
       - run: python tools/occt_raw_scale_reference.py --check docs/evidence/c43-raw-scale-occt-v1.json --native-log /tmp/wx-raw-scale/native.txt > /tmp/wx-raw-scale/occt.json
-      - run: python tools/occt_raw_scale_refined_reference.py --check docs/evidence/c43-raw-scale-refined-occt-v1.json --native-log /tmp/wx-raw-scale/native.txt > /tmp/wx-raw-scale/refined-occt.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

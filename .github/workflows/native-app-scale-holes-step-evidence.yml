@@ -6,6 +6,7 @@ on:
       - recovery/post43-many-holes
       - recovery/post43-explicit-step-tolerance
       - experiment/x04-app-geometry-capability-candidate
+      - experiment/x04-true-scale-pcurve-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
