@@ -1,0 +1,62 @@
+name: Native translated and true-size box fillet evidence
+on:
+  push:
+    branches:
+      - experiment/x04-box-fillet-world-scale-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bounded-original-box:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require complete bounded interval source evidence
+        if: github.ref_name == 'experiment/x04-box-fillet-world-scale-capability-candidate' || hashFiles('src/intersection/pcurves_low_degree_interval.rs', 'tests/native_box_fillet_world_scale.rs') != ''
+        run: |
+          set -eu
+          for path in src/intersection/pcurves_low_degree_interval.rs tests/native_box_fillet_world_scale.rs tools/occt_box_fillet_world_scale_reference.py; do
+            test -s "$path"
+          done
+      - uses: actions/setup-python@v5
+        if: hashFiles('tests/native_box_fillet_world_scale.rs') != ''
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+        if: hashFiles('tests/native_box_fillet_world_scale.rs') != ''
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1
+        if: hashFiles('tests/native_box_fillet_world_scale.rs') != ''
+      - name: Exact original physical scale and translation native fixture
+        if: hashFiles('tests/native_box_fillet_world_scale.rs') != ''
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/wx-world-box-fillet
+          cargo +1.101.0 fmt --check
+          cargo +1.101.0 clippy --test native_box_fillet_world_scale -- -D warnings
+          cargo +1.101.0 test --release --test native_box_fillet_world_scale -- --nocapture 2>&1 | tee /tmp/wx-world-box-fillet/native.log
+          test "$(grep -c '^RAW_BOX_REPAIRED ' /tmp/wx-world-box-fillet/native.log)" = 4
+      - name: Retained original top and twelve-edge, parallel and source trimmed fillet behavior
+        if: hashFiles('tests/native_box_fillet_world_scale.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --test native_top_chain_fillet --test native_box_corner_fillet --test native_parallel_edge_fillet --test native_solid_fillet --test blind_hole_rim_fillet --test disjoint_blind_box_fillets --test compact_blind_fillet_handoff -- --nocapture 2>&1 | tee /tmp/wx-world-box-fillet/retained.log
+      - name: Independent outward interval proof rejects actual distinct geometry
+        if: hashFiles('tests/native_box_fillet_world_scale.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --lib interval_proof_refuses_distinct_world_geometry_and_retains_exact_match -- --nocapture 2>&1 | tee /tmp/wx-world-box-fillet/interval-guard.log
+          grep -F 'test result: ok. 1 passed' /tmp/wx-world-box-fillet/interval-guard.log
+      - name: Actual independent OCCT same-input true-scale and translated reference
+        if: hashFiles('tests/native_box_fillet_world_scale.rs') != ''
+        run: |
+          set -o pipefail
+          python tools/occt_box_fillet_world_scale_reference.py /tmp/wx-world-box-fillet/native.log | tee /tmp/wx-world-box-fillet/occt.log
+          test "$(grep -c 'actual OCCT valid native fillet independent' /tmp/wx-world-box-fillet/occt.log)" = 4
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('tests/native_box_fillet_world_scale.rs') != ''
+        with:
+          name: native-box-fillet-world-scale
+          path: /tmp/wx-world-box-fillet/
+          if-no-files-found: error

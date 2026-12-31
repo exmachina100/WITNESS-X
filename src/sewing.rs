@@ -3,7 +3,9 @@
 //! does not certify embedding, outward orientation, or enclosed volume.
 use crate::{
     cross, distance,
-    intersection::{validate_paired_pcurves, PcurveError, PcurveEvidence},
+    intersection::{
+        validate_low_degree_interval_seam, validate_paired_pcurves, PcurveError, PcurveEvidence,
+    },
     norm,
     trim::{FreeTrimRegion, UvCurve},
     Point,
@@ -736,11 +738,43 @@ pub fn sew_closed_native_region_shell(
     .map(NativeHoledTrimShell)
 }
 
+/// Bounded disk-face sewing for the existing native box rolling
+/// operators. The ordinary whole-seam certificate is attempted first;
+/// on a conservative tolerance rejection only, admit a separately
+/// outward-rounded single-cell low-degree rational lift certificate.
+/// Every other incidence, original vertex, rank and topology guard is
+/// exactly the same, and no caller tolerance is enlarged.
+pub(crate) fn sew_closed_native_low_degree_box_fillet_shell(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    if faces.iter().any(|f| {
+        let s = f.region.surface();
+        f.region.loops().len() != 1
+            || s.axes().0.degree() > 2
+            || s.axes().1.degree() > 2
+            || f.region.loops()[0].iter().any(|p| p.axis().degree() > 3)
+    }) {
+        return Err(NativeSewError::InvalidInput);
+    }
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        0,
+        false,
+        SewBoundaryProfile::LowDegreeInterval,
+    )
+    .map(NativeHoledTrimShell)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SewBoundaryProfile {
     Disk,
     Region,
     MulticellRectangle,
+    LowDegreeInterval,
 }
 
 /// Same closed manifold contract with opt-in multi-cell validation for
@@ -1007,10 +1041,10 @@ fn sew_impl(
                 })?;
             &reversed
         };
-        let validator = if boundary_profile == SewBoundaryProfile::MulticellRectangle {
-            validate_rectangular_multicell
-        } else {
-            validate_paired_pcurves
+        let validator = match boundary_profile {
+            SewBoundaryProfile::MulticellRectangle => validate_rectangular_multicell,
+            SewBoundaryProfile::LowDegreeInterval => validate_low_degree_interval_seam,
+            _ => validate_paired_pcurves,
         };
         let evidence = validator(
             fa.region.surface(),

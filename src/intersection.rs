@@ -436,6 +436,9 @@ pub use pcurves::{
     PairedPcurveSegment, PcurveError, PcurveEvidence, PcurveOptions,
 };
 
+mod pcurves_low_degree_interval;
+pub(crate) use pcurves_low_degree_interval::validate_low_degree_interval_seam;
+
 mod partition;
 pub use partition::{
     partition_surface_pair_by_pcurves, PairedPartitionError, PairedSurfacePartition,

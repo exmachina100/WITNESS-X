@@ -2,7 +2,10 @@
 use super::{axis, face, line, Result, SolidFilletError, P, SEAM, UV, W};
 use crate::{
     nurbs::Surface,
-    sewing::{sew_closed_native_region_shell, NativeHoledTrimShell, NativeSewFace},
+    sewing::{
+        sew_closed_native_low_degree_box_fillet_shell, sew_closed_native_region_shell,
+        NativeHoledTrimShell, NativeSewFace,
+    },
     shell_boolean::measure_shell,
     trim::UvCurve,
 };
@@ -273,8 +276,8 @@ impl OrthogonalBoxSolid {
                 reversed,
             )?);
         }
-        let shell =
-            sew_closed_native_region_shell(&faces, SEAM).map_err(|_| SolidFilletError::Sewing)?;
+        let shell = sew_closed_native_low_degree_box_fillet_shell(&faces, SEAM)
+            .map_err(|_| SolidFilletError::Sewing)?;
         let m = measure_shell(&shell).map_err(|_| SolidFilletError::Measurement)?;
         let [a, b, c] = size.map(|s| s - 2. * r);
         let pi = std::f64::consts::PI;
