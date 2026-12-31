@@ -230,7 +230,7 @@ fn outer_rectangle(region: &FreeTrimRegion) -> bool {
 /// (4u-2)^2+(4v-2)^2-1=0 identically at every parameter. For homogeneous
 /// Bernstein degree 2, multiply the exact product coefficients by
 /// C(4,k); all five numerator coefficients must be exactly zero.
-fn conic_zero_coefficients(region: &FreeTrimRegion) -> Option<usize> {
+pub(super) fn conic_zero_coefficients(region: &FreeTrimRegion) -> Option<usize> {
     if !outer_rectangle(region) {
         return None;
     }

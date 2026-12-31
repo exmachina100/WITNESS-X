@@ -1,0 +1,34 @@
+name: PHOTON-020 independent secondary light-path evidence
+on:
+  push:
+    branches:
+      - experiment/x04-photon-light-path-capability-candidate
+      - experiment/x04-integration
+      - experiment/x04-photon-saddle-shoulder-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-light-path:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - run: rustc +1.101.0 -Vv
+      - run: |
+          set -o pipefail
+          test -f tests/photon_light_path.rs
+          mkdir -p /tmp/wx-photon-light-path
+          cargo +1.101.0 test --release --test photon_bar_targets --test photon_batch40 --test photon_camera_stroke --test photon_compatible32 --test photon_connected --test photon_coupled80 --test photon_forward --test photon_inverse --test photon_light_bar --test photon_light_path --test photon_projected40 --test photon_protected --test photon_rational --test photon_targets -- --nocapture | tee /tmp/wx-photon-light-path/native.log
+      - run: |
+          python3 tools/photon_light_path_exact_reference.py > /tmp/wx-photon-light-path/exact.json
+          cmp /tmp/wx-photon-light-path/exact.json docs/evidence/photon-020-light-path-exact-v1.json
+      - run: cargo +1.101.0 clippy --test photon_light_path --test photon_camera_stroke -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photon-020-light-path
+          path: /tmp/wx-photon-light-path/
+          if-no-files-found: ignore

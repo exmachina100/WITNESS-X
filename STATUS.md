@@ -1215,3 +1215,108 @@ Actual ordered parents: accepted C47 `43dc4625287c4f8c8c47dee469667224cdf6b6aa` 
 ## Request 18 — bounded generic nonlinear rolling re-sew and STEP candidate
 
 Candidate based on actual C48 `ee6d6014a05032f5a83701cf3090c9b90237113c`. The ordinary region sewer now handles the strictly proved complete degree-(9,2) original tensor boundary with an actual bilinear mate and original degree-2/5 rational pcurve, using outward homogeneous Bernstein interval products at unchanged tolerance. The private C47 source-law construction guard, legacy strict preview diagnostic and all original tests retain their contracts. Actual four re-sews of the original rolling faces, normal form and proper rotated/reversed/permuted frames, worst full seam bound1.023e-9mm at1e-7. A clear 125mm³ blind cut retains the exact original high-order face region and source provenance, 12F51E42V genus0. Native AP242 exact direct degree-9/2 shared rational boundaries plus existing ordinary certified cubic edges read back both source and cut at unchanged1e-6mm, max whole edge bounds1.783e-9/4.402e-9mm. The old public degree-5 UV spline parser still refuses actual high-degree source pcurves; only the bounded owner-verified edited-shell reader admits the proven direct degree-nine edge case. Actual perturbed high-order seam and altered shared world edge both refuse. Actual independent OCCT7.8.1.1 reads each valid one-solid topology; existing unchanged tight comparator both pass (volume gaps3.27418e-11/4.36557e-11mm³). Raw default provider also valid. [Proof and actual evidence](docs/c48-rolling-general-sewing.md). Pinned optimized16/16 focused+retained, strict all-target Clippy/fmt/diff pass. Scoped local candidate only; not full arbitrary high-order sewing, law construction on every box edge, general Boolean or formal parity. Full exact candidate CI and integration remain required.
+
+## PHOTON-020 bounded secondary light-path visibility (local source staging, unverified)
+- Exact actual integration add3ab0ba40555df839555e83ee6a5e0e033bb63 / tree83f370c4 base. Test-first source specification and five analytic native fixtures367c54bf, actual G2 preflight/transaction fixture9b6523ca. Supplemental independent exact Fraction mirror/occluder/aperture/beyond-emitter/source-move/edge-sign proof ran successfully. Native red/green, strict and actual CI are explicitly pending shared build slot.
+- Additive canonical affine XY single-cell native graph proof, original unit rectangle and exact four-arc rational circle profile only; outward interval height/derivative bounds, strict open-segment root bracket and trim sign, no arbitrary self-contact epsilon, conservative both-child exclusion or typed unresolved. Separate fixed studio scene supports do not mutate or enter solver graph. Opt-in G2 wrapper preserves original native optical/no-sacrifice/moving seam and revision replay; full scene primary, desired and closest emitter paths revalidated in original/candidate before commit. No generic visibility, radiometry, app mutation, score or tolerance change. [Scope and acceptance](docs/photon-020-light-path.md).
+- Pinned1.101 actual test-only red E0432. Direct new native fixtures initially4/5 because legacy primary ray bisection residual can exceed the new fixture's exact optical 1e-12; symmetric analytic depth bracket about sqrt(8) and separate exact native UV mirror assertion preserve that threshold. Positive G2 transaction passed, narrow-screen original secondary material contact conservatively refused Unresolved despite actual independent segment/plane point X=-245.013698... inside original screen [-250,-120]. Corrected inner endpoint evaluation uses clipped outward UV boxes only on the directed-proved guaranteed-inside projection interval; the mathematical UV lies inside by construction. No obstacle widening or tolerance change. Added direct narrow projection-edge root regression. Actual pinned focused6/6 direct and1/1 G2 transaction pass (signed ±1e-10 aperture, exact edge/refusals, same narrow studio blocker, positive actual native G2 optics, commit/stale/undo/redo). Retained complete Photon and strict still pending; no CI/publication/score claim.
+- Exact focused corrected source85ae3df tested pinned1.101 all fourteen native Photon test targets280/280 (original273 plus seven new, no ignored), root all-target strict Clippy -D warnings and rustfmt/diff pass. Independent exact Fraction oracle pass. Prior G2/G3 optical source acceptance and no-sacrifice, hardpoints, source/trim identity, transaction and all original fixtures unchanged. Existing PHOTON-019 adapter binary not rebuilt in this focused turn; no adapter code/API changes. CI/release benchmark/prod gate not claimed; source remains local isolated.
+- Workflow/evidence-only isolated successor: candidate experiment/x04-photon-light-path-capability-candidate registers all40 prior accepted app-stress/solid-fillet candidate workflow workloads plus one focused PHOTON-020 pinned release native14-target suite and independent exact Fraction replay (41 workflows/45 structural jobs expected). Original Geometry, PHOTON-001 examples/adapter, Frozen and WX-K100 workloads/criteria unchanged; 25 inherited branch registrations only. Independent exact fixture JSON committed and byte-compared. No native production/test changes in this successor. No integration/main/app mutation or score change; exact candidate CI required.
+
+## AT02 exact local orthogonal equal-cylinder rolling saddle support
+Exact add3ab0 C44/C46 candidate base. Actual native original radius3/3 orthogonal cylinder Union one genus0 solid20F531E513V, V647.6813488653114mm³ vs independent analytic647.6813487046279; radius2/3 actual one genus0 solid16F464E450V, V500.833753341707 vs independent sectional integral500.8337532312076. Independent actual OCCT refined same-input Fuse volumes converge to analytic; both full saddle fillets valid (provider only). New local native exact stereographic rolling envelope positive rational degree6×2 over bounded nonsingular sector, original source face1/1 unchanged with cubic exact native contact pcurves, existing whole paired lift≤4.815e-9mm and projected rank lower≥0.003725. Actual three native radius profiles max sphere residual3.664e-15mm, center-tangent envelope1.534e-15mm, G1 cross-normal1.482e-14, original contact3.560e-15mm; independent 63 OCCT boundary landmarks45 strictly interior max2.865e-5mm. Original radial nonpenetration follows from reverse triangle inequality; cap clearance bounded. Full equal-radius tangent-node cross-section collapse explicitly refused, unequal/oversized/offset/cap-clipped outside scope. No complete native fillet solid, G2, arbitrary surface fitting, parity, tolerance or score claim. [Algebra and evidence](docs/j14-orthogonal-equal-cylinder-saddle-support.md).
+
+Final pinned Rust1.101 native2/2 new exact saddle tests plus retained orthogonal equal/unequal original intersection, rolling ball/surface and solid fillet13/13 across five targets (total15/15 dev), actual native finite equal/unequal Boolean original-source ID and whole-lift example exits0 (equal8.759e-8mm, unequal8.269e-8mm), original support identity every result face. All-target strict Clippy -D warnings and rustfmt exit0. Independent actual refined OCCT script exit0; local source only.
+
+- AT02 local guarded source successor: register isolated `experiment/x04-orthogonal-saddle-support-capability-candidate` in existing WX-K100 gate and dedicated native exact support job. Dedicated job requires all actual original support fixtures, pinned native2 plus retained13 tests, finite original equal/unequal closed Boolean support ownership and whole seam, independent actual refined OCCT Fuse and full fillet with 63 local native landmarks (45 strictly interior). Local bounded support only; provider complete solid fillet is not the native claim. All inherited and exact candidate/integration gates remain mandatory. Workflow-only source packaging; no remote/score/tolerance changes.
+
+## AT02 exact regular positive-Y tangent-node sector
+On isolated guarded saddle source6e2cebe, eliminate ordinary rolling-ribbon collapsed transverse parameter at c=0 by W=c·v; construct exact rational degree6×2 regular backing chart with actual three-edge rational triangular trim 0≤W≤c. Four signed X/Z quadrant sectors at one exact common node; original native chart IDs1/2 and cubic source/native contact pcurves retained, no degenerate edge or broad sewing relaxation. Analytic normalized node cross magnitude.096153846, existing whole backing projected-normal lower.0761408769. Actual four-sector native2/2, 1092 world stations radius2.443e-15mm, envelope3.921e-16mm, G1 cross-normal3.986e-14, original contact2.866e-15mm, whole1.045e-8mm≤1e-7, mathematical former ribbon equality2.233e-15mm; original source identities, 3 nondegenerate edges, outside/invalid/extent refusals verified. Independent actual valid complete OCCT fillet only diagnostic100 native near-node landmarks40 interior max1.240e-6mm, node4.108e-16mm, interior6.850e-7mm. [Proof, local vertex-link reasoning and remaining closed solid work](docs/j14-orthogonal-saddle-regular-tangent-node.md). No complete native closed fillet, arbitrary G2, global topology, score or parity claim.
+
+Signed-node extension retains the positive API and admits negative-Y exact reflection on original chart3/4 native gauges; both nodes and all eight sectors now tested on actual original supports (2184 stations). Same exact maximum radius/envelope/G1/contact/lift, original identities and positive rank as prior four-sector profile. No complete closed solid claim.
+
+Final actual independent both-node provider local comparison200 landmarks80 interior, valid complete OCCT original Fuse/fillet, max1.2391956808e-6mm, both common nodes4.107590237e-16mm, interior max6.849292909e-7mm. Dedicated source workflow expanded to require the actual signed-node fixture and retained provider diagnostic when present; original support work unchanged.
+
+Final signed-node native2/2 + retained bounded saddle and five original targets15/15 =17/17 pinned Rust1.101 dev. Pinned all-target Clippy -D warnings and rustfmt final exit0. Both signed-node local provider reference exit0. Dedicated source guarded release workflow retains original and node fixtures; actual source publication and CI still pending.
+
+## AT02 complete bounded closed native orthogonal-cylinder saddle fillet
+From exact local signed-node6326d63, actual eight half-branches (32 exact degree6×2 middle rectangles+8 regular triangular nodes), 36 whole transverse seam joins, original contact cubic pcurves cover complete chart intervals, local projected rank lower.0088698128 and actual G1 residual4.499e-14. Exact global branch nonoverlap proof via ellipse quadratic form normal-tube inequality ρ<R/√2 and strict signed quadrant separation, original retained strips outside other cylinder and all rolling interiors outside originals. Actual native unfilleted symmetric equal-radius original Union first, then exact source side/contact trim replacement, unchanged four original cap regions, source namespaces and explicit 32 cap/generator edge provenance records. Initial actual trim red on bit-identical endpoint requirement; bounded duplicate analytic station canonicalization only1.1102230246251565e-16 original UV, guarded64EPS; pre whole contacts1.3445571963271688e-8mm → actual post1.344557309772488e-8mm, transverse3.4169715979700906e-9mm→3.416971597874754e-9mm, unchanged caller1e-7. Actual closed native one shell60F148E90V Euler2/genus0, both regular12-edge tangent vertices, 20 source-supported faces, originals unchanged. Native V647.8831713789035mm³ A495.3418538819488mm² vs independent exact rolling law V647.8831713790921/A495.3418538821381, residual1.886e-10mm³/1.893e-10mm². Actual same-input OCCT full fitted fillet valid one solid and 136 actual branch+sewn output landmarks max1.850e-5mm; provider V/A differ from exact law by8.661e-5mm³/.0003218mm², no identical fitted-law claim. Scope all simultaneous bounded centered symmetric equal-radius saddle, not arbitrary edge selection, unequal radius, G2 or interacting fillet parity. [Proof, original trim ownership, topology and measured physical integral](docs/j14-orthogonal-saddle-complete-closed-solid.md). Exact native new4/4 passed. No score/criteria/tolerance/main/application mutation. Local source only.
+
+Final pinned Rust1.101 native complete branch+closed4/4, retained earlier node/patch and original intersection/rolling/fillet17/17 =21/21 across nine targets; root all-target strict Clippy -D warnings and rustfmt exit0. Actual independent analytic full mass and actual OCCT fitted-law diagnostic script exit0. Dedicated source release workflow retains all prior fixtures and adds complete branch/closed native and independent analytic/OCCT actual verification. No remote or integration mutation.
+
+### C50 exact closed curved rotational shoulder (local native source)
+
+Actual base add3ab0, G24/J14 distinct from terminal planar rim, AT02 and
+linear variable rolling. Original certified capped two-line meridian
+revolution with cylinder→cone, mirrored cone→cylinder (translated axis
+permutation/reverse edge selection), cone→cone (odd axis permutation);
+unique convex offset sphere center C=P−ρ(n0+n1)/(1+n0·n1), contacts
+C+ρn_i, exact rational quadratic meridian [L,P,H] and original angular
+gauge product. Both original curved supports, caps and protected original
+IDs remain; retire the four sharp edge/vertex identities, add four exact
+rolling patches. Actual stored positive product weights, monotonic axial
+control rows, signed monotonic quadrant controls, clearance and whole
+normal coefficient bound justify scoped embedding. Revalidate actual
+source shell and provenance, reject corrupt metadata, invalid selection,
+tangent/concave/interference, nonlinear/unsupported source and invalid
+radius. Actual completed 14F28E16V genus0 Euler2 all three, existing strict
+whole seam max1.676380708e-8mm, projected-normal lower0.104986424,
+radius2.24265051e-14mm, envelope1.67782455e-14mm, G1 angle3.58383564e-12deg,
+original contact1.32930374e-14mm. Independent physical Simpson mass and
+analytic V/A gate at existing tolerances. Native V/A cylcone and mirror
+1300.579429234/632.468319829, conecone1497.246425314/670.643198767.
+
+Actual integrated pinned Rust1.101 native18/18 (two new,16 retained seven
+original targets). Independent genuine original OCCT selected shoulder
+valid solid cases3, default prospective raw boundary comparator RED at
+unchanged1e-6 (max8.175957504e-6mm), default command exit1 retained. Original
+mass/area within unchanged thresholds. Distinct owner-approved explicit
+same-input provider approximation settings
+(Tang,Tesp,T2d,TApp3d,TolApp2d,Fleche)=(1e-8,1e-8,1e-8,1e-8,1e-8,1e-6)
+actual3/3 valid same-source solid, 192 station-identified original
+landmarks max6.942588208e-10mm, V gap1.341959432e-9mm³, A4.481535143e-10mm².
+No default/provider parity or frozen benchmark/criteria change. Native
+source/test outputs and source gate serial capture with strict complete
+station inventory, no app/main/integration mutation or publication.
+See docs/j14-exact-rotational-shoulder-fillet.md.
+Pinned Rust1.101 rustfmt and all-target Clippy -D warnings passed on
+actual full integrated crate source. Separate local source candidate,
+all original dedicated/source/combined exact CI gates mandatory before
+integration. No remote change.
+
+### J14 follow-on circular-meridian shoulder (isolated capability source)
+- Native additive original line/actual axial-circle meridian shoulder,
+  positive rational quadratic sphere support and exact inward-offset
+  rolling law; two actual closed original cylinder/cone-sphere solids
+  14F28E16V genus0. Original supports/caps and protected IDs remain; original
+  paired lift/G1 and analytic mass guards retained. Separate API; prior
+  C50 linear profile contract unchanged. Noncircular, collapsed, concave,
+  wrong-selected/ambiguous profiles refuse.
+- Pinned actual focused4/4 + retained18/18, format and all-target strict
+  Clippy green. Canonical native V190.570790687514318 mm³,
+  A185.198128050151581 mm². Genuine original OCCT valid one solid same
+  input64 landmarks: raw default **RED** max1.72951518964e-5 mm at
+  unchanged prospective1e-6; separate explicit tight PASS
+  max3.98787531909e-10 mm, V/A gaps4.06771505368e-10 mm³/
+  1.24657617562e-10 mm². Raw default exit1 preserved; no default parity
+  or frozen score change. Dedicated exact source workflow pending.
+
+### J14 original double-spherical shoulder (isolated capability source)
+- Additive actual degree-2 two rational original sphere meridians, distinct
+  exact axial circle centers; original circle homogeneous coefficient
+  bounds, positive inward offset intersection, both original source
+  stations inverted separately, native closed14F28E16V genus0 canonical
+  and reflected/permuted shells. Original C50/C51 APIs retained.
+- Pinned actual focused2/2 + retained22/22=24/24, fmt and all-target strict
+  Clippy green. Native canonical V145.933668010148352 mm³,
+  A152.014445056863252 mm². Same actual original two-arc OCCT valid solid:
+  raw default **RED** unchanged prospective1e-6 mm,64 native landmarks
+  max1.72866113897e-5 mm; explicit tight native64 max3.98705815826e-10
+  mm, analytic80 max6.00928093782e-10 mm, V/A4.27576196671e-10 mm³/
+  1.38072664413e-10 mm². Separate raw exit1/tight exit0 records retained,
+  no default parity or frozen criterion change. Dedicated source gate
+  pending publication after earlier actual source sequence is green.
+
+## Source-only cumulative rehearsal: Photon + bounded orthogonal saddle + rotational shoulders (LOCAL)
+
+Exact actual isolated first-parent C48 performance/general rolling candidate 9122b336304b5f9dd1fb5d07fd9ced51290c7142 (tree d589356e9db7b700154f5883815c8bb60ad07892). Actual public isolated sources PHOTON-020 388e92b1824f3add6e71c9c13f47e19c9b2c2ec5, AT02 7d0b2fe33bf0a9228c68a7a35f65b8d9adf12972 and C52 b605f84f2cdab49bcb05873f10bd98427ca24989, all independently source-gated. C52 contains C50/C51 but NOT C49 (separate overlapping sibling). Every unique substantive source path preserved byte-for-byte (8 Photon, 15 saddle, 10 shoulder). Only shared source code is the solid_fillet module registry: first-parent nonlinear rolling exports retained exactly, distinct append-only saddle and shoulder registration bytes appended in order from their original source files. All prior proof/refusal and external raw comparison dispositions unchanged. New job registrations only: branch-filter unions plus existing exact source-specific Photon/saddle/three-shoulder jobs. No benchmark tolerance or frozen criteria changes, no claim of parity or new combined test pass. The actual first-parent corrected native general rolling gate captures NATIVE_STEP lines despite test-harness prefix and addresses the real analytic_retry_preflight_tests module. Preserve that exact workload. Fresh exact combined verification after all49 source/rolling gates, prior C48 all89 and reviewed first-parent promotion required. All four parents are exact actual public commits; no unpublished/private ancestry or premature remote mutation. Separate signed and C49 work remains held for hunk-level reconciliation; failed torus/C53 not included.

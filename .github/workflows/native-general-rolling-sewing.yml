@@ -4,6 +4,7 @@ on:
     branches:
       - experiment/x04-perf-rolling-capability-candidate
       - experiment/x04-integration
+      - experiment/x04-photon-saddle-shoulder-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read

@@ -4910,3 +4910,97 @@ fn g3_moving_shared_seam_cannot_sacrifice_one_original_source_for_view_total() {
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
+
+// PHOTON-020: only new tests, existing PHOTON-015–019 fixtures unchanged.
+#[test]
+fn shadow_safe_g2_reuses_exact_native_seam_transaction_and_separate_studio_occluder() {
+    use witness_x::photon::{
+        LightPathPhase, LightPathVisibility, PhotonShadowSafeG2Document, ShadowSafeG2Error,
+    };
+    let panels = g2_moving_seam_panels(false);
+    let options = g2_moving_seam_options();
+    let ids = options.clone().map(|o| o.source_id);
+    let mut views = g2_moving_views();
+    // Use two physical camera positions and actual visible editable
+    // material samples, excluding the previously camera-visible rear
+    // support whose own light path has not been admitted by this test.
+    for v in &mut views {
+        let pixels = v.stroke.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
+        let hits = map_trimmed_camera_stroke(&v.stroke.camera, &panels, &pixels).unwrap();
+        v.stroke.samples = v
+            .stroke
+            .samples
+            .iter()
+            .zip(hits)
+            .filter(|(_, h)| h.selected.source_id != "fixed-support")
+            .map(|(s, _)| *s)
+            .collect();
+    }
+    let mut doc =
+        PhotonShadowSafeG2Document::new(panels.clone(), g2_moving_seams(), ids.clone(), vec![])
+            .unwrap();
+    let preview = doc.preview(&views, &options, 8.).unwrap();
+    assert_eq!(preview.preview().normal_matrix_rank, 3);
+    assert!(preview.preview().seam_center_displacement_mm > 0.08);
+    assert!(preview
+        .preview()
+        .source_view_audits
+        .iter()
+        .all(|a| a.optical_accepted));
+    assert!(preview
+        .original_audits()
+        .iter()
+        .chain(preview.candidate_audits())
+        .flatten()
+        .all(|a| matches!(&a.desired, LightPathVisibility::Clear { .. })
+            && matches!(&a.correspondence, LightPathVisibility::Clear { .. })));
+    assert_eq!(doc.panels().unwrap(), panels);
+    let stale = doc.preview(&views, &options, 8.).unwrap();
+    let changed = preview.preview().candidate_panels.clone();
+    doc.commit(preview).unwrap();
+    assert_eq!(doc.panels().unwrap(), changed);
+    assert!(matches!(
+        doc.commit(stale),
+        Err(ShadowSafeG2Error::StaleProposal)
+    ));
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), changed);
+
+    // This separate opaque plate is not a fictitious modelling panel:
+    // it is off every primary camera path (positive X) but intersects
+    // the negative-X reciprocal path to the studio bar at z=800.
+    // Independent native segment/plane diagnostics showed all desired
+    // rays intersect this actual narrow plate; one closest-bar ray
+    // crosses at X=-245.013698... (4.9863 mm inside the left edge).
+    // Keep the original narrow obstacle, not a widened surrogate.
+    let a = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+    let s = Surface::new(
+        a.clone(),
+        a,
+        vec![
+            [-250., -1., 800.],
+            [-120., -1., 800.],
+            [-250., 3., 800.],
+            [-120., 3., 800.],
+        ],
+        vec![1.; 4],
+    )
+    .unwrap();
+    let occluder = NativeTrimmedPhotonPanel {
+        source_id: "fixed studio blocker".into(),
+        region: FreeTrimRegion::new(s, trim_rectangle(), vec![]).unwrap(),
+    };
+    let doc =
+        PhotonShadowSafeG2Document::new(panels.clone(), g2_moving_seams(), ids, vec![occluder])
+            .unwrap();
+    let blocked = doc.preview(&views, &options, 8.);
+    let Err(ShadowSafeG2Error::Blocked { phase, blocker, .. }) = blocked else {
+        panic!("expected actual secondary blocker, received {blocked:?}")
+    };
+    assert_eq!(phase, LightPathPhase::Original);
+    assert_eq!(blocker.source_id, "fixed studio blocker");
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(doc.panels().unwrap(), panels);
+}

@@ -10,6 +10,8 @@ on:
       - experiment/x04-neon-step-capability-candidate
       - experiment/x04-ssi-neon-integration-capability-candidate
       - experiment/x04-perf-rolling-capability-candidate
+      - experiment/x04-photon-light-path-capability-candidate
+      - experiment/x04-photon-saddle-shoulder-capability-candidate
   workflow_dispatch:
 jobs:
   independent-compound-signed-shell:

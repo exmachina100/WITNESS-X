@@ -468,3 +468,20 @@ pub use blind_mouth::{fillet_blind_box_pocket_mouth, BlindMouthFillet};
 
 mod disjoint_box;
 pub use disjoint_box::{fillet_disjoint_blind_box_chains, DisjointBlindBoxFillet};
+
+mod saddle;
+pub use saddle::{
+    build_orthogonal_equal_cylinder_saddle_branch_network,
+    build_orthogonal_equal_cylinder_saddle_node_patch,
+    build_orthogonal_equal_cylinder_saddle_node_patch_at,
+    build_orthogonal_equal_cylinder_saddle_patch, fillet_orthogonal_equal_cylinder_saddle,
+    OrthogonalSaddleBranchNetwork, OrthogonalSaddleError, OrthogonalSaddleHalfBranch,
+    OrthogonalSaddleMiddlePatch, OrthogonalSaddleNodePatch, OrthogonalSaddlePatch,
+    OrthogonalSaddleSolidError, OrthogonalSaddleSolidFillet, SaddleOriginalIdentity,
+};
+
+mod rotational_shoulder;
+pub use rotational_shoulder::{
+    fillet_native_circular_meridian_shoulder, fillet_native_double_spherical_shoulder,
+    fillet_native_rotational_shoulder, RotationalShoulderError, RotationalShoulderFillet,
+};
