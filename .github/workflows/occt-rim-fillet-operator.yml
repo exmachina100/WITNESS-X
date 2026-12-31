@@ -17,6 +17,7 @@ on:
       - experiment/x04-design-intelligence-capability-candidate
       - experiment/x04-offset-sweep-contact-capability-candidate
       - experiment/x04-certified-bounded-ssi-capability-candidate
+      - experiment/x04-trimmed-conic-ssi-candidate
   workflow_dispatch:
 jobs:
   matched-rim-fillet:
