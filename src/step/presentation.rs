@@ -640,12 +640,15 @@ pub fn export_styled_edited_shell(
         }
     }
     let valid_faces: BTreeSet<u64> = shell.faces().iter().map(|f| f.id).collect();
-    let mut seen_face_sides = BTreeSet::new();
+    let mut seen_faces = BTreeSet::new();
     for fc in spec.face_colors {
         validate_color_rgb(fc.rgb)?;
         if !valid_text(fc.color_name, true)
             || !valid_faces.contains(&fc.native_face_id)
-            || !seen_face_sides.insert((fc.native_face_id, fc.side))
+            // The public export map identifies one styled item per face.
+            // Distinct side styles for the same face cannot be reported
+            // faithfully by that map; explicitly refuse rather than overwrite.
+            || !seen_faces.insert(fc.native_face_id)
         {
             return Err(Error::InvalidInput.into());
         }
