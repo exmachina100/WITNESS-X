@@ -270,6 +270,20 @@ fn interval_evidence(
     })
 }
 
+/// Whole-span outward interval evidence for the bounded exact rational
+/// STEP iso-edge exchange path. The caller has already admitted the exact
+/// single-cell quadratic/biquadratic profile; every operation still checks
+/// the original supports, UV paths and positive denominator.
+pub(crate) fn certify_low_degree_interval_pair(
+    a: &Surface,
+    b: &Surface,
+    ca: &UvCurve,
+    cb: &UvCurve,
+    tol: f64,
+) -> Option<PcurveEvidence> {
+    interval_evidence(a, b, ca, cb, tol)
+}
+
 /// Only an old conservative tolerance refusal with a passing observed
 /// original station gap can use this independently outward-bounded
 /// fallback. No general support, topology or tolerance change.

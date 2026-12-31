@@ -273,6 +273,24 @@ fn all_edges_faces(
     Ok(faces)
 }
 
+fn exact_oriented_trim(f: &NativeSewFace, reference: &[UvCurve], reversed: bool) -> bool {
+    let [ring] = f.region.loops() else {
+        return false;
+    };
+    if f.reversed == reversed {
+        super::directed_loop_offset(ring, reference).is_some()
+    } else {
+        // STEP encodes reversed face traversal using reversed original
+        // pcurves rather than a separate native face reversal flag.
+        let opposite = reference
+            .iter()
+            .rev()
+            .map(UvCurve::reversed_bezier)
+            .collect::<std::result::Result<Vec<_>, _>>();
+        opposite.is_ok_and(|r| super::directed_loop_offset(ring, &r).is_some())
+    }
+}
+
 /// Re-derive the exact native rounded-box profile from all stored supports
 /// and directed trims. No transient operator marker or shape metadata is used.
 pub(crate) fn exact_world_box_refined_order(
@@ -315,7 +333,7 @@ pub(crate) fn exact_world_box_refined_order(
     for f in &source {
         let actual = planes
             .iter()
-            .find(|p| p.region.surface() == f.region.surface() && p.reversed == f.reversed)?;
+            .find(|p| p.region.surface() == f.region.surface())?;
         if actual.region.loops().len() != 1 {
             return None;
         }
@@ -351,20 +369,19 @@ pub(crate) fn exact_world_box_refined_order(
             let a = r / (max[u] - min[u]);
             let b = r / (max[v] - min[v]);
             let expected = rect([[a, b], [1. - a, b], [1. - a, 1. - b], [a, 1. - b]]).ok()?;
-            let actual = planes.iter().find(|f| {
-                f.region.surface() == src.region.surface() && f.reversed == src.reversed
-            })?;
-            super::directed_loop_offset(&actual.region.loops()[0], &expected)?;
+            let actual = planes
+                .iter()
+                .find(|f| f.region.surface() == src.region.surface())?;
+            if !exact_oriented_trim(actual, &expected, src.reversed) {
+                return None;
+            }
         }
         let expected = all_edges_faces(min, max, r, &source).ok()?;
         let mut order = Vec::with_capacity(26);
         for e in &expected {
             let mut matching = shell.faces().iter().filter(|f| {
-                f.reversed == e.reversed
-                    && f.region.surface() == e.region.surface()
-                    && f.region.loops().len() == 1
-                    && super::directed_loop_offset(&f.region.loops()[0], &e.region.loops()[0])
-                        .is_some()
+                f.region.surface() == e.region.surface()
+                    && exact_oriented_trim(f, &e.region.loops()[0], e.reversed)
             });
             let f = matching.next()?;
             if matching.next().is_some() || order.contains(&f) {

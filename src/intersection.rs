@@ -437,7 +437,9 @@ pub use pcurves::{
 };
 
 mod pcurves_low_degree_interval;
-pub(crate) use pcurves_low_degree_interval::validate_low_degree_interval_seam;
+pub(crate) use pcurves_low_degree_interval::{
+    certify_low_degree_interval_pair, validate_low_degree_interval_seam,
+};
 
 mod partition;
 pub use partition::{

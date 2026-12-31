@@ -127,6 +127,122 @@ fn edge_curve(
     }
     Err(fail())
 }
+// Exact new route only for a complete quadratic rational iso edge of
+// a single-cell 2×1 support against a single-cell rational 2×2 support.
+// The existing polynomial cubic path remains preferred and unchanged.
+fn single_bezier(a: &Axis) -> bool {
+    a.pole_count() == a.degree() + 1
+}
+fn rational_biquadratic(s: &Surface) -> bool {
+    let (u, v) = s.axes();
+    u.degree() == 2
+        && v.degree() == 2
+        && single_bezier(u)
+        && single_bezier(v)
+        && s.weights().iter().any(|w| *w != 1.)
+}
+fn exact_quadratic_iso(s: &Surface, uv: &UvCurve) -> Option<IsoCurve> {
+    let (u, v) = s.axes();
+    if !single_bezier(u)
+        || !single_bezier(v)
+        || uv.axis().degree() != 1
+        || uv.poles().len() != 2
+        || uv.weights() != [1., 1.]
+    {
+        return None;
+    }
+    let axes = [u, v];
+    let p = uv.poles();
+    for k in 0..2 {
+        let varying = axes[k];
+        let fixed = axes[1 - k];
+        if varying.degree() != 2 || fixed.degree() != 1 || p[0][1 - k] != p[1][1 - k] {
+            continue;
+        }
+        let d = varying.domain();
+        let q = fixed.domain();
+        let reverse = if [p[0][k], p[1][k]] == d {
+            false
+        } else if [p[1][k], p[0][k]] == d {
+            true
+        } else {
+            continue;
+        };
+        let side = if p[0][1 - k] == q[0] {
+            0
+        } else if p[0][1 - k] == q[1] {
+            1
+        } else {
+            continue;
+        };
+        let mut indices: Vec<_> = (0..3)
+            .map(|i| if k == 0 { 3 * side + i } else { 2 * i + side })
+            .collect();
+        if reverse {
+            indices.reverse();
+        }
+        let poles = indices.iter().map(|&i| s.poles()[i]).collect();
+        let weights: Vec<_> = indices.iter().map(|&i| s.weights()[i]).collect();
+        if weights.iter().all(|w| *w == weights[0]) {
+            continue;
+        }
+        return IsoCurve::new(axis(2, 0., 1.).ok()?, poles, weights).ok();
+    }
+    None
+}
+fn exact_rational_profile(c: &IsoCurve) -> bool {
+    c.axis().degree() == 2
+        && c.axis().knots() == [0., 0., 0., 1., 1., 1.]
+        && c.poles().len() == 3
+        && c.weights().iter().any(|w| *w != 1.)
+}
+fn certify_rational_iso(
+    s: &Surface,
+    uv: &UvCurve,
+    c: &IsoCurve,
+    edge_mm: f64,
+) -> Result<f64, StepError> {
+    if !exact_rational_profile(c) {
+        return Err(fail());
+    }
+    let q = Surface::new(
+        c.axis().clone(),
+        axis(1, 0., 1.)?,
+        [c.poles(), c.poles()].concat(),
+        [c.weights(), c.weights()].concat(),
+    )?;
+    let line = UvCurve::new(axis(1, 0., 1.)?, vec![[0., 0.], [1., 0.]], vec![1.; 2])?;
+    // The old positive Bernstein whole-lift proof is preferred; its
+    // low-degree interval alternative encloses all original operations.
+    Ok(
+        crate::intersection::certify_low_degree_interval_pair(s, &q, uv, &line, edge_mm)
+            .ok_or_else(fail)?
+            .lift_gap_bound_mm,
+    )
+}
+fn exact_rational_edge(
+    a: &Surface,
+    ca: &UvCurve,
+    b: &Surface,
+    cb: &UvCurve,
+    ends: [Point; 2],
+    edge_mm: f64,
+) -> Result<(IsoCurve, f64), StepError> {
+    let c = if rational_biquadratic(b) {
+        exact_quadratic_iso(a, ca)
+    } else if rational_biquadratic(a) {
+        exact_quadratic_iso(b, cb)
+    } else {
+        None
+    }
+    .ok_or_else(fail)?;
+    if point_gap(c.poles()[0], ends[0]) > edge_mm || point_gap(c.poles()[2], ends[1]) > edge_mm {
+        return Err(fail());
+    }
+    let bound =
+        certify_rational_iso(a, ca, &c, edge_mm)?.max(certify_rational_iso(b, cb, &c, edge_mm)?);
+    Ok((c, bound))
+}
 fn write_surface(w: &mut Writer, s: &Surface) -> u64 {
     let (u, v) = s.axes();
     let nu = u.pole_count();
@@ -155,6 +271,15 @@ fn write_surface(w: &mut Writer, s: &Surface) -> u64 {
 fn write_curve(w: &mut Writer, c: &IsoCurve) -> u64 {
     let ids = c.poles().iter().map(|&p| w.point(p)).collect::<Vec<_>>();
     let (m, k) = compressed(c.axis());
+    if exact_rational_profile(c) {
+        let weights = c
+            .weights()
+            .iter()
+            .map(|&w| real(w))
+            .collect::<Vec<_>>()
+            .join(",");
+        return w.add(format!("(BOUNDED_CURVE() B_SPLINE_CURVE(2,({}),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS({m},{k},.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(({weights})) REPRESENTATION_ITEM(''))",refs(ids)));
+    }
     w.add(format!(
         "B_SPLINE_CURVE_WITH_KNOTS('',3,({}),.UNSPECIFIED.,.F.,.F.,{m},{k},.UNSPECIFIED.)",
         refs(ids)
@@ -253,14 +378,15 @@ pub fn export_edited_shell_with_tolerance(
         } else {
             cb.reversed_bezier()?
         };
-        let (c, bound) = edge_curve(
-            a.region.surface(),
-            ca,
-            b.region.surface(),
-            &cb,
-            arc.vertices.map(|x| vp[&x]),
-            edge_mm,
-        )?;
+        let ends = arc.vertices.map(|x| vp[&x]);
+        let sa = a.region.surface();
+        let sb = b.region.surface();
+        let (c, bound) = match edge_curve(sa, ca, sb, &cb, ends, edge_mm) {
+            Err(StepError::Geometry(Error::ConstraintViolation)) => {
+                exact_rational_edge(sa, ca, sb, &cb, ends, edge_mm)?
+            }
+            result => result?,
+        };
         max = max.max(bound);
         let cid = write_curve(&mut w, &c);
         let sc = w.add(format!(
@@ -431,6 +557,10 @@ impl StepFile {
         let sh = reference(&solid[1], id)?;
         let shell = self.entity(sh)?.simple("CLOSED_SHELL", 2)?;
         let mut faces = vec![];
+        // Each new rational edge must independently have one exact
+        // extracted iso source and the original adjacent biquadratic support.
+        // The normal shell incidence check still requires two distinct uses.
+        let mut rational_uses: BTreeMap<u64, (usize, usize, usize)> = BTreeMap::new();
         for fr in list(&shell[1], sh)? {
             let fid = reference(fr, sh)?;
             let f = self.entity(fid)?.simple("ADVANCED_FACE", 4)?;
@@ -508,27 +638,40 @@ impl StepFile {
                         return Err(fail());
                     }
                     let uv = if forward { uv } else { uv.reversed_bezier()? };
-                    let n = (c.poles().len() - 1) / 3;
-                    if ![1, 2, 4, 8, 16, MAX_PARTS].contains(&n)
-                        || c.axis().degree() != 3
-                        || c.weights().iter().any(|x| *x != 1.)
-                        || c.poles().len() != 3 * n + 1
-                    {
-                        return Err(fail());
-                    }
-                    let mut expected = vec![0.; 4];
-                    for k in 1..n {
-                        expected.extend([k as f64 / n as f64; 3]);
-                    }
-                    expected.extend([1.; 4]);
-                    if c.axis().knots() != expected
-                        || point_gap(c.poles()[0], points[0]) > edge_mm
-                        || point_gap(*c.poles().last().ok_or_else(fail)?, points[1]) > edge_mm
-                    {
-                        return Err(fail());
-                    }
-                    for (k, uv) in split(&uv, n)?.iter().enumerate() {
-                        certify(&s, uv, &c.poles()[3 * k..=3 * k + 3], edge_mm)?;
+                    if exact_rational_profile(&c) {
+                        if point_gap(c.poles()[0], points[0]) > edge_mm
+                            || point_gap(c.poles()[2], points[1]) > edge_mm
+                        {
+                            return Err(fail());
+                        }
+                        certify_rational_iso(&s, &uv, &c, edge_mm)?;
+                        let uses = rational_uses.entry(eid).or_default();
+                        uses.0 += 1;
+                        uses.1 += usize::from(exact_quadratic_iso(&s, &uv).as_ref() == Some(&c));
+                        uses.2 += usize::from(rational_biquadratic(&s));
+                    } else {
+                        let n = (c.poles().len() - 1) / 3;
+                        if ![1, 2, 4, 8, 16, MAX_PARTS].contains(&n)
+                            || c.axis().degree() != 3
+                            || c.weights().iter().any(|x| *x != 1.)
+                            || c.poles().len() != 3 * n + 1
+                        {
+                            return Err(fail());
+                        }
+                        let mut expected = vec![0.; 4];
+                        for k in 1..n {
+                            expected.extend([k as f64 / n as f64; 3]);
+                        }
+                        expected.extend([1.; 4]);
+                        if c.axis().knots() != expected
+                            || point_gap(c.poles()[0], points[0]) > edge_mm
+                            || point_gap(*c.poles().last().ok_or_else(fail)?, points[1]) > edge_mm
+                        {
+                            return Err(fail());
+                        }
+                        for (k, uv) in split(&uv, n)?.iter().enumerate() {
+                            certify(&s, uv, &c.poles()[3 * k..=3 * k + 3], edge_mm)?;
+                        }
                     }
                     let (uv, vs) = if flag(&o[4])? {
                         (uv, verts)
@@ -557,10 +700,185 @@ impl StepFile {
                 arcs,
             });
         }
+        if rational_uses.values().any(|&count| count != (2, 1, 1)) {
+            return Err(fail());
+        }
         let result = sew_closed_native_region_shell(&faces, edge_mm).map_err(|_| fail())?;
         if measure_shell(&result).map_err(|_| fail())?.volume_mm3 <= 0. {
             return Err(fail());
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod world_scale_edited_shell_diagnostics {
+    use super::*;
+    use crate::solid_fillet::OrthogonalBoxSolid;
+    #[test]
+    fn true_world_rounded_box_exports_at_original_default() {
+        let part = OrthogonalBoxSolid::new([0.; 3], [400., 300., 80.])
+            .unwrap()
+            .fillet_all_edges(10.)
+            .unwrap();
+        let shell = part.shell();
+        let mut failed = 0;
+        let (mut old_max, mut old_sample, mut exact_max) = (0_f64, 0_f64, 0_f64);
+        for e in shell.edges() {
+            let [u, v] = e.uses;
+            let a = shell.faces().iter().find(|f| f.id == u.face_id).unwrap();
+            let b = shell.faces().iter().find(|f| f.id == v.face_id).unwrap();
+            let ca = flat(a, u.arc_index).unwrap();
+            let cb = flat(b, v.arc_index).unwrap();
+            let cb = if a.arcs[u.arc_index].vertices == b.arcs[v.arc_index].vertices {
+                cb.clone()
+            } else {
+                cb.reversed_bezier().unwrap()
+            };
+            let sa = a.region.surface();
+            let sb = b.region.surface();
+            let ends = [ca.axis().domain()[0], ca.axis().domain()[1]]
+                .map(|t| ca.lifted_jet(sa, t).unwrap()[0]);
+            if edge_curve(sa, ca, sb, &cb, ends, EDGE_MM).is_err() {
+                failed += 1;
+                let (_, bound) = exact_rational_edge(sa, ca, sb, &cb, ends, EDGE_MM).unwrap();
+                exact_max = exact_max.max(bound);
+                let aa = split(ca, MAX_PARTS).unwrap();
+                let bb = split(&cb, MAX_PARTS).unwrap();
+                println!(
+                    "RAW_STEP_CUBIC_REFUSAL edge {} supports {}/{} degrees {:?}/{:?}",
+                    e.id,
+                    a.id,
+                    b.id,
+                    (
+                        sa.axes().0.degree(),
+                        sa.axes().1.degree(),
+                        ca.axis().degree()
+                    ),
+                    (
+                        sb.axes().0.degree(),
+                        sb.axes().1.degree(),
+                        cb.axis().degree()
+                    )
+                );
+                for (i, c) in aa.iter().enumerate() {
+                    let [l, r] = c.axis().domain();
+                    let j = c.lifted_jet(sa, l).unwrap();
+                    let k = c.lifted_jet(sa, r).unwrap();
+                    let p = if i == 0 { ends[0] } else { j[0] };
+                    let q = if i + 1 == MAX_PARTS { ends[1] } else { k[0] };
+                    let h = (r - l) / 3.;
+                    let p4 = [
+                        p,
+                        std::array::from_fn(|d| p[d] + h * j[1][d]),
+                        std::array::from_fn(|d| q[d] - h * k[1][d]),
+                        q,
+                    ];
+                    let sheet = Surface::new(
+                        axis(3, 0., 1.).unwrap(),
+                        axis(1, 0., 1.).unwrap(),
+                        [p4, p4].concat(),
+                        vec![1.; 8],
+                    )
+                    .unwrap();
+                    let uv = UvCurve::new(
+                        axis(1, 0., 1.).unwrap(),
+                        vec![[0., 0.], [1., 0.]],
+                        vec![1.; 2],
+                    )
+                    .unwrap();
+                    for (s, c) in [(sa, &aa[i]), (sb, &bb[i])] {
+                        match validate_paired_pcurves(s, &sheet, c, &uv, EDGE_MM) {
+                            Ok(_) => (),
+                            Err(crate::intersection::PcurveError::Tolerance {
+                                lift_gap_bound_mm,
+                                max_sample_gap_mm,
+                                ..
+                            }) => {
+                                old_max = old_max.max(lift_gap_bound_mm);
+                                old_sample = old_sample.max(max_sample_gap_mm);
+                            }
+                            Err(e) => panic!("unexpected original certificate refusal {e:?}"),
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(path) = std::env::var("WX_C49_CUBIC_BASELINE") {
+            let source =
+                crate::solid_fillet::CylinderRimSolid::new([-0.5, 1.7], 2., 2.2, 3.7, -0.71)
+                    .unwrap();
+            let rounded = source.fillet_top(0.24).unwrap();
+            std::fs::write(path, export_edited_shell(rounded.shell()).unwrap().text).unwrap();
+        }
+        assert_eq!(failed, 16);
+        assert!(old_sample > EDGE_MM && exact_max <= EDGE_MM);
+        println!("RAW_STEP_CUBIC_REFUSALS {failed}");
+        println!("RAW_STEP_CERTIFICATES old_max {old_max:e} old_real_sample {old_sample:e} exact_whole_max {exact_max:e}");
+        let out = export_edited_shell(shell).unwrap();
+        let file = StepFile::parse(&out.text).unwrap();
+        let mut rational = Vec::new();
+        for (native_id, id) in &out.edges {
+            let e = file.entity(*id).unwrap().simple("EDGE_CURVE", 5).unwrap();
+            let sid = reference(&e[3], *id).unwrap();
+            let s = file
+                .entity(sid)
+                .unwrap()
+                .simple("SURFACE_CURVE", 4)
+                .unwrap();
+            let cid = reference(&s[1], sid).unwrap();
+            let curve = file.curve(cid).unwrap();
+            if exact_rational_profile(&curve) {
+                rational.push((*native_id, cid, curve));
+            }
+        }
+        assert_eq!(rational.len(), failed);
+        assert!(!rational.is_empty());
+        let (native_id, cid, c) = &rational[0];
+        let token = |w: &[f64]| {
+            format!(
+                "RATIONAL_B_SPLINE_CURVE(({}))",
+                w.iter().map(|&w| real(w)).collect::<Vec<_>>().join(",")
+            )
+        };
+        let mut altered = c.weights().to_vec();
+        altered[1] *= 1. + 1e-9;
+        let perturbed =
+            IsoCurve::new(c.axis().clone(), c.poles().to_vec(), altered.clone()).unwrap();
+        let native = shell.edges().iter().find(|e| e.id == *native_id).unwrap();
+        let [u, v] = native.uses;
+        let a = shell.faces().iter().find(|f| f.id == u.face_id).unwrap();
+        let b = shell.faces().iter().find(|f| f.id == v.face_id).unwrap();
+        let ca = flat(a, u.arc_index).unwrap();
+        let cb = flat(b, v.arc_index).unwrap();
+        let cb = if a.arcs[u.arc_index].vertices == b.arcs[v.arc_index].vertices {
+            cb.clone()
+        } else {
+            cb.reversed_bezier().unwrap()
+        };
+        // Even a modified source that meets both metric tolerances must
+        // refuse: exact extracted iso identity is a separate invariant.
+        assert!(certify_rational_iso(a.region.surface(), ca, &perturbed, EDGE_MM).is_ok());
+        assert!(certify_rational_iso(b.region.surface(), &cb, &perturbed, EDGE_MM).is_ok());
+        let old = token(c.weights());
+        let new = token(&altered);
+        let prefix = format!("#{cid}=");
+        let mut text = String::new();
+        let mut replaced = 0;
+        for line in out.text.lines() {
+            if line.starts_with(&prefix) {
+                assert!(line.contains(&old));
+                text.push_str(&line.replace(&old, &new));
+                replaced += 1;
+            } else {
+                text.push_str(line);
+            }
+            text.push('\n');
+        }
+        assert_eq!(replaced, 1);
+        assert!(StepFile::parse(&text)
+            .unwrap()
+            .edited_native_shell(out.solid_id)
+            .is_err());
     }
 }

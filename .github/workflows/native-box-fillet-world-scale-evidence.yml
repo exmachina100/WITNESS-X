@@ -60,6 +60,18 @@ jobs:
           set -o pipefail
           python tools/occt_box_fillet_world_scale_reference.py /tmp/wx-world-box-fillet/native.log | tee /tmp/wx-world-box-fillet/occt.log
           test "$(grep -c 'actual OCCT valid native fillet independent' /tmp/wx-world-box-fillet/occt.log)" = 4
+      - name: Exact rational STEP edge and retained cubic-profile exchange
+        if: hashFiles('tests/native_box_fillet_world_scale_step.rs') != ''
+        run: |
+          set -o pipefail
+          WX_C49_CUBIC_BASELINE=/tmp/wx-world-box-fillet/legacy-cubic.step cargo +1.101.0 test --lib true_world_rounded_box_exports_at_original_default -- --nocapture 2>&1 | tee /tmp/wx-world-box-fillet/step-proof.log
+          grep -F 'RAW_STEP_CUBIC_REFUSALS 16' /tmp/wx-world-box-fillet/step-proof.log
+          echo '2168a0b076c13b2f81b6fa5a815f1402f77c2d6f7783a74ccfe0071d496fb8fd  /tmp/wx-world-box-fillet/legacy-cubic.step' | sha256sum -c -
+          grep -F 'test result: ok. 1 passed' /tmp/wx-world-box-fillet/step-proof.log
+          WX_WORLD_BOX_STEP=/tmp/wx-world-box-fillet/world-box.step cargo +1.101.0 test --release --test native_box_fillet_world_scale_step -- --nocapture 2>&1 | tee /tmp/wx-world-box-fillet/step.log
+          cargo +1.101.0 test --release --test native_solid_fillet_step --test edited_shell_step --test edited_shell_explicit_tolerance --test edited_multiproduct_step --test edited_assembly_step -- --nocapture 2>&1 | tee /tmp/wx-world-box-fillet/step-retained.log
+          python tools/occt_world_box_step_reference.py /tmp/wx-world-box-fillet/world-box.step --converged | tee /tmp/wx-world-box-fillet/step-occt.log
+          grep -F 'actual world box OCCT imported STEP valid one solid' /tmp/wx-world-box-fillet/step-occt.log
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('tests/native_box_fillet_world_scale.rs') != ''
         with:

@@ -1176,3 +1176,47 @@ unit retained. Local unoptimized single measurement overhead186.65→784.32 ms;
 scoped precision path, not performance claim. Default large native STEP
 exchange still separately refuses Geometry(ConstraintViolation).
 No general fillet or measurement parity, no exchange claim, no score update.
+
+### C49 exact full quadratic iso-edge STEP successor (local)
+
+Direct child of locally verified C49 mass4209bdb. Actual strict baseline old
+maximum32 cubic failed 16 original paired edges with real sample1.19078453e-6mm
+and old whole bound1.66262928e-6mm at unchanged default1e-6. Bounded exact
+rational full iso edge from original single-cell 2×1 against rational 2×2
+uses original three poles and weights, both lifts independently interval
+certified; no limit/tolerance change or generic conic admission. Reader
+requires exact original iso identity plus both original paired checks; tiny
+changed rational weight that passes metric tolerances independently refuses.
+Actual native AP242 201572 bytes with 26F56E32V genus0, exact supports and
+112 original pcurves, whole edge bound7.9276761e-7mm, bitwise same native
+readback mass V9534383.46126323938369751mm³/A338495.57127312762895599mm².
+Legacy accepted cubic file before/after byte-identical SHA256
+2168a0b076c13b2f81b6fa5a815f1402f77c2d6f7783a74ccfe0071d496fb8fd.
+
+Actual independent imported OCCT valid one solid with exact same topology
+and surface degree profiles; 16 rational quadratic edge records and 40
+retained cubic records, 3696 actual imported pcurve/edge physical landmarks
+max5.6104797311e-7mm; 1056 rational subset max1.2789769244e-13mm. Raw
+ordinary OCCT adaptive volume comparator remains RED (eps1e-12 abs error
+0.0014372524mm³ against unchanged1e-5), even eps1e-14 residual5.0069764e-5.
+Full raw series retained, default raw comparator still fails. Independent
+owner-approved same imported shape Gauss-Kronrod convergence at seven eps
+and both span modes passes unchanged abs1e-5 (max analytic volume error
+7.4505805969e-9mm³); area error1.0362709872e-6mm² against1e-4. No raw
+ordinary comparator parity, no frozen criteria/gate replacement, no new score.
+See docs/box-fillet-world-scale-step.md for actual all-method values.
+
+Final focused exact rational certificate unit independently confirms actual
+16 replacement rational edges whole interval maximum1.359293630035367e-11mm;
+old bound and actual sample unchanged. Legacy original cubic writer and
+certificate function bodies byte-identical; original cubic reader logic
+unchanged modulo branch indentation.
+
+Final exact local native16/16 including all four retained edited assembly
+families, explicit tolerance refusal and ordinary edited shell, three
+focused proof units, native solid fillet STEP, world-scale5/5 and new STEP
+readback. Direct original OCCT4/4 fresh green unchanged. Exact final output
+STEP bytes equal independent provider-verified file SHA256
+b175ef4ffc7314b6d93daa94cef1c38667f1fb90dd0982689a06ef6ec03ce0d1.
+Pinned Rust1.101 fmt and Clippy all targets -D warnings passed. Source-only
+local successor; no remote publication, no integration/main mutations.
