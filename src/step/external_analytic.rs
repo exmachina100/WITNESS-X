@@ -27,6 +27,7 @@ pub enum ExternalAnalyticSolidKind {
     Cylinder,
     ConeFrustum,
     PointedCone,
+    RingTorus,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +48,11 @@ pub enum ExternalAnalyticFaceSupport {
         placement: Placement,
         radius_mm: f64,
         semi_angle_rad: f64,
+    },
+    Torus {
+        placement: Placement,
+        major_radius_mm: f64,
+        minor_radius_mm: f64,
     },
 }
 
@@ -124,6 +130,17 @@ pub(super) enum SolidGeometry {
         semi_angle_rad: f64,
         z_apex_mm: f64,
         z_base_mm: f64,
+    },
+    RingTorus {
+        placement: Placement,
+        major_radius_mm: f64,
+        minor_radius_mm: f64,
+        torus_face_id: u64,
+        major_seam_edge_id: u64,
+        minor_seam_edge_id: u64,
+        vertex_id: u64,
+        u_seam_rad: f64,
+        v_seam_rad: f64,
     },
 }
 
@@ -236,6 +253,26 @@ impl ExternalAnalyticSolid {
                 let d_lo = z_lo - local[2];
                 let d_hi = local[2] - z_hi;
                 let d = d_cone.max(d_lo).max(d_hi);
+                if d > MAX_GAP_MM {
+                    Ok(ExternalSolidLocation::Outside)
+                } else if d >= -MAX_GAP_MM {
+                    Ok(ExternalSolidLocation::Boundary)
+                } else {
+                    Ok(ExternalSolidLocation::Inside)
+                }
+            }
+            SolidGeometry::RingTorus {
+                placement,
+                major_radius_mm,
+                minor_radius_mm,
+                ..
+            } => {
+                let local = to_local(placement, p);
+                let rho = local[0].hypot(local[1]);
+                let d = (rho - *major_radius_mm).hypot(local[2]) - *minor_radius_mm;
+                if !d.is_finite() {
+                    return Err(Error::Singular.into());
+                }
                 if d > MAX_GAP_MM {
                     Ok(ExternalSolidLocation::Outside)
                 } else if d >= -MAX_GAP_MM {
@@ -411,6 +448,25 @@ impl StepFile {
                     placement,
                     radius_mm: r,
                     semi_angle_rad: alpha,
+                })
+            }
+            "TOROIDAL_SURFACE" => {
+                let a = e.simple("TOROIDAL_SURFACE", 4)?;
+                name(&a[0], id)?;
+                let placement = self.placement(reference(&a[1], id)?)?;
+                let major = number(&a[2], id)? * scale;
+                let minor = number(&a[3], id)? * scale;
+                if !major.is_finite()
+                    || !minor.is_finite()
+                    || minor <= MAX_GAP_MM
+                    || major <= minor + MAX_GAP_MM
+                {
+                    return Err(invalid(id));
+                }
+                Ok(ExternalAnalyticFaceSupport::Torus {
+                    placement,
+                    major_radius_mm: major,
+                    minor_radius_mm: minor,
                 })
             }
             _ => Err(StepError::UnsupportedEntity(id)),
@@ -738,7 +794,7 @@ impl StepFile {
         let shell = self.entity(shell_id)?.simple("CLOSED_SHELL", 2)?;
         name(&shell[0], shell_id)?;
         let face_refs = list(&shell[1], shell_id)?;
-        if !(2..=256).contains(&face_refs.len()) {
+        if !(1..=256).contains(&face_refs.len()) {
             return Err(StepError::Limit);
         }
         let mut seen_faces = BTreeSet::new();
@@ -760,17 +816,37 @@ impl StepFile {
             .iter()
             .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Cone { .. }))
             .count();
+        let torus_count = faces
+            .iter()
+            .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Torus { .. }))
+            .count();
         let plane_count = faces
             .iter()
             .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Plane(_)))
             .count();
 
-        if cyl_count == 0 && cone_count == 0 && plane_count == faces.len() {
+        if cyl_count == 0 && cone_count == 0 && torus_count == 0 && plane_count == faces.len() {
             admit_convex_planar(solid_id, shell_id, scale, &faces, &edges)
-        } else if cyl_count == 1 && cone_count == 0 && plane_count == 2 && faces.len() == 3 {
+        } else if cyl_count == 1
+            && cone_count == 0
+            && torus_count == 0
+            && plane_count == 2
+            && faces.len() == 3
+        {
             admit_cylinder(solid_id, shell_id, scale, &faces, &edges)
-        } else if cone_count == 1 && cyl_count == 0 && (plane_count == 1 || plane_count == 2) {
+        } else if cone_count == 1
+            && cyl_count == 0
+            && torus_count == 0
+            && (plane_count == 1 || plane_count == 2)
+        {
             admit_cone(solid_id, shell_id, scale, &faces, &edges)
+        } else if torus_count == 1
+            && cyl_count == 0
+            && cone_count == 0
+            && plane_count == 0
+            && faces.len() == 1
+        {
+            admit_ring_torus(solid_id, shell_id, scale, &faces[0], &edges)
         } else {
             Err(StepError::UnsupportedEntity(solid_id))
         }
@@ -1675,6 +1751,210 @@ fn admit_cone(
     }
 }
 
+fn admit_ring_torus(
+    solid_id: u64,
+    shell_id: u64,
+    scale: f64,
+    torus_face: &ParsedFace,
+    edges: &BTreeMap<u64, ParsedEdge>,
+) -> Result<ExternalAnalyticSolid, StepError> {
+    let ExternalAnalyticFaceSupport::Torus {
+        placement,
+        major_radius_mm: major,
+        minor_radius_mm: minor,
+    } = torus_face.support
+    else {
+        return Err(invalid(torus_face.id));
+    };
+    if !torus_face.same_sense {
+        return Err(invalid(torus_face.id));
+    }
+    if torus_face.uses.len() != 4 {
+        return Err(StepError::UnsupportedEntity(torus_face.id));
+    }
+
+    // Closed periodic torus loop must alternate two distinct seam edges with opposite orientations.
+    let u = &torus_face.uses;
+    if u[0].edge_id != u[2].edge_id
+        || u[1].edge_id != u[3].edge_id
+        || u[0].edge_id == u[1].edge_id
+        || u[0].forward == u[2].forward
+        || u[1].forward == u[3].forward
+    {
+        return Err(invalid(torus_face.id));
+    }
+    let ea = &edges[&u[0].edge_id];
+    let eb = &edges[&u[1].edge_id];
+    if !ea.is_seam || !eb.is_seam {
+        return Err(invalid(torus_face.id));
+    }
+    if ea.start_id != ea.end_id || eb.start_id != eb.end_id || ea.start_id != eb.start_id {
+        return Err(invalid(torus_face.id));
+    }
+    let v_id = ea.start_id;
+    let v_pt = ea.start_pt;
+    let lv = to_local(&placement, v_pt);
+    let rho_v = lv[0].hypot(lv[1]);
+    if !rho_v.is_finite() || rho_v <= MAX_GAP_MM {
+        return Err(invalid(v_id));
+    }
+    let mut max_gap = ((rho_v - major).hypot(lv[2]) - minor).abs();
+    if !max_gap.is_finite() || max_gap > MAX_GAP_MM {
+        return Err(invalid(v_id));
+    }
+
+    let u0_ang = lv[1].atan2(lv[0]);
+    let v0_ang = lv[2].atan2(rho_v - major);
+    let (su0, cu0) = u0_ang.sin_cos();
+    let (sv0, cv0) = v0_ang.sin_cos();
+    let e_r: Point = std::array::from_fn(|k| cu0 * placement.x[k] + su0 * placement.y[k]);
+    let expected_min_axis = cross(e_r, placement.z);
+    let expected_maj_center = placement.transform([0.0, 0.0, minor * sv0])?;
+    let expected_maj_radius = major + minor * cv0;
+    let expected_min_center = placement.transform([major * cu0, major * su0, 0.0])?;
+
+    let classify_circle = |e: &ParsedEdge| -> Result<(bool, Placement, f64), StepError> {
+        let Curve3d::Circle {
+            placement: cp,
+            radius_mm,
+        } = e.curve
+        else {
+            return Err(StepError::UnsupportedEntity(e.id));
+        };
+        // Check v_pt lies on this 3D circle.
+        let cl = to_local(&cp, v_pt);
+        let c_gap = cl[2].abs().max((cl[0].hypot(cl[1]) - radius_mm).abs());
+        if !c_gap.is_finite() || c_gap > MAX_GAP_MM {
+            return Err(invalid(e.id));
+        }
+        let is_maj_axis = dot(cp.z, placement.z).abs() >= 1.0 - ANGLE_TOL;
+        let is_min_axis = dot(cp.z, expected_min_axis).abs() >= 1.0 - ANGLE_TOL;
+        if is_maj_axis && !is_min_axis {
+            let g_c = distance(cp.origin, expected_maj_center);
+            let g_r = (radius_mm - expected_maj_radius).abs();
+            let g = c_gap.max(g_c).max(g_r);
+            if !g.is_finite() || g > MAX_GAP_MM {
+                return Err(invalid(e.id));
+            }
+            Ok((true, cp, g))
+        } else if is_min_axis && !is_maj_axis {
+            let g_c = distance(cp.origin, expected_min_center);
+            let g_r = (radius_mm - minor).abs();
+            let g = c_gap.max(g_c).max(g_r);
+            if !g.is_finite() || g > MAX_GAP_MM {
+                return Err(invalid(e.id));
+            }
+            Ok((false, cp, g))
+        } else {
+            Err(invalid(e.id))
+        }
+    };
+
+    let (a_is_maj, a_cp, a_gap) = classify_circle(ea)?;
+    let (b_is_maj, b_cp, b_gap) = classify_circle(eb)?;
+    if a_is_maj == b_is_maj {
+        return Err(invalid(torus_face.id));
+    }
+    max_gap = max_gap.max(a_gap).max(b_gap);
+
+    let (maj_edge, maj_cp, min_edge, min_cp, maj_idx) = if a_is_maj {
+        (ea, a_cp, eb, b_cp, 0usize)
+    } else {
+        (eb, b_cp, ea, a_cp, 1usize)
+    };
+
+    // Mandatory 2D PCURVE validation on both seam edges (2 periodic UV lines each).
+    let mut maj_v_vals = Vec::new();
+    for pc in &maj_edge.pcurves {
+        if pc.surface_id == torus_face.surface_id {
+            let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+                return Err(StepError::UnsupportedEntity(maj_edge.id));
+            };
+            if dir[1].abs() > ANGLE_TOL || check_angle_mod_tau(origin[1], v0_ang) > ANGLE_TOL {
+                return Err(invalid(maj_edge.id));
+            }
+            maj_v_vals.push(origin[1]);
+        }
+    }
+    if maj_v_vals.len() != 2 || ((maj_v_vals[1] - maj_v_vals[0]).abs() - TAU).abs() > 1e-6 {
+        return Err(invalid(maj_edge.id));
+    }
+
+    let mut min_u_vals = Vec::new();
+    for pc in &min_edge.pcurves {
+        if pc.surface_id == torus_face.surface_id {
+            let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+                return Err(StepError::UnsupportedEntity(min_edge.id));
+            };
+            if dir[0].abs() > ANGLE_TOL || check_angle_mod_tau(origin[0], u0_ang) > ANGLE_TOL {
+                return Err(invalid(min_edge.id));
+            }
+            min_u_vals.push(origin[0]);
+        }
+    }
+    if min_u_vals.len() != 2 || ((min_u_vals[1] - min_u_vals[0]).abs() - TAU).abs() > 1e-6 {
+        return Err(invalid(min_edge.id));
+    }
+
+    // Verify positive outward CCW UV winding: (+u -> +v) or (-u -> -v).
+    let next_idx = (maj_idx + 1) % 4;
+    let s_maj_curve =
+        dot(maj_cp.z, placement.z).signum() * if maj_edge.same_sense { 1.0 } else { -1.0 };
+    let s_min_curve =
+        dot(min_cp.z, expected_min_axis).signum() * if min_edge.same_sense { 1.0 } else { -1.0 };
+    let su = s_maj_curve * if u[maj_idx].forward { 1.0 } else { -1.0 };
+    let sv = s_min_curve * if u[next_idx].forward { 1.0 } else { -1.0 };
+    if su * sv <= 0.0 {
+        return Err(invalid(torus_face.id));
+    }
+
+    let volume_mm3 = 2.0 * PI * PI * major * minor * minor;
+    let area_mm2 = 4.0 * PI * PI * major * minor;
+    let centroid_mm = placement.origin;
+    let mut bounds_mm = [[0.0; 2]; 3];
+    for k in 0..3 {
+        let ext = major * (1.0 - placement.z[k] * placement.z[k]).max(0.0).sqrt() + minor;
+        bounds_mm[k] = [placement.origin[k] - ext, placement.origin[k] + ext];
+    }
+
+    Ok(ExternalAnalyticSolid {
+        report: ExternalAnalyticReport {
+            kind: ExternalAnalyticSolidKind::RingTorus,
+            solid_id,
+            shell_id,
+            length_scale_mm: scale,
+            vertex_count: 1,
+            edge_count: 2,
+            face_count: 1,
+            euler_characteristic: 0,
+            volume_mm3,
+            area_mm2,
+            centroid_mm,
+            bounds_mm,
+            max_boundary_gap_mm: max_gap,
+            validated_pcurve_count: 4,
+        },
+        faces: vec![ExternalAnalyticFace {
+            id: torus_face.id,
+            surface_id: torus_face.surface_id,
+            same_sense: torus_face.same_sense,
+            support: torus_face.support,
+            area_mm2,
+        }],
+        geometry: SolidGeometry::RingTorus {
+            placement,
+            major_radius_mm: major,
+            minor_radius_mm: minor,
+            torus_face_id: torus_face.id,
+            major_seam_edge_id: maj_edge.id,
+            minor_seam_edge_id: min_edge.id,
+            vertex_id: v_id,
+            u_seam_rad: u0_ang,
+            v_seam_rad: v0_ang,
+        },
+    })
+}
+
 struct StepOut {
     text: String,
     next: u64,
@@ -1993,6 +2273,93 @@ pub fn export_external_analytic_solid(solid: &ExternalAnalyticSolid) -> Result<S
 
             let sh = w.add(format!("CLOSED_SHELL('',(#{f_cone},#{f_b}))"));
             let sid = w.add(format!("MANIFOLD_SOLID_BREP('PointedCone',#{sh})"));
+            w.finish(sid)
+        }
+        SolidGeometry::RingTorus {
+            placement,
+            major_radius_mm,
+            minor_radius_mm,
+            u_seam_rad,
+            v_seam_rad,
+            ..
+        } => {
+            let mut w = StepOut::new("ring-torus");
+            let ctx2 = w.add(
+                "(GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D SPACE',''))"
+                    .to_string(),
+            );
+            let (su, cu) = u_seam_rad.sin_cos();
+            let (sv, cv) = v_seam_rad.sin_cos();
+            let r_maj_circle = *major_radius_mm + *minor_radius_mm * cv;
+            let v_pt = placement.transform([
+                r_maj_circle * cu,
+                r_maj_circle * su,
+                *minor_radius_mm * sv,
+            ])?;
+            let vp = w.pt3(v_pt);
+            let vx = w.add(format!("VERTEX_POINT('',#{vp})"));
+
+            let tor_ax = w.axis2(placement);
+            let tor_s = w.add(format!(
+                "TOROIDAL_SURFACE('',#{tor_ax},{},{})",
+                real(*major_radius_mm),
+                real(*minor_radius_mm)
+            ));
+
+            let e_r: Point = std::array::from_fn(|k| cu * placement.x[k] + su * placement.y[k]);
+            let maj_pl = Placement {
+                origin: placement.transform([0.0, 0.0, *minor_radius_mm * sv])?,
+                x: e_r,
+                y: cross(placement.z, e_r),
+                z: placement.z,
+            };
+            let maj_ax = w.axis2(&maj_pl);
+            let c_maj = w.add(format!("CIRCLE('',#{maj_ax},{})", real(r_maj_circle)));
+
+            let min_z = cross(e_r, placement.z);
+            let min_x: Point = std::array::from_fn(|k| cv * e_r[k] + sv * placement.z[k]);
+            let min_pl = Placement {
+                origin: placement.transform([*major_radius_mm * cu, *major_radius_mm * su, 0.0])?,
+                x: min_x,
+                y: cross(min_z, min_x),
+                z: min_z,
+            };
+            let min_ax = w.axis2(&min_pl);
+            let c_min = w.add(format!("CIRCLE('',#{min_ax},{})", real(*minor_radius_mm)));
+
+            let mut add_pcurve = |u0: f64, v0: f64, du: f64, dv: f64| -> u64 {
+                let p2 = w.add(format!("CARTESIAN_POINT('',({},{}))", real(u0), real(v0)));
+                let d2 = w.add(format!("DIRECTION('',({},{}))", real(du), real(dv)));
+                let vec2 = w.add(format!("VECTOR('',#{d2},1.)"));
+                let l2 = w.add(format!("LINE('',#{p2},#{vec2})"));
+                let dr = w.add(format!("DEFINITIONAL_REPRESENTATION('',(#{l2}),#{ctx2})"));
+                w.add(format!("PCURVE('',#{tor_s},#{dr})"))
+            };
+
+            let pc_maj0 = add_pcurve(*u_seam_rad, *v_seam_rad, 1.0, 0.0);
+            let pc_maj1 = add_pcurve(*u_seam_rad, *v_seam_rad + TAU, 1.0, 0.0);
+            let pc_min0 = add_pcurve(*u_seam_rad, *v_seam_rad, 0.0, 1.0);
+            let pc_min1 = add_pcurve(*u_seam_rad + TAU, *v_seam_rad, 0.0, 1.0);
+
+            let sc_maj = w.add(format!(
+                "SEAM_CURVE('',#{c_maj},(#{pc_maj0},#{pc_maj1}),.CURVE_3D.)"
+            ));
+            let e_maj = w.add(format!("EDGE_CURVE('',#{vx},#{vx},#{sc_maj},.T.)"));
+
+            let sc_min = w.add(format!(
+                "SEAM_CURVE('',#{c_min},(#{pc_min0},#{pc_min1}),.CURVE_3D.)"
+            ));
+            let e_min = w.add(format!("EDGE_CURVE('',#{vx},#{vx},#{sc_min},.T.)"));
+
+            let o1 = w.add(format!("ORIENTED_EDGE('',*,*,#{e_maj},.T.)"));
+            let o2 = w.add(format!("ORIENTED_EDGE('',*,*,#{e_min},.T.)"));
+            let o3 = w.add(format!("ORIENTED_EDGE('',*,*,#{e_maj},.F.)"));
+            let o4 = w.add(format!("ORIENTED_EDGE('',*,*,#{e_min},.F.)"));
+            let el = w.add(format!("EDGE_LOOP('',(#{o1},#{o2},#{o3},#{o4}))"));
+            let fb = w.add(format!("FACE_OUTER_BOUND('',#{el},.T.)"));
+            let face = w.add(format!("ADVANCED_FACE('',(#{fb}),#{tor_s},.T.)"));
+            let sh = w.add(format!("CLOSED_SHELL('',(#{face}))"));
+            let sid = w.add(format!("MANIFOLD_SOLID_BREP('RingTorus',#{sh})"));
             w.finish(sid)
         }
     };
