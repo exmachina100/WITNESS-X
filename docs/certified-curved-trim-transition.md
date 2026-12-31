@@ -64,7 +64,11 @@ kept. Its comparisons were exact, but 7 of its 66 printed decimals lie below
 the exact bound by at most 4.7e-29, because the shortest decimal of a double
 can be smaller than the double. Version 3 compares the printed decimal itself.
 The workflow `certified-trim-reference.yml` runs the audit on Windows and
-Linux and regenerates the dumps and report byte for byte on Linux.
+Linux. On Linux it also solves every case again, audits the fresh surfaces,
+and rebuilds the published report byte for byte from the retained dumps.
+Solved control points are not byte-identical between machines. On the first
+CI run they differed from the retained ones by at most 5 units in the last
+place, 4.3e-14 mm, and every bound still held.
 
 ## Hardening after independent review
 
