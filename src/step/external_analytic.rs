@@ -78,10 +78,13 @@ pub struct ExternalAnalyticReport {
 }
 
 #[derive(Clone, Debug)]
-enum SolidGeometry {
+pub(super) enum SolidGeometry {
     ConvexPlanar {
         planes: Vec<(Point, Point)>,
+        vertex_ids: Vec<u64>,
         vertices: Vec<Point>,
+        face_ids: Vec<u64>,
+        face_edge_ids: Vec<Vec<u64>>,
         face_polygons: Vec<(Placement, bool, Vec<usize>)>,
     },
     Cylinder {
@@ -89,6 +92,15 @@ enum SolidGeometry {
         radius_mm: f64,
         z0_mm: f64,
         z1_mm: f64,
+        cyl_face_id: u64,
+        bot_face_id: u64,
+        top_face_id: u64,
+        bot_circle_edge_id: u64,
+        top_circle_edge_id: u64,
+        seam_edge_id: u64,
+        bot_vertex_id: u64,
+        top_vertex_id: u64,
+        seam_azimuth_rad: f64,
     },
     ConeFrustum {
         placement: Placement,
@@ -122,6 +134,10 @@ impl ExternalAnalyticSolid {
         &self.faces
     }
 
+    pub(super) fn geometry(&self) -> &SolidGeometry {
+        &self.geometry
+    }
+
     /// Exact analytic point-in-solid classification in native mm.
     pub fn classify(&self, p: Point) -> Result<ExternalSolidLocation, StepError> {
         if !bounded(p) {
@@ -153,6 +169,7 @@ impl ExternalAnalyticSolid {
                 radius_mm,
                 z0_mm,
                 z1_mm,
+                ..
             } => {
                 let local = to_local(placement, p);
                 let r = local[0].hypot(local[1]);
@@ -964,6 +981,8 @@ fn admit_convex_planar(
     }
 
     let mut planes = Vec::with_capacity(face_count);
+    let mut face_ids = Vec::with_capacity(face_count);
+    let mut face_edge_ids = Vec::with_capacity(face_count);
     let mut face_polygons = Vec::with_capacity(face_count);
     let mut out_faces = Vec::with_capacity(face_count);
     let mut volume = 0.0;
@@ -983,6 +1002,8 @@ fn admit_convex_planar(
             return Err(invalid(f.id));
         }
         planes.push((pts[0], n));
+        face_ids.push(f.id);
+        face_edge_ids.push(f.uses.iter().map(|u| u.edge_id).collect());
         face_polygons.push((
             plane,
             f.same_sense,
@@ -1016,6 +1037,7 @@ fn admit_convex_planar(
         });
     }
     let centroid_mm = std::array::from_fn(|k| moment[k] / volume);
+    let vertex_ids: Vec<u64> = vert_list.iter().map(|&(id, _)| id).collect();
     Ok(ExternalAnalyticSolid {
         report: ExternalAnalyticReport {
             kind: ExternalAnalyticSolidKind::ConvexPlanar,
@@ -1036,7 +1058,10 @@ fn admit_convex_planar(
         faces: out_faces,
         geometry: SolidGeometry::ConvexPlanar {
             planes,
+            vertex_ids,
             vertices: vert_list.into_iter().map(|(_, p)| p).collect(),
+            face_ids,
+            face_edge_ids,
             face_polygons,
         },
     })
@@ -1333,6 +1358,15 @@ fn admit_cylinder(
             radius_mm,
             z0_mm: z0,
             z1_mm: z1,
+            cyl_face_id: cyl_face.id,
+            bot_face_id: bot_face.id,
+            top_face_id: top_face.id,
+            bot_circle_edge_id: e_bot_id,
+            top_circle_edge_id: e_top_id,
+            seam_edge_id: seam_edge.id,
+            bot_vertex_id: edges[&e_bot_id].start_id,
+            top_vertex_id: edges[&e_top_id].start_id,
+            seam_azimuth_rad: theta_b,
         },
     })
 }
@@ -1766,6 +1800,7 @@ pub fn export_external_analytic_solid(solid: &ExternalAnalyticSolid) -> Result<S
             radius_mm,
             z0_mm,
             z1_mm,
+            ..
         } => {
             let mut w = StepOut::new("cylinder");
             let p_bot = placement.transform([*radius_mm, 0.0, *z0_mm])?;
