@@ -182,3 +182,143 @@ fn check_root_free_near_wall(factor: f64) {
     assert_eq!(before, (a, b));
     assert!(failures.is_empty(), "{failures:?}");
 }
+
+#[test]
+fn strict_edited_quadratic_round_source_at_two_physical_scales() {
+    let mut refused = vec![];
+    for factor in [1., 4.] {
+        let b = round([70., 50., -90.], [2., 3., 6.], [50.; 2], 250., factor);
+        if !check_strict_quadratic_step(&b, &format!("tool-{factor}")) {
+            refused.push(factor);
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+#[test]
+fn strict_edited_quadratic_boolean_sources_at_two_physical_scales() {
+    let mut refused = vec![];
+    for factor in [1., 4.] {
+        let a = app_box([174., 250., 60.], factor);
+        let b = round([70., 50., -90.], [2., 3., 6.], [50.; 2], 250., factor);
+        for op in [Union, Difference, Intersection] {
+            let s = boolean_shells_flush(&a, &b, op, ShellBooleanOptions::default()).unwrap();
+            let [sh] = s.shells() else {
+                panic!("one positive public source shell")
+            };
+            let tag = format!("{op:?}-{factor}");
+            if !check_strict_quadratic_step(sh, &tag) {
+                refused.push(tag);
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+fn check_strict_quadratic_step(sh: &NativeHoledTrimShell, tag: &str) -> bool {
+    use witness_x::{
+        shell_boolean::measure_shell,
+        step::{export_edited_shell_with_tolerance, StepFile, Value},
+    };
+    let tol = ShellBooleanOptions::default().tolerance_mm;
+    match export_edited_shell_with_tolerance(sh, tol) {
+        Ok(out) => {
+            assert!(out.max_edge_bound_mm <= tol);
+            let parsed = StepFile::parse(&out.text).unwrap();
+            let read = parsed
+                .edited_native_shell_with_tolerance(out.solid_id, tol)
+                .unwrap();
+            let mut quadratic = vec![];
+            for &eid in out.edges.values() {
+                let e = parsed.entity(eid).unwrap().component("EDGE_CURVE").unwrap();
+                let Value::Ref(sc) = e[3] else {
+                    panic!("edge surface curve");
+                };
+                let sc = parsed
+                    .entity(sc)
+                    .unwrap()
+                    .component("SURFACE_CURVE")
+                    .unwrap();
+                let Value::Ref(cid) = sc[1] else {
+                    panic!("shared 3D curve");
+                };
+                let c = parsed.curve(cid).unwrap();
+                if c.axis().degree() == 2 {
+                    assert_eq!(c.poles().len(), 3);
+                    quadratic.push((cid, c));
+                }
+            }
+            assert!(
+                !quadratic.is_empty(),
+                "strict fallback must preserve original rational quadratic controls"
+            );
+            // The direct 3D curve must have an original source owner, not
+            // merely be a close but differently stored rational curve.
+            if tag == "tool-1" {
+                let (cid, c) = quadratic
+                    .iter()
+                    .find(|(_, c)| c.weights()[1] != 1.)
+                    .unwrap();
+                let prefix = format!("#{cid}=");
+                let old = out.text.lines().find(|l| l.starts_with(&prefix)).unwrap();
+                let mark = "RATIONAL_B_SPLINE_CURVE((";
+                let start = old.find(mark).unwrap() + mark.len();
+                let end = start + old[start..].find("))").unwrap();
+                let mut weights = c.weights().to_vec();
+                weights[1] += 1e-12;
+                let altered = format!(
+                    "{}{}{}",
+                    &old[..start],
+                    weights
+                        .iter()
+                        .map(|w| format!("{w:.17e}"))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    &old[end..]
+                );
+                let changed = out.text.replace(old, &altered);
+                let tampered = StepFile::parse(&changed).unwrap();
+                assert_ne!(tampered.curve(*cid).unwrap().weights(), c.weights());
+                assert!(tampered
+                    .edited_native_shell_with_tolerance(out.solid_id, tol)
+                    .is_err());
+            }
+            if let Some(dir) = std::env::var_os("WX_STRICT_STEP_EMIT") {
+                let dir = std::path::PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join(format!("{tag}.stp")), &out.text).unwrap();
+            }
+            assert_eq!(
+                (
+                    sh.genus(),
+                    sh.faces().len(),
+                    sh.edges().len(),
+                    sh.vertex_count()
+                ),
+                (
+                    read.genus(),
+                    read.faces().len(),
+                    read.edges().len(),
+                    read.vertex_count()
+                )
+            );
+            let before = measure_shell(sh).unwrap();
+            let after = measure_shell(&read).unwrap();
+            assert!((before.volume_mm3 - after.volume_mm3).abs() < 1e-8 * before.volume_mm3);
+            let max = read
+                .edges()
+                .iter()
+                .map(|e| e.evidence.lift_gap_bound_mm)
+                .fold(0., f64::max);
+            assert!(max <= tol);
+            println!(
+                "STRICT_LOW_DEGREE_STEP {tag} bound={:.12e} readback={max:.12e} rational_edges={}",
+                out.max_edge_bound_mm,
+                quadratic.len()
+            );
+            true
+        }
+        Err(e) => {
+            println!("STRICT_LOW_DEGREE_STEP_REFUSED {tag}: {e:?}");
+            false
+        }
+    }
+}
