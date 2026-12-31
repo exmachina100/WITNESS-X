@@ -109,3 +109,40 @@ are staged in their original commits; red and green Rust execution **not
 run** during the shared-build queue. Supplemental exact Fraction
 reference executed independently. No runtime acceptance, CI, promotion
 or benchmark score claim yet.
+
+## Local native verification checkpoint
+
+Pinned Rust 1.101 test-only source `9b6523ca` failed as expected with
+E0432 for the light-path interfaces. Actual focused source initially
+passed four of five; the synthetic mirror's broad legacy camera depth
+range reached its existing 1e-11 primary bisection floor before the new
+1e-12 exact optical fixture target. The actual physical depth bracket
+is now symmetric around independently known sqrt(8) mm plane depth;
+a separate exact native UV mirror evaluation retains the original
+strict 1e-12 assertion. No existing camera solver or tolerance changed.
+
+The actual positive G2 document transaction succeeded; the same narrow
+independent opaque studio screen initially returned a conservative
+unresolved hit. Independent actual segment/plane computation identified
+the closest-bar path at X=-245.013698... mm inside the original plate
+[-250,-120] by 4.9863 mm, t=.499632400679... . The first bracket probe
+rejected interval overhang at a projection endpoint even though the
+inner clip already proved true UV within the support. Evaluate clipped
+UV enclosures on this directed-proved inner interval (and descendants)
+only; do not apply that to outer possible-intersection intervals.
+Added a direct blocking root 1/256 mm from projection edge. No obstacle
+widening or original test weakening.
+
+Corrected exact code checkpoint `85ae3df` pinned focused 6+1 native
+tests pass, then all 14 `photon_*.rs` test targets **280/280** pass
+(original 273 plus seven new; no ignored). Existing source-specific G2/G3
+native optics, preserved source geometry, conflict and all original
+fixtures unchanged. Actual opt-in G2 positive original/candidate
+illumination paths clear, prior native rank-three moving seam/optical
+source acceptance preserved, native commit/stale/undo/redo pass; the
+separate original narrow screen produces a typed actual material
+blocker refusal before mutation. Exact all-target Clippy `-D warnings`,
+rustfmt/diff and independent Fraction oracle pass. Original PHOTON-019
+adapter binary was not rebuilt in this focused turn; API and source files
+unchanged. CI, release optics timing, industrial validation and
+promotion remain pending. No benchmark criteria or score changes.
