@@ -10,6 +10,14 @@ use crate::{
 };
 type Uv = [f64; 2];
 mod interval;
+mod round_section;
+pub(super) fn complete_round_section(
+    a: &Surface,
+    b: &Surface,
+    tol: f64,
+) -> Option<Vec<PairedPcurveSegment>> {
+    round_section::complete(a, b, tol)
+}
 #[derive(Clone, Copy)]
 struct Plane {
     const_axis: usize,

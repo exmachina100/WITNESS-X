@@ -1139,3 +1139,23 @@ claim.
 ### True-scale candidate scope correction (no benchmark criterion change)
 
 The initial outward interval fallback unintentionally affected generic public paired-lift validation, causing the historical direct graph ellipse at 1e-7 mm to be admitted. Restore the original typed refusal on the unchanged direct API/SSI/trim/public sewing path. Explicit native Boolean-only interval mode retains outward single-cell evidence, and the existing typed arrangement retry retains its refined proof. Native Boolean result sewing and endpoint repair opt into that local certificate. The same synthetic positive/negative interval fixture remains, now tested at its intended internal scope, with a separate public legacy refusal. No API, geometry tolerance, arc cap or frozen criterion changes.
+### Synthetic bounded rational plane-round section retry
+On exact original equal-row-weight quadratic/linear ruled support and
+axis-aligned plane, v=N(u)/D(u) graph proof uses outward coefficient
+bounds for nonzero denominator, both complete original support domains,
+and nonzero physical tangent. Candidate quadratic plane and cubic curved
+native charts independently pass original whole-lift validation. A third
+local typed Arrangement retry only follows the original and previously
+scoped failed attempts; previously accepted results return unchanged,
+all existing topology/sewing/volume guards and tolerances unchanged.
+Four standalone analytic synthetic cases recover 12 new U/D/I operations,
+with actual independent OCCT reference, max4 arcs per resulting trim loop,
+exact source provenance and maximum whole seam4.96182e-7 mm. All original
+30 selected numeric records unchanged; formerly refused synthetic case73
+now separately certified. Rust1.101 final targeted5/5, all-target strict
+production lint, direct changed-test strict lint, independent reference
+and fmt checks pass. Pre-final graph/refusal unit2/2; exact final remote
+graph gate required. See docs/rational-plane-round-section.md. No broader
+parity or score claim.
+
+Local scope composition: rational section recovery inherits the explicit native BooleanInterval/Refined modes; direct public SSI and sewing remain Legacy. Source-specific exact composed native and independent gates must run before publication.

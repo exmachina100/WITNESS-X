@@ -1092,6 +1092,18 @@ pub fn boolean_shells_flush(
         {
             return Ok(solid);
         }
+        // The previous scoped attempt already failed. A third bounded
+        // retry may use a complete rational plane/round-support graph.
+        // Only a new proved branch on an original support can admit it.
+        let ops = [Operand::new(a)?, Operand::new(b)?];
+        let volumes = [measure_shell(a)?.volume_mm3, measure_shell(b)?.volume_mm3];
+        if let Ok(Some(solid)) =
+            flush_contact::boolean_rational_round_section(&ops, operation, &options)
+        {
+            if let Ok(solid) = flush_sane(solid, volumes, operation) {
+                return Ok(solid);
+            }
+        }
     }
     first
 }

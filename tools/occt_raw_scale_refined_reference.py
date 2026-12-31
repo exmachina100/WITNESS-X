@@ -1,7 +1,7 @@
 """Independent analytic OCCT reference for additional synthetic true-scale fixtures.
 
 Standalone synthetic oblique box/round cases labelled 69, 70, 73 and 80.
-The fourth remains a typed native refusal despite a valid external model.
+The fourth was a typed native refusal in this proof-only fixture scope; a later separately gated rational-section test admits it.
 """
 import argparse
 import json
@@ -48,7 +48,7 @@ def compare(fresh, log):
         assert v<=5e-8*max(abs(ref["volume_mm3"]),1.) and area<=5e-8*max(abs(ref["area_mm2"]),1.)
         assert c<=1e-6 and a["max_edge_bound_mm"]<=1e-6
         result.append(dict(case=key[0],operation=key[1],native=a,occt=ref,volume_gap_mm3=v,area_gap_mm2=area,centroid_gap_mm=c))
-    return dict(occt=fresh["occt"],raw_true_scale_cases=3,raw_operations=9,retained_typed_refusal="replay73",results=result)
+    return dict(occt=fresh["occt"],raw_true_scale_cases=3,raw_operations=9,baseline_typed_refusal="replay73",results=result)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()

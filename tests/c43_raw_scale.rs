@@ -265,6 +265,8 @@ fn row(label: &str, size: f64, op: NativeBooleanOperation, r: &NativeSolid, edge
     let m = r.measure();
     let prefix = if label.starts_with("replay") {
         "RAW_SCALE_REFINED"
+    } else if label.starts_with("round") {
+        "RAW_SCALE_ROUND"
     } else {
         "RAW_SCALE"
     };
@@ -532,29 +534,182 @@ fn actual_replay_more_oblique_raw_cases() {
     for (i, (bx, foot, dir, rr, h)) in cases.into_iter().enumerate() {
         let a = app_box(bx, 1.);
         let b = round(foot, dir, rr, h, 1.);
-        // The more demanding outer ring remains a typed refusal: no
-        // raised region arc cap or silent surface simplification.
-        if i == 2 {
-            for op in OPS {
-                assert!(matches!(
-                    boolean_shells_flush(&a, &b, op, ShellBooleanOptions::default()),
-                    Err(witness_x::shell_boolean::ShellBooleanError::Arrangement { .. })
-                ));
-            }
-            continue;
-        }
+        // The previously refused synthetic case is now an independently
+        // checked rational-section result. Keep its reference and assert
+        // the same topology and physical tolerance, not a blanket success.
         let mut volumes = [0.; 3];
         for (k, op) in OPS.into_iter().enumerate() {
             let (r, edge) = result(&a, &b, op);
             reference(&r, expected[i][k], 1.);
             volumes[k] = r.measure().volume_mm3;
             row(
-                ["replay69", "replay70", "replay73", "replay80"][i],
+                ["replay69", "replay70", "round-oblique-73", "replay80"][i],
                 1.,
                 op,
                 &r,
                 edge,
             );
+            if i == 2 {
+                round_chart_metrics(3, op, &r);
+            }
+        }
+        identities(&a, &b, volumes);
+    }
+}
+
+fn round_chart_metrics(i: usize, op: NativeBooleanOperation, r: &NativeSolid) {
+    let mut max_arcs = 0;
+    let mut rational_cubic = 0;
+    let mut rational_quadratic = 0;
+    for shell in r.shells() {
+        for face in shell.faces() {
+            for ring in face.region.loops() {
+                max_arcs = max_arcs.max(ring.len());
+                for c in ring {
+                    if c.weights().iter().any(|w| *w != 1.) {
+                        rational_cubic += usize::from(c.axis().degree() == 3);
+                        rational_quadratic += usize::from(c.axis().degree() == 2);
+                    }
+                }
+            }
+        }
+    }
+    println!("ROUND_CHART case={i} operation={op:?} max_arcs={max_arcs} rational_cubic={rational_cubic} rational_quadratic={rational_quadratic}");
+    assert!(max_arcs <= 32, "unexpected return to excessive arc count");
+    assert!(
+        rational_cubic > 0 && rational_quadratic > 0,
+        "rational section charts not preserved"
+    );
+}
+
+#[test]
+fn synthetic_rational_round_sections_close_through_boxes() {
+    // Independent, standalone analytic oblique cylinder/frustum fixtures.
+    // The preceding source refuses all nine operations as typed arrangement
+    // errors. The new bounded chart takes a full angular quarter per span.
+    let cases = [
+        (
+            [600., 600., 100.],
+            [300., 300., -50.],
+            [0.2, 0.3, 1.],
+            [100., 100.],
+            300.,
+        ),
+        (
+            [1000., 1000., 500.],
+            [500., 500., -100.],
+            [0.4, 0.3, 1.],
+            [150., 150.],
+            1000.,
+        ),
+        (
+            [2500., 2500., 200.],
+            [1250., 1250., -500.],
+            [0.3, 0.2, 1.],
+            [300., 200.],
+            1400.,
+        ),
+    ];
+    let expected: [[Reference; 3]; 3] = [
+        [
+            Reference {
+                volume: 42085219.16158319,
+                area: 1077745.0603197326,
+                center: [304.7330484956883, 307.0995727435391, 59.20596370360304],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 32660441.200813822,
+                area: 959999.9999999489,
+                center: [297.9549824335436, 296.93247365032386, 50.00000000000104],
+                shells: 1,
+                euler: 0,
+                genus: 1,
+            },
+            Reference {
+                volume: 3339558.7991862632,
+                area: 133582.35196745087,
+                center: [320.00000000005207, 329.9999999999855, 50.00000000001928],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+        ],
+        [
+            Reference {
+                volume: 531171251.8436761,
+                area: 4398930.029212158,
+                center: [513.3904553201897, 510.0428414901425, 262.93673955210414],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 460485417.13790685,
+                area: 4368802.773379485,
+                center: [487.9864999089987, 490.9898749317494, 250.0000000000074],
+                shells: 1,
+                euler: 0,
+                genus: 1,
+            },
+            Reference {
+                volume: 39514582.862099856,
+                area: 684919.436276319,
+                center: [639.9999999999826, 604.9999999999883, 249.99999999996228],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+        ],
+        [
+            Reference {
+                volume: 1485257469.1151156,
+                area: 16338801.8071163,
+                center: [1277.114369940134, 1268.0762466267572, 94.7802865057953],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 1206702920.4968214,
+                area: 14407867.41478056,
+                center: [1243.7711434966818, 1245.8474289977903, 100.07136085952067],
+                shells: 1,
+                euler: 0,
+                genus: 1,
+            },
+            Reference {
+                volume: 43297079.503182314,
+                area: 774322.9448451969,
+                center: [1423.6001462490003, 1365.7334308327033, 98.01115090037786],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+        ],
+    ];
+    for (i, (bx, foot, dir, rr, h)) in cases.into_iter().enumerate() {
+        let a = app_box(bx, 1.);
+        let b = round(foot, dir, rr, h, 1.);
+        let mut volumes = [0.; 3];
+        for (k, op) in OPS.into_iter().enumerate() {
+            let (r, edge) = result(&a, &b, op);
+            reference(&r, expected[i][k], 1.);
+            volumes[k] = r.measure().volume_mm3;
+            row(
+                [
+                    "round-cylinder-small",
+                    "round-cylinder-large",
+                    "round-frustum-large",
+                ][i],
+                1.,
+                op,
+                &r,
+                edge,
+            );
+            round_chart_metrics(i, op, &r);
         }
         identities(&a, &b, volumes);
     }

@@ -539,6 +539,8 @@ struct Fuse<'a, 'b> {
     corners: BTreeMap<(usize, usize, usize), Uv>,
     analytic: bool,
     used_analytic: bool,
+    round_sections: bool,
+    used_round_section: bool,
     proof: LiftProof,
 }
 
@@ -597,6 +599,8 @@ impl<'a, 'b> Fuse<'a, 'b> {
             corners: BTreeMap::new(),
             analytic: false,
             used_analytic: false,
+            round_sections: false,
+            used_round_section: false,
             proof: LiftProof::BooleanInterval,
         };
         for (operand, op) in ops.iter().enumerate() {
@@ -908,6 +912,19 @@ impl<'a, 'b> Fuse<'a, 'b> {
                     }
                 }
 
+                if self.round_sections {
+                    if let Some(sections) = super::axis_sections::complete_round_section(
+                        own[0],
+                        own[1],
+                        self.o.intersection.trace.curves.tolerance_mm,
+                    ) {
+                        self.used_round_section |= !sections.is_empty();
+                        for section in sections {
+                            found.push(([i, j], vec![section], false));
+                        }
+                        continue;
+                    }
+                }
                 for b in pair_branches(fa, fb, [&wide[0][i], &wide[1][j]], self.o, self.proof)? {
                     for (segments, closed) in native_part(&b.segments, b.closed, own)? {
                         found.push(([i, j], segments, closed));
@@ -2139,7 +2156,7 @@ pub(super) fn boolean_with_proof(
     always: bool,
     proof: LiftProof,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, always, false, proof)
+    run(ops, operation, o, always, false, proof, false)
 }
 pub(super) fn boolean_analytic_with_proof(
     ops: &[Operand<'_>; 2],
@@ -2147,7 +2164,14 @@ pub(super) fn boolean_analytic_with_proof(
     o: &ShellBooleanOptions,
     proof: LiftProof,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, true, true, proof)
+    run(ops, operation, o, true, true, proof, false)
+}
+pub(super) fn boolean_rational_round_section(
+    ops: &[Operand<'_>; 2],
+    operation: NativeBooleanOperation,
+    o: &ShellBooleanOptions,
+) -> R<Option<NativeSolid>> {
+    run(ops, operation, o, true, true, LiftProof::Refined, true)
 }
 fn run(
     ops: &[Operand<'_>; 2],
@@ -2156,10 +2180,12 @@ fn run(
     always: bool,
     analytic: bool,
     proof: LiftProof,
+    round_sections: bool,
 ) -> R<Option<NativeSolid>> {
     let mut fuse = Fuse::new(ops, o)?;
     fuse.analytic = analytic;
     fuse.proof = proof;
+    fuse.round_sections = round_sections;
     let corners = |fuse: &Fuse<'_, '_>| -> [BTreeSet<usize>; 2] {
         [0, 1].map(|k| {
             let lines = fuse.lines.iter().filter(|l| l.operand == k);
@@ -2175,7 +2201,9 @@ fn run(
     }
     while fuse.settle(0)? {}
     fuse.trace()?;
-    if analytic && !fuse.used_analytic {
+    if (round_sections && !fuse.used_round_section)
+        || (analytic && !round_sections && !fuse.used_analytic)
+    {
         return Ok(None);
     }
     for _ in 0..MAX_ROUNDS {
