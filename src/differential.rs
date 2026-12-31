@@ -685,6 +685,11 @@ pub(crate) fn exceeds_normal_pair_budget(p: usize, q: usize) -> bool {
     admitted_nets(p, q, true).is_none()
 }
 
+/// Pairs one cell costs `certify_composed_trim_normal`, if it is admitted.
+pub(crate) fn composed_normal_pairs(p: usize, q: usize) -> Option<usize> {
+    admitted_nets(p, q, true).map(|(_, pairs)| pairs)
+}
+
 /// Exact higher-degree composition can exceed the public native guard's
 /// degree-six profile. Apply the same coefficient-cone certificate and
 /// unchanged per-cell and aggregate pair budgets, solely for trim matching.

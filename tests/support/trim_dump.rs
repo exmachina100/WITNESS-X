@@ -154,6 +154,28 @@ pub fn neighbors(
     }
     assemble(name, s, &edges)
 }
+/// As `neighbors`, with the claimed continuity of every interior line.
+#[allow(dead_code)]
+pub fn knotted(
+    name: &str,
+    s: &Surface,
+    m: &[NeighborSideMatch<'_>],
+    reports: &[NeighborSideReport],
+    lines: &[(f64, usize)],
+) -> String {
+    let mut out = neighbors(name, s, m, reports);
+    let lines: Vec<_> = lines
+        .iter()
+        .map(|(f, c)| format!("{{\"fraction\":{},\"continuity\":{c}}}", bits(&[*f])))
+        .collect();
+    out.truncate(out.len() - 1);
+    out + &format!(",\"lines\":[{}]}}", lines.join(","))
+}
+/// Writes only when `WITNESS_KNOTTED_SIDE_DUMP_DIR` is set.
+#[allow(dead_code)]
+pub fn write_knotted(file: &str, cases: &[String]) {
+    write_in("WITNESS_KNOTTED_SIDE_DUMP_DIR", file, cases);
+}
 /// Writes only when `WITNESS_NEIGHBOR_SIDE_DUMP_DIR` is set.
 #[allow(dead_code)]
 pub fn write_neighbors(file: &str, cases: &[String]) {

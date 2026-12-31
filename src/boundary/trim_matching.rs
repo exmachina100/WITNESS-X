@@ -38,8 +38,10 @@ pub use corresponded_trim::{
 #[path = "neighbor_side.rs"]
 mod neighbor_side;
 pub use neighbor_side::{
-    certify_neighbor_side, match_certified_neighbor_sides, CertifiedNeighborSides, JunctionMeasure,
-    NeighborSegment, NeighborSideError, NeighborSideMatch, NeighborSideReport,
+    certify_neighbor_side, match_certified_knotted_sides, match_certified_neighbor_sides,
+    CertifiedKnottedSides, CertifiedNeighborSides, EliminatedKnots, InteriorLine, JunctionMeasure,
+    KnottedSideError, NeighborSegment, NeighborSideError, NeighborSideMatch, NeighborSideReport,
+    NETWORK_POLES,
 };
 #[path = "segmented_trim.rs"]
 mod segmented_trim;

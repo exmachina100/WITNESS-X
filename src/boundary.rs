@@ -458,6 +458,10 @@ pub use trim_matching::{
     CertifiedTrimmedBoundary,
 };
 pub use trim_matching::{
+    match_certified_knotted_sides, CertifiedKnottedSides, EliminatedKnots, InteriorLine,
+    KnottedSideError, NETWORK_POLES,
+};
+pub use trim_matching::{
     match_mixed_neighbors, match_ruled_bridge_neighbors, match_trimmed_neighbors,
     trim_edge_jet_strip, trim_edge_strip, TrimEdgeMatch, TrimMatchError, TrimMatchReport,
     TrimMatchedBoundary, TrimStripIssue,

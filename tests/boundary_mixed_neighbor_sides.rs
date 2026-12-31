@@ -9,10 +9,11 @@
 //! basis blend whose r-direction is the generator's own direction.
 use witness_x::{
     boundary::{
-        certify_corresponded_side, certify_neighbor_side, match_certified_neighbor_sides,
-        CertifiedNeighborSides, CorrespondedSegment, CorrespondedSideError, CorrespondedSideMatch,
-        NeighborSegment, NeighborSideError, NeighborSideMatch, SegmentedSideIssue,
-        TrimCorrespondence, TrimMatchError, TrimSideSegment, TrimStripIssue,
+        certify_corresponded_side, certify_neighbor_side, match_certified_knotted_sides,
+        match_certified_neighbor_sides, CertifiedNeighborSides, CorrespondedSegment,
+        CorrespondedSideError, CorrespondedSideMatch, NeighborSegment, NeighborSideError,
+        NeighborSideMatch, SegmentedSideIssue, TrimCorrespondence, TrimMatchError, TrimSideSegment,
+        TrimStripIssue,
     },
     differential::analyze,
     network::Edge,
@@ -816,4 +817,42 @@ fn wrong_inputs_are_typed_and_never_downgraded() {
         high = elevate_degree(&high, Direction::U).unwrap();
     }
     assert!(match_certified_neighbor_sides(&high, &[side(0, &good, 0)], UP).is_err());
+}
+
+/// The family refused above by the pole limit: four faces, four different
+/// inserted knots. They carry no geometry and are proved redundant.
+#[test]
+fn redundant_support_knots_no_longer_exceed_the_network() {
+    let mut n = Neighbors::new(TANGENT);
+    for (end, k, x) in [(0, 0, 0.31), (0, 1, 0.63), (1, 0, 0.27), (1, 1, 0.71)] {
+        let s = insert_knot(&cylinder(TANGENT, end, k), Direction::U, x).unwrap();
+        n.faces[end][k] = face_on(s, end, k);
+    }
+    let start = bent(&exact(TANGENT, 1), 0.5);
+    let orders = [[2, 1], [1, 2]];
+    assert!(n.solve(&start, orders, 1).is_err());
+    let s = [0, 1].map(|e| n.segments(e, orders[e]));
+    let m = [side(0, &s[0], 1), side(1, &s[1], 1)];
+    let r = match_certified_knotted_sides(&start, &m, UP).unwrap();
+    println!("{:?} {:?} {:?}", r.eliminated, r.lines, r.network_poles);
+    let sides: Vec<_> = r.eliminated.iter().map(|e| e.side).collect();
+    assert_eq!(sides, [Some(0), Some(0), Some(1), Some(1)]);
+    assert!(r
+        .eliminated
+        .iter()
+        .all(|e| e.count > 0 && e.deviation_mm < 1e-10));
+    assert_eq!((r.lines.len(), r.lines[0].fraction), (1, G));
+    let mut worst = [0_f64; 3];
+    for (end, o) in orders.iter().enumerate() {
+        for (k, order) in o.iter().enumerate() {
+            let x = audit(&r.boundary.patch.surface, TANGENT, end, k);
+            assert!(r.sides[end].proved[k].within_gates());
+            assert!(
+                x[0] < 1e-10 && x[1] < 1e-9 && (*order < 2 || x[2] < 1e-8),
+                "{x:?}"
+            );
+            worst = std::array::from_fn(|i| worst[i].max(x[i]));
+        }
+    }
+    println!("{worst:?}");
 }

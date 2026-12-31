@@ -255,12 +255,40 @@ def audit(case, e, count):
     }
 
 
+def audit_line(case, line, count):
+    """Exact one-sided jets on both sides of an interior line of the patch.
+
+    Derivatives up to the claimed order must be equal as rational numbers.
+    """
+    s = case["surface"]
+    u, order = vec(line["fraction"])[0], line["continuity"]
+    assert s["U"][0] == 0 and s["U"][-1] == 1 and u in s["U"]
+    equal, worst = True, [F(0)] * 3
+    for i in range(count + 1):
+        v = s["V"][0] + (s["V"][-1] - s["V"][0]) * F(i, count)
+        x, y = jets(s, u, v, True), jets(s, u, v)
+        equal &= all(x[k] == y[k] for k in x if k[0] <= order)
+        d = [p - q for p, q in zip(x[0, 0], y[0, 0])]
+        sx, sy = shape(x), shape(y)
+        point = [root(dot(d, d))[1], angle_upper_deg(sx[1], sy[1]), shape_gap_upper(sx, sy)]
+        worst = [max(p, q) for p, q in zip(worst, point)]
+    return {
+        "case": case["name"],
+        "fraction": float(u),
+        "continuity": order,
+        "points": count + 1,
+        "derivatives_equal": equal,
+        "angle_upper_deg": up(worst[1]),
+        "shape_gap_upper_per_mm": up(worst[2]),
+    }
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--points", type=int, default=64)
     a.add_argument("dumps", nargs="+")
     a = a.parse_args()
-    report = []
+    report, lines = [], []
     for path in a.dumps:
         with open(path) as h:
             cases = json.load(h)
@@ -268,8 +296,11 @@ def main():
             for s in [case["surface"]] + [e["support"] for e in case["edges"]]:
                 load(s)
             report += [audit(case, e, a.points) for e in case["edges"]]
+            lines += [audit_line(case, n, 16) for n in case.get("lines", [])]
     ok = bool(report) and all(r["bounds_dominate"] for r in report)
-    json.dump({"schema": 3, "ok": ok, "edges": report}, sys.stdout, indent=1)
+    ok = ok and all(n["derivatives_equal"] for n in lines)
+    extra = {"lines": lines} if lines else {}
+    json.dump({"schema": 3, "ok": ok, "edges": report, **extra}, sys.stdout, indent=1)
     print()
     return 0 if ok else 1
 

@@ -37,6 +37,13 @@ use crate::{
     Error, Point,
 };
 
+#[path = "knotted_side.rs"]
+mod knotted_side;
+pub use knotted_side::{
+    match_certified_knotted_sides, CertifiedKnottedSides, EliminatedKnots, InteriorLine,
+    KnottedSideError, NETWORK_POLES,
+};
+
 const POSITION_MM: f64 = 1e-8;
 /// Relative size of a jump in a prescribed derivative row that already
 /// rules out an exact join. Only a preflight with numbers: acceptance rests

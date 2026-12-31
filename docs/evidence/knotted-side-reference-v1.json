@@ -1,0 +1,616 @@
+{
+ "schema": 3,
+ "ok": true,
+ "edges": [
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "7.085895875707798e-15",
+   "angle_upper_deg": "2.5936292847442084e-13",
+   "shape_gap_upper_per_mm": "1.834677026035141e-15",
+   "proved": [
+    3.1081194165129104e-12,
+    1.048089762305948e-09,
+    8.456719117168414e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.4987087663556914e-13",
+   "angle_upper_deg": "1.5210734812460375e-12",
+   "shape_gap_upper_per_mm": "0.04604970769770804",
+   "proved": [
+    4.679456838325136e-09,
+    3.0311495476802082e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "3.189233894148829e-14",
+   "angle_upper_deg": "4.748511141332763e-13",
+   "shape_gap_upper_per_mm": "0.03384410319132519",
+   "proved": [
+    1.5354984192826358e-09,
+    1.4407265708268172e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 2,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.942614018394041e-13",
+   "angle_upper_deg": "1.271766623470407e-12",
+   "shape_gap_upper_per_mm": "3.280441185006683e-14",
+   "proved": [
+    7.77688949734925e-12,
+    6.13108757399493e-09,
+    7.528447405442807e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "4.420643559566396e-15",
+   "angle_upper_deg": "2.52841511885587e-13",
+   "shape_gap_upper_per_mm": "0.03295620335455081",
+   "proved": [
+    9.822645237981385e-09,
+    4.610076616306995e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.4987087663556914e-13",
+   "angle_upper_deg": "1.5642372736533555e-12",
+   "shape_gap_upper_per_mm": "3.39502190117294e-14",
+   "proved": [
+    5.841821774258609e-12,
+    4.015157060049793e-09,
+    5.614192829662328e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 2,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "5.3617151269819685e-14",
+   "angle_upper_deg": "4.848091289394758e-13",
+   "shape_gap_upper_per_mm": "3.0351344805347507e-15",
+   "proved": [
+    4.663977876339592e-12,
+    1.8847963605640564e-09,
+    5.30756270244167e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.930605844663296e-13",
+   "angle_upper_deg": "1.271766623470407e-12",
+   "shape_gap_upper_per_mm": "0.03509383953921706",
+   "proved": [
+    2.0585823970657e-09,
+    1.2626514327812647e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "8.13258413754414e-15",
+   "angle_upper_deg": "2.5936292847442084e-13",
+   "shape_gap_upper_per_mm": "2.1756077946922846e-15",
+   "proved": [
+    3.109328347570888e-12,
+    1.048089762305948e-09,
+    8.456719117168414e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 0,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.4987087663556914e-13",
+   "angle_upper_deg": "13.06631671285996",
+   "shape_gap_upper_per_mm": "0.23950662899170597",
+   "proved": [
+    4.6794653778719925e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 0,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.524744079229754e-14",
+   "angle_upper_deg": "9.69663705600378",
+   "shape_gap_upper_per_mm": "0.11594857135217759",
+   "proved": [
+    1.5354984192826358e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.930605844663296e-13",
+   "angle_upper_deg": "1.271766623470407e-12",
+   "shape_gap_upper_per_mm": "0.03509383953921706",
+   "proved": [
+    2.0585825624354612e-09,
+    1.2626522864467906e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "9.438529247959689e-15",
+   "angle_upper_deg": "2.52841511885587e-13",
+   "shape_gap_upper_per_mm": "0.033105639381563766",
+   "proved": [
+    9.822643899254768e-09,
+    4.610076609739999e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.4987087663556914e-13",
+   "angle_upper_deg": "1.4679087673375667e-12",
+   "shape_gap_upper_per_mm": "0.04604970769770775",
+   "proved": [
+    4.679465329220608e-09,
+    3.0311471180101637e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.524744079229754e-14",
+   "angle_upper_deg": "2.953116255034087e-13",
+   "shape_gap_upper_per_mm": "0.03469850524335147",
+   "proved": [
+    1.5354958102650906e-09,
+    1.4407264477002245e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.930809071921185e-13",
+   "angle_upper_deg": "1.271766623470407e-12",
+   "shape_gap_upper_per_mm": "0.035093839539215944",
+   "proved": [
+    2.058582397876142e-09,
+    1.2626514284106824e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 0,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.1983078387255649e-14",
+   "angle_upper_deg": "9.451947896686935",
+   "shape_gap_upper_per_mm": "0.11571451851507411",
+   "proved": [
+    9.822645237804535e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.4987087663556914e-13",
+   "angle_upper_deg": "1.564237273844985e-12",
+   "shape_gap_upper_per_mm": "3.39502190117294e-14",
+   "proved": [
+    5.841821774258609e-12,
+    4.015157060049793e-09,
+    5.614192829662328e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 2,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "5.3617151269819685e-14",
+   "angle_upper_deg": "4.848091340652765e-13",
+   "shape_gap_upper_per_mm": "3.0349723410939032e-15",
+   "proved": [
+    4.663977876339592e-12,
+    1.8847963605640564e-09,
+    5.30756270244167e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 0,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.9351845344336117e-13",
+   "angle_upper_deg": "10.143307828498191",
+   "shape_gap_upper_per_mm": "0.13166609552239478",
+   "proved": [
+    2.058582397876142e-09
+   ],
+   "bounds_dominate": true
+  }
+ ],
+ "lines": [
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "fraction": 0.125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "fraction": 0.3125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "fraction": 0.5,
+   "continuity": 1,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "0.023184608071110863"
+  },
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "fraction": 0.75,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[2, 1], [1, 2]] junction C1",
+   "fraction": 0.875,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "fraction": 0.125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "fraction": 0.3125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "fraction": 0.5,
+   "continuity": 1,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "0.04137462154004667"
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "fraction": 0.75,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[1, 2], [2, 1]] junction C1",
+   "fraction": 0.875,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "fraction": 0.125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "fraction": 0.3125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "fraction": 0.5,
+   "continuity": 1,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "0.02318460807111057"
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "fraction": 0.75,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[2, 0], [0, 1]] junction C1",
+   "fraction": 0.875,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "fraction": 0.125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "fraction": 0.3125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "fraction": 0.5,
+   "continuity": 1,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "0.023184608071112684"
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "fraction": 0.75,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[1, 1], [1, 1]] junction C1",
+   "fraction": 0.875,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "fraction": 0.125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "fraction": 0.3125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "fraction": 0.5,
+   "continuity": 0,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "14.981892418697234",
+   "shape_gap_upper_per_mm": "0.07986238482709994"
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "fraction": 0.75,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "orders [[0, 2], [2, 0]] junction C0",
+   "fraction": 0.875,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  }
+ ]
+}

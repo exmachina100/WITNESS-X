@@ -180,6 +180,31 @@ class Retained(unittest.TestCase):
         e["one_sided"] = False
         self.assertFalse(ref.audit(case, e, 8)["bounds_dominate"])
 
+    def test_knotted_side_dump_reproduces_the_report_and_its_lines(self):
+        case_list = json.loads(
+            (DUMPS.parent / "knotted-side-dump-v1" / "genuine.json").read_text()
+        )
+        report = json.loads((DUMPS.parent / "knotted-side-reference-v1.json").read_text())
+        rows, lines = iter(report["edges"]), iter(report["lines"])
+        for case in case_list:
+            for s in [case["surface"]] + [e["support"] for e in case["edges"]]:
+                ref.load(s)
+            # Four different faces, each with one inner knot of its own.
+            self.assertEqual({len(e["support"]["U"]) for e in case["edges"]}, {9})
+            for e in case["edges"]:
+                row = next(rows)
+                self.assertEqual((row["case"], row["order"]), (case["name"], e["order"]))
+                self.assertTrue(row["bounds_dominate"])
+            for n in case["lines"]:
+                self.assertEqual(next(lines), ref.audit_line(case, n, 16))
+        self.assertIsNone(next(rows, None))
+        self.assertIsNone(next(lines, None))
+        # Claiming one derivative more at the C1 junction line is detected.
+        case, n = case_list[0], case_list[0]["lines"][2]
+        self.assertEqual(n["continuity"], 1)
+        n["continuity"] = 2
+        self.assertFalse(ref.audit_line(case, n, 4)["derivatives_equal"])
+
     def test_a_shifted_break_in_a_dump_is_detected(self):
         path = DUMPS.parent / "corresponded-side-dump-v1" / "segments.json"
         case = json.loads(path.read_text())[0]
