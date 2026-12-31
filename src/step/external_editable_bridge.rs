@@ -6,9 +6,9 @@
 //! - `ExternalAnalyticSolidKind::ConvexPlanar`: 1-to-1 face, edge, and vertex
 //!   identity preservation using exact degree-1x1 bilinear planar NURBS supports
 //!   and linear UV trim loops.
-//! - `ExternalAnalyticSolidKind::Cylinder`: exact 4-quarter rational NURBS
-//!   cylinder patches (weight `1/sqrt(2)`, zero approximation) plus 2 planar
-//!   caps trimmed by 4 rational quarter-circle UV arcs, with explicit
+//! - `ExternalAnalyticSolidKind::Cylinder`: 8 rational NURBS octant
+//!   cylinder charts (weight `cos(pi/8)`, no fitting) plus 2 planar
+//!   caps trimmed by 8 rational circular UV arcs, with explicit
 //!   many-to-one / split provenance from the original periodic STEP face,
 //!   closed circle edges, seam edge, and vertices.
 //!
@@ -182,6 +182,163 @@ fn bilinear_plane_surface(
     )?)
 }
 
+// Small outward intervals over the *stored* finite binary64 controls. Every
+// operation is rounded outward, including coefficient conversion. This lane
+// only needs addition/subtraction/multiplication/division by positive bounds.
+#[derive(Clone, Copy)]
+struct Bounds {
+    lo: f64,
+    hi: f64,
+}
+impl Bounds {
+    fn exact(x: f64) -> Self {
+        Self { lo: x, hi: x }
+    }
+    fn add(self, b: Self) -> Self {
+        Self {
+            lo: (self.lo + b.lo).next_down(),
+            hi: (self.hi + b.hi).next_up(),
+        }
+    }
+    fn neg(self) -> Self {
+        Self {
+            lo: -self.hi,
+            hi: -self.lo,
+        }
+    }
+    fn sub(self, b: Self) -> Self {
+        self.add(b.neg())
+    }
+    fn mul(self, b: Self) -> Self {
+        let p = [
+            self.lo * b.lo,
+            self.lo * b.hi,
+            self.hi * b.lo,
+            self.hi * b.hi,
+        ];
+        Self {
+            lo: p.into_iter().fold(f64::INFINITY, f64::min).next_down(),
+            hi: p.into_iter().fold(f64::NEG_INFINITY, f64::max).next_up(),
+        }
+    }
+    fn abs_upper(self) -> f64 {
+        self.lo.abs().max(self.hi.abs())
+    }
+    fn finite(self) -> bool {
+        self.lo.is_finite() && self.hi.is_finite() && self.lo <= self.hi
+    }
+}
+fn interval_dot(a: [Bounds; 3], b: [Bounds; 3]) -> Bounds {
+    (0..3).fold(Bounds::exact(0.), |s, k| s.add(a[k].mul(b[k])))
+}
+fn interval_cross(a: [Bounds; 3], b: [Bounds; 3]) -> [Bounds; 3] {
+    std::array::from_fn(|k| {
+        a[(k + 1) % 3]
+            .mul(b[(k + 2) % 3])
+            .sub(a[(k + 2) % 3].mul(b[(k + 1) % 3]))
+    })
+}
+fn plane_support_bound(
+    surface: &Surface,
+    plane: &Placement,
+) -> Result<f64, ExternalEditableBridgeError> {
+    // Positive rational weights: signed distance is inside the control hull.
+    let n = plane.z.map(Bounds::exact);
+    let n2 = interval_dot(n, n);
+    let denom = n2.lo.sqrt().next_down();
+    if !n2.finite() || denom <= 0. {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let mut bound = 0.0_f64;
+    for p in surface.poles() {
+        let offset =
+            std::array::from_fn(|k| Bounds::exact(p[k]).sub(Bounds::exact(plane.origin[k])));
+        let d = interval_dot(offset, n);
+        if !d.finite() {
+            return Err(ExternalEditableBridgeError::SupportDeviation);
+        }
+        bound = bound.max((d.abs_upper() / denom).next_up())
+    }
+    Ok(bound)
+}
+fn cylinder_support_bound(
+    surface: &Surface,
+    placement: &Placement,
+    radius: f64,
+) -> Result<f64, ExternalEditableBridgeError> {
+    // For the constructed single 2×1 rational Bezier chart:
+    // X = sum B_i w_i ((P_i-O)×Z), W=sum B_i w_i.
+    // radial²-R² = (X·X-R²(Z·Z)W²)/((Z·Z)W²).
+    // The numerator is a degree-(4,2) Bernstein polynomial. Convex-hull
+    // bound all its coefficients, using exact binomial ratios with outward
+    // rounding. Divide by a proved positive denominator and R, since
+    // radial+R≥R. This certifies the entire stored chart, not a sample grid.
+    if surface.poles().len() != 6
+        || surface.weights().len() != 6
+        || radius <= 0.
+        || !radius.is_finite()
+    {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let z = placement.z.map(Bounds::exact);
+    let z2 = interval_dot(z, z);
+    let wmin = surface
+        .weights()
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    let denom = z2
+        .mul(Bounds::exact(wmin).mul(Bounds::exact(wmin)))
+        .mul(Bounds::exact(radius));
+    if !denom.finite() || denom.lo <= 0. || wmin <= 0. {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let x: Vec<_> = surface
+        .poles()
+        .iter()
+        .zip(surface.weights())
+        .map(|(p, w)| {
+            let p = std::array::from_fn(|k| {
+                Bounds::exact(p[k]).sub(Bounds::exact(placement.origin[k]))
+            });
+            interval_cross(p, z).map(|t| t.mul(Bounds::exact(*w)))
+        })
+        .collect();
+    let rr = Bounds::exact(radius).mul(Bounds::exact(radius)).mul(z2);
+    let c2 = [1., 2., 1.];
+    let c4 = [1., 4., 6., 4., 1.];
+    let mut hull = 0.0_f64;
+    for (k, &ck) in c4.iter().enumerate() {
+        for (l, &cl) in c2.iter().enumerate() {
+            let mut c = Bounds::exact(0.);
+            for i in 0..=2 {
+                for j in 0..=1 {
+                    if k < i || k - i > 2 || l < j || l - j > 1 {
+                        continue;
+                    }
+                    let ii = k - i;
+                    let jj = l - j;
+                    let a = 3 * j + i;
+                    let b = 3 * jj + ii;
+                    let ratio: f64 = c2[i] * c2[ii] / (ck * cl);
+                    let ratio = Bounds {
+                        lo: ratio.next_down(),
+                        hi: ratio.next_up(),
+                    };
+                    let ww = Bounds::exact(surface.weights()[a])
+                        .mul(Bounds::exact(surface.weights()[b]));
+                    c = c.add(interval_dot(x[a], x[b]).sub(rr.mul(ww)).mul(ratio));
+                }
+            }
+            if !c.finite() {
+                return Err(ExternalEditableBridgeError::SupportDeviation);
+            }
+            hull = hull.max(c.abs_upper())
+        }
+    }
+    Ok((hull / denom.lo).next_up())
+}
+
 fn verify_and_finish(
     analytic: &ExternalAnalyticSolid,
     sew_faces: &[NativeSewFace],
@@ -261,16 +418,7 @@ fn bridge_convex_planar(
             v_max + pad_v,
         )?;
 
-        // Independently verify exact plane support across a 5x5 UV grid.
-        for iu in 0..=4 {
-            let u = u_min + (u_max - u_min) * (iu as f64 / 4.0);
-            for iv in 0..=4 {
-                let v = v_min + (v_max - v_min) * (iv as f64 / 4.0);
-                let p = surface.jet_ordered(u, v, 0)?[0][0];
-                let d = dot(sub(p, plane.origin), plane.z).abs();
-                max_dev = max_dev.max(d);
-            }
-        }
+        max_dev = max_dev.max(plane_support_bound(&surface, plane)?);
 
         let n = poly.len();
         let mut loop_uv = Vec::with_capacity(n);
@@ -369,6 +517,14 @@ fn bridge_cylinder(
     .into_iter()
     .max()
     .unwrap_or(0);
+    // Every created ID is allocated above the maximum contributing
+    // source topology ID. There are 14 split vertices, 16 split circle
+    // edges, 7 chart seams and 8 chart faces. Refuse before arithmetic
+    // if the full range is not representable; no release wrap/debug panic.
+    const N: usize = 8;
+    max_src
+        .checked_add((6 * N - 3) as u64)
+        .ok_or(ExternalEditableBridgeError::Geometry(Error::InvalidInput))?;
     let mut next_id = max_src;
     let mut alloc = || -> u64 {
         next_id += 1;
@@ -381,7 +537,6 @@ fn bridge_cylinder(
 
     // 8 exact 45-degree rational circular octants (zero approximation, mid weight cos(pi/8))
     // so unmodified export_edited_shell certifies <= 1e-6 mm on industrial-scale radii.
-    const N: usize = 8;
     let delta = std::f64::consts::TAU / N as f64;
     let half = 0.5 * delta;
     let w_mid = half.cos();
@@ -490,17 +645,7 @@ fn bridge_cylinder(
         let weights = vec![1.0, w_mid, 1.0, 1.0, w_mid, 1.0];
         let surf = Surface::new(u_ax.clone(), v_ax.clone(), poles, weights)?;
 
-        // Independently verify exact cylinder radius across 5x5 grid.
-        for iu in 0..=4 {
-            let u = iu as f64 / 4.0;
-            for iv in 0..=4 {
-                let v = z0_mm + (z1_mm - z0_mm) * (iv as f64 / 4.0);
-                let p = surf.jet_ordered(u, v, 0)?[0][0];
-                let l = to_local(&aligned, p);
-                let r_err = (l[0].hypot(l[1]) - radius_mm).abs();
-                max_dev = max_dev.max(r_err);
-            }
-        }
+        max_dev = max_dev.max(cylinder_support_bound(&surf, placement, radius_mm)?);
 
         let loop_uv = vec![
             uv_line([0.0, z0_mm], [1.0, z0_mm])?,
@@ -564,6 +709,23 @@ fn bridge_cylinder(
         ..aligned
     };
     let bot_surf = bilinear_plane_surface(&bot_frame, -cap_ext, cap_ext, -cap_ext, cap_ext)?;
+    let cap_plane = |id| {
+        analytic
+            .faces()
+            .iter()
+            .find_map(|face| {
+                if face.id == id {
+                    if let super::external_analytic::ExternalAnalyticFaceSupport::Plane(plane) =
+                        face.support
+                    {
+                        return Some(plane);
+                    }
+                }
+                None
+            })
+            .ok_or(ExternalEditableBridgeError::SupportDeviation)
+    };
+    max_dev = max_dev.max(plane_support_bound(&bot_surf, &cap_plane(bot_face_id)?)?);
     let bot_region = FreeTrimRegion::new(bot_surf, make_cap_uv_loop()?, vec![])?;
     face_sources.insert(bot_face_id, ExternalFaceProvenance::Exact(bot_face_id));
     sew_faces.push(NativeSewFace {
@@ -584,6 +746,7 @@ fn bridge_cylinder(
         ..aligned
     };
     let top_surf = bilinear_plane_surface(&top_frame, -cap_ext, cap_ext, -cap_ext, cap_ext)?;
+    max_dev = max_dev.max(plane_support_bound(&top_surf, &cap_plane(top_face_id)?)?);
     let top_region = FreeTrimRegion::new(top_surf, make_cap_uv_loop()?, vec![])?;
     face_sources.insert(top_face_id, ExternalFaceProvenance::Exact(top_face_id));
     sew_faces.push(NativeSewFace {
@@ -686,5 +849,47 @@ impl StepFile {
     ) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
         let analytic = self.external_analytic_solid(solid_id)?;
         analytic.to_editable_native_shell()
+    }
+}
+
+#[cfg(test)]
+mod support_certificate_tests {
+    use super::*;
+    #[test]
+    fn full_support_bound_contains_dense_samples_and_detects_perturbed_control() {
+        let frame = Placement {
+            origin: [8., -5., 2.],
+            x: [1., 0., 0.],
+            y: [0., 1., 0.],
+            z: [0., 0., 1.],
+        };
+        let u = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+        let v = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let q = 2.0_f64.sqrt() / 2.;
+        let radius = 10.;
+        let poles = vec![
+            [18., -5., 2.],
+            [18., 5., 2.],
+            [8., 5., 2.],
+            [18., -5., 6.],
+            [18., 5., 6.],
+            [8., 5., 6.],
+        ];
+        let weights = vec![1., q, 1., 1., q, 1.];
+        let s = Surface::new(u.clone(), v.clone(), poles.clone(), weights.clone()).unwrap();
+        let b = cylinder_support_bound(&s, &frame, radius).unwrap();
+        assert!(b < 1e-10);
+        let mut altered = poles;
+        altered[4][0] += 2e-4;
+        let s = Surface::new(u, v, altered, weights).unwrap();
+        let b = cylinder_support_bound(&s, &frame, radius).unwrap();
+        assert!(b > SUPPORT_TOL_MM);
+        for i in 0..=200 {
+            for j in 0..=20 {
+                let p = s.jet_ordered(i as f64 / 200., j as f64 / 20., 0).unwrap()[0][0];
+                let q = to_local(&frame, p);
+                assert!((q[0].hypot(q[1]) - radius).abs() <= b);
+            }
+        }
     }
 }
