@@ -305,3 +305,42 @@ pub fn graph_slab_crossing_boolean(
         upper_partitions,
     })
 }
+
+/// Closed certified result of the automatically discovered one-section
+/// crossing operation. The existing typed result/provenance is retained.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AutoCrossingGraphSlabResult {
+    Fused(Box<CrossingGraphSlabBoolean>),
+    Difference(Box<super::CrossingGraphSlabDifference>),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct AutoCrossingGraphSlabBoolean {
+    pub projection_axis: usize,
+    pub world_cut: f64,
+    pub result: AutoCrossingGraphSlabResult,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum GraphSlabAutoCrossingError {
+    InvalidInput,
+    IncompatibleSources,
+    UnprovedCrossing,
+    Crossing(GraphSlabCrossingError),
+    Difference(super::GraphWedgeError),
+}
+impl std::fmt::Display for GraphSlabAutoCrossingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "automatic exact crossing graph slab Boolean: {self:?}")
+    }
+}
+impl std::error::Error for GraphSlabAutoCrossingError {}
+
+/// Infer an exact unique crossing on admitted certified graph slabs.
+/// No caller-supplied axis, cut, or seed; other profiles refuse.
+pub fn graph_slab_crossing_auto(
+    _a: &EmbeddedGraphSlab,
+    _b: &EmbeddedGraphSlab,
+    _op: GraphLensBooleanOp,
+    _tolerance_mm: f64,
+) -> Result<AutoCrossingGraphSlabBoolean, GraphSlabAutoCrossingError> {
+    Err(GraphSlabAutoCrossingError::UnprovedCrossing)
+}

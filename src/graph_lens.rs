@@ -316,7 +316,9 @@ pub use slab_split_fusion::{
 
 mod slab_crossing_boolean;
 pub use slab_crossing_boolean::{
-    graph_slab_crossing_boolean, CrossingGraphSlabBoolean, GraphSlabCrossingError,
+    graph_slab_crossing_auto, graph_slab_crossing_boolean, AutoCrossingGraphSlabBoolean,
+    AutoCrossingGraphSlabResult, CrossingGraphSlabBoolean, GraphSlabAutoCrossingError,
+    GraphSlabCrossingError,
 };
 
 mod slab_ridge_blend;
