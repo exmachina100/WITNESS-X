@@ -455,7 +455,10 @@ impl CylinderRimSolid {
 }
 
 mod box_fillet;
-pub use box_fillet::{BoxFillet, OrthogonalBoxSolid};
+pub use box_fillet::{
+    BoxFillet, NonlinearContactError, NonlinearContactEvidence, NonlinearRollingEnvelope,
+    OrthogonalBoxSolid,
+};
 
 mod trimmed_box;
 pub use trimmed_box::{fillet_trimmed_box_top_edges, TrimmedBoxTopFillet};

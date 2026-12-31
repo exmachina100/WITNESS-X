@@ -1,0 +1,107 @@
+name: Native source-bound nonlinear rolling solid evidence
+on:
+  push:
+    branches:
+      - experiment/x04-nonlinear-rolling-solid-candidate
+      - experiment/x04-nonlinear-solid-integration-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verified-nonlinear-rolling-solids:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require complete new and retained native source fixtures
+        if: github.ref_name == 'experiment/x04-nonlinear-rolling-solid-candidate' || github.ref_name == 'experiment/x04-nonlinear-solid-integration-capability-candidate' || hashFiles('tests/native_nonlinear_rational_rolling.rs', 'tests/native_nonlinear_contact_certificate.rs', 'tests/native_nonlinear_closed_rational.rs') != ''
+        run: |
+          set -eu
+          for path in tests/native_nonlinear_closed_rational.rs tests/native_nonlinear_contact_certificate.rs tests/native_nonlinear_rational_rolling.rs tests/native_linear_rolling_solid.rs tests/native_variable_solid_edge.rs tests/native_top_chain_fillet.rs tests/native_solid_fillet.rs tests/native_dual_rim_fillet.rs tests/native_box_corner_fillet.rs tests/native_parallel_edge_fillet.rs tests/disjoint_blind_box_fillets.rs tests/blind_hole_mouth.rs tests/blind_hole_rim_fillet.rs src/sewing.rs src/solid_fillet/box_fillet/nonlinear_rolling.rs src/solid_fillet/box_fillet/nonlinear_rolling/contact.rs tools/nonlinear_rational_rolling_reference.py tools/linear_rolling_solid_reference.py tools/variable_section_solid_reference.py tools/occt_trimmed_box_fillet_reference.py; do
+            test -s "$path"
+          done
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+        if: hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+      - uses: actions/setup-python@v5
+        if: hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.3.5 scipy==1.17.0 sympy==1.14.0
+        if: hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+      - name: Pinned actual closed nonlinear and retained native solid fillets
+        if: hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/wx-nonlinear-rolling-solids
+          cargo +1.101.0 test --release \
+            --test native_nonlinear_closed_rational \
+            --test native_nonlinear_contact_certificate \
+            --test native_nonlinear_rational_rolling \
+            --test native_linear_rolling_solid \
+            --test native_variable_solid_edge \
+            --test native_top_chain_fillet \
+            --test native_solid_fillet \
+            --test native_dual_rim_fillet \
+            --test native_box_corner_fillet \
+            --test native_parallel_edge_fillet \
+            --test disjoint_blind_box_fillets \
+            --test blind_hole_mouth \
+            --test blind_hole_rim_fillet -- --nocapture 2>&1 | tee /tmp/wx-nonlinear-rolling-solids/native.log
+          grep -F 'source_bound_nonlinear_rolling_solid_checks_every_other_native_seam ... ok' /tmp/wx-nonlinear-rolling-solids/native.log
+          grep -F 'NATIVE_NONLINEAR_CLOSED 0 ' /tmp/wx-nonlinear-rolling-solids/native.log
+          grep -F 'NATIVE_NONLINEAR_CLOSED 1 ' /tmp/wx-nonlinear-rolling-solids/native.log
+          grep -F 'all_four_actual_high_degree_rolling_contacts_have_whole_interval_bounds ... ok' /tmp/wx-nonlinear-rolling-solids/native.log
+          grep -F 'actual high-degree edge 100101 ' /tmp/wx-nonlinear-rolling-solids/native.log
+          grep -F 'actual high-degree edge 101201 ' /tmp/wx-nonlinear-rolling-solids/native.log
+          grep -F 'actual high-degree edge 200201 ' /tmp/wx-nonlinear-rolling-solids/native.log
+          grep -F 'actual high-degree edge 100200 ' /tmp/wx-nonlinear-rolling-solids/native.log
+      - name: Actual boundary and interior source-law negative controls
+        if: hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --lib solid_fillet::box_fillet::nonlinear_rolling -- --nocapture 2>&1 | tee /tmp/wx-nonlinear-rolling-solids/refusal.log
+          grep -F 'actual_perturbed_native_boundary_refuses_outward_hull_certificate ... ok' /tmp/wx-nonlinear-rolling-solids/refusal.log
+          grep -F 'interior_tamper_keeps_boundary_proof_but_refuses_source_law ... ok' /tmp/wx-nonlinear-rolling-solids/refusal.log
+      - name: Independent symbolic physical replay of actual candidate and both sewn nonlinear members
+        if: hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+        run: |
+          set -o pipefail
+          python tools/nonlinear_rational_rolling_reference.py /tmp/wx-nonlinear-rolling-solids/native.log | tee /tmp/wx-nonlinear-rolling-solids/nonlinear-integral.log
+          grep -F 'Actual native candidate surface integral residual' /tmp/wx-nonlinear-rolling-solids/nonlinear-integral.log
+          grep -F 'Independent actual sewn nonlinear case 0 ' /tmp/wx-nonlinear-rolling-solids/nonlinear-integral.log
+          grep -F 'Independent actual sewn nonlinear case 1 ' /tmp/wx-nonlinear-rolling-solids/nonlinear-integral.log
+      - name: Retained independent actual separate and sequential trimmed-body OCCT comparisons
+        if: hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+        run: |
+          set -o pipefail
+          python tools/occt_trimmed_box_fillet_reference.py /tmp/wx-nonlinear-rolling-solids/native.log | tee /tmp/wx-nonlinear-rolling-solids/trimmed-occt.log
+          grep -F 'Same-input native comparison NATIVE_AREA_VOLUME' /tmp/wx-nonlinear-rolling-solids/trimmed-occt.log
+          grep -F 'Same-input native comparison NATIVE_MOUTH_AREA_VOLUME' /tmp/wx-nonlinear-rolling-solids/trimmed-occt.log
+          grep -F 'Same-input native comparison NATIVE_COMBINED_AREA_VOLUME' /tmp/wx-nonlinear-rolling-solids/trimmed-occt.log
+      - name: Retained exact three-station sectional law and true linear envelope
+        if: hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+        run: |
+          set -o pipefail
+          python tools/variable_section_solid_reference.py /tmp/wx-nonlinear-rolling-solids/native.log | tee /tmp/wx-nonlinear-rolling-solids/section-integral.log
+          grep -F 'Native vs independent integral' /tmp/wx-nonlinear-rolling-solids/section-integral.log
+          python tools/linear_rolling_solid_reference.py /tmp/wx-nonlinear-rolling-solids/native.log | tee /tmp/wx-nonlinear-rolling-solids/linear-envelope.log
+          grep -F 'Native physical integral residuals' /tmp/wx-nonlinear-rolling-solids/linear-envelope.log
+          python - <<'PY'
+          import ast
+          import math
+          lines=open('/tmp/wx-nonlinear-rolling-solids/linear-envelope.log',encoding='utf-8').read().splitlines()
+          prefix='OCCT observed world-X contact radius residuals '
+          rows=[ast.literal_eval(s[len(prefix):]) for s in lines if s.startswith(prefix)]
+          assert len(rows)==1 and sorted(name for name,_ in rows[0])==['south','top']
+          assert all(math.isfinite(residual) and 0<=residual<=1e-6 for _,residual in rows[0])
+          # Equivalent prescribed contact law is not equivalent interior
+          # geometry. Retain the original independent analytic gate.
+          assert any('equivalent-geometry parity assertion' in s or 'Equivalent observed linear-law geometry' in s for s in lines)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('tests/native_nonlinear_closed_rational.rs') != ''
+        with:
+          name: native-nonlinear-rolling-solid-evidence
+          path: /tmp/wx-nonlinear-rolling-solids/
+          if-no-files-found: error

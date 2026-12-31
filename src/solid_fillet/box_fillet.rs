@@ -303,3 +303,8 @@ mod parallel;
 mod top_chain;
 
 mod variable_top_edge;
+
+mod nonlinear_rolling;
+pub use nonlinear_rolling::{
+    NonlinearContactError, NonlinearContactEvidence, NonlinearRollingEnvelope,
+};

@@ -19,6 +19,7 @@ on:
       - experiment/x04-rolling-crossed-g3-chart-capability-candidate
       - experiment/x04-app-geometry-capability-candidate
       - experiment/x04-app-stress-solid-fillet-capability-candidate
+      - experiment/x04-nonlinear-solid-integration-capability-candidate
       - experiment/x04-integration
       - experiment/x04-*-capability-candidate
       - experiment/x04-integration
