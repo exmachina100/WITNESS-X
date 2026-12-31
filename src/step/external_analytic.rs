@@ -541,8 +541,21 @@ enum Curve3d {
 
 #[derive(Clone, Debug)]
 enum Pcurve2dGeom {
-    Line { origin: [f64; 2], dir: [f64; 2] },
-    Circle { origin: [f64; 2], radius: f64 },
+    Line {
+        origin: [f64; 2],
+        dir: [f64; 2],
+    },
+    Circle {
+        origin: [f64; 2],
+        radius: f64,
+    },
+    // Provider-specific periodic three-span quadratic chart. Keep original
+    // controls, knots and weights; only the countersunk-cap lane may prove it.
+    PeriodicCircleQuadratic {
+        knots: [f64; 6],
+        poles: [[f64; 2]; 7],
+        weights: [f64; 7],
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -791,6 +804,57 @@ impl StepFile {
                 return Err(invalid(geom_id));
             }
             Pcurve2dGeom::Circle { origin, radius }
+        } else if geom_ent.component("B_SPLINE_CURVE").is_some() {
+            let (b, k, w) = super::complex(
+                geom_ent,
+                "B_SPLINE_CURVE",
+                "B_SPLINE_CURVE_WITH_KNOTS",
+                "RATIONAL_B_SPLINE_CURVE",
+                &["BOUNDED_CURVE", "CURVE", "GEOMETRIC_REPRESENTATION_ITEM"],
+                5,
+                3,
+            )?;
+            if b[0] != Value::Integer(2)
+                || enumeration(&b[2], geom_id)? != "UNSPECIFIED"
+                || enumeration(&b[3], geom_id)? != "T"
+                || enumeration(&b[4], geom_id)? != "F"
+                || enumeration(&k[2], geom_id)? != "UNSPECIFIED"
+                || list(&k[0], geom_id)? != [1, 2, 2, 2, 2, 1].map(Value::Integer)
+            {
+                return Err(invalid(geom_id));
+            }
+            let knots: [f64; 6] = list(&k[1], geom_id)?
+                .iter()
+                .map(|v| number(v, geom_id))
+                .collect::<Result<Vec<_>, _>>()?
+                .try_into()
+                .map_err(|_| invalid(geom_id))?;
+            let poles: [[f64; 2]; 7] = list(&b[1], geom_id)?
+                .iter()
+                .map(|v| self.parse_pair2(reference(v, geom_id)?, "CARTESIAN_POINT"))
+                .collect::<Result<Vec<_>, _>>()?
+                .try_into()
+                .map_err(|_| invalid(geom_id))?;
+            let weights: [f64; 7] = list(&w[0], geom_id)?
+                .iter()
+                .map(|v| number(v, geom_id))
+                .collect::<Result<Vec<_>, _>>()?
+                .try_into()
+                .map_err(|_| invalid(geom_id))?;
+            if !knots.iter().all(|v| v.is_finite())
+                || !knots
+                    .windows(2)
+                    .all(|v| v[0] < v[1] && (v[1] - v[0]).is_finite())
+                || !weights.iter().all(|v| v.is_finite() && *v > 0.)
+                || poles[0] != poles[6]
+            {
+                return Err(invalid(geom_id));
+            }
+            Pcurve2dGeom::PeriodicCircleQuadratic {
+                knots,
+                poles,
+                weights,
+            }
         } else {
             return Err(StepError::UnsupportedEntity(geom_id));
         };
@@ -1341,6 +1405,197 @@ fn verify_planar_pcurve(
         }
         _ => Err(StepError::UnsupportedEntity(edge.id)),
     }
+}
+
+// Directed enclosure of arithmetic on the parsed f64 source coefficients.
+// A positive-weight rational span has W >= min_i w_i; the Bernstein hull
+// bounds the homogeneous radial residual over the complete span.
+#[derive(Clone, Copy)]
+struct CircleI {
+    lo: f64,
+    hi: f64,
+}
+impl CircleI {
+    fn p(x: f64) -> Self {
+        Self { lo: x, hi: x }
+    }
+    fn add(self, b: Self) -> Self {
+        Self {
+            lo: (self.lo + b.lo).next_down(),
+            hi: (self.hi + b.hi).next_up(),
+        }
+    }
+    fn sub(self, b: Self) -> Self {
+        Self {
+            lo: (self.lo - b.hi).next_down(),
+            hi: (self.hi - b.lo).next_up(),
+        }
+    }
+    fn mul(self, b: Self) -> Self {
+        let z = [
+            self.lo * b.lo,
+            self.lo * b.hi,
+            self.hi * b.lo,
+            self.hi * b.hi,
+        ];
+        if z.iter().any(|x| !x.is_finite()) {
+            return Self {
+                lo: f64::NAN,
+                hi: f64::NAN,
+            };
+        }
+        Self {
+            lo: z.into_iter().fold(f64::INFINITY, f64::min).next_down(),
+            hi: z.into_iter().fold(f64::NEG_INFINITY, f64::max).next_up(),
+        }
+    }
+    fn abs(self) -> f64 {
+        if self.lo.is_finite() && self.hi.is_finite() {
+            self.lo.abs().max(self.hi.abs())
+        } else {
+            f64::INFINITY
+        }
+    }
+}
+fn verify_countersunk_cap_pcurve(
+    pc: &ParsedPcurve,
+    plane: &Placement,
+    edge: &ParsedEdge,
+    scale: f64,
+) -> Result<f64, StepError> {
+    let Pcurve2dGeom::PeriodicCircleQuadratic {
+        knots,
+        poles,
+        weights,
+    } = &pc.geom
+    else {
+        return verify_planar_pcurve(pc, plane, edge, scale);
+    };
+    let Curve3d::Circle {
+        placement,
+        radius_mm,
+    } = edge.curve
+    else {
+        return Err(invalid(edge.id));
+    };
+    // For multiplicities [1,2,2,2,2,1], degree two and 7 poles,
+    // the active interval is [knots[1],knots[4]], with exact local
+    // Bernstein controls [0..2],[2..4],[4..6] on each of the 3 spans.
+    if !(knots[1] < knots[2] && knots[2] < knots[3] && knots[3] < knots[4]) {
+        return Err(invalid(edge.id));
+    }
+    let world_relative = |uv: [f64; 2]| -> [CircleI; 3] {
+        let u = CircleI::p(uv[0]).mul(CircleI::p(scale));
+        let v = CircleI::p(uv[1]).mul(CircleI::p(scale));
+        std::array::from_fn(|k| {
+            CircleI::p(plane.origin[k])
+                .sub(CircleI::p(placement.origin[k]))
+                .add(u.mul(CircleI::p(plane.x[k])))
+                .add(v.mul(CircleI::p(plane.y[k])))
+        })
+    };
+    let axes = [placement.x, placement.y, placement.z];
+    let world = poles.map(world_relative);
+    let q = world.map(|p| {
+        axes.map(|a| (0..3).fold(CircleI::p(0.), |sum, k| sum.add(p[k].mul(CircleI::p(a[k])))))
+    });
+    // Stored binary64 basis is not assumed perfectly orthonormal.
+    // Bound actual world reconstruction p - Q Q^T p via the positive
+    // rational control hull, and Q's maximum column L1 norm.
+    let reconstructed = (0..7)
+        .map(|i| {
+            (0..3).fold(0.0_f64, |sum, k| {
+                let back = (0..3).fold(CircleI::p(0.), |acc, a| {
+                    acc.add(q[i][a].mul(CircleI::p(axes[a][k])))
+                });
+                (sum + world[i][k].sub(back).abs()).next_up()
+            })
+        })
+        .fold(0.0_f64, f64::max);
+    let basis_l1 = axes
+        .iter()
+        .map(|a| a.iter().fold(0.0_f64, |sum, x| (sum + x.abs()).next_up()))
+        .fold(0.0_f64, f64::max);
+    let w_min = weights.iter().copied().fold(f64::INFINITY, f64::min);
+    let r = CircleI::p(radius_mm);
+    let r2 = r.mul(r);
+    let w2lo = (w_min * w_min).next_down();
+    let denom = (w2lo * radius_mm).next_down();
+    if !denom.is_finite() || denom <= 0. || radius_mm <= MAX_GAP_MM {
+        return Err(invalid(edge.id));
+    }
+    // Exact geometric cover: consecutive span control rays have
+    // consistently oriented cross products, no reversal and each end
+    // lies <pi from its start. Three such spans returning to the same
+    // pole have total winding exactly one (not two).
+    let crossq = |a: [CircleI; 3], b: [CircleI; 3]| a[0].mul(b[1]).sub(a[1].mul(b[0]));
+    let mut orientation = 0;
+    let mut squared_bound = 0.0_f64;
+    let mut plane_bound = 0.0_f64;
+    let choose2 = [1., 2., 1.];
+    for s in 0..3 {
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            let c = crossq(q[2 * s + i], q[2 * s + j]);
+            let sign = if c.lo > 0. {
+                1
+            } else if c.hi < 0. {
+                -1
+            } else {
+                return Err(invalid(edge.id));
+            };
+            if orientation != 0 && orientation != sign {
+                return Err(invalid(edge.id));
+            }
+            orientation = sign;
+        }
+        let h: [[CircleI; 3]; 3] =
+            std::array::from_fn(|i| q[2 * s + i].map(|x| x.mul(CircleI::p(weights[2 * s + i]))));
+        for p in h {
+            plane_bound = plane_bound.max(p[2].abs());
+        }
+        // Degree-four Bernstein coefficients of Hx^2+Hy^2-r^2 W^2.
+        // Instead of dividing by C(4,k)>=1, retain the numerator's
+        // magnitude as a conservative coefficient magnitude.
+        for k in 0..5usize {
+            let mut coeff = CircleI::p(0.);
+            for i in 0..3usize {
+                if k < i || k - i > 2 {
+                    continue;
+                }
+                let j = k - i;
+                let wij = CircleI::p(weights[2 * s + i]).mul(CircleI::p(weights[2 * s + j]));
+                let term = h[i][0]
+                    .mul(h[j][0])
+                    .add(h[i][1].mul(h[j][1]))
+                    .sub(r2.mul(wij));
+                coeff = coeff.add(term.mul(CircleI::p(choose2[i] * choose2[j])));
+            }
+            squared_bound = squared_bound.max(coeff.abs());
+        }
+    }
+    // |rho-r|=|rho²-r²|/(rho+r)<= residual/(W_min² r).
+    // Sum radial and plane errors; also bound original seam vertex
+    // correspondence with the source chart start.
+    let radial = (squared_bound / denom).next_up();
+    if radial >= radius_mm {
+        return Err(invalid(edge.id));
+    }
+    let off_plane = (plane_bound / w_min).next_up();
+    let seam_gap = (0..3).fold(0.0_f64, |sum, k| {
+        let delta = world[0][k]
+            .add(CircleI::p(placement.origin[k]))
+            .sub(CircleI::p(edge.start_pt[k]))
+            .abs();
+        (sum + delta).next_up()
+    });
+    let chart_l1 = ((2.0 * radial).next_up() + off_plane).next_up();
+    let g = (reconstructed + (basis_l1 * chart_l1).next_up())
+        .next_up()
+        .max(seam_gap);
+    if !g.is_finite() || g > MAX_GAP_MM {
+        return Err(invalid(edge.id));
+    }
+    Ok(g)
 }
 
 fn validate_vertex_links(links: &BTreeMap<u64, Vec<(u64, u64)>>, id: u64) -> Result<(), StepError> {
@@ -5327,7 +5582,7 @@ fn admit_planar_countersunk_prism(
                 max_gap = max_gap.max(cap_gap);
                 for pc in &e.pcurves {
                     if pc.surface_id == cap.surface_id {
-                        let g = verify_planar_pcurve(pc, cap_plane, e, scale)?;
+                        let g = verify_countersunk_cap_pcurve(pc, cap_plane, e, scale)?;
                         max_gap = max_gap.max(g);
                         validated_pcurves += 1;
                     }

@@ -77,6 +77,7 @@ def make_countersink_tool_mm(
     pilot_offset: tuple[float, float] = (0.0, 0.0),
     tilt_x_rad: float = 0.0,
     blind_pointed: bool = False,
+    legacy_split_seam: bool = False,
 ):
     """Build an OCCT cutting tool for one countersunk hole in local plate mm frame."""
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
@@ -107,7 +108,14 @@ def make_countersink_tool_mm(
         else:
             z_step = cs_depth
             r_bot_ext = r_outer + pad * slope
-            cone_ax = gp_Ax2(gp_Pnt(cx, cy, z_step), gp_Dir(0.0, 0.0, -1.0))
+            # OCCT's default -Z axis chooses -X, while the +Z pilot chooses +X.
+            # Matching physical seam meridians avoids artificial split transition rings;
+            # original split topology remains a separately tested unsupported source.
+            cone_ax = (
+                gp_Ax2(gp_Pnt(cx, cy, z_step), gp_Dir(0.0, 0.0, -1.0))
+                if legacy_split_seam
+                else gp_Ax2(gp_Pnt(cx, cy, z_step), gp_Dir(0.0, 0.0, -1.0), gp_Dir(1.0, 0.0, 0.0))
+            )
             cone = BRepPrimAPI_MakeCone(cone_ax, r_pilot, r_bot_ext, cs_depth + pad).Shape()
             cyl_ax = gp_Ax2(
                 gp_Pnt(cx + pilot_offset[0], cy + pilot_offset[1], z_step - 1e-3),
@@ -154,6 +162,7 @@ def build_occt_countersunk_plate(spec: dict[str, Any]):
             pilot_offset=tuple(h.get("pilot_offset_mm", (0.0, 0.0))),
             tilt_x_rad=h.get("tilt_x_rad", 0.0),
             blind_pointed=h.get("blind_pointed", False),
+            legacy_split_seam=h.get("legacy_split_seam", False),
         )
         cut = BRepAlgoAPI_Cut(shape, tool)
         cut.Build()
@@ -178,18 +187,43 @@ def export_xde_step(shape, out_path: pathlib.Path, schema: str, unit: str) -> No
     from OCP.TDocStd import TDocStd_Document
     from OCP.XCAFDoc import XCAFDoc_DocumentTool
 
-    Interface_Static.SetCVal_s("write.step.schema", schema)
-    Interface_Static.SetCVal_s("write.step.unit", unit)
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
+    # The constructed source shape coordinates are millimetres. Set the
+    # document's internal length unit explicitly so XDE converts the
+    # numeric coordinates when writing INCH, rather than relabelling mm.
+    XCAFDoc_DocumentTool.SetLengthUnit_s(doc, 0.001)
     shape_tool = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     shape_tool.AddShape(shape, False)
 
+    # Initialize global parameters through a disposable writer before selecting schema.
+    STEPCAFControl_Writer()
+    # OCCT initializes STEP parameters when the writer is constructed.
+    # Its enumeration spells inches INCH, not the manifest's IN.
+    occt_unit = "INCH" if unit == "IN" else unit
+    if not Interface_Static.SetCVal_s("write.step.schema", schema):
+        raise RuntimeError(f"Unsupported OCCT STEP schema {schema}")
+    if not Interface_Static.SetCVal_s("write.step.unit", occt_unit):
+        raise RuntimeError(f"Unsupported OCCT STEP unit {unit}")
+    if Interface_Static.CVal_s("write.step.unit") != occt_unit:
+        raise RuntimeError(f"OCCT STEP writer did not select {occt_unit}")
     writer = STEPCAFControl_Writer()
+    model = writer.ChangeWriter().Model()
+    # OCCT 7.8.1.1 initializes its STEP model conversion separately
+    # from the document unit and Interface_Static values.
+    model.SetLocalLengthUnit(1.0)
+    model.SetWriteLengthUnit(25.4 if unit == "IN" else 1.0)
     if not writer.Transfer(doc, STEPControl_AsIs):
         raise RuntimeError(f"OCCT STEPCAFControl_Writer.Transfer failed for {out_path}")
     status = writer.Write(str(out_path))
     if status != IFSelect_RetDone:
         raise RuntimeError(f"OCCT STEPCAFControl_Writer.Write failed for {out_path}: {status}")
+    step_text = out_path.read_text()
+    if schema == "AP214IS" and "AUTOMOTIVE_DESIGN" not in step_text:
+        raise RuntimeError("OCCT did not export AP214")
+    if schema == "AP242DIS" and "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING" not in step_text:
+        raise RuntimeError("OCCT did not export AP242")
+    if unit == "IN" and "CONVERSION_BASED_UNIT('INCH'" not in step_text.upper().replace(" ", ""):
+        raise RuntimeError("OCCT did not export inch conversion units")
 
 
 def measure_occt_shape(shape) -> dict[str, Any]:
@@ -293,7 +327,7 @@ def readback_occt_step(step_path: pathlib.Path) -> dict[str, Any]:
 
 def fixture_specs() -> list[dict[str, Any]]:
     inch = 25.4
-    return [
+    specs = [
         {
             "name": "tilted_ap214_mm_multi_top_bottom",
             "expect_admit": True,
@@ -480,6 +514,17 @@ def fixture_specs() -> list[dict[str, Any]]:
             ],
         },
     ]
+    # Preserve the original provider-authentic fixture in its exact geometry,
+    # but explicitly record its distinct split-ring topology as unsupported.
+    import copy
+    split = copy.deepcopy(specs[0])
+    split["name"] = "unsupported_original_split_transition_ring"
+    split["expect_admit"] = False
+    split["reason"] = "separate cone/cylinder seam meridians split one transition ring"
+    split["expected_split_transition_count"] = 3
+    split["holes"][1]["legacy_split_seam"] = True
+    specs.append(split)
+    return specs
 
 
 def assert_close(label: str, actual: float, expected: float, abs_tol: float) -> None:
@@ -517,6 +562,17 @@ def run_verification(out_dir: pathlib.Path, rust_bin: pathlib.Path | None) -> in
         solid = build_occt_countersunk_plate(spec)
         export_xde_step(solid, step_path, spec["schema"], spec["unit"])
         occt_metrics = measure_occt_shape(solid)
+        # Verify physical source file itself, not only the pre-export shape.
+        # This detects a unit label without the required numeric conversion.
+        source_readback = readback_occt_step(step_path)
+        if spec["expect_admit"]:
+            assert_close(f"{name}.source_readback.volume", source_readback["volume_mm3"], occt_metrics["volume_mm3"], 1e-4)
+            assert_close(f"{name}.source_readback.area", source_readback["area_mm2"], occt_metrics["area_mm2"], 1e-3)
+            assert_pt_close(f"{name}.source_readback.centroid", source_readback["centroid_mm"], occt_metrics["centroid_mm"], 1e-5)
+        # Refusal fixtures intentionally depart from the admitted analytic
+        # profile; preserve both measured valid shapes and their numerical
+        # discrepancy. No positive acceptance tolerance is applied or relaxed
+        # for these out-of-scope shapes, which must be refused below.
 
         entry: dict[str, Any] = {
             "name": name,
@@ -526,6 +582,8 @@ def run_verification(out_dir: pathlib.Path, rust_bin: pathlib.Path | None) -> in
             "step_path": str(step_path),
             "step_sha256": sha256_file(step_path),
             "occt_source": occt_metrics,
+            "occt_source_readback": source_readback,
+            "occt_source_readback_abs_volume_delta_mm3": abs(source_readback["volume_mm3"] - occt_metrics["volume_mm3"]),
         }
         if "expected_genus" in spec:
             entry["expected_genus"] = spec["expected_genus"]
@@ -542,6 +600,15 @@ def run_verification(out_dir: pathlib.Path, rust_bin: pathlib.Path | None) -> in
                 occt_metrics["cone_cyl_transition_circles"] == k
             ), f"{name}: expected {k} coaxial cone-cyl transition circles"
 
+        if "expected_split_transition_count" in spec:
+            assert occt_metrics["cone_cyl_transition_circles"] == spec["expected_split_transition_count"]
+            assert occt_metrics["valid"] and occt_metrics["manifold_incidence"]
+            reference = manifest_entries[0]["occt_source"]
+            assert_close("original_split.volume", occt_metrics["volume_mm3"], reference["volume_mm3"], 1e-4)
+            assert_close("original_split.area", occt_metrics["area_mm2"], reference["area_mm2"], 1e-3)
+            assert_pt_close("original_split.centroid", occt_metrics["centroid_mm"], reference["centroid_mm"], 1e-5)
+            entry["expected_split_transition_count"] = spec["expected_split_transition_count"]
+
         if rust_bin is not None:
             cmd = [str(rust_bin), str(step_path), "--export-dir", str(reexport_dir / name)]
             proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -554,6 +621,8 @@ def run_verification(out_dir: pathlib.Path, rust_bin: pathlib.Path | None) -> in
             if spec["expect_admit"]:
                 assert wx["status"] == "admitted", f"{name}: expected admitted, got {wx}"
                 assert wx["kind"] == "PlanarCountersunkPrism", f"{name}: wrong kind {wx['kind']}"
+                expected_scale = 25.4 if spec["unit"] == "IN" else 1.0
+                assert_close(f"{name}.units", wx["length_scale_mm"], expected_scale, 1e-12)
                 assert wx["editable_genus"] == spec["expected_genus"]
                 assert wx["max_boundary_gap_mm"] <= 1e-6
                 assert wx["max_support_deviation_mm"] <= 1e-6

@@ -153,13 +153,14 @@ fn verify_real_occt_countersunk_manifest_when_provided() {
         fs::read_to_string(&manifest_path).expect("failed to read OCCT countersunk manifest");
     let blocks = split_fixture_blocks(&manifest_text);
     assert!(
-        blocks.len() >= 8,
-        "expected >= 8 OCCT countersunk fixtures (3 valid + 5 invalid), got {}",
+        blocks.len() == 9,
+        "expected exactly 9 OCCT countersunk fixtures (3 valid + 6 refusals), got {}",
         blocks.len()
     );
 
     let mut valid_checked = 0usize;
     let mut invalid_checked = 0usize;
+    let mut split_ring_checked = false;
 
     for block in blocks {
         let name = extract_str_field(block, "name").expect("missing fixture name");
@@ -237,11 +238,18 @@ fn verify_real_occt_countersunk_manifest_when_provided() {
                 "invalid OCCT fixture {name} was unexpectedly admitted"
             );
             invalid_checked += 1;
+            if name == "unsupported_original_split_transition_ring" {
+                split_ring_checked = true;
+            }
         }
     }
 
-    assert!(valid_checked >= 3, "expected >= 3 valid OCCT fixtures");
-    assert!(invalid_checked >= 5, "expected >= 5 invalid OCCT fixtures");
+    assert_eq!(valid_checked, 3, "expected 3 valid OCCT fixtures");
+    assert_eq!(invalid_checked, 6, "expected 6 refusal OCCT fixtures");
+    assert!(
+        split_ring_checked,
+        "original split transition ring was not verified"
+    );
     println!(
         "VERIFIED real OCCT countersunk manifest: {valid_checked} valid admitted/bridged/roundtripped, {invalid_checked} invalid rejected"
     );
