@@ -54,6 +54,12 @@ pub use sweep_sheet::{
 };
 mod legacy_product;
 pub use legacy_product::{LegacyFormationSource, LegacyProductBrep, LegacyProductIdentity};
+mod external_analytic;
+pub use external_analytic::{
+    export_external_analytic_solid, ExternalAnalyticFace, ExternalAnalyticFaceSupport,
+    ExternalAnalyticReport, ExternalAnalyticSolid, ExternalAnalyticSolidKind,
+    ExternalSolidLocation,
+};
 mod selection;
 mod unified;
 pub use analytic_edges::{
@@ -638,9 +644,10 @@ impl StepFile {
         self.entities
             .values()
             .filter(|e| {
-                e.components
-                    .iter()
-                    .any(|c| !KNOWN.contains(&c.name.as_str()))
+                e.components.iter().any(|c| {
+                    !KNOWN.contains(&c.name.as_str())
+                        && !external_analytic::EXTERNAL_ANALYTIC_KNOWN.contains(&c.name.as_str())
+                })
             })
             .map(|e| e.id)
             .collect()
