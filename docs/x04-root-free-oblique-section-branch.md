@@ -45,6 +45,15 @@ positive, source-preserving native results; the independent OCCT
 comparator checks all six actual same-input operations and the same
 physical seam tolerance, volume and area targets.
 
-This is an isolated proposed bounded branch correction pending native
-full-route verification. No broad curved Boolean, private application,
-new score or Parasolid parity claim.
+Actual native source 3e14609 now resolves all six raw operations at
+both physical scales through unchanged boolean_shells_flush, with
+every source face preserved. Native peak arcs are at most 10 at both
+scales. Union 16F/38E/26V genus0, Difference 10F/26E/18V genus1,
+Intersection 6F/14E/10V genus0. Max whole seam 4.962e−7 mm, below
+the original 1e−6 mm tolerance. Actual independent OCCT accepts one
+valid solid in all six cases, volume difference ≤2.188e−5 mm³ and
+area difference ≤3.395e−7 mm². All five direct proof tests and prior
+complete and cap-clipped six raw operations independently retain
+their original scopes. See the adjacent source-bound evidence JSON.
+No broad curved Boolean, private application, new score or Parasolid
+parity claim.

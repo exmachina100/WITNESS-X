@@ -1370,3 +1370,20 @@ Full local retained/native/adapter/frozen gates required; no promotion.
   docs/x04-cap-clipped-oblique-plane-ruled-section.md and associated
   actual independent evidence. Frozen criteria and physical tolerance
   remain unchanged; no formal score inference.
+
+### X0.4 root-free oblique source branch compaction
+- Exhaustive absence of all six original support-boundary roots and
+  strict in-domain signs now certify root-free graphs even when a
+  coarse pcurve hull extends beyond the stock rectangle. Bounded
+  degree-preserving homogeneous subdivisions with identical shared
+  controls remain one source branch through existing trace and sewing.
+- Independent public predecessor red: scale1 raw accepted but peak
+  174/174/170 arcs; scale4 all3 Unresolved. Actual native source3e14609
+  now all6 raw operations pass and all source faces preserved, peak
+  ≤10 arcs, max whole seam ≤4.962e−7 mm. Independent actual OCCT6/6
+  valid single solids, volume difference ≤2.188e−5 mm³ and area
+  difference ≤3.395e−7 mm². Prior complete/partial six operations
+  independently retain their results. Directed direct tests5/5.
+- No physical, degree, arrangement or frozen criterion changes and no
+  private app body or broader parity claim. See
+  docs/x04-root-free-oblique-section-branch.md and exact OCCT evidence.
