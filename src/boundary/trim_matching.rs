@@ -17,6 +17,12 @@ use crate::{
     Error, Point,
 };
 
+#[path = "certified_trim.rs"]
+mod certified_trim;
+pub use certified_trim::{
+    certify_trimmed_continuity, match_certified_trimmed_neighbors, CertifiedTrimError,
+    CertifiedTrimmedBoundary,
+};
 #[path = "segmented_trim.rs"]
 mod segmented_trim;
 pub use segmented_trim::{

@@ -45,7 +45,7 @@ pub struct TransverseMap {
 }
 
 impl TransverseMap {
-    fn valid(self) -> bool {
+    pub(crate) fn valid(self) -> bool {
         (1e-3..=1e3).contains(&self.scale)
             && (-1.0..=1.0).contains(&self.acceleration)
             && (-1.0..=1.0).contains(&self.jerk)

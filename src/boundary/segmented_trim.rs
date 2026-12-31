@@ -879,6 +879,41 @@ fn prove(
         .collect()
 }
 
+/// The same whole-segment proof for one ordinary trim match, whose
+/// correspondence is affine over the complete edge.
+pub(super) fn certify_single_arc(
+    surface: &Surface,
+    m: &TrimEdgeMatch<'_>,
+) -> Result<SegmentContinuityBound, SegmentContinuityBound> {
+    let segment = TrimSideSegment {
+        neighbor: m.neighbor,
+        ring: m.ring,
+        arc: m.arc,
+        span: m.span,
+        order: m.order,
+    };
+    let side = SegmentedTrimMatch {
+        candidate_edge: m.candidate_edge,
+        segments: std::slice::from_ref(&segment),
+        reverse: m.reverse,
+        uv_offset: m.uv_offset,
+        widths: m.widths,
+        map: m.map,
+        shear: m.shear,
+    };
+    let map = SegmentParameterMap {
+        fractions: [0., 1.],
+        native: if m.reverse {
+            [m.span[1], m.span[0]]
+        } else {
+            m.span
+        },
+        factor: 1.,
+    };
+    let whole = along(surface, m.candidate_edge).domain();
+    proof::certify_segment(surface, &side, &segment, &map, whole, m.order)
+}
+
 /// Prove an existing surface edge against the original segments, without
 /// solving. Returns whole-segment outward bounds at the strictest requested
 /// order, or refuses if any of them cannot be proved within the gates.
