@@ -99,4 +99,3 @@ default/part-size STEP tolerance, compact blind fillet, and all five
 true-scale flush Boolean tests including the 4500 mm arch and 32-hole
 two-scale sequences. Full root release/CI and a reviewed actual
 integration pin remain separate requirements; no formal score change.
-
