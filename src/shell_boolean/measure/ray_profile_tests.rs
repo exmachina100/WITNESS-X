@@ -70,3 +70,60 @@ fn ray_profile_proves_original_caps_and_refuses_ambiguous_or_unadmitted_geometry
         None
     );
 }
+
+// Independent synthetic rigidly oblique stock, not an application input.
+// Preserve every original support, trim and face incidence; the fixed
+// 3-4-5 rotation gives an oblique bore axis in world XZ.
+fn oblique(p: Point) -> Point {
+    [0.8 * p[0] + 0.6 * p[2], p[1], -0.6 * p[0] + 0.8 * p[2]]
+}
+
+fn oblique_stock() -> NativeHoledTrimShell {
+    use crate::{nurbs::Surface, sewing::sew_closed_native_region_shell, trim::FreeTrimRegion};
+    let source = perforated_stock();
+    let faces = source
+        .faces()
+        .iter()
+        .cloned()
+        .map(|mut face| {
+            let s = face.region.surface();
+            let (u, v) = s.axes();
+            let mapped = Surface::new(
+                u.clone(),
+                v.clone(),
+                s.poles().iter().copied().map(oblique).collect(),
+                s.weights().to_vec(),
+            )
+            .unwrap();
+            let loops = face.region.loops();
+            face.region =
+                FreeTrimRegion::new(mapped, loops[0].clone(), loops[1..].to_vec()).unwrap();
+            face
+        })
+        .collect::<Vec<_>>();
+    let stock = sew_closed_native_region_shell(&faces, ShellBooleanOptions::default().tolerance_mm)
+        .unwrap();
+    assert_eq!(stock.genus(), 1);
+    assert_eq!(stock.faces().len(), 10);
+    stock
+}
+
+#[test]
+fn true_scale_oblique_bore_points_resolve_on_both_sides_without_scaling() {
+    let stock = oblique_stock();
+    let before = stock.clone();
+    let tol = ShellBooleanOptions::default().tolerance_mm;
+    let d = 1. / 1024.;
+    for (q, expected) in [
+        ([60. + d, 40. + d, 12.5], true),
+        ([60. - d, 40. + d, 12.5], false),
+        ([50., 40., 12.5], false),
+        ([10., 10., 12.5], true),
+    ] {
+        let q = oblique(q);
+        let measured = contains(&stock, q, tol).unwrap();
+        println!("OBLIQUE_CONTAINMENT {q:?} expected={expected} actual={measured:?}");
+        assert_eq!(measured, Some(expected), "{q:?}");
+    }
+    assert_eq!(stock, before);
+}
