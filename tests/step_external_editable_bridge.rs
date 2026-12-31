@@ -923,6 +923,9 @@ fn validate_actual_identity(
             ExternalVertexProvenance::ChartSplitOnEdge { source_edge_id, .. } => {
                 assert!(source_edge_ids.contains(&source_edge_id))
             }
+            ExternalVertexProvenance::ChartSplitOnFace { source_face_id, .. } => {
+                assert!(source_face_ids.contains(&source_face_id))
+            }
         }
     }
     for id in &source_edge_ids {

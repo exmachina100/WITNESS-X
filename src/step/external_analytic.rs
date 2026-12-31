@@ -452,15 +452,19 @@ impl StepFile {
                 })
             }
             "TOROIDAL_SURFACE" => {
+                self.require_radians_ext()?;
                 let a = e.simple("TOROIDAL_SURFACE", 4)?;
                 name(&a[0], id)?;
-                let placement = self.placement(reference(&a[1], id)?)?;
+                let placement = self.placement_profile(reference(&a[1], id)?, Some(scale))?;
                 let major = number(&a[2], id)? * scale;
                 let minor = number(&a[3], id)? * scale;
                 if !major.is_finite()
                     || !minor.is_finite()
                     || minor <= MAX_GAP_MM
                     || major <= minor + MAX_GAP_MM
+                    || !(major + minor).is_finite()
+                    || major + minor > MAX_COORD
+                    || !bounded(placement.origin)
                 {
                     return Err(invalid(id));
                 }
@@ -894,7 +898,11 @@ impl StepFile {
                 }
             }
         }
-        let mut result = if cyl_count == 0 && cone_count == 0 && torus_count == 0 && plane_count == faces.len() {
+        let mut result = if cyl_count == 0
+            && cone_count == 0
+            && torus_count == 0
+            && plane_count == faces.len()
+        {
             admit_convex_planar(solid_id, shell_id, scale, &faces, &edges)
         } else if cyl_count == 1
             && cone_count == 0
@@ -2004,7 +2012,7 @@ fn admit_ring_torus(
         };
         // Check v_pt lies on this 3D circle.
         let cl = to_local(&cp, v_pt);
-        let c_gap = cl[2].abs().max((cl[0].hypot(cl[1]) - radius_mm).abs());
+        let c_gap = cl[2].hypot(cl[0].hypot(cl[1]) - radius_mm);
         if !c_gap.is_finite() || c_gap > MAX_GAP_MM {
             return Err(invalid(e.id));
         }
@@ -2013,7 +2021,7 @@ fn admit_ring_torus(
         if is_maj_axis && !is_min_axis {
             let g_c = distance(cp.origin, expected_maj_center);
             let g_r = (radius_mm - expected_maj_radius).abs();
-            let g = c_gap.max(g_c).max(g_r);
+            let g = c_gap + g_c + g_r + aligned_normal_gap(cp.z, placement.z, radius_mm);
             if !g.is_finite() || g > MAX_GAP_MM {
                 return Err(invalid(e.id));
             }
@@ -2021,7 +2029,7 @@ fn admit_ring_torus(
         } else if is_min_axis && !is_maj_axis {
             let g_c = distance(cp.origin, expected_min_center);
             let g_r = (radius_mm - minor).abs();
-            let g = c_gap.max(g_c).max(g_r);
+            let g = c_gap + g_c + g_r + aligned_normal_gap(cp.z, expected_min_axis, radius_mm);
             if !g.is_finite() || g > MAX_GAP_MM {
                 return Err(invalid(e.id));
             }
@@ -2044,38 +2052,110 @@ fn admit_ring_torus(
         (eb, b_cp, ea, a_cp, 1usize)
     };
 
-    // Mandatory 2D PCURVE validation on both seam edges (2 periodic UV lines each).
-    let mut maj_v_vals = Vec::new();
-    for pc in &maj_edge.pcurves {
-        if pc.surface_id == torus_face.surface_id {
-            let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
-                return Err(StepError::UnsupportedEntity(maj_edge.id));
-            };
-            if dir[1].abs() > ANGLE_TOL || check_angle_mod_tau(origin[1], v0_ang) > ANGLE_TOL {
-                return Err(invalid(maj_edge.id));
+    // Both doubly-periodic seams must own exactly two original UV lines.
+    // Bound departure over the full other-coordinate chart period, not just
+    // one origin and dimensionless direction tolerance.
+    type PeriodicPcurveLine = ([f64; 2], [f64; 2]);
+    let periodic_lines =
+        |edge: &ParsedEdge, varying: usize| -> Result<Vec<PeriodicPcurveLine>, StepError> {
+            let mut lines = Vec::new();
+            for pc in &edge.pcurves {
+                if pc.surface_id != torus_face.surface_id {
+                    return Err(invalid(edge.id));
+                }
+                let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+                    return Err(StepError::UnsupportedEntity(edge.id));
+                };
+                if dir[varying] == 0.
+                    || dir[1 - varying].abs() > ANGLE_TOL
+                    || !origin.iter().all(|x| x.is_finite() && x.abs() <= 8. * TAU)
+                    || !dir.iter().all(|x| x.is_finite())
+                {
+                    return Err(invalid(edge.id));
+                }
+                lines.push((origin, dir));
             }
-            maj_v_vals.push(origin[1]);
-        }
-    }
-    if maj_v_vals.len() != 2 || ((maj_v_vals[1] - maj_v_vals[0]).abs() - TAU).abs() > 1e-6 {
-        return Err(invalid(maj_edge.id));
-    }
-
-    let mut min_u_vals = Vec::new();
-    for pc in &min_edge.pcurves {
-        if pc.surface_id == torus_face.surface_id {
-            let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
-                return Err(StepError::UnsupportedEntity(min_edge.id));
-            };
-            if dir[0].abs() > ANGLE_TOL || check_angle_mod_tau(origin[0], u0_ang) > ANGLE_TOL {
-                return Err(invalid(min_edge.id));
+            if lines.len() != 2 {
+                return Err(invalid(edge.id));
             }
-            min_u_vals.push(origin[0]);
+            lines.sort_by(|a, b| a.0[1 - varying].total_cmp(&b.0[1 - varying]));
+            Ok(lines)
+        };
+    let major_lines = periodic_lines(maj_edge, 0)?;
+    let minor_lines = periodic_lines(min_edge, 1)?;
+    let u_end = [minor_lines[0].0[0], minor_lines[1].0[0]];
+    let v_end = [major_lines[0].0[1], major_lines[1].0[1]];
+    let u_period = ((u_end[1] - u_end[0]) - TAU).abs() * (major + minor);
+    let v_period = ((v_end[1] - v_end[0]) - TAU).abs() * minor;
+    if !u_period.is_finite()
+        || !v_period.is_finite()
+        || u_period > MAX_GAP_MM
+        || v_period > MAX_GAP_MM
+    {
+        return Err(invalid(torus_face.id));
+    }
+    // Exact physical radii bound angular deviations along either seam by
+    // arc length. Pair separation and each line's full drift must fit the
+    // original 1e-6 mm physical tolerance.
+    let full_lift = |edge_id: u64,
+                     lines: &[PeriodicPcurveLine],
+                     varying: usize,
+                     ends: [f64; 2],
+                     fixed: f64,
+                     radius: f64|
+     -> Result<f64, StepError> {
+        let mut gap = 0.0_f64;
+        let mut values = [[0.; 2]; 2];
+        for (i, (origin, dir)) in lines.iter().enumerate() {
+            let slope = dir[1 - varying] / dir[varying];
+            for (j, &t) in ends.iter().enumerate() {
+                values[i][j] = origin[1 - varying] + (t - origin[varying]) * slope;
+            }
+            // No hidden full winding between two modulo-equal endpoints.
+            let drift = ((ends[1] - ends[0]).abs() * slope.abs()).next_up();
+            let a = check_angle_mod_tau(values[i][0], fixed);
+            // Bounded representative angles keep modulo/line arithmetic
+            // roundoff subphysical; account for it explicitly rather than
+            // letting a near-threshold binary result retire the whole span.
+            let roundoff = 8.
+                * f64::EPSILON
+                * (1.
+                    + values[i][0].abs()
+                    + fixed.abs()
+                    + ((ends[0] - origin[varying]) * slope).abs());
+            let b = (a + drift + roundoff).next_up();
+            if !b.is_finite() || b > ANGLE_TOL || radius * b > MAX_GAP_MM {
+                return Err(invalid(edge_id));
+            }
+            gap = gap.max((radius * b).next_up());
         }
+        for j in 0..2 {
+            let d = ((values[1][j] - values[0][j]).abs() - TAU).abs();
+            if !d.is_finite() || d > 1e-6 || radius * d > MAX_GAP_MM {
+                return Err(invalid(edge_id));
+            }
+            gap = gap.max(radius * d);
+        }
+        Ok(gap)
+    };
+    // The raw opposite seam origins define the fundamental period; both
+    // edges are traversed once by the topological loop proved above.
+    let major_source_gap = if a_is_maj { a_gap } else { b_gap };
+    let minor_source_gap = if a_is_maj { b_gap } else { a_gap };
+    let major_gap = (major_source_gap
+        + full_lift(maj_edge.id, &major_lines, 0, u_end, v0_ang, minor)?)
+    .next_up();
+    let minor_gap = (minor_source_gap
+        + full_lift(min_edge.id, &minor_lines, 1, v_end, u0_ang, major + minor)?)
+    .next_up();
+    if major_gap > MAX_GAP_MM || minor_gap > MAX_GAP_MM {
+        return Err(invalid(torus_face.id));
     }
-    if min_u_vals.len() != 2 || ((min_u_vals[1] - min_u_vals[0]).abs() - TAU).abs() > 1e-6 {
-        return Err(invalid(min_edge.id));
-    }
+    max_gap = max_gap
+        .max(major_gap)
+        .max(minor_gap)
+        .max(u_period)
+        .max(v_period);
 
     // Verify positive outward CCW UV winding: (+u -> +v) or (-u -> -v).
     let next_idx = (maj_idx + 1) % 4;
@@ -2098,6 +2178,15 @@ fn admit_ring_torus(
         bounds_mm[k] = [placement.origin[k] - ext, placement.origin[k] + ext];
     }
 
+    if !volume_mm3.is_finite()
+        || !area_mm2.is_finite()
+        || bounds_mm
+            .iter()
+            .flatten()
+            .any(|x| !x.is_finite() || x.abs() > MAX_COORD)
+    {
+        return Err(invalid(torus_face.id));
+    }
     Ok(ExternalAnalyticSolid {
         report: ExternalAnalyticReport {
             kind: ExternalAnalyticSolidKind::RingTorus,

@@ -159,11 +159,135 @@ trimmed-boundary gap (8.185\times10^{-11}\) mm. The whole combined actual
 corpus has 17,884 external trimmed-boundary stations.
 [Independent expanded evidence report](evidence/native-external-cone-frustum-bridge-occt.json).
 
-## Regular ring torus successor source composition (verification pending)
-The original torus admission/bridge patch extends the periodic chart construction
-to a regular ring torus. The exact original patch and independently corrected
-frustum source are the ordered merge parents. All prior associated-pcurve
-incident support ownership/count validation remains in force; torus source
-admission is an added branch, not an exception to those checks. Prior measured
-plane/cylinder/frustum evidence above is historical and does not establish torus
-capability. Subsequent independent verification qualifies this distinct lane.
+## Regular ring torus successor
+
+Exact original Neon ring torus patch SHA256
+`bde37aa1c63b70665603f326ecc7fdc4d0e27d39f115b5be7a4b87d1861d990f`
+is local source `19d4ed3`, direct original frustum parent `7691752`.
+Composition `258f1c8` retains original and independently corrected frustum
+`14b3058` as true ordered merge parents. Prior strict associated-pcurve
+incident support ownership/count applies to torus as well. The prior actual
+plane/cylinder/frustum evidence above remains historical.
+
+The admitted source profile is one outward regular ring torus face with two
+closed distinct circular seam edges, shared vertex, exactly two original
+pcurves per seam, opposite topological uses and a positive winding. Major radius
+strictly exceeds minor radius and the existing physical guard; horn/spindle
+and malformed topology refuse. The already validated external length scale is
+applied to the actual torus placement, and radians are required, rather than
+borrowing a generic parser unit context. Source circles' normals, centers and
+radii bound the complete circle displacement, not only the shared vertex.
+Both actual original seam pcurve lines are bounded across the complete other
+coordinate period using the torus physical minor or largest azimuthal radius;
+line drift and endpoint/period mismatch are checked in millimetres. A
+dimensionless-small slope or normal tilt that creates a physically-large seam
+gap refuses. Bounded raw angular representatives avoid ambiguous huge periodic
+gauges.
+
+The editable representation preserves exact seam vertex provenance, each of the
+two original seam edges split into eight arcs, 112 interior chart edges, 49
+interior vertices, and 64 chart face indices. The 255 new identities are
+range-checked before allocation. The mathematical surface is a tensor-product
+of two rational circular octants, producing 64 degree-(2,2) single clamped
+cells; positive weights, periodic wraparound and existing whole paired-pcurve
+sewing stay unchanged.
+
+### Whole implicit surface and Jacobian certificates
+
+Let H be the weighted homogeneous vector polynomial for P−O, with positive
+denominator W. Source torus axis Z, major radius R and tube radius r give
+```
+S = H·H + (R²−r²) W²
+C = H×Z
+F = |Z|² S² − 4R²(C·C)W²
+  = |Z|² W⁴ (t²−r²) ((rho+R)²+z_ax²−r²)
+```
+where rho is physical distance to the axis and t the physical distance to the
+spine circle. Bound every degree-(8,8) Bernstein coefficient of F by outward
+interval products on the stored binary64 poles and weights. The second factor
+is positive for R>r. It is tightened conservatively with a lower rho bound
+from the fixed mid-chart radial projection of all stored control points (a
+positive rational convex combination). The positive denominator uses the
+source axis norm lower bound and minimum stored weight. First use t+r≥r to
+obtain a coarse radial distance bound; then use t+r≥2r−coarse to tighten when
+positive. This is a whole stored-chart distance certificate, not an ideal
+trigonometric identity or 3×3 support sample.
+
+For the actual stored chart the homogeneous derivative numerators
+`A=H_u W−H W_u` and `B=H_v W−H W_v` yield physical oriented Jacobian
+`A×B/W⁴` (normalization of positive parameter spans does not change sign).
+The degree-(7,7) Bernstein coefficients of its projection along the outward
+mid-chart direction must all have strictly positive interval lower bounds.
+Thus nonzero oriented Jacobian holds throughout the full cell, including its
+boundary. A collapsed patch refuses. No blanket general embedded-surface
+certificate is claimed; this is a regular ring torus construction with
+bounded whole support, paired lifts, and independent actual geometry.
+
+The dedicated actual OCCT test generates real tilted AP214 mm and AP242 inch
+torus sources plus a separate larger real torus for physically excessive UV
+drift and seam-circle tilt, horn/spindle/angle-context/orientation refusal.
+Actual source vertex positions, seam and interior index sets and 129 stations
+on every paired edge are checked. Native bridge STEP exports are reread,
+alongside deterministic analytic exports, and a bounded outer-rim notch
+is attempted as a real native Difference. OCCT independently computes the
+same cut, checks valid topology, mass, area, centroid, and actual trimmed
+boundary when strict native edited export admits the result. A native edit
+accepted before a typed edited-export refusal is reported separately;
+unsupported through-hole or arbitrary torus booleans are not claimed.
+
+### Ring torus actual independent bounded result and known strict reference gap
+Pinned Rust 1.101 optimized 30/30 passed (six torus and 24 retained external
+analytic/editable cases). All 24 prior actual plane/cylinder/frustum native
+source/tool/edited STEP outputs reproduce byte-for-byte. Actual tilted AP214
+mm and AP242 inch ring tori admit to 64 faces, 128 edges, 64 vertices, genus
+1. Both source analytic and native editable STEP exports re-import; the
+entire implicit support bounds are 1.924e-12 and 1.826e-12 mm respectively,
+and 129 stations on each of 128 whole native paired edges observe zero
+lift gap. Both actual native bounded notches commit and export/re-import.
+All original synthetic support and geometry assertions remain unchanged.
+Large actual source seam physical drift, circle plane tilt, horn/spindle,
+angle-context and inward orientation refuse. No generic predicate, exporter
+or physical tolerance was loosened.
+
+Independent OCCT 7.8.1.1 reads both original and native geometries and cuts
+the independently verified same tool. All six raw comparisons preserve
+one valid genus-1 solid; 21,884 bidirectional trimmed-boundary stations,
+max world gap 3.033e-11 mm. Both actual source analytic exports and both
+native bridge exports qualify the original strict limits, as does AP214
+outer notch (absolute volume gap 5.0963e-6 mm³). AP242 inch outer notch
+**remains raw strict OCCT RED**: absolute volume difference 1.3224257e-5
+mm³ exceeds the unchanged 1e-5 mm³ comparator. Its other raw criteria
+(area 9.607e-7 mm², centroid 1.250e-9 mm and boundary 3.033e-11 mm) pass.
+
+This discrepancy is independently investigated, not scored away.
+The interval proof script tools/occt_torus_notch_interval.py reads exact STEP
+decimal radii/units, constructs the interval-normalized original frame,
+checks the six tool's raw exported bilinear supports, full unit-square trims,
+exact shared corner coordinates and outward orientation. The tool's projected
+corner errors are below 1.893e-14 mm and 1.345e-14 mm, giving strict 1e-13 mm
+boundary tubes. Corresponding bilinear boundary homotopy encloses actual
+removed material between expanded/shrunken ideal tools. The exact circular
+torus notch integral is bracketed using smooth endpoint substitutions and
+outward Simpson integration with interval automatic-differentiation fourth
+derivative bounds over each full subinterval. Both independent volume
+interval widths are below 4e-9 mm³. In the inch case the certified remaining
+volume is [96396.387946262360978..., 96396.387946265900622...] mm³.
+The native internal remaining volume differs by +[2.8618,2.8654]e-6 mm³,
+and the exported native volume evaluated by OCCT by +[2.7975,2.8011]e-6
+mm³; both fit 1e-5. OCCT's independent cut volume differs by
+−[1.042670,1.042316]e-5 mm³, outside. Its volume integration remains stable
+from epsilon 1e-8 through 1e-14. OCCT default fuzzy operation value 1e-7
+mm and source/tool read max tolerance 1e-7 mm were unchanged, but its own
+cut assigns edge tolerance 5e-6 mm and vertex tolerance 5.000001e-6 mm.
+The source STEP inch declared uncertainty is 2.54e-6 mm (1e-7 file units),
+mm source 1e-7 mm, native tool 1e-6 mm. This identifies a reference
+disagreement; it does not establish full strict OCCT notch parity.
+
+The new dedicated workflow uses explicitly bounded qualification: both
+source analytic/native reexports and AP214 strict notch must pass; the
+exploratory inch notch's raw red is always retained, with the other raw
+checks and independent native interval bounds required. The default full
+oracle (scope all) remains nonzero/red. No frozen benchmark or numerical
+threshold is changed. Arbitrary through-hole or full torus Boolean parity
+remains unclaimed. [Machine-readable six comparisons and certified
+interval report](evidence/native-external-ring-torus-occt.json).

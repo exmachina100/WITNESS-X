@@ -1,0 +1,896 @@
+{
+  "occt_version": "7.8.1.1",
+  "scope": "bounded",
+  "strict_limits": {
+    "abs_volume_mm3": 1e-05,
+    "abs_area_mm2": 0.0001,
+    "centroid_mm": 1e-05,
+    "trimmed_boundary_mm": 1e-06
+  },
+  "strict_source_oracle_pass": true,
+  "strict_notch_occt_oracle_pass": false,
+  "bounded_source_and_ap214_notch_gate_pass": true,
+  "exploratory_inch_notch": {
+    "raw_occt_strict_pass": false,
+    "native_internal_independent_interval_pass": true,
+    "native_export_independent_interval_pass": true,
+    "occt_own_cut_independent_interval_pass": false,
+    "other_raw_occt_checks_pass": true,
+    "qualified_for_strict_occt_notch_parity": false
+  },
+  "strict_failed_comparisons": [
+    "torus_ap242_inch cut"
+  ],
+  "results": {
+    "torus_ap214_mm": {
+      "source_sha256": "c01d42d444d0a797d09b6962cdd4064d7ab88671ec0f895d123e95bd9dd80521",
+      "analytic": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            1,
+            2,
+            1
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            4
+          ],
+          "volume_mm3": 113697.84270054956,
+          "area_mm2": 18949.640450091556,
+          "centroid_mm": [
+            18.000000000000043,
+            -13.999999999999993,
+            21.999999999999996
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            1,
+            2,
+            1
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            4
+          ],
+          "volume_mm3": 113697.84270054779,
+          "area_mm2": 18949.6404500911,
+          "centroid_mm": [
+            17.99999999999944,
+            -14.000000000000199,
+            22.000000000000128
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 1.775333657860756e-09,
+        "area_gap_mm2": 4.547473508864641e-10,
+        "centroid_gap_mm": 6.515428928357462e-13,
+        "sampled_trimmed_world_gap_mm": 2.17131015893905e-11,
+        "stations": 162,
+        "strict_occt_checks": {
+          "volume": true,
+          "area": true,
+          "centroid": true,
+          "boundary": true
+        },
+        "strict_occt_pass": true
+      },
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            1,
+            2,
+            1
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            4
+          ],
+          "volume_mm3": 113697.84270054956,
+          "area_mm2": 18949.640450091556,
+          "centroid_mm": [
+            18.000000000000043,
+            -13.999999999999993,
+            21.999999999999996
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            64,
+            128,
+            64
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 113697.84270054943,
+          "area_mm2": 18949.640450091574,
+          "centroid_mm": [
+            17.999999999999993,
+            -14.000000000000005,
+            21.99999999999999
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 1.3096723705530167e-10,
+        "area_gap_mm2": 1.8189894035458565e-11,
+        "centroid_gap_mm": 5.1758783159291486e-14,
+        "sampled_trimmed_world_gap_mm": 2.1711949240713403e-11,
+        "stations": 5265,
+        "strict_occt_checks": {
+          "volume": true,
+          "area": true,
+          "centroid": true,
+          "boundary": true
+        },
+        "strict_occt_pass": true
+      },
+      "actual_tool_geometry": {
+        "valid": true,
+        "topology": [
+          1,
+          6,
+          12,
+          8
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "volume_mm3": 13063.68000000001,
+        "area_mm2": 3579.8400000000015,
+        "centroid_mm": [
+          66.794803993525,
+          3.315186849958182,
+          10.675186200889994
+        ]
+      },
+      "occt_provider_context": {
+        "fuzzy_value_mm": 1e-07,
+        "source_declared_uncertainty": {
+          "file_units": "1E-7",
+          "mm": "1E-7",
+          "length_scale_mm": "1"
+        },
+        "tool_declared_uncertainty": {
+          "file_units": "0.000001",
+          "mm": "0.000001",
+          "length_scale_mm": "1"
+        },
+        "source_read_max_tolerance_mm": {
+          "vertex": 1e-07,
+          "edge": 1e-07,
+          "face": 1e-07
+        },
+        "tool_read_max_tolerance_mm": {
+          "vertex": 1e-07,
+          "edge": 1e-07,
+          "face": 1e-07
+        },
+        "occt_cut_max_tolerance_mm": {
+          "vertex": 5.000001000000001e-06,
+          "edge": 5e-06,
+          "face": 1e-07
+        }
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            4,
+            12,
+            8
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            4,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 111549.0324778883,
+          "area_mm2": 18934.406444387554,
+          "centroid_mm": [
+            17.144833819978867,
+            -14.303461864377391,
+            22.198476004794333
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            67,
+            496,
+            429
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 111549.03248298458,
+          "area_mm2": 18934.40644484209,
+          "centroid_mm": [
+            17.144833821187934,
+            -14.303461864007563,
+            22.19847600461524
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 5.096284439787269e-06,
+        "area_gap_mm2": 4.545363481156528e-07,
+        "centroid_gap_mm": 1.2769844775027289e-09,
+        "sampled_trimmed_world_gap_mm": 2.019281831384212e-11,
+        "stations": 5515,
+        "strict_occt_checks": {
+          "volume": true,
+          "area": true,
+          "centroid": true,
+          "boundary": true
+        },
+        "strict_occt_pass": true,
+        "independent_interval_notch_volume": {
+          "source_major_mm": [
+            "39.99999999999999999999999999999999999999999999999999",
+            "40.00000000000000000000000000000000000000000000000001"
+          ],
+          "source_minor_mm": [
+            "11.99999999999999999999999999999999999999999999999999",
+            "12.00000000000000000000000000000000000000000000000001"
+          ],
+          "source_scale": [
+            "0.99999999999999999999999999999999999999999999999999",
+            "1.00000000000000000000000000000000000000000000000001"
+          ],
+          "tool_max_coordinate_displacement_mm": [
+            "0.00000000000001892037434643405204992653165039581314425234371190446267986750263",
+            "0.00000000000001892037434643405204992653165039581316425234371190446267986750263"
+          ],
+          "strict_tool_boundary_tube_mm": [
+            "0.000000000000099999999999999999999999999999999999989999999999999999999383862842",
+            "0.00000000000010000000000000000000000000000000000001000000000000000000054298976"
+          ],
+          "certified_remaining_volume_mm3": [
+            "111549.03248003319164860481675213126026854716695913815725070277427",
+            "111549.03248003712268353547542243218613041245478928525320726042794"
+          ],
+          "quadrature_panels": 1128,
+          "native_minus_certified_volume_mm3": [
+            "0.0000029698063164645245775678138695875452107147467922703418582401420649",
+            "0.0000029737373513951832478687397314528330408618427501643778854748939931"
+          ],
+          "native_export_occt_read_minus_certified_volume_mm3": [
+            "0.0000029474573164645245775678138695875452107147467915197238993006829181",
+            "0.0000029513883513951832478687397314528330408618427494137599265354348464"
+          ],
+          "occt_own_cut_minus_certified_volume_mm3": [
+            "-0.0000021488226835354754224321861304124547892852532073306165744407267141",
+            "-0.0000021448916486048167521312602685471669591381572494365805472059747859"
+          ]
+        },
+        "occt_volume_convergence": [
+          {
+            "integration_eps": 1e-08,
+            "occt_own_cut_volume_mm3": 111549.0324778686,
+            "occt_own_cut_estimated_error": 1.4684907625883082e-15,
+            "native_export_occt_read_volume_mm3": 111549.03248261323,
+            "native_export_occt_read_estimated_error": 1.096685167370276e-15
+          },
+          {
+            "integration_eps": 1e-10,
+            "occt_own_cut_volume_mm3": 111549.0324778883,
+            "occt_own_cut_estimated_error": 4.894969208627692e-16,
+            "native_export_occt_read_volume_mm3": 111549.03248298862,
+            "native_export_occt_read_estimated_error": 9.541864532667857e-16
+          },
+          {
+            "integration_eps": 1e-12,
+            "occt_own_cut_volume_mm3": 111549.0324778883,
+            "occt_own_cut_estimated_error": 4.894969208627692e-16,
+            "native_export_occt_read_volume_mm3": 111549.03248298458,
+            "native_export_occt_read_estimated_error": 8.225138755015147e-16
+          },
+          {
+            "integration_eps": 1e-14,
+            "occt_own_cut_volume_mm3": 111549.03247788842,
+            "occt_own_cut_estimated_error": 6.493848514323049e-16,
+            "native_export_occt_read_volume_mm3": 111549.03248298459,
+            "native_export_occt_read_estimated_error": 9.763619301354583e-16
+          }
+        ]
+      },
+      "native_internal_cut_volume_mm3": "1.11549032483006929e5"
+    },
+    "torus_ap242_inch": {
+      "source_sha256": "e224b530d7f0b77c56a349e48627aa54e0a9f8256469c55402110f59ee3afe66",
+      "analytic": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            1,
+            2,
+            1
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            4
+          ],
+          "volume_mm3": 98253.30717751487,
+          "area_mm2": 17192.179733598405,
+          "centroid_mm": [
+            12.700000000000031,
+            31.749999999999993,
+            -19.049999999999986
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            1,
+            2,
+            1
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            4
+          ],
+          "volume_mm3": 98253.3071775138,
+          "area_mm2": 17192.179733598055,
+          "centroid_mm": [
+            12.69999999999959,
+            31.75000000000001,
+            -19.050000000000136
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 1.076841726899147e-09,
+        "area_gap_mm2": 3.4924596548080444e-10,
+        "centroid_gap_mm": 4.654597286660777e-13,
+        "sampled_trimmed_world_gap_mm": 2.592865625399436e-11,
+        "stations": 162,
+        "strict_occt_checks": {
+          "volume": true,
+          "area": true,
+          "centroid": true,
+          "boundary": true
+        },
+        "strict_occt_pass": true
+      },
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            1,
+            2,
+            1
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            4
+          ],
+          "volume_mm3": 98253.30717751487,
+          "area_mm2": 17192.179733598405,
+          "centroid_mm": [
+            12.700000000000031,
+            31.749999999999993,
+            -19.049999999999986
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            64,
+            128,
+            64
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 98253.3071775148,
+          "area_mm2": 17192.179733598383,
+          "centroid_mm": [
+            12.69999999999999,
+            31.749999999999993,
+            -19.049999999999997
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 7.275957614183426e-11,
+        "area_gap_mm2": 2.1827872842550278e-11,
+        "centroid_gap_mm": 4.222352005457961e-14,
+        "sampled_trimmed_world_gap_mm": 2.5928840426767653e-11,
+        "stations": 5265,
+        "strict_occt_checks": {
+          "volume": true,
+          "area": true,
+          "centroid": true,
+          "boundary": true
+        },
+        "strict_occt_pass": true
+      },
+      "actual_tool_geometry": {
+        "valid": true,
+        "topology": [
+          1,
+          6,
+          12,
+          8
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "volume_mm3": 11610.83032668,
+        "area_mm2": 3292.1348939999993,
+        "centroid_mm": [
+          60.808978766675175,
+          30.11840152944828,
+          -3.220713701859731
+        ]
+      },
+      "occt_provider_context": {
+        "fuzzy_value_mm": 1e-07,
+        "source_declared_uncertainty": {
+          "file_units": "1E-7",
+          "mm": "0.00000254",
+          "length_scale_mm": "25.4"
+        },
+        "tool_declared_uncertainty": {
+          "file_units": "0.000001",
+          "mm": "0.000001",
+          "length_scale_mm": "1"
+        },
+        "source_read_max_tolerance_mm": {
+          "vertex": 1e-07,
+          "edge": 1e-07,
+          "face": 1e-07
+        },
+        "tool_read_max_tolerance_mm": {
+          "vertex": 1e-07,
+          "edge": 1e-07,
+          "face": 1e-07
+        },
+        "occt_cut_max_tolerance_mm": {
+          "vertex": 5.000001000000001e-06,
+          "edge": 5e-06,
+          "face": 1e-07
+        }
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            4,
+            12,
+            8
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            4,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 96396.3879358392,
+          "area_mm2": 17178.358586085033,
+          "centroid_mm": [
+            11.860014866307328,
+            31.778487789952276,
+            -19.32638011623139
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            67,
+            487,
+            420
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 96396.38794906346,
+          "area_mm2": 17178.358587045706,
+          "centroid_mm": [
+            11.860014867444463,
+            31.778487789447883,
+            -19.326380116350855
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 1.3224256690591574e-05,
+        "area_gap_mm2": 9.606737876310945e-07,
+        "centroid_gap_mm": 1.2497037381475595e-09,
+        "sampled_trimmed_world_gap_mm": 3.032611233845102e-11,
+        "stations": 5515,
+        "strict_occt_checks": {
+          "volume": false,
+          "area": true,
+          "centroid": true,
+          "boundary": true
+        },
+        "strict_occt_pass": false,
+        "independent_interval_notch_volume": {
+          "source_major_mm": [
+            "38.099999999999999999999999999999999999999999999999989999608481732",
+            "38.100000000000000000000000000000000000000000000000010000261012179"
+          ],
+          "source_minor_mm": [
+            "11.429999999999999999999999999999999999999999999999989999719411908",
+            "11.430000000000000000000000000000000000000000000000010000208809743"
+          ],
+          "source_scale": [
+            "25.399999999999999999999999999999999999999999999999989999738987821",
+            "25.400000000000000000000000000000000000000000000000010000065253045"
+          ],
+          "tool_max_coordinate_displacement_mm": [
+            "0.000000000000013443508669517704304075106079286923220839759866359057719542950213",
+            "0.000000000000013443508669517704304075106079286923240839759866359057719542950213"
+          ],
+          "strict_tool_boundary_tube_mm": [
+            "0.000000000000099999999999999999999999999999999999989999999999999999999383862842",
+            "0.00000000000010000000000000000000000000000000000001000000000000000000054298976"
+          ],
+          "certified_remaining_volume_mm3": [
+            "96396.387946262360978135622462384149561994570691639704053909819515",
+            "96396.387946265900621531463394536743974910397859288716890333692553"
+          ],
+          "quadrature_panels": 1110,
+          "native_minus_certified_volume_mm3": [
+            "0.0000028618032784685366054632560250896021407112831084225847172035926988",
+            "0.0000028653429218643775376158504380054293083602959461828401102157740761"
+          ],
+          "native_export_occt_read_minus_certified_volume_mm3": [
+            "0.0000027975593784685366054632560250896021407112831091244798230301083493",
+            "0.0000028010990218643775376158504380054293083602959468847352160422897266"
+          ],
+          "occt_own_cut_minus_certified_volume_mm3": [
+            "-0.000010426700621531463394536743974910397859288716890505063691550700247",
+            "-0.00001042316097813562246238414956199457069163970405274480829853851887"
+          ]
+        },
+        "occt_volume_convergence": [
+          {
+            "integration_eps": 1e-08,
+            "occt_own_cut_volume_mm3": 96396.3879358222,
+            "occt_own_cut_estimated_error": 3.776276206162185e-16,
+            "native_export_occt_read_volume_mm3": 96396.38794874404,
+            "native_export_occt_read_estimated_error": 4.687897488295898e-16
+          },
+          {
+            "integration_eps": 1e-10,
+            "occt_own_cut_volume_mm3": 96396.3879358392,
+            "occt_own_cut_estimated_error": 1.888138103081092e-16,
+            "native_export_occt_read_volume_mm3": 96396.38794906692,
+            "native_export_occt_read_estimated_error": 5.219753045182041e-16
+          },
+          {
+            "integration_eps": 1e-12,
+            "occt_own_cut_volume_mm3": 96396.3879358392,
+            "occt_own_cut_estimated_error": 7.552552412324366e-16,
+            "native_export_occt_read_volume_mm3": 96396.38794906346,
+            "native_export_occt_read_estimated_error": 1.1469089301421667e-15
+          },
+          {
+            "integration_eps": 1e-14,
+            "occt_own_cut_volume_mm3": 96396.38793583927,
+            "occt_own_cut_estimated_error": 6.827010484377851e-16,
+            "native_export_occt_read_volume_mm3": 96396.38794906352,
+            "native_export_occt_read_estimated_error": 8.249512626602587e-16
+          }
+        ]
+      },
+      "native_internal_cut_volume_mm3": "9.63963879491277039e4"
+    }
+  }
+}
