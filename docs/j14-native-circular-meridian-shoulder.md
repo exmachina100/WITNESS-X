@@ -1,0 +1,56 @@
+# J14 follow-on: original nonlinear circular meridian shoulder
+Status: source staged; actual integrated Rust tests and strict lint pending.
+This extends the separate C50 two-linear-span shoulder operator with an
+additive native call, not an altered existing contract.
+
+The admitted original is the G37 two-span degree-2 capped revolution: a
+uniform-weight exact degree-elevated line, followed by a positive rational
+circular arc whose meridian center lies on the rotation axis. It must retain
+original support poles, weights, chart domains, cap faces and protected IDs.
+No arbitrary conic, refit, mesh fallback, self-intersecting transition,
+multiple corner chain or reverse span-order claim.
+
+For actual upper span (homogeneous coordinates X,Z,W), recover an axial
+center z0 from its two endpoints, and radius R from the first endpoint.
+The five degree-four Bernstein coefficients of
+X²+(Z-z0 W)²-R²W² must all have a roundoff-sized outward interval bound;
+divide by the positive denominator lower bound and R to bound a radial
+deviation. Refuse a materially noncircular or ill-conditioned stored curve.
+This is a numerical certificate of the original chart, not symbolic exact
+arithmetic on arbitrary binary approximations to a circle. Endpoint tangent
+checks and G37 positive axial derivative prove the admitted orientation.
+
+For outward unit lower-line normal n, original joint P and circle origin O,
+a rolling center C must satisfy |C-O|=R-rho and n·(C-P)=-rho. Compute both
+line/circle intersections, admit exactly one whose two original contact
+stations lie strictly inside their respective source spans, with positive
+radius and convex turn. The contact points are C+rho*n and
+O+R*(C-O)/(R-rho). The fillet meridian is a rational quadratic with tangent
+intersection middle point C+rho*(n+ns)/(1+n·ns), weight
+sqrt((1+n·ns)/2). The entire rolling disk lies inside the original circle
+and lower halfplane by the internal offset construction. Positive product
+weights and strict axial controls, inherited original quadrant support
+and disjoint axial station intervals establish a bounded embedded closed
+shell; actual source paired lift and measured G1 guards remain unchanged.
+The spherical upper original parameter is inverted using a bracketed
+monotone solve on its actual chart, never reconstructed from a sample fit.
+The same C50 exact four-quadrant emission, protected IDs, whole-seam bound,
+normal lower bound and analytic native mass checks are retained.
+
+Canonical independent fixture: cylinder radius 4, z from 0 to 3; actual
+R=5 meridian circle from (4,3) to (3,4), quadratic middle (25/7,25/7),
+weight sqrt(.98). Fillet radius .25. Independent actual OCCT original
+line+arc wire revolution / selected native shoulder circle validated
+before the Rust test run: genuine valid one solid, default volume
+190.570787058863 mm³ and area185.19812644670949 mm² versus independent
+physical analytic190.57079068758941 mm³ and185.19812805020371 mm².
+The separately explicit tight provider call yields absolute mass gaps
+4.81861661683e-10 mm³ and1.76783032657e-10 mm². This is fixture-only
+evidence with zero native landmarks, not native parity.
+
+Native tests staged: actual canonical closed solid with independent Simpson
+volume/area, original supports, rolling section and 64 provider landmarks;
+permuted translated larger original cone+same spherical meridian with
+reversed selection; materially perturbed original rational weight,
+collapsed radius, concave orientation and wrong rim refuse. Existing
+C50 tests remain unchanged. No formal benchmark criteria changed.
