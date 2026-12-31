@@ -1197,3 +1197,10 @@ pub use protected_trim_mode::{
     g3_moving_seam_mode_coefficients, preview_protected_g3_moving_seam_modes,
     ProtectedG3MovingSeamModePreview, ProtectedG3SourceProof,
 };
+
+mod light_path;
+pub use light_path::{
+    audit_light_paths, certify_light_segment, LightPathAudit, LightPathError,
+    LightPathIntersection, LightPathPhase, LightPathVisibility, PhotonShadowSafeG2Document,
+    PhotonShadowSafeG2Proposal, ShadowSafeG2Error,
+};

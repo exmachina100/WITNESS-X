@@ -86,3 +86,26 @@ arbitrary charts, camera/renderer parity or general industrial surfacing.
 - Supplemental independent Python exact rational fixture; pinned Rust
   red then green, strict Clippy/fmt and original Photon suite before
   isolated CI. Source-only preparation is not runtime verification.
+
+## Source-only preparation checkpoint
+
+The additive `photon::certify_light_segment` and `audit_light_paths`
+return conservative full-path visibility evidence for the admitted
+canonical graph profile. `PhotonShadowSafeG2Document` nests the existing
+native G2 transaction rather than introducing a second solver. Its
+immutable extra studio occluders participate in the full scene's primary
+and both light-leg audits but never join the editable seam graph.
+Primary source/UV must equal the solver-only selection. Full scene
+original and candidate audits must both be clear; a material root
+reports actual source and directed segment/UV/world boxes. Proposal
+commit rechecks both scene audits and delegates native identity/revision,
+exact geometry replay and mutation to the original document. Source
+supports must all qualify; no absent-geometry visibility claim.
+
+The actual G2 test uses two original physically different calibrated
+views with source-material samples and adds a genuinely off-primary
+separate native studio blocker. Native test-first specification and tests
+are staged in their original commits; red and green Rust execution **not
+run** during the shared-build queue. Supplemental exact Fraction
+reference executed independently. No runtime acceptance, CI, promotion
+or benchmark score claim yet.
