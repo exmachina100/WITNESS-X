@@ -1114,6 +1114,7 @@ pub(super) fn certify_morse_stationary_box(
     p_star: [f64; 4],
     info: &RelativeHessianInfo,
     char_len: f64,
+    allow_sub_ulp_stored_net: bool,
 ) -> IvR<Option<MorseBoxCertificate>> {
     for k in 0..4 {
         if !(cell_bounds[k][0] <= box4[k][0]
@@ -1491,6 +1492,9 @@ pub(super) fn certify_morse_stationary_box(
         if exact_zero_root {
             return Ok(Some(MorseBoxCertificate::BranchPoint));
         }
+        if !allow_sub_ulp_stored_net {
+            return Ok(None);
+        }
         return super::sub_ulp::certify_sub_ulp_morse_box_bf(
             a, span_a, b, span_b, box4, hat_box, p_star, e1, e2, char_len, true,
         );
@@ -1528,8 +1532,12 @@ pub(super) fn certify_morse_stationary_box(
     if exact_zero_root {
         return Ok(Some(MorseBoxCertificate::IsolatedTangency));
     }
-    // 4. `0.0 in h_star` without exact zero root proof -> run 192-bit exact stored-control-net
-    //    Krawczyk + Monge height proof (never falsely retiring cores if `0 in h_192`)!
+    // 4. `0.0 in h_star` without exact zero root proof:
+    //    - In `BaselineConservative` mode, refuse to speculate (`Ok(None)` -> `IncompleteUnresolved`);
+    //    - In `StoredControlNet192` mode, run 192-bit exact stored-control-net Krawczyk + Monge height proof!
+    if !allow_sub_ulp_stored_net {
+        return Ok(None);
+    }
     super::sub_ulp::certify_sub_ulp_morse_box_bf(
         a, span_a, b, span_b, box4, hat_box, p_star, e1, e2, char_len, false,
     )
@@ -3193,6 +3201,7 @@ pub(super) fn certified_tangential_tube_explains_box(
     segments: &[PairedPcurveSegment],
     closed: bool,
     char_len: f64,
+    segments_already_certified_exact_zero_q: bool,
 ) -> IvR<bool> {
     let ranges = [work.a_uv[0], work.a_uv[1], work.b_uv[0], work.b_uv[1]];
     let full_domains = [
@@ -3221,14 +3230,16 @@ pub(super) fn certified_tangential_tube_explains_box(
             continue;
         }
         if (0..4).all(|k| h[k][1] + near[k] >= ranges[k][0] && ranges[k][1] + near[k] >= h[k][0]) {
-            if !super::exact_rat::segment_certified_exact_zero_tangential_q(
-                a,
-                span_a,
-                b,
-                span_b,
-                cell_bounds,
-                seg,
-            )? {
+            if !segments_already_certified_exact_zero_q
+                && !super::exact_rat::segment_certified_exact_zero_tangential_q(
+                    a,
+                    span_a,
+                    b,
+                    span_b,
+                    cell_bounds,
+                    seg,
+                )?
+            {
                 return Ok(false);
             }
             any_near = true;

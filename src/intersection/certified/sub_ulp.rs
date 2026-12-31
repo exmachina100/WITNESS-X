@@ -4798,35 +4798,6 @@ pub(super) fn certify_twin_ridge_strip_chart_bf(
     )
 }
 
-/// Certify a 4D box `work` straddling a sub-ULP twin-branch ridge `(br_minus, br_plus)`
-/// via `certify_principal_monge_twin_strip_bf`!
-#[allow(clippy::too_many_arguments)]
-pub(super) fn certified_twin_ridge_strip_explains_box_bf(
-    a: &Surface,
-    span_a: [usize; 2],
-    b: &Surface,
-    span_b: [usize; 2],
-    cell_bounds: [[f64; 2]; 4],
-    work: &RefinedCandidate,
-    br_minus: &RawTracedSupportBranch,
-    br_plus: &RawTracedSupportBranch,
-    _char_len: f64,
-) -> IvR<Option<f64>> {
-    Ok(certify_twin_ridge_strip_chart_bf(
-        a,
-        span_a,
-        b,
-        span_b,
-        [KnotCellId { u: 0, v: 0 }; 2],
-        cell_bounds,
-        work,
-        br_minus,
-        br_plus,
-        0.0,
-    )?
-    .map(|c| c.metric_value))
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn certify_near_miss_ridge_strip_chart_bf(
     a: &Surface,
@@ -5175,33 +5146,4 @@ pub(super) fn box4_touches_branch_segments(
         let h = exact_pole_4d_box(seg);
         (0..4).all(|k| h[k][1] + pad[k] >= box4[k][0] && box4[k][1] + pad[k] >= h[k][0])
     })
-}
-
-/// Certify separation (`S_A != S_B`, returning positive 3D Euclidean `gap_lower_mm`)
-/// of a 4D box `work` near a sub-ULP same-signed curved near-miss ridge `ridge_br`
-/// using the 1D Convex Ridge Minimum Theorem in `Taylor8Bf`!
-#[allow(clippy::too_many_arguments)]
-pub(super) fn certified_near_miss_ridge_strip_separates_box_bf(
-    a: &Surface,
-    span_a: [usize; 2],
-    b: &Surface,
-    span_b: [usize; 2],
-    cell_bounds: [[f64; 2]; 4],
-    work: &RefinedCandidate,
-    ridge_br: &RawTracedSupportBranch,
-    char_len: f64,
-) -> IvR<Option<f64>> {
-    Ok(certify_near_miss_ridge_strip_chart_bf(
-        a,
-        span_a,
-        b,
-        span_b,
-        [KnotCellId { u: 0, v: 0 }; 2],
-        cell_bounds,
-        work,
-        ridge_br,
-        char_len,
-        0.0,
-    )?
-    .map(|c| c.metric_value))
 }

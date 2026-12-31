@@ -488,8 +488,11 @@ pub use curve_graph::{
 
 pub mod certified;
 pub use certified::{
-    intersect_surfaces_certified, intersect_trimmed_surfaces_certified, BranchEndpointRef,
-    CertifiedBranchKind, CertifiedSsiBranch, CertifiedSsiError, CertifiedSsiOptions,
+    intersect_surfaces_certified, intersect_surfaces_certified_with_mode,
+    intersect_surfaces_stored_net_certified, intersect_trimmed_surfaces_certified,
+    intersect_trimmed_surfaces_certified_with_mode,
+    intersect_trimmed_surfaces_stored_net_certified, BranchEndpointRef, CertifiedBranchKind,
+    CertifiedSsiBranch, CertifiedSsiError, CertifiedSsiMode, CertifiedSsiOptions,
     CertifiedSsiReport, ClassifiedSingularity, CompletenessStatus, SingularityKind,
     UnresolvedSsiBox, UnresolvedSsiReason,
 };

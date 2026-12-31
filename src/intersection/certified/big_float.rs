@@ -620,10 +620,9 @@ impl Bf {
             return Ok(Self::ZERO);
         }
         // Compute exact floor quotient & remainder of `(self.limbs << 193)` divided by `rhs.limbs`:
-        // Since `2^191 <= self.limbs, rhs.limbs < 2^192`, `(self.limbs << 193) / rhs.limbs` lies
-        // in `(2^192, 2^194)`, giving 193..194 bits of quotient (`>= 193 > 192`, including round bit!)
-        // plus exact remainder sticky flag `rem != 0`.
-        // Shift left by 193 = 3*64 + 1 bits into `[u64; 7]`:
+        // Since `2^191 <= self.limbs, rhs.limbs < 2^192` (`den[2] >= 1 << 63`),
+        // `(self.limbs << 193) / rhs.limbs` lies in `(2^192, 2^194)`, giving 193..194 quotient bits
+        // plus exact sticky remainder flag `rem != 0`.
         let num = [
             0u64,
             0u64,
@@ -635,43 +634,58 @@ impl Bf {
         ];
         let den = rhs.limbs;
         let mut q = [0u64; 4];
-        let mut rem = [num[4], num[5], num[6], 0u64];
+        let mut rem = [num[4], num[5], num[6]];
 
-        let ge_rem_den = |r: &[u64; 4], d: &[u64; 3]| -> bool {
-            if r[3] != 0 {
-                return true;
-            }
-            r[2] > d[2] || (r[2] == d[2] && (r[1] > d[1] || (r[1] == d[1] && r[0] >= d[0])))
+        let gt4 = |a: &[u64; 4], b: &[u64; 4]| -> bool {
+            a[3] > b[3]
+                || (a[3] == b[3]
+                    && (a[2] > b[2]
+                        || (a[2] == b[2] && (a[1] > b[1] || (a[1] == b[1] && a[0] > b[0])))))
         };
-        let sub_rem_den = |r: &mut [u64; 4], d: &[u64; 3]| {
-            let (x0, b0) = r[0].overflowing_sub(d[0]);
-            let (x1, b1a) = r[1].overflowing_sub(d[1]);
+        let sub4_3 = |a: &mut [u64; 4], d: &[u64; 3]| {
+            let (x0, b0) = a[0].overflowing_sub(d[0]);
+            let (x1, b1a) = a[1].overflowing_sub(d[1]);
             let (x1, b1b) = x1.overflowing_sub(u64::from(b0));
-            let (x2, b2a) = r[2].overflowing_sub(d[2]);
+            let (x2, b2a) = a[2].overflowing_sub(d[2]);
             let (x2, b2b) = x2.overflowing_sub(u64::from(b1a) + u64::from(b1b));
-            let x3 = r[3].wrapping_sub(u64::from(b2a) + u64::from(b2b));
-            *r = [x0, x1, x2, x3];
+            let x3 = a[3].wrapping_sub(u64::from(b2a) + u64::from(b2b));
+            *a = [x0, x1, x2, x3];
+        };
+        let sub4 = |a: &mut [u64; 4], b: &[u64; 4]| {
+            let mut borrow = 0u64;
+            for i in 0..4 {
+                let (d1, c1) = a[i].overflowing_sub(b[i]);
+                let (d2, c2) = d1.overflowing_sub(borrow);
+                a[i] = d2;
+                borrow = u64::from(c1) + u64::from(c2);
+            }
         };
 
-        // `rem` initially holds `num >> 256` (bits 256..385), which is `< 2 * 2^128 < den`.
-        // Bring down the remaining 256 bits (`word_idx = 3, 2, 1, 0`, `bit = 63..=0`):
+        // Base-2^64 Knuth division (TAOCP Vol. 2 §4.3.1 Theorem B: since `den[2] >= 2^63`,
+        // `q_true <= q_hat <= q_true + 2`):
         for word_idx in (0..4).rev() {
-            let w = num[word_idx];
-            let mut q_word = 0u64;
-            for bit in (0..64).rev() {
-                let incoming = (w >> bit) & 1;
-                rem[3] = (rem[3] << 1) | (rem[2] >> 63);
-                rem[2] = (rem[2] << 1) | (rem[1] >> 63);
-                rem[1] = (rem[1] << 1) | (rem[0] >> 63);
-                rem[0] = (rem[0] << 1) | incoming;
-                if ge_rem_den(&rem, &den) {
-                    sub_rem_den(&mut rem, &den);
-                    q_word |= 1u64 << bit;
-                }
+            let mut r = [num[word_idx], rem[0], rem[1], rem[2]];
+            let mut q_hat = if r[3] >= den[2] {
+                u64::MAX
+            } else {
+                let top = (u128::from(r[3]) << 64) | u128::from(r[2]);
+                (top / u128::from(den[2])) as u64
+            };
+            let q128 = u128::from(q_hat);
+            let m0 = q128 * u128::from(den[0]);
+            let m1 = q128 * u128::from(den[1]) + (m0 >> 64);
+            let m2 = q128 * u128::from(den[2]) + (m1 >> 64);
+            let mut prod = [m0 as u64, m1 as u64, m2 as u64, (m2 >> 64) as u64];
+            while gt4(&prod, &r) {
+                q_hat -= 1;
+                sub4_3(&mut prod, &den);
             }
-            q[word_idx] = q_word;
+            sub4(&mut r, &prod);
+            debug_assert_eq!(r[3], 0);
+            rem = [r[0], r[1], r[2]];
+            q[word_idx] = q_hat;
         }
-        let rem_nonzero = rem[0] != 0 || rem[1] != 0 || rem[2] != 0 || rem[3] != 0;
+        let rem_nonzero = rem[0] != 0 || rem[1] != 0 || rem[2] != 0;
         Ok(pack_rounded(
             self.sign * rhs.sign,
             &q,
@@ -1894,5 +1908,128 @@ mod tests {
         let tight = tm.tight_range(&rp);
         assert!(tight.hi.sign < 0, "expected strict < 0, got {tight:?}");
         assert!(tight.hi.to_f64_up() <= -9.0e-18);
+    }
+
+    fn div_dir_bit_reference(lhs: Bf, rhs: Bf, dir: RoundDir) -> Result<Bf, Error> {
+        if rhs.sign == 0 {
+            return Err(Error::Singular);
+        }
+        if lhs.sign == 0 {
+            return Ok(Bf::ZERO);
+        }
+        let num = [
+            0u64,
+            0u64,
+            0u64,
+            lhs.limbs[0] << 1,
+            (lhs.limbs[1] << 1) | (lhs.limbs[0] >> 63),
+            (lhs.limbs[2] << 1) | (lhs.limbs[1] >> 63),
+            lhs.limbs[2] >> 63,
+        ];
+        let den = rhs.limbs;
+        let mut q = [0u64; 4];
+        let mut rem = [num[4], num[5], num[6], 0u64];
+        let ge_rem_den = |r: &[u64; 4], d: &[u64; 3]| -> bool {
+            if r[3] != 0 {
+                return true;
+            }
+            r[2] > d[2] || (r[2] == d[2] && (r[1] > d[1] || (r[1] == d[1] && r[0] >= d[0])))
+        };
+        let sub_rem_den = |r: &mut [u64; 4], d: &[u64; 3]| {
+            let (x0, b0) = r[0].overflowing_sub(d[0]);
+            let (x1, b1a) = r[1].overflowing_sub(d[1]);
+            let (x1, b1b) = x1.overflowing_sub(u64::from(b0));
+            let (x2, b2a) = r[2].overflowing_sub(d[2]);
+            let (x2, b2b) = x2.overflowing_sub(u64::from(b1a) + u64::from(b1b));
+            let x3 = r[3].wrapping_sub(u64::from(b2a) + u64::from(b2b));
+            *r = [x0, x1, x2, x3];
+        };
+        for word_idx in (0..4).rev() {
+            let w = num[word_idx];
+            let mut q_word = 0u64;
+            for bit in (0..64).rev() {
+                let incoming = (w >> bit) & 1;
+                rem[3] = (rem[3] << 1) | (rem[2] >> 63);
+                rem[2] = (rem[2] << 1) | (rem[1] >> 63);
+                rem[1] = (rem[1] << 1) | (rem[0] >> 63);
+                rem[0] = (rem[0] << 1) | incoming;
+                if ge_rem_den(&rem, &den) {
+                    sub_rem_den(&mut rem, &den);
+                    q_word |= 1u64 << bit;
+                }
+            }
+            q[word_idx] = q_word;
+        }
+        let rem_nonzero = rem[0] != 0 || rem[1] != 0 || rem[2] != 0 || rem[3] != 0;
+        Ok(pack_rounded(
+            lhs.sign * rhs.sign,
+            &q,
+            lhs.exp2 - rhs.exp2 - 193,
+            rem_nonzero,
+            dir,
+        ))
+    }
+
+    #[test]
+    fn knuth_div_dir_matches_256_bit_reference_identically() {
+        let edge_limbs: [[u64; 3]; 8] = [
+            [0, 0, 1u64 << 63],
+            [1, 0, 1u64 << 63],
+            [u64::MAX, 0, 1u64 << 63],
+            [0, u64::MAX, 1u64 << 63],
+            [u64::MAX, u64::MAX, 1u64 << 63],
+            [0, 0, u64::MAX],
+            [1, u64::MAX - 1, u64::MAX],
+            [u64::MAX, u64::MAX, u64::MAX],
+        ];
+        for &la in &edge_limbs {
+            for &lb in &edge_limbs {
+                for &sa in &[-1i8, 1i8] {
+                    for &sb in &[-1i8, 1i8] {
+                        let a = Bf {
+                            sign: sa,
+                            limbs: la,
+                            exp2: -77,
+                        };
+                        let b = Bf {
+                            sign: sb,
+                            limbs: lb,
+                            exp2: 19,
+                        };
+                        for dir in [RoundDir::Down, RoundDir::Up, RoundDir::Nearest] {
+                            assert_eq!(
+                                a.div_dir(b, dir).unwrap(),
+                                div_dir_bit_reference(a, b, dir).unwrap()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let mut s = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next_u64 = || -> u64 {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        for _ in 0..4096 {
+            let a = Bf {
+                sign: if (next_u64() & 1) == 0 { 1 } else { -1 },
+                limbs: [next_u64(), next_u64(), next_u64() | (1u64 << 63)],
+                exp2: ((next_u64() % 401) as i32) - 200,
+            };
+            let b = Bf {
+                sign: if (next_u64() & 1) == 0 { 1 } else { -1 },
+                limbs: [next_u64(), next_u64(), next_u64() | (1u64 << 63)],
+                exp2: ((next_u64() % 401) as i32) - 200,
+            };
+            for dir in [RoundDir::Down, RoundDir::Up, RoundDir::Nearest] {
+                assert_eq!(
+                    a.div_dir(b, dir).unwrap(),
+                    div_dir_bit_reference(a, b, dir).unwrap()
+                );
+            }
+        }
     }
 }

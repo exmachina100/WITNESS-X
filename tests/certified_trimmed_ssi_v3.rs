@@ -30,7 +30,8 @@
 use witness_x::{
     intersection::{
         certified::{
-            intersect_surfaces_certified, intersect_trimmed_surfaces_certified, BranchEndpointRef,
+            intersect_surfaces_stored_net_certified,
+            intersect_trimmed_surfaces_stored_net_certified, BranchEndpointRef,
             CertifiedBranchKind, CertifiedSsiOptions, CertifiedSsiReport, CompletenessStatus,
         },
         KnotJoint,
@@ -293,7 +294,8 @@ fn original_three_rounded_contacts_exact_stored_topologies_certified() {
         |y| 0.15 * y * y - 0.50 * (y - 0.56).powi(2),
         0.0,
     );
-    let r3 = intersect_surfaces_certified(&sa3, &sb3, CertifiedSsiOptions::default()).unwrap();
+    let r3 = intersect_surfaces_stored_net_certified(&sa3, &sb3, CertifiedSsiOptions::default())
+        .unwrap();
     assert!(
         matches!(
             r3.completeness,
@@ -371,9 +373,12 @@ fn original_three_rounded_contacts_exact_stored_topologies_certified() {
     )
     .unwrap();
     let trim_b4 = FreeTrimRegion::untrimmed(sb4).unwrap();
-    let r4 =
-        intersect_trimmed_surfaces_certified(&trim_a4, &trim_b4, CertifiedSsiOptions::default())
-            .unwrap();
+    let r4 = intersect_trimmed_surfaces_stored_net_certified(
+        &trim_a4,
+        &trim_b4,
+        CertifiedSsiOptions::default(),
+    )
+    .unwrap();
     assert!(
         matches!(
             r4.completeness,
@@ -453,9 +458,12 @@ fn original_three_rounded_contacts_exact_stored_topologies_certified() {
     )
     .unwrap();
     let trim_b5 = FreeTrimRegion::untrimmed(sb5).unwrap();
-    let r5 =
-        intersect_trimmed_surfaces_certified(&trim_a5, &trim_b5, CertifiedSsiOptions::default())
-            .unwrap();
+    let r5 = intersect_trimmed_surfaces_stored_net_certified(
+        &trim_a5,
+        &trim_b5,
+        CertifiedSsiOptions::default(),
+    )
+    .unwrap();
     assert!(
         matches!(
             r5.completeness,
@@ -532,7 +540,8 @@ fn adversarial_sub_ulp_positive_near_miss_bowl_and_curved_ridge_certified_no_int
         0.0,
     );
     let r_bowl =
-        intersect_surfaces_certified(&sa_bowl, &sb_bowl, CertifiedSsiOptions::default()).unwrap();
+        intersect_surfaces_stored_net_certified(&sa_bowl, &sb_bowl, CertifiedSsiOptions::default())
+            .unwrap();
     assert!(r_bowl.branches.is_empty());
     assert!(r_bowl.singularities.is_empty());
     assert_eq!(r_bowl.singularity_core_boxes, 0);
@@ -558,8 +567,12 @@ fn adversarial_sub_ulp_positive_near_miss_bowl_and_curved_ridge_certified_no_int
     let ta_r =
         FreeTrimRegion::new(sa_r, uv_circle([0.50, 0.40], 0.32, na_r, true), vec![]).unwrap();
     let tb_r = FreeTrimRegion::untrimmed(sb_r).unwrap();
-    let r_ridge =
-        intersect_trimmed_surfaces_certified(&ta_r, &tb_r, CertifiedSsiOptions::default()).unwrap();
+    let r_ridge = intersect_trimmed_surfaces_stored_net_certified(
+        &ta_r,
+        &tb_r,
+        CertifiedSsiOptions::default(),
+    )
+    .unwrap();
     assert!(r_ridge.branches.is_empty());
     assert!(r_ridge.singularities.is_empty());
     assert_eq!(r_ridge.singularity_core_boxes, 0);
@@ -665,9 +678,12 @@ fn adversarial_non_affine_sheared_multispan_rational_sub_ulp_micro_loop_and_sadd
 
     // 1. Non-affine multi-span elliptic `+2^-52 mm`: CertifiedNoIntersection!
     let (ta_pos, tb_pos) = build_non_affine_pair(false, dz, 0.30, 0.30);
-    let r_pos =
-        intersect_trimmed_surfaces_certified(&ta_pos, &tb_pos, CertifiedSsiOptions::default())
-            .unwrap();
+    let r_pos = intersect_trimmed_surfaces_stored_net_certified(
+        &ta_pos,
+        &tb_pos,
+        CertifiedSsiOptions::default(),
+    )
+    .unwrap();
     assert!(r_pos.branches.is_empty());
     assert!(r_pos.singularities.is_empty());
     assert_eq!(r_pos.singularity_core_boxes, 0);
@@ -681,9 +697,12 @@ fn adversarial_non_affine_sheared_multispan_rational_sub_ulp_micro_loop_and_sadd
 
     // 2. Non-affine multi-span elliptic `-2^-52 mm`: 1 closed penetration micro-loop!
     let (ta_neg, tb_neg) = build_non_affine_pair(false, -dz, 0.30, 0.30);
-    let r_neg =
-        intersect_trimmed_surfaces_certified(&ta_neg, &tb_neg, CertifiedSsiOptions::default())
-            .unwrap();
+    let r_neg = intersect_trimmed_surfaces_stored_net_certified(
+        &ta_neg,
+        &tb_neg,
+        CertifiedSsiOptions::default(),
+    )
+    .unwrap();
     assert!(matches!(
         r_neg.completeness,
         CompletenessStatus::CertifiedTransverseComplete { .. }
@@ -699,9 +718,12 @@ fn adversarial_non_affine_sheared_multispan_rational_sub_ulp_micro_loop_and_sadd
     //    (crossing the interior knots `u = 1, 2` and `v = 1, 2` of the 3x3 span grid and clipping
     //    to curved circular FreeTrimRegions!):
     let (ta_sad, tb_sad) = build_non_affine_pair(true, dz, 0.30, 0.32);
-    let r_sad =
-        intersect_trimmed_surfaces_certified(&ta_sad, &tb_sad, CertifiedSsiOptions::default())
-            .unwrap();
+    let r_sad = intersect_trimmed_surfaces_stored_net_certified(
+        &ta_sad,
+        &tb_sad,
+        CertifiedSsiOptions::default(),
+    )
+    .unwrap();
     assert!(
         matches!(
             r_sad.completeness,
@@ -744,9 +766,12 @@ fn adversarial_sub_ulp_sign_changing_ridge_pinch_and_sub_representable_offset_ho
     let ta_pinch =
         FreeTrimRegion::new(sa_pinch, uv_circle([0.50, 0.40], 0.32, na, true), vec![]).unwrap();
     let tb_pinch = FreeTrimRegion::untrimmed(sb_pinch).unwrap();
-    let r_pinch =
-        intersect_trimmed_surfaces_certified(&ta_pinch, &tb_pinch, CertifiedSsiOptions::default())
-            .unwrap();
+    let r_pinch = intersect_trimmed_surfaces_stored_net_certified(
+        &ta_pinch,
+        &tb_pinch,
+        CertifiedSsiOptions::default(),
+    )
+    .unwrap();
     assert_eq!(
         r_pinch.completeness,
         CompletenessStatus::IncompleteUnresolved
@@ -791,7 +816,8 @@ fn adversarial_sub_ulp_sign_changing_ridge_pinch_and_sub_representable_offset_ho
     let sa_sub = Surface::new(ax2.clone(), ax2.clone(), pa, weights.clone()).unwrap();
     let sb_sub = Surface::new(ax2.clone(), ax2, pb, weights).unwrap();
     let r_sub =
-        intersect_surfaces_certified(&sa_sub, &sb_sub, CertifiedSsiOptions::default()).unwrap();
+        intersect_surfaces_stored_net_certified(&sa_sub, &sb_sub, CertifiedSsiOptions::default())
+            .unwrap();
     assert_eq!(r_sub.completeness, CompletenessStatus::IncompleteUnresolved);
     assert!(r_sub.singularities.is_empty());
     assert_eq!(r_sub.singularity_core_boxes, 0);

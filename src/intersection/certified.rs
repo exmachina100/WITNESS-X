@@ -45,12 +45,33 @@ use singularity::{
 };
 use sub_ulp::{
     analyze_and_trace_sub_ulp_ridge_bf, box4_touches_branch_segments,
-    certified_near_miss_ridge_strip_separates_box_bf, certified_twin_ridge_strip_explains_box_bf,
     certify_near_miss_ridge_strip_chart_bf, certify_twin_ridge_strip_chart_bf,
     precertified_ridge_chart_covers_box, ridge_precert_boxes,
     trace_and_certify_sub_ulp_micro_ellipse_bf, trace_and_certify_sub_ulp_saddle_bf,
     PreCertifiedMongeRidgeChart, SubUlpRidgeClassification,
 };
+
+/// Certified SSI algebraic resolution mode.
+///
+/// - [`CertifiedSsiMode::BaselineConservative`] (default for [`intersect_surfaces_certified`]
+///   and [`intersect_trimmed_surfaces_certified`]): preserves the conservative `f64`-interval +
+///   exact-`Q`-zero singularity baseline contract. Sub-ULP contacts whose `f64` Monge height
+///   enclosure contains `0` without an exact rational zero root return
+///   [`CompletenessStatus::IncompleteUnresolved`] with typed reasons (`0` false singularities,
+///   `0` retired singularity cores).
+/// - [`CertifiedSsiMode::StoredControlNet192`] (opt-in via
+///   [`intersect_surfaces_stored_net_certified`],
+///   [`intersect_trimmed_surfaces_stored_net_certified`], or `*_with_mode`): evaluates the
+///   exact IEEE-754 `f64` stored rational control nets in 192-bit directed-rounded arithmetic
+///   (`Bf` / `BfIv` / `Taylor8Bf`) to certify sub-ULP micro-ellipses, dual saddle hyperbolas,
+///   twin-ridge branches, and sub-ULP near-miss separation while retaining typed refusals on
+///   genuinely pinched, higher-order, or under-resolved boxes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CertifiedSsiMode {
+    #[default]
+    BaselineConservative,
+    StoredControlNet192,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CertifiedSsiOptions {
@@ -604,19 +625,43 @@ enum PendingSingularityKind {
 }
 
 /// Certified intersection discovery, singularity classification, and completeness
-/// verification on two untrimmed rational NURBS supports.
+/// verification on two untrimmed rational NURBS supports using the default
+/// [`CertifiedSsiMode::BaselineConservative`] contract.
 pub fn intersect_surfaces_certified(
     a: &Surface,
     b: &Surface,
     options: CertifiedSsiOptions,
 ) -> Result<CertifiedSsiReport, CertifiedSsiError> {
+    intersect_surfaces_certified_with_mode(a, b, options, CertifiedSsiMode::BaselineConservative)
+}
+
+/// Opt-in 192-bit exact stored-control-net certified intersection discovery,
+/// sub-ULP topology resolution, and completeness verification on two untrimmed
+/// rational NURBS supports ([`CertifiedSsiMode::StoredControlNet192`]).
+pub fn intersect_surfaces_stored_net_certified(
+    a: &Surface,
+    b: &Surface,
+    options: CertifiedSsiOptions,
+) -> Result<CertifiedSsiReport, CertifiedSsiError> {
+    intersect_surfaces_certified_with_mode(a, b, options, CertifiedSsiMode::StoredControlNet192)
+}
+
+/// Mode-parameterized certified intersection discovery on two untrimmed rational
+/// NURBS supports.
+pub fn intersect_surfaces_certified_with_mode(
+    a: &Surface,
+    b: &Surface,
+    options: CertifiedSsiOptions,
+    mode: CertifiedSsiMode,
+) -> Result<CertifiedSsiReport, CertifiedSsiError> {
     let ta = FreeTrimRegion::untrimmed(a.clone())?;
     let tb = FreeTrimRegion::untrimmed(b.clone())?;
-    intersect_trimmed_surfaces_certified(&ta, &tb, options)
+    intersect_trimmed_surfaces_certified_with_mode(&ta, &tb, options, mode)
 }
 
 /// Certified intersection discovery, singularity classification, trimmed clipping,
-/// and global 4D completeness verification on two `FreeTrimRegion` faces.
+/// and global 4D completeness verification on two `FreeTrimRegion` faces using the
+/// default [`CertifiedSsiMode::BaselineConservative`] contract.
 ///
 /// Original support surfaces and trim curves are preserved without mutation or refit.
 pub fn intersect_trimmed_surfaces_certified(
@@ -624,7 +669,43 @@ pub fn intersect_trimmed_surfaces_certified(
     trim_b: &FreeTrimRegion,
     options: CertifiedSsiOptions,
 ) -> Result<CertifiedSsiReport, CertifiedSsiError> {
+    intersect_trimmed_surfaces_certified_with_mode(
+        trim_a,
+        trim_b,
+        options,
+        CertifiedSsiMode::BaselineConservative,
+    )
+}
+
+/// Opt-in 192-bit exact stored-control-net certified intersection discovery,
+/// sub-ULP topology resolution, trimmed clipping, and global 4D completeness
+/// verification on two `FreeTrimRegion` faces ([`CertifiedSsiMode::StoredControlNet192`]).
+///
+/// Original support surfaces and trim curves are preserved without mutation or refit.
+pub fn intersect_trimmed_surfaces_stored_net_certified(
+    trim_a: &FreeTrimRegion,
+    trim_b: &FreeTrimRegion,
+    options: CertifiedSsiOptions,
+) -> Result<CertifiedSsiReport, CertifiedSsiError> {
+    intersect_trimmed_surfaces_certified_with_mode(
+        trim_a,
+        trim_b,
+        options,
+        CertifiedSsiMode::StoredControlNet192,
+    )
+}
+
+/// Mode-parameterized certified intersection discovery, singularity classification,
+/// trimmed clipping, and global 4D completeness verification on two `FreeTrimRegion`
+/// faces.
+pub fn intersect_trimmed_surfaces_certified_with_mode(
+    trim_a: &FreeTrimRegion,
+    trim_b: &FreeTrimRegion,
+    options: CertifiedSsiOptions,
+    mode: CertifiedSsiMode,
+) -> Result<CertifiedSsiReport, CertifiedSsiError> {
     validate_options(options)?;
+    let allow_sub_ulp = matches!(mode, CertifiedSsiMode::StoredControlNet192);
     let sa = trim_a.surface();
     let sb = trim_b.surface();
     let axes = [sa.axes().0, sa.axes().1, sb.axes().0, sb.axes().1];
@@ -827,9 +908,14 @@ pub fn intersect_trimmed_surfaces_certified(
                             krawczyk_certified: true,
                             exact_zero_normal_gap: true,
                         });
+                    } else if !allow_sub_ulp {
+                        // Default `BaselineConservative` contract (`v2` parity):
+                        // do not run 192-bit sub-ULP ridge resolution unless opted in.
+                        diag_branches.push(tan_br);
                     } else {
-                        // Non-exact-zero sub-ULP ridge: classify in 192-bit exact stored-control-net
-                        // arithmetic into certified near-miss, twin transverse branches, or refusal!
+                        // Opt-in `StoredControlNet192` mode: classify non-exact-zero sub-ULP ridge
+                        // in 192-bit exact stored-control-net arithmetic into certified near-miss,
+                        // twin transverse branches, or honest refusal!
                         match analyze_and_trace_sub_ulp_ridge_bf(
                             sa,
                             sb,
@@ -967,6 +1053,7 @@ pub fn intersect_trimmed_surfaces_certified(
                         p_star,
                         &info,
                         char_len,
+                        allow_sub_ulp,
                     )?
                     else {
                         continue;
@@ -1184,6 +1271,7 @@ pub fn intersect_trimmed_surfaces_certified(
                         p_star,
                         &info,
                         char_len,
+                        allow_sub_ulp,
                     )? {
                         Some(MorseBoxCertificate::BranchPoint) => {
                             core = Some(cand_box);
@@ -1540,7 +1628,7 @@ pub fn intersect_trimmed_surfaces_certified(
                     min_sep_mm = Some(min_sep_mm.map_or(gap, |m| m.min(gap)));
                     continue;
                 }
-                if work.depth >= 24 {
+                if allow_sub_ulp && work.depth >= 24 {
                     let mut nm_sep = None;
                     for nm_br in &near_miss_ridge_branches {
                         if !nm_br.cells.contains(&pair_id)
@@ -1552,17 +1640,35 @@ pub fn intersect_trimmed_surfaces_certified(
                         {
                             continue;
                         }
-                        if let Some(gap) = certified_near_miss_ridge_strip_separates_box_bf(
+                        let ch_opt = match certify_near_miss_ridge_strip_chart_bf(
                             sa,
                             span_a,
                             sb,
                             span_b,
+                            pair_id,
                             cell_bounds,
                             &work,
                             nm_br,
                             char_len,
+                            0.02 * char_len,
                         )? {
-                            nm_sep = Some(gap);
+                            Some(ch) => Some(ch),
+                            None => certify_near_miss_ridge_strip_chart_bf(
+                                sa,
+                                span_a,
+                                sb,
+                                span_b,
+                                pair_id,
+                                cell_bounds,
+                                &work,
+                                nm_br,
+                                char_len,
+                                0.0,
+                            )?,
+                        };
+                        if let Some(ch) = ch_opt {
+                            nm_sep = Some(ch.metric_value);
+                            cached_nm_ridge_charts.push(ch);
                             break;
                         }
                     }
@@ -1641,7 +1747,7 @@ pub fn intersect_trimmed_surfaces_certified(
         if explained {
             continue;
         }
-        if work.depth >= 24 {
+        if allow_sub_ulp && work.depth >= 24 {
             for &(idx_m, idx_p) in &twin_ridge_pairs {
                 let br_m = &transverse_support_branches[idx_m];
                 let br_p = &transverse_support_branches[idx_p];
@@ -1651,19 +1757,36 @@ pub fn intersect_trimmed_surfaces_certified(
                 {
                     continue;
                 }
-                if let Some(eta) = certified_twin_ridge_strip_explains_box_bf(
+                let ch_opt = match certify_twin_ridge_strip_chart_bf(
                     sa,
                     span_a,
                     sb,
                     span_b,
+                    pair_id,
                     cell_bounds,
                     &work,
                     br_m,
                     br_p,
-                    char_len,
+                    0.02 * char_len,
                 )? {
+                    Some(ch) => Some(ch),
+                    None => certify_twin_ridge_strip_chart_bf(
+                        sa,
+                        span_a,
+                        sb,
+                        span_b,
+                        pair_id,
+                        cell_bounds,
+                        &work,
+                        br_m,
+                        br_p,
+                        0.0,
+                    )?,
+                };
+                if let Some(ch) = ch_opt {
                     explained_unique_boxes += 1;
-                    max_tube_eta = max_tube_eta.max(eta);
+                    max_tube_eta = max_tube_eta.max(ch.metric_value);
+                    cached_twin_ridge_charts.push(ch);
                     explained = true;
                     break;
                 }
@@ -1689,6 +1812,7 @@ pub fn intersect_trimmed_surfaces_certified(
                 &tbr.segments,
                 tbr.closed,
                 char_len,
+                true,
             )? {
                 singularity_core_boxes += 1;
                 tan_explained = true;
