@@ -150,14 +150,14 @@ fn dot(a: Point, b: Point) -> f64 {
     a.into_iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-fn moments(
-    shell: &NativeHoledTrimShell,
+fn moments_faces<'a>(
+    faces: impl IntoIterator<Item = &'a NativeSewFace>,
     origin: Point,
     order: usize,
     parts: usize,
 ) -> Result<[f64; 5], Error> {
     let mut sum = [0.; 5];
-    for f in shell.faces() {
+    for f in faces {
         // Area needs the chart orientation undone, volume does not: a
         // clockwise outline negates both the integral and the normal.
         let ccw = if f.region.ring_areas()?[0] > 0. {
@@ -183,6 +183,15 @@ fn moments(
     Ok(sum)
 }
 
+fn moments(
+    shell: &NativeHoledTrimShell,
+    origin: Point,
+    order: usize,
+    parts: usize,
+) -> Result<[f64; 5], Error> {
+    moments_faces(shell.faces(), origin, order, parts)
+}
+
 /// Signed volume, area and centroid of one closed shell.
 pub fn measure_shell(shell: &NativeHoledTrimShell) -> Result<ShellMeasure, Error> {
     // A nearby origin keeps the divergence integral well conditioned.
@@ -190,6 +199,25 @@ pub fn measure_shell(shell: &NativeHoledTrimShell) -> Result<ShellMeasure, Error
     let origin = first.region.surface().poles()[0];
     let rough = moments(shell, origin, 6, 1)?;
     let fine = moments(shell, origin, 9, 2)?;
+    // The existing generic estimate remains unchanged outside the exact
+    // bounded native profile. This threshold selects resolution, never validity.
+    let (origin, rough, fine, roundoff) = if (fine[0] - rough[0]).abs() > 1e-5 {
+        if let Some(order) = crate::solid_fillet::exact_world_box_refined_order(shell) {
+            let origin = order[0].region.surface().poles()[0];
+            let rough = moments_faces(&order, origin, 12, 2)?;
+            let fine = moments_faces(&order, origin, 16, 2)?;
+            (
+                origin,
+                rough,
+                fine,
+                64. * f64::EPSILON * rough[0].abs().max(fine[0].abs()),
+            )
+        } else {
+            (origin, rough, fine, 0.)
+        }
+    } else {
+        (origin, rough, fine, 0.)
+    };
     if fine[0] == 0. {
         return Err(Error::Singular);
     }
@@ -197,7 +225,7 @@ pub fn measure_shell(shell: &NativeHoledTrimShell) -> Result<ShellMeasure, Error
         volume_mm3: fine[0],
         area_mm2: fine[4],
         centroid_mm: std::array::from_fn(|k| origin[k] + fine[k + 1] / fine[0]),
-        volume_estimated_error_mm3: (fine[0] - rough[0]).abs(),
+        volume_estimated_error_mm3: (fine[0] - rough[0]).abs() + roundoff,
     })
 }
 
@@ -370,4 +398,75 @@ pub(super) fn contains(
         last = Some(w);
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod bounded_world_box_measurement_tests {
+    use super::*;
+    use crate::{
+        sewing::sew_closed_native_low_degree_box_fillet_shell, solid_fillet::OrthogonalBoxSolid,
+    };
+    fn legacy(shell: &NativeHoledTrimShell) -> ShellMeasure {
+        let origin = shell.faces()[0].region.surface().poles()[0];
+        let rough = moments(shell, origin, 6, 1).unwrap();
+        let fine = moments(shell, origin, 9, 2).unwrap();
+        ShellMeasure {
+            volume_mm3: fine[0],
+            area_mm2: fine[4],
+            centroid_mm: std::array::from_fn(|k| origin[k] + fine[k + 1] / fine[0]),
+            volume_estimated_error_mm3: (fine[0] - rough[0]).abs(),
+        }
+    }
+
+    #[test]
+    fn bounded_world_box_refined_measurement_rederives_exact_geometry_and_preserves_legacy() {
+        let large = OrthogonalBoxSolid::new([0.; 3], [400., 300., 80.])
+            .unwrap()
+            .fillet_all_edges(10.)
+            .unwrap();
+        let shell = large.shell();
+        let start = std::time::Instant::now();
+        let old = legacy(shell);
+        let old_elapsed = start.elapsed();
+        let start = std::time::Instant::now();
+        let refined = measure_shell(shell).unwrap();
+        let refined_elapsed = start.elapsed();
+        let pi = std::f64::consts::PI;
+        let [a, b, c] = [380., 280., 60.];
+        let analytic = a * b * c
+            + 20. * (a * b + a * c + b * c)
+            + pi * 100. * (a + b + c)
+            + 4. * pi * 1000. / 3.;
+        assert!((old.volume_mm3 - analytic).abs() > 1e-5);
+        assert!((refined.volume_mm3 - analytic).abs() < 1e-5);
+        assert!(refined.volume_estimated_error_mm3 < 1e-5);
+        let mut faces = shell.faces().to_vec();
+        for face in &mut faces {
+            face.id = 1000 - face.id;
+            for arc in &mut face.arcs {
+                arc.edge_id += 1_000_000;
+                arc.vertices = arc.vertices.map(|id| id + 1000);
+            }
+        }
+        // Directed cyclic trim start does not change the exact surface.
+        let face = &mut faces[0];
+        let mut curves = face.region.loops()[0].clone();
+        curves.rotate_left(1);
+        face.arcs.rotate_left(1);
+        face.region =
+            crate::trim::FreeTrimRegion::new(face.region.surface().clone(), curves, vec![])
+                .unwrap();
+        faces.reverse();
+        let resewn = sew_closed_native_low_degree_box_fillet_shell(&faces, 1e-7).unwrap();
+        assert_eq!(measure_shell(&resewn).unwrap(), refined);
+        assert_eq!(measure_shell(&shell.clone()).unwrap(), refined);
+        let small = OrthogonalBoxSolid::new([-1.2, 0.6, -0.4], [2.8, 3.6, 1.8]).unwrap();
+        let old_small = small.fillet_all_edges(0.31).unwrap();
+        assert_eq!(
+            measure_shell(old_small.shell()).unwrap(),
+            legacy(old_small.shell())
+        );
+        assert_eq!(measure_shell(small.shell()).unwrap(), legacy(small.shell()));
+        println!("RAW_BOX_REFINE old {:.17} estimate {:.17} refined {:.17} estimate {:.17} legacy elapsed {:?} refined elapsed {:?}", old.volume_mm3, old.volume_estimated_error_mm3, refined.volume_mm3, refined.volume_estimated_error_mm3, old_elapsed, refined_elapsed);
+    }
 }

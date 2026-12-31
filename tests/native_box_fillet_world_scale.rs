@@ -167,8 +167,9 @@ fn true_part_scale_all_twelve_edges_close_exactly() {
             Err(e) => println!("RAW_BOX_EXACT_STEP_REFUSED {e:?}"),
         }
     }
-    assert!((m.volume_mm3 - expected).abs() < 1e-7 * expected);
-    assert!((m.area_mm2 - expected_area).abs() < 1e-7 * expected_area);
+    assert!((m.volume_mm3 - expected).abs() < 1e-5);
+    assert!((m.area_mm2 - expected_area).abs() < 1e-4);
+    assert_eq!(measure_shell(&shell.clone()).unwrap(), m);
     let lift = shell
         .edges()
         .iter()

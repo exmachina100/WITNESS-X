@@ -455,6 +455,7 @@ impl CylinderRimSolid {
 }
 
 mod box_fillet;
+pub(crate) use box_fillet::exact_world_box_refined_order;
 pub use box_fillet::{BoxFillet, OrthogonalBoxSolid};
 
 mod trimmed_box;

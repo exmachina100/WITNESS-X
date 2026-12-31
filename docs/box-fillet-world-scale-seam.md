@@ -31,3 +31,40 @@ The large all12 is physically correct under the original native relative measure
 - 6×1 error0.05144024mm³, 9×2 error5.007e-5mm³.
 - 12×2 residual9.313e-9mm³, 16×2 residual0 to displayed precision, 20×3 residual1.863e-9mm³.
 Thus the discrepancy is truncation of the old native mass rule, not a failed fillet seam or changed shape. Independent provider direct all12 reference valid and analytic mass within3.73e-9mm³. The independent strict absolute native all12 comparator is **not green in this seam-only source**; the follow-on separate bounded measurement source must solve it. The actual native large box default STEP export also refused `Geometry(ConstraintViolation)`; separate unsupported exchange is explicitly not solved or claimed by this seam/measurement lane.
+
+## Separate bounded measurement successor
+
+The first seam commit keeps the legacy 6×1/9×2 Green quadrature. This successor
+does not alter the fillet construction arithmetic or public API. It factors the
+same original support generation into pure routines, screens only an existing
+large rough/fine absolute discrepancy, and reconstructs the exact admitted
+26-face rounded-box profile from the six original affine supports and a bounded
+set of candidate radii. Candidate planar rectangles must match first, then every
+rational support's complete pole/weight/knot data and directed trim curves must
+match uniquely, up to cyclic ring start. It revalidates every original paired
+world seam at the unchanged 1e-7 mm tolerance and requires at least one actual
+ordinary-certificate failure successfully proved by the bounded interval method.
+No serialized or transient provenance flag is needed. The canonical integration
+view is exactly equal to those stored supports and directed trims; no original
+geometry is replaced or mutated. It uses the measured 12×2/16×2 quadrature pair
+with a floating-point scale floor (64 eps × the larger absolute volume) added
+to the observed difference, not a rigorous interval integration bound. The
+resolution-selection threshold is not a validity or benchmark threshold.
+The ordinary estimator is retained outside the exact admitted profile.
+The large native default STEP export remains a separately diagnosed typed
+refusal; the measurement does not fix or hide exchange limitations.
+
+Actual pinned Rust1.101 native fixture: 5/5. The large all12 physical native
+volume is 9534383.46126323938369751 mm³, original source/trim topology unchanged,
+against actual direct OCCT 9534383.461263254 mm³ (absolute 1.4901161e-8 mm³);
+area gap 9.8953024e-10 mm² and 296 native physical-landmark max distance
+1.1782014e-13 mm. All four original independent comparators pass the unchanged
+absolute volume1e-5 / area1e-4 gates. Old observed estimate 0.05139014124870300
+mm³ becomes 0.00000014294231876 mm³. Exact clone and native re-sew with renamed
+face/edge/vertex IDs, reversed face enumeration and rotated directed trim start
+return bitwise-identical measurement; retained small rounded box and ordinary
+prism agree bitwise with the original 6×1/9×2 implementation. The new focused
+determinism unit passes and the prior hidden-interior-seam adversarial unit
+still passes. Local unoptimized isolated timing one run: old186.65 ms and
+refined784.32 ms for the admitted large profile; this additional cost is
+intentional for the unresolved precision path, not a performance improvement.

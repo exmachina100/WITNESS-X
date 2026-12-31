@@ -1156,3 +1156,23 @@ Final exact corrected-source fresh pinned Rust1.101 full frozen v2 exits0: 16/19
 ## C49 bounded existing native box fillet world-scale seam rescue
 Exact add3ab0 base, actual public synthetic four old direct box fillet cases red at unchanged1e-7mm target: legacy whole bound translated1.35649e-7,160mm top2.00962e-7,400mm top5.02404e-7,400mm all121.15630e-7 with actual samples≤1.70531e-13mm. Original oversized radius refusal green. New private disk-profile outward interval homogeneous Bernstein proof only after old conservative tolerance refusal with original observed stations within same unchanged target; single-cell degree≤2 supports/cubic pcurves, every arithmetic op outward-enclosed on original stored controls, positive denominator and original whole lift; no generic seam tolerance or Boolean change. Native actual four recovered new whole edge bounds1.025e-13/3.526e-13/2.203e-12/5.101e-13mm, full output worst3.537e-9/5.239e-9/1.310e-8/9.314e-8mm, original supports/translated centroid exact. Actual18/18 native new+retained dev. Independent actual OCCT translated/mid/large top three cases strict mass and actual64 landmarks each green. Large all12 native old mass V residual5.01e-5mm³ (relative5.3e-12), fails historic independent absolute1e-5; separate actual stored net numerical integration proves old6×1/9×2 truncation, 12×2 residual9.313e-9,16×2 near0,20×3 residual1.863e-9. Actual large default native STEP export typed Geometry(ConstraintViolation), no exchange claim. [Proof and measured red/green seam and separate mass issue](docs/box-fillet-world-scale-seam.md). This seam-only source is isolated, strict all12 absolute independent gate remains pending bounded measurement child; no criteria/score/API or integration/main change.
 Pinned Rust1.101 strict all-target Clippy -D warnings and rustfmt exit0. Direct native interval unit1/1 passes exact original match and refuses actual distinct 1.1e-7mm geometry as well as a narrow rational hump whose 17 ordinary sample stations all pass but its between-station gap exceeds2e-7mm. Provider direct all12 valid and actual native output geometry supports retained, independent strict mass gate still red solely due old measurement resolution pending separate successor. Dedicated source release workflow prepared, no publication.
+
+### C49 bounded true-world rounded-box measurement successor (local)
+
+Separate exact source child of C49 seam-only e2e457ad. No geometry arithmetic or
+input/output API changed. Deterministic full 26-face exact profile reconstruction
+from stored poles, weights, knots and directed trim arcs plus independent reproof
+of all original paired seams selects 12×2/16×2 native Green integration only
+when old observed absolute error exceeds 1e-5 mm³ and an actual interval seam
+certificate was necessary. No metadata marker. Actual native fixture5/5; all
+four original independent OCCT comparators pass unchanged absolute V/A targets.
+400×300×80 r10 all12 V9534383.461263239 vs OCCT9534383.461263254 mm³ (gap
+1.4901161e-8 mm³), area gap9.8953024e-10 mm², 296 native landmarks maximum
+1.1782014e-13 mm; old V9534383.46131336 and observed error0.051390141248703
+become refined observed estimate1.4294231876e-7 mm³. Exact clone/re-sew with
+renumbered identities/reordered faces/rotated ring origin identical; legacy
+small rounded/prism measurement bitwise unchanged. Prior hidden seam refusal
+unit retained. Local unoptimized single measurement overhead186.65→784.32 ms;
+scoped precision path, not performance claim. Default large native STEP
+exchange still separately refuses Geometry(ConstraintViolation).
+No general fillet or measurement parity, no exchange claim, no score update.
