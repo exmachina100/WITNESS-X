@@ -19,7 +19,8 @@ const ANGLE_TOL: f64 = 1e-9;
 const VERTEX_GUARD: f64 = 1e-8;
 const MAX_COORD: f64 = 1e6;
 
-pub(super) const EXTERNAL_ANALYTIC_KNOWN: &[&str] = &["SEAM_CURVE", "AXIS2_PLACEMENT_2D"];
+pub(super) const EXTERNAL_ANALYTIC_KNOWN: &[&str] =
+    &["SEAM_CURVE", "AXIS2_PLACEMENT_2D", "DEGENERATE_PCURVE"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExternalAnalyticSolidKind {
@@ -28,6 +29,7 @@ pub enum ExternalAnalyticSolidKind {
     ConeFrustum,
     PointedCone,
     RingTorus,
+    Sphere,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +55,10 @@ pub enum ExternalAnalyticFaceSupport {
         placement: Placement,
         major_radius_mm: f64,
         minor_radius_mm: f64,
+    },
+    Sphere {
+        placement: Placement,
+        radius_mm: f64,
     },
 }
 
@@ -141,6 +147,15 @@ pub(super) enum SolidGeometry {
         vertex_id: u64,
         u_seam_rad: f64,
         v_seam_rad: f64,
+    },
+    Sphere {
+        placement: Placement,
+        radius_mm: f64,
+        sphere_face_id: u64,
+        meridian_seam_edge_id: u64,
+        south_pole_vertex_id: u64,
+        north_pole_vertex_id: u64,
+        u_seam_rad: f64,
     },
 }
 
@@ -281,6 +296,23 @@ impl ExternalAnalyticSolid {
                     Ok(ExternalSolidLocation::Inside)
                 }
             }
+            SolidGeometry::Sphere {
+                placement,
+                radius_mm,
+                ..
+            } => {
+                let d = distance(p, placement.origin) - *radius_mm;
+                if !d.is_finite() {
+                    return Err(Error::Singular.into());
+                }
+                if d > MAX_GAP_MM {
+                    Ok(ExternalSolidLocation::Outside)
+                } else if d >= -MAX_GAP_MM {
+                    Ok(ExternalSolidLocation::Boundary)
+                } else {
+                    Ok(ExternalSolidLocation::Inside)
+                }
+            }
         }
     }
 }
@@ -320,6 +352,7 @@ enum Curve3d {
         placement: Placement,
         radius_mm: f64,
     },
+    DegeneratePole,
 }
 
 #[derive(Clone, Debug)]
@@ -469,6 +502,19 @@ impl StepFile {
                     minor_radius_mm: minor,
                 })
             }
+            "SPHERICAL_SURFACE" => {
+                let a = e.simple("SPHERICAL_SURFACE", 3)?;
+                name(&a[0], id)?;
+                let placement = self.placement(reference(&a[1], id)?)?;
+                let r = number(&a[2], id)? * scale;
+                if !r.is_finite() || r <= MAX_GAP_MM {
+                    return Err(invalid(id));
+                }
+                Ok(ExternalAnalyticFaceSupport::Sphere {
+                    placement,
+                    radius_mm: r,
+                })
+            }
             _ => Err(StepError::UnsupportedEntity(id)),
         }
     }
@@ -510,7 +556,12 @@ impl StepFile {
     }
 
     fn parse_ext_pcurve(&self, pc_id: u64) -> Result<ParsedPcurve, StepError> {
-        let pc = self.entity(pc_id)?.simple("PCURVE", 3)?;
+        let ent = self.entity(pc_id)?;
+        let pc = if ent.component("DEGENERATE_PCURVE").is_some() {
+            ent.simple("DEGENERATE_PCURVE", 3)?
+        } else {
+            ent.simple("PCURVE", 3)?
+        };
         name(&pc[0], pc_id)?;
         let surface_id = reference(&pc[1], pc_id)?;
         let dr_id = reference(&pc[2], pc_id)?;
@@ -610,6 +661,23 @@ impl StepFile {
         let geom_ref = reference(&a[3], eid)?;
         let same_sense = parse_bool(&a[4], eid)?;
         let geom_ent = self.entity(geom_ref)?;
+        if geom_ent.component("DEGENERATE_PCURVE").is_some() {
+            if start_id != end_id {
+                return Err(invalid(eid));
+            }
+            let pc = self.parse_ext_pcurve(geom_ref)?;
+            return Ok(ParsedEdge {
+                id: eid,
+                start_id,
+                end_id,
+                start_pt,
+                end_pt,
+                curve: Curve3d::DegeneratePole,
+                same_sense,
+                is_seam: false,
+                pcurves: vec![pc],
+            });
+        }
         let (curve_id, pcurves, is_seam) = if geom_ent.component("SURFACE_CURVE").is_some()
             || geom_ent.component("SEAM_CURVE").is_some()
         {
@@ -667,15 +735,17 @@ impl StepFile {
                 placement,
                 radius_mm,
             } => {
-                if start_id != end_id {
-                    return Err(StepError::UnsupportedEntity(eid));
+                for pt in [start_pt, end_pt] {
+                    let local = to_local(placement, pt);
+                    if local[2].abs() > MAX_GAP_MM
+                        || (local[0].hypot(local[1]) - *radius_mm).abs() > MAX_GAP_MM
+                    {
+                        return Err(invalid(eid));
+                    }
                 }
-                let local = to_local(placement, start_pt);
-                if local[2].abs() > MAX_GAP_MM
-                    || (local[0].hypot(local[1]) - *radius_mm).abs() > MAX_GAP_MM
-                {
-                    return Err(invalid(eid));
-                }
+            }
+            Curve3d::DegeneratePole => {
+                return Err(invalid(eid));
             }
         }
         Ok(ParsedEdge {
@@ -820,16 +890,26 @@ impl StepFile {
             .iter()
             .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Torus { .. }))
             .count();
+        let sphere_count = faces
+            .iter()
+            .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Sphere { .. }))
+            .count();
         let plane_count = faces
             .iter()
             .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Plane(_)))
             .count();
 
-        if cyl_count == 0 && cone_count == 0 && torus_count == 0 && plane_count == faces.len() {
+        if cyl_count == 0
+            && cone_count == 0
+            && torus_count == 0
+            && sphere_count == 0
+            && plane_count == faces.len()
+        {
             admit_convex_planar(solid_id, shell_id, scale, &faces, &edges)
         } else if cyl_count == 1
             && cone_count == 0
             && torus_count == 0
+            && sphere_count == 0
             && plane_count == 2
             && faces.len() == 3
         {
@@ -837,16 +917,26 @@ impl StepFile {
         } else if cone_count == 1
             && cyl_count == 0
             && torus_count == 0
+            && sphere_count == 0
             && (plane_count == 1 || plane_count == 2)
         {
             admit_cone(solid_id, shell_id, scale, &faces, &edges)
         } else if torus_count == 1
             && cyl_count == 0
             && cone_count == 0
+            && sphere_count == 0
             && plane_count == 0
             && faces.len() == 1
         {
             admit_ring_torus(solid_id, shell_id, scale, &faces[0], &edges)
+        } else if sphere_count == 1
+            && cyl_count == 0
+            && cone_count == 0
+            && torus_count == 0
+            && plane_count == 0
+            && faces.len() == 1
+        {
+            admit_sphere(solid_id, shell_id, scale, &faces[0], &edges)
         } else {
             Err(StepError::UnsupportedEntity(solid_id))
         }
@@ -1955,6 +2045,214 @@ fn admit_ring_torus(
     })
 }
 
+fn admit_sphere(
+    solid_id: u64,
+    shell_id: u64,
+    scale: f64,
+    sphere_face: &ParsedFace,
+    edges: &BTreeMap<u64, ParsedEdge>,
+) -> Result<ExternalAnalyticSolid, StepError> {
+    let ExternalAnalyticFaceSupport::Sphere {
+        placement,
+        radius_mm: radius,
+    } = sphere_face.support
+    else {
+        return Err(invalid(sphere_face.id));
+    };
+    if !sphere_face.same_sense {
+        return Err(invalid(sphere_face.id));
+    }
+    let uses = &sphere_face.uses;
+    if uses.len() != 2 && uses.len() != 4 {
+        return Err(StepError::UnsupportedEntity(sphere_face.id));
+    }
+
+    // Partition uses into meridian SEAM_CURVE uses (must be exactly 2, same edge, opposite forward)
+    // and optional degenerate pole uses (either 0 or 2 distinct DEGENERATE_PCURVE edges).
+    let mut seam_uses = Vec::new();
+    let mut degen_uses = Vec::new();
+    for u in uses {
+        let e = &edges[&u.edge_id];
+        match &e.curve {
+            Curve3d::Circle { .. } if e.is_seam => seam_uses.push(u),
+            Curve3d::DegeneratePole => degen_uses.push(u),
+            _ => return Err(invalid(e.id)),
+        }
+    }
+    if seam_uses.len() != 2
+        || seam_uses[0].edge_id != seam_uses[1].edge_id
+        || seam_uses[0].forward == seam_uses[1].forward
+    {
+        return Err(invalid(sphere_face.id));
+    }
+    if !(degen_uses.is_empty()
+        || (degen_uses.len() == 2 && degen_uses[0].edge_id != degen_uses[1].edge_id))
+    {
+        return Err(invalid(sphere_face.id));
+    }
+
+    let seam_edge = &edges[&seam_uses[0].edge_id];
+    if seam_edge.start_id == seam_edge.end_id {
+        return Err(invalid(seam_edge.id));
+    }
+    let Curve3d::Circle {
+        placement: mer_cp,
+        radius_mm: mer_r,
+    } = seam_edge.curve
+    else {
+        return Err(invalid(seam_edge.id));
+    };
+
+    // Validate meridian circle center, radius, and pole positions (+R*z and -R*z).
+    let expected_south = placement.transform([0.0, 0.0, -radius])?;
+    let expected_north = placement.transform([0.0, 0.0, radius])?;
+    let (south_id, north_id, pole_gap) = if distance(seam_edge.start_pt, expected_south)
+        <= MAX_GAP_MM
+        && distance(seam_edge.end_pt, expected_north) <= MAX_GAP_MM
+    {
+        (
+            seam_edge.start_id,
+            seam_edge.end_id,
+            distance(seam_edge.start_pt, expected_south)
+                .max(distance(seam_edge.end_pt, expected_north)),
+        )
+    } else if distance(seam_edge.start_pt, expected_north) <= MAX_GAP_MM
+        && distance(seam_edge.end_pt, expected_south) <= MAX_GAP_MM
+    {
+        (
+            seam_edge.end_id,
+            seam_edge.start_id,
+            distance(seam_edge.start_pt, expected_north)
+                .max(distance(seam_edge.end_pt, expected_south)),
+        )
+    } else {
+        return Err(invalid(seam_edge.id));
+    };
+
+    let c_gap = distance(mer_cp.origin, placement.origin);
+    let r_gap = (mer_r - radius).abs();
+    if !c_gap.is_finite()
+        || !r_gap.is_finite()
+        || c_gap > MAX_GAP_MM
+        || r_gap > MAX_GAP_MM
+        || dot(mer_cp.z, placement.z).abs() > ANGLE_TOL
+    {
+        return Err(invalid(seam_edge.id));
+    }
+    let mut max_gap = pole_gap.max(c_gap).max(r_gap);
+
+    // Derive exact meridian half-plane azimuth u0 from the 3D circle tangent at start_pt.
+    let r_start = sub(seam_edge.start_pt, placement.origin);
+    let r_start_n = norm(r_start);
+    let r_start_u: Point = std::array::from_fn(|k| r_start[k] / r_start_n);
+    let s_curve = if seam_edge.same_sense { 1.0 } else { -1.0 };
+    let t_raw = cross(mer_cp.z, r_start_u);
+    let t_start: Point = std::array::from_fn(|k| s_curve * t_raw[k]);
+    if dot(t_start, placement.z).abs() > ANGLE_TOL {
+        return Err(invalid(seam_edge.id));
+    }
+    let u0_ang = dot(t_start, placement.y).atan2(dot(t_start, placement.x));
+
+    // Mandatory 2 vertical PCURVE lines on meridian seam edge separated by 2*pi.
+    let mut seam_u_vals = Vec::new();
+    for pc in &seam_edge.pcurves {
+        if pc.surface_id == sphere_face.surface_id {
+            let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+                return Err(StepError::UnsupportedEntity(seam_edge.id));
+            };
+            if dir[0].abs() > ANGLE_TOL || check_angle_mod_tau(origin[0], u0_ang) > ANGLE_TOL {
+                return Err(invalid(seam_edge.id));
+            }
+            seam_u_vals.push(origin[0]);
+        }
+    }
+    if seam_u_vals.len() != 2 || ((seam_u_vals[1] - seam_u_vals[0]).abs() - TAU).abs() > 1e-6 {
+        return Err(invalid(seam_edge.id));
+    }
+
+    // Validate optional degenerate pole edges (must be 1 South at v = -pi/2 and 1 North at v = +pi/2).
+    let mut validated_pcurves = 2usize;
+    if !degen_uses.is_empty() {
+        let mut saw_south = false;
+        let mut saw_north = false;
+        for u in &degen_uses {
+            let e = &edges[&u.edge_id];
+            if e.start_id != e.end_id || e.pcurves.len() != 1 {
+                return Err(invalid(e.id));
+            }
+            let pc = &e.pcurves[0];
+            if pc.surface_id != sphere_face.surface_id {
+                return Err(invalid(e.id));
+            }
+            let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+                return Err(StepError::UnsupportedEntity(e.id));
+            };
+            if dir[1].abs() > ANGLE_TOL {
+                return Err(invalid(e.id));
+            }
+            if e.start_id == south_id {
+                if (origin[1] + FRAC_PI_2).abs() > ANGLE_TOL {
+                    return Err(invalid(e.id));
+                }
+                saw_south = true;
+            } else if e.start_id == north_id {
+                if (origin[1] - FRAC_PI_2).abs() > ANGLE_TOL {
+                    return Err(invalid(e.id));
+                }
+                saw_north = true;
+            } else {
+                return Err(invalid(e.id));
+            }
+            validated_pcurves += 1;
+        }
+        if !saw_south || !saw_north {
+            return Err(invalid(sphere_face.id));
+        }
+    }
+
+    let volume_mm3 = (4.0 / 3.0) * PI * radius * radius * radius;
+    let area_mm2 = 4.0 * PI * radius * radius;
+    let centroid_mm = placement.origin;
+    let bounds_mm =
+        std::array::from_fn(|k| [placement.origin[k] - radius, placement.origin[k] + radius]);
+    max_gap = max_gap.max(0.0);
+
+    Ok(ExternalAnalyticSolid {
+        report: ExternalAnalyticReport {
+            kind: ExternalAnalyticSolidKind::Sphere,
+            solid_id,
+            shell_id,
+            length_scale_mm: scale,
+            vertex_count: 2,
+            edge_count: 1 + degen_uses.len(),
+            face_count: 1,
+            euler_characteristic: 2,
+            volume_mm3,
+            area_mm2,
+            centroid_mm,
+            bounds_mm,
+            max_boundary_gap_mm: max_gap,
+            validated_pcurve_count: validated_pcurves,
+        },
+        faces: vec![ExternalAnalyticFace {
+            id: sphere_face.id,
+            surface_id: sphere_face.surface_id,
+            same_sense: sphere_face.same_sense,
+            support: sphere_face.support,
+            area_mm2,
+        }],
+        geometry: SolidGeometry::Sphere {
+            placement,
+            radius_mm: radius,
+            sphere_face_id: sphere_face.id,
+            meridian_seam_edge_id: seam_edge.id,
+            south_pole_vertex_id: south_id,
+            north_pole_vertex_id: north_id,
+            u_seam_rad: u0_ang,
+        },
+    })
+}
+
 struct StepOut {
     text: String,
     next: u64,
@@ -2360,6 +2658,74 @@ pub fn export_external_analytic_solid(solid: &ExternalAnalyticSolid) -> Result<S
             let face = w.add(format!("ADVANCED_FACE('',(#{fb}),#{tor_s},.T.)"));
             let sh = w.add(format!("CLOSED_SHELL('',(#{face}))"));
             let sid = w.add(format!("MANIFOLD_SOLID_BREP('RingTorus',#{sh})"));
+            w.finish(sid)
+        }
+        SolidGeometry::Sphere {
+            placement,
+            radius_mm,
+            u_seam_rad,
+            ..
+        } => {
+            let mut w = StepOut::new("sphere");
+            let ctx2 = w.add(
+                "(GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D SPACE',''))"
+                    .to_string(),
+            );
+            let p_south = placement.transform([0.0, 0.0, -*radius_mm])?;
+            let p_north = placement.transform([0.0, 0.0, *radius_mm])?;
+            let ps_id = w.pt3(p_south);
+            let pn_id = w.pt3(p_north);
+            let vs = w.add(format!("VERTEX_POINT('',#{ps_id})"));
+            let vn = w.add(format!("VERTEX_POINT('',#{pn_id})"));
+
+            let sph_ax = w.axis2(placement);
+            let sph_s = w.add(format!(
+                "SPHERICAL_SURFACE('',#{sph_ax},{})",
+                real(*radius_mm)
+            ));
+
+            let (su, cu) = u_seam_rad.sin_cos();
+            let e_r: Point = std::array::from_fn(|k| cu * placement.x[k] + su * placement.y[k]);
+            let mer_z = cross(e_r, placement.z);
+            let mer_pl = Placement {
+                origin: placement.origin,
+                x: e_r,
+                y: cross(mer_z, e_r),
+                z: mer_z,
+            };
+            let mer_ax = w.axis2(&mer_pl);
+            let c_mer = w.add(format!("CIRCLE('',#{mer_ax},{})", real(*radius_mm)));
+
+            let mut add_pc = |kind: &str, u0: f64, v0: f64, du: f64, dv: f64| -> u64 {
+                let p2 = w.add(format!("CARTESIAN_POINT('',({},{}))", real(u0), real(v0)));
+                let d2 = w.add(format!("DIRECTION('',({},{}))", real(du), real(dv)));
+                let vec2 = w.add(format!("VECTOR('',#{d2},1.)"));
+                let l2 = w.add(format!("LINE('',#{p2},#{vec2})"));
+                let dr = w.add(format!("DEFINITIONAL_REPRESENTATION('',(#{l2}),#{ctx2})"));
+                w.add(format!("{kind}('',#{sph_s},#{dr})"))
+            };
+
+            let pc_mer0 = add_pc("PCURVE", *u_seam_rad, -FRAC_PI_2, 0.0, 1.0);
+            let pc_mer1 = add_pc("PCURVE", *u_seam_rad + TAU, -FRAC_PI_2, 0.0, 1.0);
+            let dpc_s = add_pc("DEGENERATE_PCURVE", *u_seam_rad, -FRAC_PI_2, 1.0, 0.0);
+            let dpc_n = add_pc("DEGENERATE_PCURVE", *u_seam_rad, FRAC_PI_2, 1.0, 0.0);
+
+            let sc_mer = w.add(format!(
+                "SEAM_CURVE('',#{c_mer},(#{pc_mer0},#{pc_mer1}),.CURVE_3D.)"
+            ));
+            let e_mer = w.add(format!("EDGE_CURVE('',#{vs},#{vn},#{sc_mer},.T.)"));
+            let e_south = w.add(format!("EDGE_CURVE('',#{vs},#{vs},#{dpc_s},.T.)"));
+            let e_north = w.add(format!("EDGE_CURVE('',#{vn},#{vn},#{dpc_n},.T.)"));
+
+            let o1 = w.add(format!("ORIENTED_EDGE('',*,*,#{e_south},.T.)"));
+            let o2 = w.add(format!("ORIENTED_EDGE('',*,*,#{e_mer},.T.)"));
+            let o3 = w.add(format!("ORIENTED_EDGE('',*,*,#{e_north},.F.)"));
+            let o4 = w.add(format!("ORIENTED_EDGE('',*,*,#{e_mer},.F.)"));
+            let el = w.add(format!("EDGE_LOOP('',(#{o1},#{o2},#{o3},#{o4}))"));
+            let fb = w.add(format!("FACE_OUTER_BOUND('',#{el},.T.)"));
+            let face = w.add(format!("ADVANCED_FACE('',(#{fb}),#{sph_s},.T.)"));
+            let sh = w.add(format!("CLOSED_SHELL('',(#{face}))"));
+            let sid = w.add(format!("MANIFOLD_SOLID_BREP('Sphere',#{sh})"));
             w.finish(sid)
         }
     };

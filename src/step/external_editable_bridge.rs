@@ -1057,6 +1057,24 @@ impl ExternalAnalyticSolid {
                 *u_seam_rad,
                 *v_seam_rad,
             ),
+            SolidGeometry::Sphere {
+                placement,
+                radius_mm,
+                sphere_face_id,
+                meridian_seam_edge_id,
+                south_pole_vertex_id,
+                north_pole_vertex_id,
+                u_seam_rad,
+            } => bridge_sphere(
+                self,
+                placement,
+                *radius_mm,
+                *sphere_face_id,
+                *meridian_seam_edge_id,
+                *south_pole_vertex_id,
+                *north_pole_vertex_id,
+                *u_seam_rad,
+            ),
         }
     }
 }
@@ -1354,6 +1372,389 @@ fn bridge_ring_torus(
             });
         }
     }
+
+    let r = analytic.report();
+    let provenance = ExternalEditableProvenance {
+        source_solid_id: r.solid_id,
+        source_shell_id: r.shell_id,
+        source_kind: r.kind,
+        face_sources,
+        edge_sources,
+        vertex_sources,
+    };
+    verify_and_finish(analytic, &sew_faces, provenance, max_dev)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bridge_sphere(
+    analytic: &ExternalAnalyticSolid,
+    placement: &Placement,
+    radius_mm: f64,
+    sphere_face_id: u64,
+    meridian_seam_edge_id: u64,
+    south_pole_vertex_id: u64,
+    north_pole_vertex_id: u64,
+    u_seam_rad: f64,
+) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+    if !radius_mm.is_finite() || radius_mm <= 1e-6 {
+        return Err(Error::InvalidInput.into());
+    }
+
+    // Align local frame e0 to the external meridian seam azimuth u_seam_rad.
+    let (su, cu) = u_seam_rad.sin_cos();
+    let e0: Point = std::array::from_fn(|k| cu * placement.x[k] + su * placement.y[k]);
+    let e1: Point = std::array::from_fn(|k| -su * placement.x[k] + cu * placement.y[k]);
+    let aligned = Placement {
+        origin: placement.origin,
+        x: e0,
+        y: e1,
+        z: placement.z,
+    };
+
+    let max_src = [
+        analytic.report().solid_id,
+        analytic.report().shell_id,
+        sphere_face_id,
+        meridian_seam_edge_id,
+        south_pole_vertex_id,
+        north_pole_vertex_id,
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(0);
+    let mut next_id = max_src;
+    let mut alloc = || -> u64 {
+        next_id += 1;
+        next_id
+    };
+
+    const N: usize = 8;
+    let delta = std::f64::consts::TAU / N as f64;
+    let half = 0.5 * delta;
+    let w_mid = half.cos();
+
+    let mut face_sources = BTreeMap::new();
+    let mut edge_sources = BTreeMap::new();
+    let mut vertex_sources = BTreeMap::new();
+
+    // 3 latitude rings x 8 vertices = 24 vertices (rings: -pi/4, 0, +pi/4).
+    // Column qu == 0 lies directly on the external meridian seam edge.
+    let mut lat_verts = [[0u64; N]; 3];
+    let mut face_v_idx = 0u8;
+    for (ring, row) in lat_verts.iter_mut().enumerate() {
+        for (qu, slot) in row.iter_mut().enumerate() {
+            let vid = alloc();
+            *slot = vid;
+            if qu == 0 {
+                vertex_sources.insert(
+                    vid,
+                    ExternalVertexProvenance::ChartSplitOnEdge {
+                        source_edge_id: meridian_seam_edge_id,
+                        split_index: ring as u8,
+                    },
+                );
+            } else {
+                vertex_sources.insert(
+                    vid,
+                    ExternalVertexProvenance::ChartSplitOnFace {
+                        source_face_id: sphere_face_id,
+                        split_index: face_v_idx,
+                    },
+                );
+                face_v_idx += 1;
+            }
+        }
+    }
+
+    // 24 latitude arcs + 16 meridian arcs = 40 edges.
+    let mut lat_edges = [[0u64; N]; 3];
+    let mut mer_edges = [[0u64; N]; 2];
+    let mut face_e_idx = 0u8;
+    for row in &mut lat_edges {
+        for slot in row.iter_mut() {
+            let eid = alloc();
+            *slot = eid;
+            edge_sources.insert(
+                eid,
+                ExternalEdgeProvenance::ChartSplitOnFace {
+                    source_face_id: sphere_face_id,
+                    seam_index: face_e_idx,
+                },
+            );
+            face_e_idx += 1;
+        }
+    }
+    for (band, row) in mer_edges.iter_mut().enumerate() {
+        for (qu, slot) in row.iter_mut().enumerate() {
+            let eid = alloc();
+            *slot = eid;
+            if qu == 0 {
+                edge_sources.insert(
+                    eid,
+                    ExternalEdgeProvenance::SplitFromEdge {
+                        source_edge_id: meridian_seam_edge_id,
+                        segment_index: band as u8,
+                        segment_count: 2,
+                    },
+                );
+            } else {
+                edge_sources.insert(
+                    eid,
+                    ExternalEdgeProvenance::ChartSplitOnFace {
+                        source_face_id: sphere_face_id,
+                        seam_index: face_e_idx,
+                    },
+                );
+                face_e_idx += 1;
+            }
+        }
+    }
+
+    let u_unit_pts: [[f64; 2]; N] = std::array::from_fn(|q| {
+        if q == 0 {
+            [1.0, 0.0]
+        } else {
+            let (s, c) = (q as f64 * delta).sin_cos();
+            [c, s]
+        }
+    });
+    let u_arc = |q: usize| -> [[f64; 2]; 3] {
+        let thm = q as f64 * delta + half;
+        let (sm, cm) = thm.sin_cos();
+        [
+            u_unit_pts[q],
+            [cm / w_mid, sm / w_mid],
+            u_unit_pts[(q + 1) % N],
+        ]
+    };
+
+    // Exact latitude arcs for band 0 ([-pi/4, 0]) and band 1 ([0, +pi/4]).
+    let c45 = std::f64::consts::FRAC_1_SQRT_2;
+    let phi_pts: [[f64; 2]; 3] = [
+        [radius_mm * c45, -radius_mm * c45],
+        [radius_mm, 0.0],
+        [radius_mm * c45, radius_mm * c45],
+    ];
+    let phi_arc = |band: usize| -> [[f64; 2]; 3] {
+        let phm = if band == 0 { -half } else { half };
+        let (sm, cm) = phm.sin_cos();
+        let r_corner = radius_mm / w_mid;
+        [
+            phi_pts[band],
+            [r_corner * cm, r_corner * sm],
+            phi_pts[band + 1],
+        ]
+    };
+
+    let q_ax = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
+    let w1 = [1.0, w_mid, 1.0];
+    let mut zone_weights = Vec::with_capacity(9);
+    for wb in w1 {
+        for wa in w1 {
+            zone_weights.push(wa * wb);
+        }
+    }
+    let rect_uv = vec![
+        uv_line([0.0, 0.0], [1.0, 0.0])?,
+        uv_line([1.0, 0.0], [1.0, 1.0])?,
+        uv_line([1.0, 1.0], [0.0, 1.0])?,
+        uv_line([0.0, 1.0], [0.0, 0.0])?,
+    ];
+
+    let check_sphere_surface = |surf: &Surface,
+                                reversed: bool,
+                                max_dev: &mut f64|
+     -> Result<(), ExternalEditableBridgeError> {
+        let (ua, va) = surf.axes();
+        let [u0, u1] = ua.domain();
+        let [v0, v1] = va.domain();
+        let sign = if reversed { -1.0 } else { 1.0 };
+        for iu in 0..=4 {
+            let u = u0 + (u1 - u0) * (iu as f64 / 4.0);
+            for iv in 0..=4 {
+                let v = v0 + (v1 - v0) * (iv as f64 / 4.0);
+                let jet = surf.jet_ordered(u, v, 1)?;
+                let p = jet[0][0];
+                let d = sub(p, aligned.origin);
+                let r = dot(d, d).sqrt();
+                *max_dev = (*max_dev).max((r - radius_mm).abs());
+
+                let du = jet[1][0];
+                let dv = jet[0][1];
+                let n = [
+                    du[1] * dv[2] - du[2] * dv[1],
+                    du[2] * dv[0] - du[0] * dv[2],
+                    du[0] * dv[1] - du[1] * dv[0],
+                ];
+                let scale = dot(du, du).sqrt() * dot(dv, dv).sqrt();
+                let area = dot(n, n).sqrt();
+                if !scale.is_finite()
+                    || !area.is_finite()
+                    || scale <= 0.0
+                    || area / scale < 1.0 - 1e-9
+                    || r <= 1e-12
+                {
+                    return Err(Error::Singular.into());
+                }
+                let nu = [sign * n[0] / area, sign * n[1] / area, sign * n[2] / area];
+                let rad_u = [d[0] / r, d[1] / r, d[2] / r];
+                if dot(nu, rad_u) < 1.0 - 1e-9 {
+                    return Err(ExternalEditableBridgeError::SupportDeviation);
+                }
+            }
+        }
+        Ok(())
+    };
+
+    let mut sew_faces = Vec::with_capacity(18);
+    let mut max_dev = 0.0_f64;
+    let mut chart_idx = 0u8;
+
+    // 16 exact 45x45 biquadratic rational zone patches covering phi in [-pi/4, +pi/4].
+    for band in 0..2 {
+        let pa = phi_arc(band);
+        for qu in 0..N {
+            let qun = (qu + 1) % N;
+            let ua = u_arc(qu);
+            let mut poles = Vec::with_capacity(9);
+            for pb in pa {
+                for ua_pt in ua {
+                    poles.push(aligned.transform([pb[0] * ua_pt[0], pb[0] * ua_pt[1], pb[1]])?);
+                }
+            }
+            let surf = Surface::new(q_ax.clone(), q_ax.clone(), poles, zone_weights.clone())?;
+            check_sphere_surface(&surf, false, &mut max_dev)?;
+            let region = FreeTrimRegion::new(surf, rect_uv.clone(), vec![])?;
+            let fid = alloc();
+            face_sources.insert(
+                fid,
+                ExternalFaceProvenance::ChartSplit {
+                    source_face_id: sphere_face_id,
+                    chart_index: chart_idx,
+                    chart_count: 18,
+                },
+            );
+            chart_idx += 1;
+            sew_faces.push(NativeSewFace {
+                id: fid,
+                region,
+                reversed: false,
+                arcs: vec![
+                    NativeSewArc {
+                        edge_id: lat_edges[band][qu],
+                        vertices: [lat_verts[band][qu], lat_verts[band][qun]],
+                    },
+                    NativeSewArc {
+                        edge_id: mer_edges[band][qun],
+                        vertices: [lat_verts[band][qun], lat_verts[band + 1][qun]],
+                    },
+                    NativeSewArc {
+                        edge_id: lat_edges[band + 1][qu],
+                        vertices: [lat_verts[band + 1][qun], lat_verts[band + 1][qu]],
+                    },
+                    NativeSewArc {
+                        edge_id: mer_edges[band][qu],
+                        vertices: [lat_verts[band + 1][qu], lat_verts[band][qu]],
+                    },
+                ],
+            });
+        }
+    }
+
+    // Exact inverse stereographic biquadratic rational NURBS polar cap on [-L, L]^2,
+    // trimmed by exact circle u^2 + v^2 = (sqrt(2) - 1)^2 (latitude +-pi/4).
+    // Conformal everywhere (|du x dv| / (|du| |dv|) == 1.0, including at both poles (0, 0)).
+    let l_dom = 0.5_f64;
+    let l2 = l_dom * l_dom;
+    let cap_ax = Axis::new(2, vec![-l_dom, -l_dom, -l_dom, l_dom, l_dom, l_dom])?;
+    let alpha = [-1.0_f64, 0.0, 1.0];
+    let beta = [1.0_f64, -1.0, 1.0];
+    let r_cap_uv = std::f64::consts::SQRT_2 - 1.0;
+
+    let make_stereographic_cap = |z_sign: f64| -> Result<Surface, ExternalEditableBridgeError> {
+        let mut poles = Vec::with_capacity(9);
+        let mut weights = Vec::with_capacity(9);
+        for b in 0..3 {
+            for a in 0..3 {
+                let w = 1.0 + l2 * (beta[a] + beta[b]);
+                let x = 2.0 * radius_mm * l_dom * alpha[a] / w;
+                let y = 2.0 * radius_mm * l_dom * alpha[b] / w;
+                let z = z_sign * radius_mm * (1.0 - l2 * (beta[a] + beta[b])) / w;
+                poles.push(aligned.transform([x, y, z])?);
+                weights.push(w);
+            }
+        }
+        Ok(Surface::new(
+            cap_ax.clone(),
+            cap_ax.clone(),
+            poles,
+            weights,
+        )?)
+    };
+
+    let make_cap_trim = || -> Result<Vec<UvCurve>, ExternalEditableBridgeError> {
+        let mut out = Vec::with_capacity(N);
+        for q in 0..N {
+            let ua = u_arc(q);
+            let pts = ua
+                .into_iter()
+                .map(|p| [r_cap_uv * p[0], r_cap_uv * p[1]])
+                .collect();
+            out.push(UvCurve::new(q_ax.clone(), pts, vec![1.0, w_mid, 1.0])?);
+        }
+        Ok(out)
+    };
+
+    // North polar cap (z >= +R/sqrt(2), reversed = false, outward normal = +Z at (0, 0)).
+    let north_surf = make_stereographic_cap(1.0)?;
+    check_sphere_surface(&north_surf, false, &mut max_dev)?;
+    let north_region = FreeTrimRegion::new(north_surf, make_cap_trim()?, vec![])?;
+    let north_fid = alloc();
+    face_sources.insert(
+        north_fid,
+        ExternalFaceProvenance::ChartSplit {
+            source_face_id: sphere_face_id,
+            chart_index: chart_idx,
+            chart_count: 18,
+        },
+    );
+    chart_idx += 1;
+    sew_faces.push(NativeSewFace {
+        id: north_fid,
+        region: north_region,
+        reversed: false,
+        arcs: (0..N)
+            .map(|q| NativeSewArc {
+                edge_id: lat_edges[2][q],
+                vertices: [lat_verts[2][q], lat_verts[2][(q + 1) % N]],
+            })
+            .collect(),
+    });
+
+    // South polar cap (z <= -R/sqrt(2), reversed = true, outward normal = -Z at (0, 0)).
+    let south_surf = make_stereographic_cap(-1.0)?;
+    check_sphere_surface(&south_surf, true, &mut max_dev)?;
+    let south_region = FreeTrimRegion::new(south_surf, make_cap_trim()?, vec![])?;
+    let south_fid = alloc();
+    face_sources.insert(
+        south_fid,
+        ExternalFaceProvenance::ChartSplit {
+            source_face_id: sphere_face_id,
+            chart_index: chart_idx,
+            chart_count: 18,
+        },
+    );
+    sew_faces.push(NativeSewFace {
+        id: south_fid,
+        region: south_region,
+        reversed: true,
+        arcs: (0..N)
+            .map(|q| NativeSewArc {
+                edge_id: lat_edges[0][q],
+                vertices: [lat_verts[0][q], lat_verts[0][(q + 1) % N]],
+            })
+            .collect(),
+    });
 
     let r = analytic.report();
     let provenance = ExternalEditableProvenance {
