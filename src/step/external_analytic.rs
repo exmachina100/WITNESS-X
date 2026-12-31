@@ -2423,15 +2423,49 @@ fn admit_planar_cyl_holed_prism(
     }
     validate_vertex_links(&outer_links, shell_id)?;
 
-    // Verify bottom and top outer polygons match vertically (prism outer boundary).
-    for &b_pt in &bot_parsed.outer_2d_ccw_plus_z {
-        let matched = outer_2d
-            .iter()
-            .any(|t_pt| (b_pt[0] - t_pt[0]).hypot(b_pt[1] - t_pt[1]) <= MAX_GAP_MM);
-        if !matched {
+    // Verify bijective cyclic and vertical correspondence between bottom and top
+    // outer polygons: every bottom vertex matches a unique cyclic-shifted top
+    // vertex within MAX_GAP_MM and is joined to it by an actual vertical edge.
+    let n_outer = outer_2d.len();
+    let mut bot_v_ccw = bot_parsed.outer_v_ids.clone();
+    bot_v_ccw.reverse();
+    let top_v_ccw = &top_parsed.outer_v_ids;
+    let bot_2d_ccw = &bot_parsed.outer_2d_ccw_plus_z;
+    let vertical_edge_pairs: BTreeSet<(u64, u64)> = outer_edge_uses
+        .values()
+        .map(|uses| {
+            let [a, b] = uses[0].1;
+            (a.min(b), a.max(b))
+        })
+        .collect();
+    let mut matched_shift = None;
+    for shift in 0..n_outer {
+        let mut ok = true;
+        let mut shift_gap = 0.0_f64;
+        for i in 0..n_outer {
+            let j = (i + shift) % n_outer;
+            let b_pt = bot_2d_ccw[i];
+            let t_pt = outer_2d[j];
+            let d = (b_pt[0] - t_pt[0]).hypot(b_pt[1] - t_pt[1]);
+            let vb = bot_v_ccw[i];
+            let vt = top_v_ccw[j];
+            if !d.is_finite()
+                || d > MAX_GAP_MM
+                || !vertical_edge_pairs.contains(&(vb.min(vt), vb.max(vt)))
+            {
+                ok = false;
+                break;
+            }
+            shift_gap = shift_gap.max(d);
+        }
+        if ok && matched_shift.replace((shift, shift_gap)).is_some() {
             return Err(invalid(shell_id));
         }
     }
+    let Some((_, outer_vert_gap)) = matched_shift else {
+        return Err(invalid(shell_id));
+    };
+    max_gap = max_gap.max(outer_vert_gap);
 
     // Validate each cylindrical through-hole wall with physical lever-arm axis/tilt
     // proofs and full PCURVE world agreement.
@@ -2515,14 +2549,53 @@ fn admit_planar_cyl_holed_prism(
         let cyl_tilt_gap = aligned_normal_gap(cyl_pl.z, frame.z, lever);
         let gap_b = axis_dist_b + r_err_b + cb_cyl_tilt;
         let gap_t = axis_dist_t + r_err_t + ct_cyl_tilt;
+
+        // Directed combined original-to-canonical whole-domain bounds against
+        // the canonical hole (center b_rec.center_2d, radius cyl_r, axis frame.z).
+        // Prevents compounded center + radius + tilt offsets from exceeding
+        // MAX_GAP_MM on the opposite side of either circle or cylinder wall.
+        let can_bot_origin = frame.transform([b_rec.center_2d[0], b_rec.center_2d[1], 0.0])?;
+        let can_top_origin =
+            frame.transform([b_rec.center_2d[0], b_rec.center_2d[1], height_mm])?;
+        let canon_bot_gap = distance(b_rec.placement.origin, can_bot_origin)
+            + r_err_b
+            + aligned_normal_gap(b_rec.placement.z, frame.z, b_rec.radius_mm.max(cyl_r));
+        let canon_top_gap = distance(t_rec.placement.origin, can_top_origin)
+            + r_err_t
+            + aligned_normal_gap(t_rec.placement.z, frame.z, t_rec.radius_mm.max(cyl_r));
+        let can_b_in_cyl = to_local(&cyl_pl, can_bot_origin);
+        let can_t_in_cyl = to_local(&cyl_pl, can_top_origin);
+        let canon_cyl_gap = can_b_in_cyl[0]
+            .hypot(can_b_in_cyl[1])
+            .max(can_t_in_cyl[0].hypot(can_t_in_cyl[1]))
+            + cyl_tilt_gap;
+        // Order-invariant cap-to-cap whole-circumference agreement: prevents
+        // compounded coaxial + radius + tilt offsets from exceeding MAX_GAP_MM
+        // regardless of which cap anchors the canonical prism frame.
+        let cap_to_cap_gap = coaxial_err
+            + (b_rec.radius_mm - t_rec.radius_mm).abs()
+            + aligned_normal_gap(
+                b_rec.placement.z,
+                t_rec.placement.z,
+                b_rec.radius_mm.max(t_rec.radius_mm),
+            );
+
         if !gap_b.is_finite()
             || !gap_t.is_finite()
             || !cyl_tilt_gap.is_finite()
             || !coaxial_err.is_finite()
+            || !canon_bot_gap.is_finite()
+            || !canon_top_gap.is_finite()
+            || !canon_cyl_gap.is_finite()
+            || !cap_to_cap_gap.is_finite()
             || gap_b > MAX_GAP_MM
             || gap_t > MAX_GAP_MM
             || cyl_tilt_gap > MAX_GAP_MM
             || coaxial_err > MAX_GAP_MM
+            || canon_bot_gap > MAX_GAP_MM
+            || canon_top_gap > MAX_GAP_MM
+            || canon_cyl_gap > MAX_GAP_MM
+            || cap_to_cap_gap > MAX_GAP_MM
         {
             return Err(invalid(cf.id));
         }
@@ -2530,7 +2603,11 @@ fn admit_planar_cyl_holed_prism(
             .max(gap_b)
             .max(gap_t)
             .max(cyl_tilt_gap)
-            .max(coaxial_err);
+            .max(coaxial_err)
+            .max(canon_bot_gap)
+            .max(canon_top_gap)
+            .max(canon_cyl_gap)
+            .max(cap_to_cap_gap);
 
         // Seam LINE connecting bot circle vertex to top circle vertex.
         let seam_edge = &edges[&seam_uses[0].0];
@@ -2585,6 +2662,24 @@ fn admit_planar_cyl_holed_prism(
         let lb_frame = to_local(&frame, b_rec.start_pt);
         let seam_az_frame =
             (lb_frame[1] - b_rec.center_2d[1]).atan2(lb_frame[0] - b_rec.center_2d[0]);
+        let (s_az, c_az) = seam_az_frame.sin_cos();
+        let rec_bot = frame.transform([
+            b_rec.center_2d[0] + cyl_r * c_az,
+            b_rec.center_2d[1] + cyl_r * s_az,
+            0.0,
+        ])?;
+        let rec_top = frame.transform([
+            b_rec.center_2d[0] + cyl_r * c_az,
+            b_rec.center_2d[1] + cyl_r * s_az,
+            height_mm,
+        ])?;
+        let canon_seam_gap =
+            distance(rec_bot, b_rec.start_pt).max(distance(rec_top, t_rec.start_pt));
+        if !canon_seam_gap.is_finite() || canon_seam_gap > MAX_GAP_MM {
+            return Err(invalid(seam_edge.id));
+        }
+        max_gap = max_gap.max(canon_seam_gap);
+
         let lat_area = TAU * cyl_r * height_mm;
         cyl_out_areas.insert(cf.id, lat_area);
         total_hole_cap_area += PI * cyl_r * cyl_r;

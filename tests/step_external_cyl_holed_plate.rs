@@ -92,6 +92,9 @@ struct CylHoleSpec {
     cyl_origin_z_offset: f64,    // 0.0 = cylinder origin on bottom cap
     circle_tilt_about_seam: f64, // 0.0 = coplanar circle
     seam_pcurve_du: f64,         // 0.0 = vertical seam pcurve
+    cyl_center_dx: f64,          // 0.0 = cylinder center aligned with bottom center
+    top_center_dx: f64,          // 0.0 = top circle center aligned with bottom center
+    top_radius_delta: f64,       // 0.0 = top circle radius matches cylinder radius
     omit_top_cyl_pcurve: bool,
     bad_pcurve_s2_count: bool,
     wrong_surface_pcurve: bool,
@@ -110,6 +113,9 @@ impl CylHoleSpec {
             cyl_origin_z_offset: 0.0,
             circle_tilt_about_seam: 0.0,
             seam_pcurve_du: 0.0,
+            cyl_center_dx: 0.0,
+            top_center_dx: 0.0,
+            top_radius_delta: 0.0,
             omit_top_cyl_pcurve: false,
             bad_pcurve_s2_count: false,
             wrong_surface_pcurve: false,
@@ -371,8 +377,9 @@ fn build_cyl_holed_plate_step(o: &CylHoledPlateOpts) -> (String, u64) {
             o.frame.x[2] - d_xz * cyl_z[2],
         ]);
         let cyl_y = cross(cyl_z, cyl_x);
-        let cyl_origin: [f64; 3] =
-            std::array::from_fn(|k| cyl_base[k] + h.cyl_origin_z_offset * cyl_z[k]);
+        let cyl_origin: [f64; 3] = std::array::from_fn(|k| {
+            cyl_base[k] + h.cyl_center_dx * cyl_x[k] + h.cyl_origin_z_offset * cyl_z[k]
+        });
 
         let cyl_ax = g.ax3(cyl_origin, cyl_z, cyl_x);
         let cyl_surf = g.add(format!(
@@ -383,9 +390,11 @@ fn build_cyl_holed_plate_step(o: &CylHoledPlateOpts) -> (String, u64) {
         let (sth, cth) = h.seam_azimuth.sin_cos();
         let e_r: [f64; 3] = std::array::from_fn(|k| cth * cyl_x[k] + sth * cyl_y[k]);
         let e_t: [f64; 3] = cross(cyl_z, e_r);
+        let r_top = h.radius + h.top_radius_delta;
         let p_bot: [f64; 3] = std::array::from_fn(|k| cyl_base[k] + h.radius * e_r[k]);
-        let c_top: [f64; 3] = std::array::from_fn(|k| cyl_base[k] + z_top * cyl_z[k]);
-        let p_top: [f64; 3] = std::array::from_fn(|k| c_top[k] + h.radius * e_r[k]);
+        let c_top: [f64; 3] =
+            std::array::from_fn(|k| cyl_base[k] + h.top_center_dx * cyl_x[k] + z_top * cyl_z[k]);
+        let p_top: [f64; 3] = std::array::from_fn(|k| c_top[k] + r_top * e_r[k]);
 
         let pbid = g.pt3(p_bot);
         let vb = g.add(format!("VERTEX_POINT('',#{pbid})"));
@@ -399,7 +408,7 @@ fn build_cyl_holed_plate_step(o: &CylHoledPlateOpts) -> (String, u64) {
         let c_bot_ax = g.ax3(cyl_base, c_bot_z, e_r);
         let c_bot = g.add(format!("CIRCLE('',#{c_bot_ax},{:.17e})", h.radius));
         let c_top_ax = g.ax3(c_top, cyl_z, e_r);
-        let c_top_ent = g.add(format!("CIRCLE('',#{c_top_ax},{:.17e})", h.radius));
+        let c_top_ent = g.add(format!("CIRCLE('',#{c_top_ax},{:.17e})", r_top));
 
         let z_bot_cyl = -h.cyl_origin_z_offset;
         let z_top_cyl = z_top - h.cyl_origin_z_offset;
@@ -417,8 +426,13 @@ fn build_cyl_holed_plate_step(o: &CylHoledPlateOpts) -> (String, u64) {
             h.radius,
         );
         let pc_top_cyl = g.line_pcurve_2d(ctx2, cyl_surf, h.seam_azimuth, z_top_cyl, 1.0, 0.0);
-        let pc_top_cap =
-            g.circle_pcurve_2d(ctx2, top_pl_surf, h.center_2d[0], h.center_2d[1], h.radius);
+        let pc_top_cap = g.circle_pcurve_2d(
+            ctx2,
+            top_pl_surf,
+            h.center_2d[0] + h.top_center_dx,
+            h.center_2d[1],
+            r_top,
+        );
 
         let seam_pcs = if h.use_seam_curve {
             let seam_d_norm = h.seam_pcurve_du.hypot(1.0);
@@ -454,7 +468,7 @@ fn build_cyl_holed_plate_step(o: &CylHoledPlateOpts) -> (String, u64) {
         let e_top = g.add(format!("EDGE_CURVE('',#{vt},#{vt},#{sc_top},.T.)"));
 
         let l_seam_o = g.pt3(p_bot);
-        let l_seam_d = g.dir3(cyl_z);
+        let l_seam_d = g.dir3(sub(p_top, p_bot));
         let l_seam_v = g.add(format!("VECTOR('',#{l_seam_d},1.)"));
         let l_seam = g.add(format!("LINE('',#{l_seam_o},#{l_seam_v})"));
         let e_seam = if let Some((pc_s0, pc_s1)) = seam_pcs {
@@ -1259,5 +1273,37 @@ fn hardened_physical_proof_and_pcurve_adversaries_are_rejected() {
     assert_eq!(
         solid_max.to_editable_native_shell().unwrap_err(),
         ExternalEditableBridgeError::Geometry(Error::InvalidInput)
+    );
+}
+
+#[test]
+fn compounded_original_to_canonical_adversary_is_rejected() {
+    let frame = tilted_frame([15.0, -8.0, 5.0], [0.2, -0.3, 0.93], [0.95, 0.1, -0.1]);
+    let outer_2d = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 60.0], [0.0, 60.0]];
+
+    // Independent source review adversary:
+    //   bottom center x = 0, cylinder center +0.4e-6 mm, top center +0.8e-6 mm,
+    //   top radius R - 0.55e-6 mm, seam at +X.
+    // Individual axis_dist_b (0.4e-6), axis_dist_t + r_err_t (0.95e-6),
+    // coaxial_err (0.8e-6), and seam vertex offset (+0.25e-6) each pass 1e-6 mm,
+    // yet the opposite-side (-X) top circle deviates by 1.35e-6 mm > 1e-6 mm
+    // from the canonical bottom-centered radius R.
+    let mut compounded = CylHoleSpec::valid([50.0, 30.0], 12.0, 0.0);
+    compounded.cyl_center_dx = 0.4e-6;
+    compounded.top_center_dx = 0.8e-6;
+    compounded.top_radius_delta = -0.55e-6;
+    let (s, id) = build_cyl_holed_plate_step(&CylHoledPlateOpts::valid(
+        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+        false,
+        frame,
+        20.0,
+        outer_2d,
+        vec![compounded],
+    ));
+    let res = StepFile::parse(&s).unwrap().external_analytic_solid(id);
+    assert!(
+        res.is_err(),
+        "compounded 1.35e-6 mm opposite-side top circle deviation MUST be rejected, got: {:?}",
+        res.map(|x| *x.report())
     );
 }
