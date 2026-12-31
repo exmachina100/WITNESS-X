@@ -16,6 +16,9 @@
 //!   ruled octants with the same explicit split provenance. Whole-chart
 //!   conical support and ruled Jacobian are independently certified.
 //!
+//! - Regular ring torus: double-periodic rational 8×8 octants with
+//!   complete implicit support and oriented Jacobian certificates.
+//!
 //! A pointed cone returns a typed refusal
 //! (`ExternalEditableBridgeError::UnsupportedSolidKind`). No fitting, no mesh
 //! approximation, and no mutation of existing STEP or Boolean behavior.
@@ -86,6 +89,10 @@ pub enum ExternalVertexProvenance {
     Exact(u64),
     ChartSplitOnEdge {
         source_edge_id: u64,
+        split_index: u8,
+    },
+    ChartSplitOnFace {
+        source_face_id: u64,
         split_index: u8,
     },
 }
@@ -1442,8 +1449,554 @@ impl ExternalAnalyticSolid {
                     ExternalAnalyticSolidKind::PointedCone,
                 ))
             }
+            SolidGeometry::RingTorus {
+                placement,
+                major_radius_mm,
+                minor_radius_mm,
+                torus_face_id,
+                major_seam_edge_id,
+                minor_seam_edge_id,
+                vertex_id,
+                u_seam_rad,
+                v_seam_rad,
+            } => bridge_ring_torus(
+                self,
+                placement,
+                *major_radius_mm,
+                *minor_radius_mm,
+                *torus_face_id,
+                *major_seam_edge_id,
+                *minor_seam_edge_id,
+                *vertex_id,
+                *u_seam_rad,
+                *v_seam_rad,
+            ),
         }
     }
+}
+
+// Outward interval tensor-product Bernstein algebra on one clamped cell.
+// The largest admitted product degree is (8,8), so binomial integers and
+// their products are exact binary64; only the ratio receives rounding.
+#[derive(Clone)]
+struct TensorBounds {
+    degree: [usize; 2],
+    b: Vec<Bounds>,
+}
+impl TensorBounds {
+    fn zip(&self, other: &Self, op: impl Fn(Bounds, Bounds) -> Bounds) -> Self {
+        assert_eq!(self.degree, other.degree);
+        Self {
+            degree: self.degree,
+            b: self
+                .b
+                .iter()
+                .zip(&other.b)
+                .map(|(&a, &b)| op(a, b))
+                .collect(),
+        }
+    }
+    fn add(&self, other: &Self) -> Self {
+        self.zip(other, Bounds::add)
+    }
+    fn sub(&self, other: &Self) -> Self {
+        self.zip(other, Bounds::sub)
+    }
+    fn scale(&self, x: Bounds) -> Self {
+        Self {
+            degree: self.degree,
+            b: self.b.iter().map(|&a| a.mul(x)).collect(),
+        }
+    }
+    fn mul(&self, other: &Self) -> Self {
+        let [n, m] = self.degree;
+        let [nn, mm] = other.degree;
+        let degree = [n + nn, m + mm];
+        let cols = degree[0] + 1;
+        let mut b = vec![Bounds::exact(0.); cols * (degree[1] + 1)];
+        for (j, row) in self.b.chunks(n + 1).enumerate() {
+            for (i, &a) in row.iter().enumerate() {
+                for (l, r) in other.b.chunks(nn + 1).enumerate() {
+                    for (k, &v) in r.iter().enumerate() {
+                        let q = binomial(n, i) * binomial(nn, k) * binomial(m, j) * binomial(mm, l)
+                            / (binomial(n + nn, i + k) * binomial(m + mm, j + l));
+                        let weight = Bounds {
+                            lo: q.next_down(),
+                            hi: q.next_up(),
+                        };
+                        let e = &mut b[(j + l) * cols + i + k];
+                        *e = e.add(a.mul(v).mul(weight));
+                    }
+                }
+            }
+        }
+        Self { degree, b }
+    }
+    fn derivative(&self, axis: usize) -> Self {
+        let mut degree = self.degree;
+        let n = degree[axis];
+        assert!(n > 0);
+        degree[axis] -= 1;
+        let mut b = Vec::with_capacity((degree[0] + 1) * (degree[1] + 1));
+        let cols = self.degree[0] + 1;
+        for j in 0..=degree[1] {
+            for i in 0..=degree[0] {
+                let index = j * cols + i;
+                let offset = if axis == 0 { 1 } else { cols };
+                b.push(
+                    self.b[index + offset]
+                        .sub(self.b[index])
+                        .mul(Bounds::exact(n as f64)),
+                );
+            }
+        }
+        Self { degree, b }
+    }
+    fn hull(&self) -> Result<f64, ExternalEditableBridgeError> {
+        if self.b.iter().any(|a| !a.finite()) {
+            return Err(ExternalEditableBridgeError::SupportDeviation);
+        }
+        Ok(self.b.iter().map(|a| a.abs_upper()).fold(0., f64::max))
+    }
+}
+type TensorPoint = [TensorBounds; 3];
+fn tensor_dot(a: &TensorPoint, b: &TensorPoint) -> TensorBounds {
+    a[0].mul(&b[0]).add(&a[1].mul(&b[1])).add(&a[2].mul(&b[2]))
+}
+fn tensor_cross(a: &TensorPoint, b: &TensorPoint) -> TensorPoint {
+    std::array::from_fn(|k| {
+        a[(k + 1) % 3]
+            .mul(&b[(k + 2) % 3])
+            .sub(&a[(k + 2) % 3].mul(&b[(k + 1) % 3]))
+    })
+}
+fn torus_profile(surface: &Surface) -> bool {
+    let (u, v) = surface.axes();
+    let [u0, u1] = u.domain();
+    let [v0, v1] = v.domain();
+    u.degree() == 2
+        && v.degree() == 2
+        && u1 > u0
+        && v1 > v0
+        && u.knots() == [u0, u0, u0, u1, u1, u1]
+        && v.knots() == [v0, v0, v0, v1, v1, v1]
+        && surface.poles().len() == 9
+        && surface.weights().len() == 9
+        && surface.weights().iter().all(|w| w.is_finite() && *w > 0.)
+}
+fn certify_torus_patch(
+    surface: &Surface,
+    placement: &Placement,
+    major: f64,
+    minor: f64,
+    radial: Point,
+    outward: Point,
+) -> Result<f64, ExternalEditableBridgeError> {
+    if !torus_profile(surface)
+        || !major.is_finite()
+        || !minor.is_finite()
+        || minor <= 0.
+        || major <= minor
+    {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let z = placement.z.map(Bounds::exact);
+    let z2 = interval_dot(z, z);
+    if !z2.finite() || z2.lo <= 0. {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let zn = Bounds {
+        lo: z2.lo.sqrt().next_down(),
+        hi: z2.hi.sqrt().next_up(),
+    };
+    let n = interval_cross(radial.map(Bounds::exact), z);
+    let n2 = interval_dot(n, n);
+    if !n2.finite() || n2.lo <= 0. {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let nn = Bounds {
+        lo: n2.lo.sqrt().next_down(),
+        hi: n2.hi.sqrt().next_up(),
+    };
+    let points: Vec<IntervalPoint> = surface
+        .poles()
+        .iter()
+        .map(|p| {
+            std::array::from_fn(|k| Bounds::exact(p[k]).sub(Bounds::exact(placement.origin[k])))
+        })
+        .collect();
+    // The azimuthal radial projection provides a positive lower bound
+    // for rho on each chart. Positive rational weights make a convex
+    // combination of each stored control's signed radial projection.
+    let mut rho_lo = f64::INFINITY;
+    for p in &points {
+        let proj = positive_div(interval_dot(interval_cross(*p, z), n), zn.mul(nn))?;
+        rho_lo = rho_lo.min(proj.lo);
+    }
+    rho_lo = rho_lo.max(0.);
+    let wmin = surface
+        .weights()
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    let w = TensorBounds {
+        degree: [2, 2],
+        b: surface
+            .weights()
+            .iter()
+            .copied()
+            .map(Bounds::exact)
+            .collect(),
+    };
+    let h: TensorPoint = std::array::from_fn(|k| TensorBounds {
+        degree: [2, 2],
+        b: points
+            .iter()
+            .zip(surface.weights())
+            .map(|(p, &w)| p[k].mul(Bounds::exact(w)))
+            .collect(),
+    });
+    let w2 = w.mul(&w);
+    let rr = Bounds::exact(major);
+    let r = Bounds::exact(minor);
+    // For H/W=P−O, t=distance to circular spine:
+    // S=H·H+(R²−r²)W², C=H×Z,
+    // F=|Z|² S²−4R²(C·C)W²
+    // = |Z|²W⁴ (t²−r²) ((rho+R)²+z_ax²−r²).
+    // Bound all degree-(8,8) coefficients from actual stored controls.
+    let s = tensor_dot(&h, &h).add(&w2.scale(rr.sub(r).mul(rr.add(r))));
+    let c: TensorPoint = std::array::from_fn(|k| {
+        h[(k + 1) % 3]
+            .scale(z[(k + 2) % 3])
+            .sub(&h[(k + 2) % 3].scale(z[(k + 1) % 3]))
+    });
+    let f = s.mul(&s).scale(z2).sub(
+        &tensor_dot(&c, &c)
+            .mul(&w2)
+            .scale(Bounds::exact(4.).mul(rr.mul(rr))),
+    );
+    let second = rr.add(Bounds::exact(rho_lo));
+    let second = second.sub(r).mul(second.add(r));
+    let loww = Bounds::exact(wmin);
+    let w4 = loww.mul(loww).mul(loww.mul(loww));
+    let denominator = z2.mul(w4).mul(second);
+    if !denominator.finite() || denominator.lo <= 0. {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let squared = (f.hull()? / denominator.lo).next_up();
+    // First use t+r>=r, then tighten the positive denominator to
+    // t+r>=2r−coarse. The second pass is a proof, not a sampled estimate.
+    let coarse = (squared / minor).next_up();
+    let factor = Bounds::exact(2.)
+        .mul(r)
+        .sub(Bounds::exact(coarse))
+        .lo
+        .max(minor);
+    let bound = (squared / factor).next_up();
+
+    // Whole chart oriented Jacobian: homogeneous derivative numerators
+    // A=H_u W−H W_u, B=H_v W−H W_v. Their cross product divided by
+    // positive W⁴ is the actual native Jacobian (normalized parameters).
+    // Every degree-(7,7) coefficient of its projection on the outward
+    // mid-chart direction must be strictly positive on the full cell.
+    let wu = w.derivative(0);
+    let wv = w.derivative(1);
+    let a: TensorPoint = std::array::from_fn(|k| h[k].derivative(0).mul(&w).sub(&h[k].mul(&wu)));
+    let b: TensorPoint = std::array::from_fn(|k| h[k].derivative(1).mul(&w).sub(&h[k].mul(&wv)));
+    let cross = tensor_cross(&a, &b);
+    let orientation = cross[0]
+        .scale(Bounds::exact(outward[0]))
+        .add(&cross[1].scale(Bounds::exact(outward[1])))
+        .add(&cross[2].scale(Bounds::exact(outward[2])));
+    if !bound.is_finite() || orientation.b.iter().any(|c| !c.finite() || c.lo <= 0.) {
+        return Err(ExternalEditableBridgeError::Geometry(Error::Singular));
+    }
+    Ok(bound)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bridge_ring_torus(
+    analytic: &ExternalAnalyticSolid,
+    placement: &Placement,
+    major_radius_mm: f64,
+    minor_radius_mm: f64,
+    torus_face_id: u64,
+    major_seam_edge_id: u64,
+    minor_seam_edge_id: u64,
+    vertex_id: u64,
+    u_seam_rad: f64,
+    v_seam_rad: f64,
+) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+    if !major_radius_mm.is_finite()
+        || !minor_radius_mm.is_finite()
+        || minor_radius_mm <= 1e-6
+        || major_radius_mm <= minor_radius_mm + 1e-6
+    {
+        return Err(Error::InvalidInput.into());
+    }
+
+    // Align local frame e0 to u_seam_rad so octant (0, 0) starts directly at vertex_id.
+    let (su, cu) = u_seam_rad.sin_cos();
+    let e0: Point = std::array::from_fn(|k| cu * placement.x[k] + su * placement.y[k]);
+    let e1: Point = std::array::from_fn(|k| -su * placement.x[k] + cu * placement.y[k]);
+    let aligned = Placement {
+        origin: placement.origin,
+        x: e0,
+        y: e1,
+        z: placement.z,
+    };
+
+    let max_src = [
+        analytic.report().solid_id,
+        analytic.report().shell_id,
+        torus_face_id,
+        major_seam_edge_id,
+        minor_seam_edge_id,
+        vertex_id,
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(0);
+    const N: usize = 8;
+    // 63 new grid vertices, 128 chart edges (including the split source
+    // seams), and 64 chart faces: 255 generated source-safe identifiers.
+    max_src
+        .checked_add((4 * N * N - 1) as u64)
+        .ok_or(ExternalEditableBridgeError::Geometry(Error::InvalidInput))?;
+    let mut next_id = max_src;
+    let mut alloc = || -> u64 {
+        next_id += 1;
+        next_id
+    };
+
+    let delta = std::f64::consts::TAU / N as f64;
+    let half = 0.5 * delta;
+    let w_mid = half.cos();
+
+    let mut face_sources = BTreeMap::new();
+    let mut edge_sources = BTreeMap::new();
+    let mut vertex_sources = BTreeMap::new();
+
+    // Vertices: N x N grid, (0, 0) preserves exact original STEP vertex_id.
+    let mut verts = [[0u64; N]; N];
+    let mut interior_v_idx = 0u8;
+    for iu in 0..N {
+        for iv in 0..N {
+            if iu == 0 && iv == 0 {
+                verts[0][0] = vertex_id;
+                vertex_sources.insert(vertex_id, ExternalVertexProvenance::Exact(vertex_id));
+            } else {
+                let vid = alloc();
+                verts[iu][iv] = vid;
+                if iv == 0 {
+                    vertex_sources.insert(
+                        vid,
+                        ExternalVertexProvenance::ChartSplitOnEdge {
+                            source_edge_id: major_seam_edge_id,
+                            split_index: iu as u8,
+                        },
+                    );
+                } else if iu == 0 {
+                    vertex_sources.insert(
+                        vid,
+                        ExternalVertexProvenance::ChartSplitOnEdge {
+                            source_edge_id: minor_seam_edge_id,
+                            split_index: iv as u8,
+                        },
+                    );
+                } else {
+                    vertex_sources.insert(
+                        vid,
+                        ExternalVertexProvenance::ChartSplitOnFace {
+                            source_face_id: torus_face_id,
+                            split_index: interior_v_idx,
+                        },
+                    );
+                    interior_v_idx += 1;
+                }
+            }
+        }
+    }
+
+    // Edges: u_edges[iu][iv] runs in +u from (iu, iv) to (iu+1, iv);
+    //        v_edges[iu][iv] runs in +v from (iu, iv) to (iu, iv+1).
+    let mut u_edges = [[0u64; N]; N];
+    let mut v_edges = [[0u64; N]; N];
+    let mut interior_e_idx = 0u8;
+    for iu in 0..N {
+        for iv in 0..N {
+            let ue = alloc();
+            u_edges[iu][iv] = ue;
+            if iv == 0 {
+                edge_sources.insert(
+                    ue,
+                    ExternalEdgeProvenance::SplitFromEdge {
+                        source_edge_id: major_seam_edge_id,
+                        segment_index: iu as u8,
+                        segment_count: N as u8,
+                    },
+                );
+            } else {
+                edge_sources.insert(
+                    ue,
+                    ExternalEdgeProvenance::ChartSplitOnFace {
+                        source_face_id: torus_face_id,
+                        seam_index: interior_e_idx,
+                    },
+                );
+                interior_e_idx += 1;
+            }
+            let ve = alloc();
+            v_edges[iu][iv] = ve;
+            if iu == 0 {
+                edge_sources.insert(
+                    ve,
+                    ExternalEdgeProvenance::SplitFromEdge {
+                        source_edge_id: minor_seam_edge_id,
+                        segment_index: iv as u8,
+                        segment_count: N as u8,
+                    },
+                );
+            } else {
+                edge_sources.insert(
+                    ve,
+                    ExternalEdgeProvenance::ChartSplitOnFace {
+                        source_face_id: torus_face_id,
+                        seam_index: interior_e_idx,
+                    },
+                );
+                interior_e_idx += 1;
+            }
+        }
+    }
+
+    // Precompute bitwise-identical periodic wraparound points for both u and v.
+    let u_unit_pts: [[f64; 2]; N] = std::array::from_fn(|q| {
+        if q == 0 {
+            [1.0, 0.0]
+        } else {
+            let (s, c) = (q as f64 * delta).sin_cos();
+            [c, s]
+        }
+    });
+    let v_ring_pts: [[f64; 2]; N] = std::array::from_fn(|q| {
+        let ang = v_seam_rad + q as f64 * delta;
+        let (s, c) = ang.sin_cos();
+        [major_radius_mm + minor_radius_mm * c, minor_radius_mm * s]
+    });
+
+    let u_arc = |q: usize| -> [[f64; 2]; 3] {
+        let thm = q as f64 * delta + half;
+        let (sm, cm) = thm.sin_cos();
+        [
+            u_unit_pts[q],
+            [cm / w_mid, sm / w_mid],
+            u_unit_pts[(q + 1) % N],
+        ]
+    };
+    let v_arc = |q: usize| -> [[f64; 2]; 3] {
+        let thm = v_seam_rad + q as f64 * delta + half;
+        let (sm, cm) = thm.sin_cos();
+        let r_corner = minor_radius_mm / w_mid;
+        [
+            v_ring_pts[q],
+            [major_radius_mm + r_corner * cm, r_corner * sm],
+            v_ring_pts[(q + 1) % N],
+        ]
+    };
+
+    let q_ax = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
+    let w1 = [1.0, w_mid, 1.0];
+    let mut weights = Vec::with_capacity(9);
+    for wb in w1 {
+        for wa in w1 {
+            weights.push(wa * wb);
+        }
+    }
+    let rect_uv = vec![
+        uv_line([0.0, 0.0], [1.0, 0.0])?,
+        uv_line([1.0, 0.0], [1.0, 1.0])?,
+        uv_line([1.0, 1.0], [0.0, 1.0])?,
+        uv_line([0.0, 1.0], [0.0, 0.0])?,
+    ];
+
+    let mut sew_faces = Vec::with_capacity(N * N);
+    let mut max_dev = 0.0_f64;
+    for qu in 0..N {
+        let qun = (qu + 1) % N;
+        let ua = u_arc(qu);
+        for qv in 0..N {
+            let qvn = (qv + 1) % N;
+            let va = v_arc(qv);
+            let mut poles = Vec::with_capacity(9);
+            for vb in va {
+                for ua_pt in ua {
+                    poles.push(aligned.transform([vb[0] * ua_pt[0], vb[0] * ua_pt[1], vb[1]])?);
+                }
+            }
+            let surf = Surface::new(q_ax.clone(), q_ax.clone(), poles, weights.clone())?;
+
+            let (sin_u, cos_u) = (qu as f64 * delta + half).sin_cos();
+            let radial: Point =
+                std::array::from_fn(|k| cos_u * aligned.x[k] + sin_u * aligned.y[k]);
+            let (sin_v, cos_v) = (v_seam_rad + qv as f64 * delta + half).sin_cos();
+            let outward: Point =
+                std::array::from_fn(|k| cos_v * radial[k] + sin_v * placement.z[k]);
+            max_dev = max_dev.max(certify_torus_patch(
+                &surf,
+                placement,
+                major_radius_mm,
+                minor_radius_mm,
+                radial,
+                outward,
+            )?);
+
+            let region = FreeTrimRegion::new(surf, rect_uv.clone(), vec![])?;
+            let fid = alloc();
+            face_sources.insert(
+                fid,
+                ExternalFaceProvenance::ChartSplit {
+                    source_face_id: torus_face_id,
+                    chart_index: (qu * N + qv) as u8,
+                    chart_count: (N * N) as u8,
+                },
+            );
+            sew_faces.push(NativeSewFace {
+                id: fid,
+                region,
+                reversed: false,
+                arcs: vec![
+                    NativeSewArc {
+                        edge_id: u_edges[qu][qv],
+                        vertices: [verts[qu][qv], verts[qun][qv]],
+                    },
+                    NativeSewArc {
+                        edge_id: v_edges[qun][qv],
+                        vertices: [verts[qun][qv], verts[qun][qvn]],
+                    },
+                    NativeSewArc {
+                        edge_id: u_edges[qu][qvn],
+                        vertices: [verts[qun][qvn], verts[qu][qvn]],
+                    },
+                    NativeSewArc {
+                        edge_id: v_edges[qu][qv],
+                        vertices: [verts[qu][qvn], verts[qu][qv]],
+                    },
+                ],
+            });
+        }
+    }
+
+    let r = analytic.report();
+    let provenance = ExternalEditableProvenance {
+        source_solid_id: r.solid_id,
+        source_shell_id: r.shell_id,
+        source_kind: r.kind,
+        face_sources,
+        edge_sources,
+        vertex_sources,
+    };
+    verify_and_finish(analytic, &sew_faces, provenance, max_dev)
 }
 
 impl StepFile {
@@ -1557,5 +2110,61 @@ mod frustum_certificate_tests {
         collapsed[3..].fill([0., 0., 5.]);
         let s = Surface::new(u, v, collapsed, weights).unwrap();
         assert!(certify_ruled_jacobian(&s, f.origin, [1., 1., 0.]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod torus_certificate_tests {
+    use super::*;
+    #[test]
+    fn torus_implicit_whole_bound_and_oriented_jacobian_detect_perturbation_and_collapse() {
+        let f = Placement {
+            origin: [0., 0., 0.],
+            x: [1., 0., 0.],
+            y: [0., 1., 0.],
+            z: [0., 0., 1.],
+        };
+        let ax = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+        let d = std::f64::consts::PI / 4.;
+        let w = (d / 2.).cos();
+        let major = 40.;
+        let minor = 12.;
+        let mut p = Vec::new();
+        let mut weights = Vec::new();
+        for j in 0..3 {
+            let v = j as f64 * d / 2.;
+            let r = minor / if j == 1 { w } else { 1. };
+            let rho = major + r * v.cos();
+            for i in 0..3 {
+                let u = i as f64 * d / 2.;
+                let s = if i == 1 { w } else { 1. };
+                p.push([rho * u.cos() / s, rho * u.sin() / s, r * v.sin()]);
+                weights.push(s * if j == 1 { w } else { 1. });
+            }
+        }
+        let mid = d / 2.;
+        let radial = [mid.cos(), mid.sin(), 0.];
+        let outward = [mid.cos() * mid.cos(), mid.cos() * mid.sin(), mid.sin()];
+        let s = Surface::new(ax.clone(), ax.clone(), p.clone(), weights.clone()).unwrap();
+        let bound = certify_torus_patch(&s, &f, major, minor, radial, outward).unwrap();
+        assert!(bound < 1e-11, "whole bound {bound:.17e}");
+        let mut altered = p.clone();
+        altered[4][0] += 0.001;
+        let s = Surface::new(ax.clone(), ax.clone(), altered, weights.clone()).unwrap();
+        let bound = certify_torus_patch(&s, &f, major, minor, radial, outward).unwrap();
+        assert!(bound > SUPPORT_TOL_MM);
+        for i in 0..=100 {
+            for j in 0..=100 {
+                let p = s.jet_ordered(i as f64 / 100., j as f64 / 100., 0).unwrap()[0][0];
+                let residual = ((p[0].hypot(p[1]) - major).hypot(p[2]) - minor).abs();
+                assert!(residual <= bound);
+            }
+        }
+        let collapsed = vec![[major + minor, 0., 0.]; 9];
+        let s = Surface::new(ax.clone(), ax, collapsed, weights).unwrap();
+        assert_eq!(
+            certify_torus_patch(&s, &f, major, minor, radial, outward).unwrap_err(),
+            ExternalEditableBridgeError::Geometry(Error::Singular)
+        );
     }
 }

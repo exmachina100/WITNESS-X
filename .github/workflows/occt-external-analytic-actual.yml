@@ -6,6 +6,7 @@ on:
       - experiment/x04-neon-step-capability-candidate
       - experiment/x04-external-editable-bridge-capability-candidate
       - experiment/x04-external-cone-frustum-capability-candidate
+      - experiment/x04-external-ring-torus-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
