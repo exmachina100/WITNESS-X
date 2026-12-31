@@ -8,3 +8,11 @@ fixtures/occurrence_actual/*.step -text -diff
 fixtures/external_analytic_actual/*.step -text -diff
 # Preserve actual STEPCAFControl writer fixture bytes.
 fixtures/semantic_pmi/*.step -text -diff
+
+# Independent countersunk review uses untouched provider .stp bytes.
+fixtures/external_analytic_actual/countersunk_review/*.stp -text -diff
+# Native scope guard fixture source bytes from the independent provider.
+fixtures/external_analytic_actual/countersunk_scope_refusals/*.stp -text -diff
+
+# Untouched actual source and explicit derived guard counterexamples.
+fixtures/external_analytic_actual/countersunk_source_adversaries/*.stp -text -diff

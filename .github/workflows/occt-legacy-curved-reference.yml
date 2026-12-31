@@ -41,6 +41,7 @@ on:
       - experiment/x04-perf-rolling-capability-candidate
       - experiment/x04-photon-light-path-capability-candidate
       - experiment/x04-photon-saddle-shoulder-capability-candidate
+      - research/gemini-neon-countersunk-only-physical-proof-candidate
   workflow_dispatch:
 jobs:
   actual-legacy-curved-readback:

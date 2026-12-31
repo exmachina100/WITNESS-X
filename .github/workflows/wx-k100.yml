@@ -89,6 +89,7 @@ on:
       - experiment/x04-circular-meridian-shoulder-fillet-capability-candidate
       - experiment/x04-double-spherical-shoulder-fillet-capability-candidate
       - experiment/x04-photon-saddle-shoulder-capability-candidate
+      - research/gemini-neon-countersunk-only-physical-proof-candidate
     paths:
       - STATUS.md
       - 'src/step.rs'

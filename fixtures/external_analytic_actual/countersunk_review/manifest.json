@@ -1,0 +1,696 @@
+{
+  "fixtures": [
+    {
+      "name": "tilted_ap214_mm_multi_top_bottom",
+      "expect_admit": true,
+      "schema": "AP214IS",
+      "unit": "MM",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/tilted_ap214_mm_multi_top_bottom.stp",
+      "step_sha256": "21fb7477658acbf716d1c00c06937911ca97b7ba0940d28831da81c403e60eb0",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 116194.74589833939,
+        "area_mm2": 19182.24510527417,
+        "centroid_mm": [
+          57.80380214933352,
+          17.58516916731998,
+          20.209386883372925
+        ],
+        "face_count": 10,
+        "edge_count": 22,
+        "vertex_count": 14,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 2
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 116194.74589831465,
+        "area_mm2": 19182.245105272345,
+        "centroid_mm": [
+          57.80380214932788,
+          17.585169167341622,
+          20.209386883365088
+        ],
+        "face_count": 10,
+        "edge_count": 22,
+        "vertex_count": 14,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 2
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 2.4738255888223648e-08,
+      "expected_genus": 2,
+      "witness_x": {
+        "status": "admitted",
+        "kind": "PlanarCountersunkPrism",
+        "solid_id": 15,
+        "length_scale_mm": 1.0,
+        "face_count": 10,
+        "edge_count": 22,
+        "vertex_count": 14,
+        "euler_characteristic": -2,
+        "volume_mm3": 116194.7458983046,
+        "area_mm2": 19182.245105272665,
+        "centroid_mm": [
+          57.803802149323765,
+          17.58516916732874,
+          20.2093868833564
+        ],
+        "max_boundary_gap_mm": 1.618608e-09,
+        "validated_pcurve_count": 44,
+        "editable_face_count": 38,
+        "editable_genus": 2,
+        "editable_volume_mm3": 116194.74589831778,
+        "editable_area_mm2": 19182.245105272705,
+        "editable_centroid_mm": [
+          57.803802149337436,
+          17.585169167329443,
+          20.209386883369223
+        ],
+        "max_support_deviation_mm": 4.5216e-11,
+        "exact_face_provenance": 6,
+        "chart_split_face_provenance": 32,
+        "exact_edge_provenance": 16,
+        "exact_vertex_provenance": 14,
+        "edited_roundtrip_volume_mm3": 116194.7458983179,
+        "analytic_reexport_sha256": "d47be6d68c14d6a61e5c752dbcb939c98f6609fb40a39c03cf7515f1df07732b",
+        "edited_reexport_sha256": "ee82eeee00b1b8d02b4a44157c1f870ccf60ca3f17aefe37a3b7405de4cab227"
+      },
+      "occt_readback_analytic": {
+        "valid": true,
+        "volume_mm3": 116194.74589831932,
+        "area_mm2": 19182.245105272978,
+        "centroid_mm": [
+          57.80380214933218,
+          17.5851691673403,
+          20.209386883369415
+        ],
+        "face_count": 10,
+        "edge_count": 22,
+        "vertex_count": 14,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 2
+      },
+      "occt_readback_edited": {
+        "valid": true,
+        "volume_mm3": 116194.74589832067,
+        "area_mm2": 19182.24510527274,
+        "centroid_mm": [
+          57.803802149333,
+          17.585169167336428,
+          20.20938688336808
+        ],
+        "face_count": 38,
+        "edge_count": 92,
+        "vertex_count": 56,
+        "plane_faces": 0,
+        "cone_faces": 0,
+        "cyl_faces": 0,
+        "other_faces": 38,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 0
+      }
+    },
+    {
+      "name": "tilted_ap242_inch_non45_top",
+      "expect_admit": true,
+      "schema": "AP242DIS",
+      "unit": "IN",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/tilted_ap242_inch_non45_top.stp",
+      "step_sha256": "ad9d83fe19cf3fff8acc5b8700aa46354b74e322d0931d37f924075dacf39789",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 159511.87470380616,
+        "area_mm2": 21983.818676909854,
+        "centroid_mm": [
+          30.296906733527425,
+          63.45058599211473,
+          10.143214049228119
+        ],
+        "face_count": 8,
+        "edge_count": 17,
+        "vertex_count": 11,
+        "plane_faces": 6,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 1
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 159511.8747038258,
+        "area_mm2": 21983.81867690788,
+        "centroid_mm": [
+          30.296906733517563,
+          63.45058599212276,
+          10.143214049229595
+        ],
+        "face_count": 8,
+        "edge_count": 17,
+        "vertex_count": 11,
+        "plane_faces": 6,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 1
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 1.964508555829525e-08,
+      "expected_genus": 1,
+      "witness_x": {
+        "status": "admitted",
+        "kind": "PlanarCountersunkPrism",
+        "solid_id": 15,
+        "length_scale_mm": 25.4,
+        "face_count": 8,
+        "edge_count": 17,
+        "vertex_count": 11,
+        "euler_characteristic": 0,
+        "volume_mm3": 159511.87470380188,
+        "area_mm2": 21983.81867691124,
+        "centroid_mm": [
+          30.296906733521443,
+          63.4505859921143,
+          10.143214049217072
+        ],
+        "max_boundary_gap_mm": 8.3448e-11,
+        "validated_pcurve_count": 34,
+        "editable_face_count": 22,
+        "editable_genus": 1,
+        "editable_volume_mm3": 159511.87470384283,
+        "editable_area_mm2": 21983.818676911218,
+        "editable_centroid_mm": [
+          30.296906733524978,
+          63.45058599211975,
+          10.143214049225037
+        ],
+        "max_support_deviation_mm": 4.0558e-11,
+        "exact_face_provenance": 6,
+        "chart_split_face_provenance": 16,
+        "exact_edge_provenance": 14,
+        "exact_vertex_provenance": 11,
+        "edited_roundtrip_volume_mm3": 159511.8747038428,
+        "analytic_reexport_sha256": "beb9d33367b05b3cd4a08bfd4111de777dc6b60e025e87e44c7cb4180c6c1846",
+        "edited_reexport_sha256": "ebf9b6bd2194699786fd9b296630948a8654c8e1f0005a59e3721a639cb6fe79"
+      },
+      "occt_readback_analytic": {
+        "valid": true,
+        "volume_mm3": 159511.87470383127,
+        "area_mm2": 21983.81867690848,
+        "centroid_mm": [
+          30.29690673352324,
+          63.450585992119244,
+          10.143214049220466
+        ],
+        "face_count": 8,
+        "edge_count": 17,
+        "vertex_count": 11,
+        "plane_faces": 6,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 1
+      },
+      "occt_readback_edited": {
+        "valid": true,
+        "volume_mm3": 159511.87470384815,
+        "area_mm2": 21983.818676911484,
+        "centroid_mm": [
+          30.29690673352359,
+          63.45058599212104,
+          10.143214049219822
+        ],
+        "face_count": 22,
+        "edge_count": 52,
+        "vertex_count": 32,
+        "plane_faces": 0,
+        "cone_faces": 0,
+        "cyl_faces": 0,
+        "other_faces": 22,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 0
+      }
+    },
+    {
+      "name": "tilted_ap242_mm_bottom_non45",
+      "expect_admit": true,
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/tilted_ap242_mm_bottom_non45.stp",
+      "step_sha256": "674fdf0993eb90678f1294137a9cbe9f47400b4eab4554325aa6622e8fca7457",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 106116.54890891947,
+        "area_mm2": 16763.805268652835,
+        "centroid_mm": [
+          55.37627374266499,
+          32.99770481242585,
+          -11.332553095780712
+        ],
+        "face_count": 8,
+        "edge_count": 17,
+        "vertex_count": 11,
+        "plane_faces": 6,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 1
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 106116.54890890703,
+        "area_mm2": 16763.8052686519,
+        "centroid_mm": [
+          55.37627374266411,
+          32.997704812422825,
+          -11.332553095790326
+        ],
+        "face_count": 8,
+        "edge_count": 17,
+        "vertex_count": 11,
+        "plane_faces": 6,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 1
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 1.2441887520253658e-08,
+      "expected_genus": 1,
+      "witness_x": {
+        "status": "admitted",
+        "kind": "PlanarCountersunkPrism",
+        "solid_id": 15,
+        "length_scale_mm": 1.0,
+        "face_count": 8,
+        "edge_count": 17,
+        "vertex_count": 11,
+        "euler_characteristic": 0,
+        "volume_mm3": 106116.5489089142,
+        "area_mm2": 16763.805268652595,
+        "centroid_mm": [
+          55.376273742658356,
+          32.99770481242538,
+          -11.332553095791637
+        ],
+        "max_boundary_gap_mm": 6.08606e-10,
+        "validated_pcurve_count": 34,
+        "editable_face_count": 22,
+        "editable_genus": 1,
+        "editable_volume_mm3": 106116.54890891191,
+        "editable_area_mm2": 16763.805268652603,
+        "editable_centroid_mm": [
+          55.376273742669106,
+          32.997704812425745,
+          -11.33255309577902
+        ],
+        "max_support_deviation_mm": 1.9557e-11,
+        "exact_face_provenance": 6,
+        "chart_split_face_provenance": 16,
+        "exact_edge_provenance": 14,
+        "exact_vertex_provenance": 11,
+        "edited_roundtrip_volume_mm3": 106116.54890891202,
+        "analytic_reexport_sha256": "ec5b8b1d401b7e1d0267c86db6a82a62ac277a6eb29a7310c01579d0eeeda4cc",
+        "edited_reexport_sha256": "0bf28304aecbfc3c3417f2a690e94dc8a502becb2465ee12cc01e1a329a48015"
+      },
+      "occt_readback_analytic": {
+        "valid": true,
+        "volume_mm3": 106116.5489089131,
+        "area_mm2": 16763.805268652795,
+        "centroid_mm": [
+          55.37627374266654,
+          32.997704812425695,
+          -11.33255309578586
+        ],
+        "face_count": 8,
+        "edge_count": 17,
+        "vertex_count": 11,
+        "plane_faces": 6,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 1
+      },
+      "occt_readback_edited": {
+        "valid": true,
+        "volume_mm3": 106116.54890891231,
+        "area_mm2": 16763.805268652588,
+        "centroid_mm": [
+          55.37627374266761,
+          32.99770481242356,
+          -11.332553095784935
+        ],
+        "face_count": 22,
+        "edge_count": 52,
+        "vertex_count": 32,
+        "plane_faces": 0,
+        "cone_faces": 0,
+        "cyl_faces": 0,
+        "other_faces": 22,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 0
+      }
+    },
+    {
+      "name": "invalid_tangent_holes",
+      "expect_admit": false,
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/invalid_tangent_holes.stp",
+      "step_sha256": "a9efc990257b8fe9cc333778cc42c49c4165e24e422b04e1932795f999255f11",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 75811.20979521361,
+        "area_mm2": 14023.512073403246,
+        "centroid_mm": [
+          40.000000000000014,
+          25.0,
+          9.883450885929816
+        ],
+        "face_count": 10,
+        "edge_count": 23,
+        "vertex_count": 14,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 2
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 75811.20979521303,
+        "area_mm2": 14023.512073403148,
+        "centroid_mm": [
+          40.00000000000001,
+          25.0,
+          9.883450885929763
+        ],
+        "face_count": 10,
+        "edge_count": 23,
+        "vertex_count": 14,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 2
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 5.820766091346741e-10,
+      "reason": "tangent countersunk openings (d == r_outer_1 + r_outer_2)",
+      "witness_x": {
+        "status": "rejected",
+        "stage": "external_analytic_solid",
+        "error": "UnsupportedEntity(296)"
+      }
+    },
+    {
+      "name": "invalid_overlapping_holes",
+      "expect_admit": false,
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/invalid_overlapping_holes.stp",
+      "step_sha256": "c37ec98be68fb15ea63a12569ea3e78894cb8889e814c0107326be3f6bdc95b4",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 75947.6067767227,
+        "area_mm2": 13986.456924101203,
+        "centroid_mm": [
+          39.99999999999967,
+          25.0000000000002,
+          9.899624839119296
+        ],
+        "face_count": 10,
+        "edge_count": 25,
+        "vertex_count": 16,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 2
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 75947.60677753609,
+        "area_mm2": 13986.456925055909,
+        "centroid_mm": [
+          40.00000000000601,
+          25.000000000000192,
+          9.899624839176747
+        ],
+        "face_count": 10,
+        "edge_count": 25,
+        "vertex_count": 16,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 2
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 8.133793016895652e-07,
+      "reason": "overlapping countersunk cavities (d < r_outer_1 + r_outer_2)",
+      "witness_x": {
+        "status": "rejected",
+        "stage": "external_analytic_solid",
+        "error": "UnsupportedEntity(265)"
+      }
+    },
+    {
+      "name": "invalid_oblique_axis",
+      "expect_admit": false,
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/invalid_oblique_axis.stp",
+      "step_sha256": "e16b4d07ffce2d8320e183d8ba1cfd2e830d1852425aeed8c2098808abd0b341",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 77792.68777749217,
+        "area_mm2": 13644.12379792433,
+        "centroid_mm": [
+          39.968991739475044,
+          24.999999999998906,
+          9.934319679579808
+        ],
+        "face_count": 9,
+        "edge_count": 20,
+        "vertex_count": 13,
+        "plane_faces": 7,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 1
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 77792.68752727217,
+        "area_mm2": 13644.124420150727,
+        "centroid_mm": [
+          39.9689917539538,
+          24.99999999999948,
+          9.934319653728535
+        ],
+        "face_count": 9,
+        "edge_count": 20,
+        "vertex_count": 13,
+        "plane_faces": 7,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 1
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 0.0002502200077287853,
+      "reason": "oblique countersunk hole axis tilted 10 deg from plate normal",
+      "witness_x": {
+        "status": "rejected",
+        "stage": "external_analytic_solid",
+        "error": "UnsupportedEntity(278)"
+      }
+    },
+    {
+      "name": "invalid_non_coaxial_pilot",
+      "expect_admit": false,
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/invalid_non_coaxial_pilot.stp",
+      "step_sha256": "e144d508f4ebb41c1edbda562c3d074a529677e018eb1d7853a12523fd4e3165",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 77905.59492165055,
+        "area_mm2": 13631.703862018509,
+        "centroid_mm": [
+          39.98487731872189,
+          24.999999999999993,
+          9.943291434224694
+        ],
+        "face_count": 10,
+        "edge_count": 24,
+        "vertex_count": 16,
+        "plane_faces": 8,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 0
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 77905.59492165029,
+        "area_mm2": 13631.703862018458,
+        "centroid_mm": [
+          39.98487731872189,
+          24.999999999999993,
+          9.943291434224673
+        ],
+        "face_count": 10,
+        "edge_count": 24,
+        "vertex_count": 16,
+        "plane_faces": 8,
+        "cone_faces": 1,
+        "cyl_faces": 1,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 0
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 2.6193447411060333e-10,
+      "reason": "non-coaxial pilot bore offset 1.0 mm from cone axis",
+      "witness_x": {
+        "status": "rejected",
+        "stage": "external_analytic_solid",
+        "error": "UnsupportedEntity(411)"
+      }
+    },
+    {
+      "name": "invalid_pointed_apex_blind",
+      "expect_admit": false,
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/invalid_pointed_apex_blind.stp",
+      "step_sha256": "27df31c7fda8ccf9ca1d3c5a16cacae4976f52698cbc1c4bfd40709088cf03bd",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 79162.24195904272,
+        "area_mm2": 13288.160895927856,
+        "centroid_mm": [
+          40.0,
+          25.0,
+          9.9153376134657
+        ],
+        "face_count": 7,
+        "edge_count": 15,
+        "vertex_count": 10,
+        "plane_faces": 6,
+        "cone_faces": 1,
+        "cyl_faces": 0,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 0
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 79162.24195904266,
+        "area_mm2": 13288.160895927746,
+        "centroid_mm": [
+          40.00000000000001,
+          25.000000000000004,
+          9.9153376134657
+        ],
+        "face_count": 7,
+        "edge_count": 15,
+        "vertex_count": 10,
+        "plane_faces": 6,
+        "cone_faces": 1,
+        "cyl_faces": 0,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 0
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 5.820766091346741e-11,
+      "reason": "blind pointed-apex conical pocket (apex singularity)",
+      "witness_x": {
+        "status": "rejected",
+        "stage": "external_analytic_solid",
+        "error": "UnsupportedEntity(15)"
+      }
+    },
+    {
+      "name": "unsupported_original_split_transition_ring",
+      "expect_admit": false,
+      "schema": "AP214IS",
+      "unit": "MM",
+      "step_path": "fixtures/external_analytic_actual/countersunk_review/unsupported_original_split_transition_ring.stp",
+      "step_sha256": "c4de33a4f1182938d51a23b4ed8213c041e72c1e44474ac78158047afcd8ec3f",
+      "occt_source": {
+        "valid": true,
+        "volume_mm3": 116194.74589833937,
+        "area_mm2": 19182.245105274164,
+        "centroid_mm": [
+          57.803802149333535,
+          17.58516916731998,
+          20.20938688337293
+        ],
+        "face_count": 10,
+        "edge_count": 23,
+        "vertex_count": 15,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 3
+      },
+      "occt_source_readback": {
+        "valid": true,
+        "volume_mm3": 116194.74589831472,
+        "area_mm2": 19182.24510527234,
+        "centroid_mm": [
+          57.80380214932791,
+          17.585169167341483,
+          20.209386883365127
+        ],
+        "face_count": 10,
+        "edge_count": 23,
+        "vertex_count": 15,
+        "plane_faces": 6,
+        "cone_faces": 2,
+        "cyl_faces": 2,
+        "other_faces": 0,
+        "manifold_incidence": true,
+        "cone_cyl_transition_circles": 3
+      },
+      "occt_source_readback_abs_volume_delta_mm3": 2.4650944396853447e-08,
+      "expected_genus": 2,
+      "reason": "separate cone/cylinder seam meridians split one transition ring",
+      "expected_split_transition_count": 3,
+      "witness_x": {
+        "status": "rejected",
+        "stage": "external_analytic_solid",
+        "error": "UnsupportedEntity(527)"
+      }
+    }
+  ],
+  "evidence_scope": "Local independently regenerated OCP provider and readback; not a kernel score or integration claim",
+  "provider_versions": {
+    "cadquery-ocp": "7.8.1.1.post1",
+    "numpy": "2.3.5",
+    "rust": "1.101.0"
+  }
+}
