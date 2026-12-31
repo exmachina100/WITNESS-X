@@ -729,6 +729,17 @@ fn xyz(v: &Value, id: u64) -> Result<Point, StepError> {
 
 impl StepFile {
     fn unit_scale(&self, id: u64, active: &mut BTreeSet<u64>) -> Result<f64, StepError> {
+        self.unit_scale_profile(id, active, false)
+    }
+
+    // Only the explicit external analytic profile may read OCCT's
+    // simple LENGTH_MEASURE_WITH_UNIT with an untyped numeric value.
+    fn unit_scale_profile(
+        &self,
+        id: u64,
+        active: &mut BTreeSet<u64>,
+        external: bool,
+    ) -> Result<f64, StepError> {
         if active.contains(&id) {
             return Err(StepError::CyclicReference(id));
         }
@@ -791,8 +802,15 @@ impl StepFile {
             } else {
                 entity.simple("LENGTH_MEASURE_WITH_UNIT", 2)?
             };
-            let x = length_measure(&m[0], mid)?;
-            x * self.unit_scale(reference(&m[1], mid)?, active)?
+            let x = if external
+                && entity.components.len() == 1
+                && matches!(m[0], Value::Real(_) | Value::Integer(_))
+            {
+                number(&m[0], mid)?
+            } else {
+                length_measure(&m[0], mid)?
+            };
+            x * self.unit_scale_profile(reference(&m[1], mid)?, active, external)?
         } else {
             return Err(StepError::UnsupportedEntity(id));
         };
@@ -806,6 +824,9 @@ impl StepFile {
     /// Require exactly one length unit per global assignment context
     /// and identical scale across all contexts. No inferred default unit.
     pub fn length_scale_mm(&self) -> Result<f64, StepError> {
+        self.length_scale_mm_profile(false)
+    }
+    fn length_scale_mm_profile(&self, external: bool) -> Result<f64, StepError> {
         let mut scale = None;
         for e in self.entities.values() {
             if let Some(a) = e.component("GLOBAL_UNIT_ASSIGNED_CONTEXT") {
@@ -816,7 +837,7 @@ impl StepFile {
                 for v in list(units, e.id)? {
                     let id = reference(v, e.id)?;
                     if self.entity(id)?.component("LENGTH_UNIT").is_some() {
-                        let x = self.unit_scale(id, &mut BTreeSet::new())?;
+                        let x = self.unit_scale_profile(id, &mut BTreeSet::new(), external)?;
                         if local.replace(x).is_some() {
                             return Err(StepError::AmbiguousUnits);
                         }
@@ -886,9 +907,18 @@ impl StepFile {
     }
 
     pub fn placement(&self, id: u64) -> Result<Placement, StepError> {
+        self.placement_profile(id, None)
+    }
+    // A caller-supplied, already validated external unit scale does not
+    // relax the canonical placement or point parser.
+    fn placement_profile(&self, id: u64, scale: Option<f64>) -> Result<Placement, StepError> {
         let a = self.entity(id)?.simple("AXIS2_PLACEMENT_3D", 4)?;
         name(&a[0], id)?;
-        let origin = self.point(reference(&a[1], id)?)?;
+        let origin_id = reference(&a[1], id)?;
+        let origin = match scale {
+            Some(scale) => self.point_scaled(origin_id, scale)?,
+            None => self.point(origin_id)?,
+        };
         let z = if a[2] == Value::Omitted {
             [0.0, 0.0, 1.0]
         } else {
