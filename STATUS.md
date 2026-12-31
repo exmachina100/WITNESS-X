@@ -1352,3 +1352,21 @@ V gap1.573e−6mm³, A6.729e−8mm². Original cap-clipped case still refuses;
 private body87 not closed, no generic SSI/Boolean or score claim.
 Full local retained/native/adapter/frozen gates required; no promotion.
 [Proof](docs/x04-complete-oblique-plane-ruled-section.md).
+
+### X0.4 bounded partial oblique plane/ruled sections
+- Original complete-only raw cap-clipped public fixture refused all three
+  operations at 93ab63e (actual 4788ff2 source); actual independent OCCT
+  accepted them. The additive bounded clipping selector exhausts simple
+  roots of six original chart/support inequalities, proves strict sign
+  regions and unique endpoint ownership, and certifies the stored
+  restricted curves, root-bracket endpoint and unchanged whole-lift budget.
+- Same raw public original Union/Difference/Intersection now pass, all
+  output face source geometry preserved, <32 arcs/face, physical seam
+  <=2.233e-7 mm; actual OCCT 3/3 valid single solids, volume difference
+  <=6.149e-6 mm³, area difference <=2.296e-7 mm². Original complete
+  3/3 and separate bounded direct endpoint/refusal tests also pass.
+- Exact scope: single-span positive rational quadratic x linear transverse
+  ruled sections; no private app case or broader parity claim. See
+  docs/x04-cap-clipped-oblique-plane-ruled-section.md and associated
+  actual independent evidence. Frozen criteria and physical tolerance
+  remain unchanged; no formal score inference.

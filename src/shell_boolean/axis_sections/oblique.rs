@@ -10,6 +10,15 @@ use crate::{
     trim::UvCurve,
     Point,
 };
+mod partial;
+pub(super) fn clipped(
+    plane_s: &Surface,
+    s: &Surface,
+    p: Plane,
+    tol: f64,
+) -> Option<Vec<PairedPcurveSegment>> {
+    partial::clipped(plane_s, s, p, tol)
+}
 #[derive(Clone, Copy)]
 struct I {
     lo: f64,
@@ -476,6 +485,66 @@ mod tests {
         )
         .unwrap();
         (plane, side)
+    }
+    #[test]
+    fn partial_cap_crossing_preserves_source_domain_and_proves_endpoint() {
+        let (a, b) = fixture(1.5);
+        let p = plane(&a).unwrap();
+        assert!(complete(&a, &b, p, 1e-7).is_none());
+        let segments = clipped(&a, &b, p, 1e-7).unwrap();
+        assert_eq!(segments.len(), 1);
+        let s = &segments[0];
+        assert_eq!(s.b.jet(1.).unwrap()[0][1], 1.);
+        assert!(s.evidence.lift_gap_bound_mm <= 1e-7);
+        for i in 0..=32 {
+            let t = i as f64 / 32.;
+            let pa = s.a.jet(t).unwrap()[0];
+            let pb = s.b.jet(t).unwrap()[0];
+            let x = a.jet_ordered(pa[0], pa[1], 0).unwrap()[0][0];
+            let y = b.jet_ordered(pb[0], pb[1], 0).unwrap()[0][0];
+            assert!(distance(x, y) < 1e-7);
+        }
+    }
+    #[test]
+    fn partial_lower_cap_and_planar_rectangle_have_distinct_owned_endpoints() {
+        let (a, b) = fixture(-2.5);
+        let p = plane(&a).unwrap();
+        let s = clipped(&a, &b, p, 1e-7).unwrap();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].b.jet(0.).unwrap()[0][1], 0.);
+        let (_, b) = fixture(0.);
+        let lin = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let a = Surface::new(
+            lin.clone(),
+            lin,
+            vec![
+                [-10., -10., 0.],
+                [2.5, -10., 0.],
+                [-10., 10., 0.],
+                [2.5, 10., 0.],
+            ],
+            vec![1.; 4],
+        )
+        .unwrap();
+        let p = plane(&a).unwrap();
+        assert!(complete(&a, &b, p, 1e-7).is_none());
+        let s = clipped(&a, &b, p, 1e-7).unwrap();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].a.jet(1.).unwrap()[0][0], 1.);
+        for pair in s {
+            assert!(pair.evidence.lift_gap_bound_mm <= 1e-7);
+            for i in 0..=32 {
+                let t = i as f64 / 32.;
+                let u = pair.a.jet(t).unwrap()[0];
+                let v = pair.b.jet(t).unwrap()[0];
+                assert!(
+                    distance(
+                        a.jet_ordered(u[0], u[1], 0).unwrap()[0][0],
+                        b.jet_ordered(v[0], v[1], 0).unwrap()[0][0]
+                    ) < 1e-7
+                );
+            }
+        }
     }
     #[test]
     fn complete_original_section_is_compact_and_partial_or_perturbed_pair_refuses() {

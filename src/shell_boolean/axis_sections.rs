@@ -414,10 +414,12 @@ pub(super) fn complete(
         (Some(pa), Some(pb)) => planes(a, b, pa, pb, tol, separation),
         (Some(pa), None) => extrusion(b)
             .and_then(|k| section(a, b, pa, k, tol, separation))
-            .or_else(|| oblique::complete(a, b, pa, tol)),
+            .or_else(|| oblique::complete(a, b, pa, tol))
+            .or_else(|| oblique::clipped(a, b, pa, tol)),
         (None, Some(pb)) => extrusion(a)
             .and_then(|k| section(b, a, pb, k, tol, separation))
             .or_else(|| oblique::complete(b, a, pb, tol))
+            .or_else(|| oblique::clipped(b, a, pb, tol))
             .map(|v| {
                 v.into_iter()
                     .map(|s| PairedPcurveSegment {

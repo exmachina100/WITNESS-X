@@ -21,19 +21,24 @@ jobs:
       - name: Directed original-root and paired lift certificate
         run: |
           set -euo pipefail
-          cargo +1.101.0 test --release --lib complete_original_section_is_compact_and_partial_or_perturbed_pair_refuses -- --nocapture | tee /tmp/wx-oblique-conic-unit.log
-          grep -F '1 passed; 0 failed; 0 ignored' /tmp/wx-oblique-conic-unit.log
-      - name: Raw true-scale original Boolean operations and explicit partial refusal
+          cargo +1.101.0 test --release --lib shell_boolean::axis_sections::oblique -- --nocapture | tee /tmp/wx-oblique-conic-unit.log
+          grep -F '4 passed; 0 failed; 0 ignored' /tmp/wx-oblique-conic-unit.log
+          grep -F 'complete_original_section_is_compact_and_partial_or_perturbed_pair_refuses' /tmp/wx-oblique-conic-unit.log
+          grep -F 'exhaustive_simple_crossing_brackets_refuse_repeated_and_boundary_roots' /tmp/wx-oblique-conic-unit.log
+          grep -F 'partial_cap_crossing_preserves_source_domain_and_proves_endpoint' /tmp/wx-oblique-conic-unit.log
+          grep -F 'partial_lower_cap_and_planar_rectangle_have_distinct_owned_endpoints' /tmp/wx-oblique-conic-unit.log
+      - name: Raw true-scale complete and cap-clipped original Boolean operations
         run: |
           set -euo pipefail
           cargo +1.101.0 test --release --test native_oblique_conic_section -- --nocapture | tee /tmp/wx-oblique-conic-native.log
           test "$(grep -o 'RAW_CONIC ' /tmp/wx-oblique-conic-native.log | wc -l)" = 3
-          grep -F 'PARTIAL_CAP_LIMIT retained raw typed refusal' /tmp/wx-oblique-conic-native.log
+          test "$(grep -o 'RAW_PARTIAL_CONIC ' /tmp/wx-oblique-conic-native.log | wc -l)" = 3
           grep -F '2 passed; 0 failed; 0 ignored' /tmp/wx-oblique-conic-native.log
       - name: Actual independent OCCT same-input Fuse Cut and Common
         run: |
           set -euo pipefail
           python tools/occt_oblique_conic_section_reference.py /tmp/wx-oblique-conic-native.log | tee /tmp/wx-oblique-conic-independent.json
+          python tools/occt_partial_oblique_conic_section_reference.py /tmp/wx-oblique-conic-native.log | tee /tmp/wx-partial-conic-independent.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -42,4 +47,5 @@ jobs:
             /tmp/wx-oblique-conic-unit.log
             /tmp/wx-oblique-conic-native.log
             /tmp/wx-oblique-conic-independent.json
+            /tmp/wx-partial-conic-independent.json
           if-no-files-found: error
