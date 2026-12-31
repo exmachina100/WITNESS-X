@@ -9,9 +9,9 @@ use super::{
 use crate::{
     distance,
     intersection::{
-        discover_surface_pair_seeds, validate_paired_pcurves, Pair, PairedPcurveSegment,
-        PcurveError, PcurveOptions, SeedSearchOptions, SeedSearchReport, SeedSearchStatus, State,
-        TraceAxis, TraceOptions,
+        discover_surface_pair_seeds, validate_paired_pcurves_with_proof, LiftProof, Pair,
+        PairedPcurveSegment, PcurveError, PcurveOptions, SeedSearchOptions, SeedSearchReport,
+        SeedSearchStatus, State, TraceAxis, TraceOptions,
     },
     nurbs::{Axis, Surface},
     trim::UvCurve,
@@ -602,6 +602,7 @@ fn trace_direction(
 }
 
 struct Builder<'a> {
+    proof: LiftProof,
     pair: Pair<'a>,
     opts: RegularOpenTraceOptions,
     segments: Vec<PairedPcurveSegment>,
@@ -689,12 +690,13 @@ impl Builder<'_> {
             return Err(RegularOpenError::DiscontinuousOutput);
         }
         let cert = self.curves(left, right, length).and_then(|(a, b)| {
-            let ev = validate_paired_pcurves(
+            let ev = validate_paired_pcurves_with_proof(
                 self.pair.a,
                 self.pair.b,
                 &a,
                 &b,
                 self.opts.curves.tolerance_mm,
+                self.proof,
             )?;
             Ok((a, b, ev))
         });
@@ -769,7 +771,17 @@ pub fn trace_regular_open_surface_pair(
     a: &Surface,
     b: &Surface,
     seed: [f64; 4],
+    opts: RegularOpenTraceOptions,
+) -> Result<RegularOpenBranch, RegularOpenError> {
+    trace_regular_open_surface_pair_with_proof(a, b, seed, opts, LiftProof::Legacy)
+}
+
+pub(in crate::intersection) fn trace_regular_open_surface_pair_with_proof(
+    a: &Surface,
+    b: &Surface,
+    seed: [f64; 4],
     mut opts: RegularOpenTraceOptions,
+    proof: LiftProof,
 ) -> Result<RegularOpenBranch, RegularOpenError> {
     validate(a, b, opts)?;
     let domains = [
@@ -845,6 +857,7 @@ pub fn trace_regular_open_surface_pair(
         [back_contacts, forward_contacts],
         budget.corrections,
         opts,
+        proof,
     )
 }
 
@@ -859,6 +872,7 @@ pub(in crate::intersection) fn trace_regular_open_from_boundary(
     start: [f64; 4],
     entry: &[TraceAxis],
     mut opts: RegularOpenTraceOptions,
+    proof: LiftProof,
 ) -> Result<RegularOpenBranch, RegularOpenError> {
     validate(a, b, opts)?;
     let domains = [
@@ -947,6 +961,7 @@ pub(in crate::intersection) fn trace_regular_open_from_boundary(
         [contacts, forward.contacts],
         budget.corrections,
         opts,
+        proof,
     )
 }
 
@@ -957,6 +972,7 @@ fn assemble(
     [back_contacts, forward_contacts]: [Vec<OpenBoundaryContact>; 2],
     corrections: usize,
     opts: RegularOpenTraceOptions,
+    proof: LiftProof,
 ) -> Result<RegularOpenBranch, RegularOpenError> {
     let widths = base.domains.map(|d| d[1] - d[0]);
     if norm4(sub4(stations[0].state.p, stations.last().unwrap().state.p)) <= CLOSURE_UV {
@@ -967,6 +983,7 @@ fn assemble(
     }
     let initial_trace_samples = stations.len();
     let mut builder = Builder {
+        proof,
         pair: base,
         opts,
         segments: vec![],

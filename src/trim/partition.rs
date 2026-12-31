@@ -699,7 +699,7 @@ pub fn partition_free_region_by_closed_pcurves(
 }
 
 use crate::intersection::{
-    validate_paired_pcurves, PairedPcurveSegment, PcurveError, PcurveEvidence,
+    validate_paired_pcurves_with_proof, LiftProof, PairedPcurveSegment, PcurveError, PcurveEvidence,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -786,6 +786,17 @@ pub(super) fn validate_pair(
     cb: &[UvCurve],
     tolerance_mm: f64,
 ) -> Result<Vec<PcurveEvidence>, PairedFreeTrimPartitionError> {
+    validate_pair_with_proof(a, b, ca, cb, tolerance_mm, LiftProof::Legacy)
+}
+
+pub(super) fn validate_pair_with_proof(
+    a: &FreeTrimRegion,
+    b: &FreeTrimRegion,
+    ca: &[UvCurve],
+    cb: &[UvCurve],
+    tolerance_mm: f64,
+    proof: LiftProof,
+) -> Result<Vec<PcurveEvidence>, PairedFreeTrimPartitionError> {
     use PairedFreeTrimPartitionError::*;
     if !tolerance_mm.is_finite()
         || tolerance_mm <= 0.
@@ -804,7 +815,7 @@ pub(super) fn validate_pair(
             return Err(ParameterMismatch { segment: i });
         }
         evidence.push(
-            validate_paired_pcurves(a.surface(), b.surface(), x, y, tolerance_mm)
+            validate_paired_pcurves_with_proof(a.surface(), b.surface(), x, y, tolerance_mm, proof)
                 .map_err(|source| Pcurve { segment: i, source })?,
         );
     }

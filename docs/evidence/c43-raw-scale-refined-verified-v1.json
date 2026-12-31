@@ -1,0 +1,465 @@
+{
+  "occt": "7.8.1.1",
+  "raw_true_scale_cases": 3,
+  "raw_operations": 9,
+  "retained_typed_refusal": "replay73",
+  "results": [
+    {
+      "case": "replay69",
+      "operation": "Union",
+      "native": {
+        "case": "replay69",
+        "size": 1,
+        "operation": "Union",
+        "volume_mm3": 853699.00122128,
+        "area_mm2": 79335.95460836746,
+        "centroid_mm": [
+          111.96119328106488,
+          51.50785381293509,
+          13.000800728939698
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.3712237536791544e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 853699.0012123694,
+        "area_mm2": 79335.95460700446,
+        "centroid_mm": [
+          111.96119328174159,
+          51.50785381295631,
+          13.000800729076515
+        ],
+        "topology": [
+          1,
+          1,
+          8,
+          15,
+          10
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 8.910545147955418e-06,
+      "area_gap_mm2": 1.3630051398649812e-06,
+      "centroid_gap_mm": 6.907251486372448e-10
+    },
+    {
+      "case": "replay69",
+      "operation": "Difference",
+      "native": {
+        "case": "replay69",
+        "size": 1,
+        "operation": "Difference",
+        "volume_mm3": 809624.3362791414,
+        "area_mm2": 68819.512853621,
+        "centroid_mm": [
+          112.1778275024804,
+          49.202662220486836,
+          18.499032410537342
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.3712237536791544e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 809624.3362702451,
+        "area_mm2": 68819.51285222893,
+        "centroid_mm": [
+          112.17782750319624,
+          49.20266222048455,
+          18.499032410740455
+        ],
+        "topology": [
+          1,
+          1,
+          8,
+          15,
+          10
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 8.896226063370705e-06,
+      "area_gap_mm2": 1.3920653145760298e-06,
+      "centroid_gap_mm": 7.44104528394618e-10
+    },
+    {
+      "case": "replay69",
+      "operation": "Intersection",
+      "native": {
+        "case": "replay69",
+        "size": 1,
+        "operation": "Intersection",
+        "volume_mm3": 4055.740070953843,
+        "area_mm2": 1446.4894369142728,
+        "centroid_mm": [
+          58.587204305899185,
+          63.09520283835182,
+          7.778147209061409
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.3712237507977246e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 4055.7400798025924,
+        "area_mm2": 1446.489438272413,
+        "centroid_mm": [
+          58.58720428049046,
+          63.09520280830863,
+          7.7781471920795715
+        ],
+        "topology": [
+          1,
+          1,
+          3,
+          3,
+          2
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 8.848749530443456e-06,
+      "area_gap_mm2": 1.3581402527051978e-06,
+      "centroid_gap_mm": 4.2855329593337445e-08
+    },
+    {
+      "case": "replay70",
+      "operation": "Union",
+      "native": {
+        "case": "replay70",
+        "size": 1,
+        "operation": "Union",
+        "volume_mm3": 2957005.8919561235,
+        "area_mm2": 163447.07753951612,
+        "centroid_mm": [
+          85.87919336696821,
+          64.51268377016869,
+          -7.109863061204939
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.7717224514747236e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 2957005.89195997,
+        "area_mm2": 163447.07753824856,
+        "centroid_mm": [
+          85.87919336676231,
+          64.51268377022079,
+          -7.109863061158591
+        ],
+        "topology": [
+          1,
+          1,
+          9,
+          21,
+          14
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 3.846362233161926e-06,
+      "area_gap_mm2": 1.267559127882123e-06,
+      "centroid_gap_mm": 2.1738783058830477e-10
+    },
+    {
+      "case": "replay70",
+      "operation": "Difference",
+      "native": {
+        "case": "replay70",
+        "size": 1,
+        "operation": "Difference",
+        "volume_mm3": 1750571.6701163999,
+        "area_mm2": 100055.39734467055,
+        "centroid_mm": [
+          78.64721854442283,
+          38.44441337996176,
+          76.80845903536486
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.7717224514747236e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 1750571.6701198907,
+        "area_mm2": 100055.39734549254,
+        "centroid_mm": [
+          78.64721854409235,
+          38.44441338010245,
+          76.80845903525459
+        ],
+        "topology": [
+          1,
+          1,
+          9,
+          21,
+          14
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 3.4908298403024673e-06,
+      "area_gap_mm2": 8.219940355047584e-07,
+      "centroid_gap_mm": 3.757239601699592e-10
+    },
+    {
+      "case": "replay70",
+      "operation": "Intersection",
+      "native": {
+        "case": "replay70",
+        "size": 1,
+        "operation": "Intersection",
+        "volume_mm3": 130418.80308700434,
+        "area_mm2": 15029.076216749727,
+        "centroid_mm": [
+          95.67165039705156,
+          61.512888801731236,
+          29.873175942606352
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.7717224675446314e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 130418.8030975858,
+        "area_mm2": 15029.076218052676,
+        "centroid_mm": [
+          95.67165040028246,
+          61.51288880217031,
+          29.873175942213592
+        ],
+        "topology": [
+          1,
+          1,
+          5,
+          9,
+          6
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 1.0581454262137413e-05,
+      "area_gap_mm2": 1.3029493857175112e-06,
+      "centroid_gap_mm": 3.284162805470235e-09
+    },
+    {
+      "case": "replay80",
+      "operation": "Union",
+      "native": {
+        "case": "replay80",
+        "size": 1,
+        "operation": "Union",
+        "volume_mm3": 3354088.4726809645,
+        "area_mm2": 168711.04214970264,
+        "centroid_mm": [
+          32.65441239706708,
+          114.77799058343308,
+          104.47222298482464
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.362469331070694e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 3354088.472671269,
+        "area_mm2": 168711.04214822478,
+        "centroid_mm": [
+          32.65441239716166,
+          114.77799058349522,
+          104.47222298486078
+        ],
+        "topology": [
+          1,
+          1,
+          8,
+          15,
+          10
+        ],
+        "face_wire_counts": [
+          2,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 9.695533663034439e-06,
+      "area_gap_mm2": 1.4778634067624807e-06,
+      "centroid_gap_mm": 1.1879939515435122e-10
+    },
+    {
+      "case": "replay80",
+      "operation": "Difference",
+      "native": {
+        "case": "replay80",
+        "size": 1,
+        "operation": "Difference",
+        "volume_mm3": 3291561.2231526235,
+        "area_mm2": 156909.09205974315,
+        "centroid_mm": [
+          34.90046617164885,
+          114.9924467908314,
+          102.82519943606792
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.362469331070694e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 3291561.223142944,
+        "area_mm2": 156909.0920582621,
+        "centroid_mm": [
+          34.90046617175146,
+          114.99244679089534,
+          102.82519943610022
+        ],
+        "topology": [
+          1,
+          1,
+          8,
+          15,
+          10
+        ],
+        "face_wire_counts": [
+          2,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 9.679701179265976e-06,
+      "area_gap_mm2": 1.4810648281127214e-06,
+      "centroid_gap_mm": 1.2514604195400127e-10
+    },
+    {
+      "case": "replay80",
+      "operation": "Intersection",
+      "native": {
+        "case": "replay80",
+        "size": 1,
+        "operation": "Intersection",
+        "volume_mm3": 6672.383917678837,
+        "area_mm2": 2106.696045945944,
+        "centroid_mm": [
+          11.76884767532028,
+          127.5129215056432,
+          111.99903594052788
+        ],
+        "shells": 1,
+        "euler": 2,
+        "genus": 0,
+        "max_edge_bound_mm": 1.3624692875724207e-07
+      },
+      "occt": {
+        "valid": true,
+        "volume_mm3": 6672.383927329816,
+        "area_mm2": 2106.6960474172633,
+        "centroid_mm": [
+          11.76884765828228,
+          127.51292145595191,
+          111.9990359112842
+        ],
+        "topology": [
+          1,
+          1,
+          3,
+          3,
+          2
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "volume_gap_mm3": 9.650979336583987e-06,
+      "area_gap_mm2": 1.4713191376358736e-06,
+      "centroid_gap_mm": 6.012246699745402e-08
+    }
+  ]
+}

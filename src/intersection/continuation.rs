@@ -455,9 +455,11 @@ pub fn trace_regular_closed_intersection(
 }
 
 mod automatic_open;
-pub(super) use automatic_open::trace_regular_open_from_boundary;
 pub use automatic_open::{
     discover_regular_open_surface_pair, trace_regular_open_surface_pair, BoundarySide,
     OpenBoundaryContact, RegularOpenBranch, RegularOpenDiscovery, RegularOpenDiscoveryStatus,
     RegularOpenEndpoint, RegularOpenError, RegularOpenSeedAttempt, RegularOpenTraceOptions,
+};
+pub(super) use automatic_open::{
+    trace_regular_open_from_boundary, trace_regular_open_surface_pair_with_proof,
 };

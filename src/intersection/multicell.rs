@@ -12,9 +12,10 @@ use super::{
         screen_knot_cell_pairs, spans, CellPairDisposition, CellPairScreen, CellPairScreenOptions,
         CellPairScreenState, KnotCellId, NativeKnotCell,
     },
-    trace_regular_open_from_boundary, trace_regular_open_surface_pair, validate_paired_pcurves,
-    LoopTraceStatus, OpenBoundaryContact, PairedPcurveSegment, PcurveError, RegularOpenBranch,
-    RegularOpenEndpoint, RegularOpenError, RegularOpenTraceOptions, SeedSearchStatus, TraceAxis,
+    trace_regular_open_from_boundary, trace_regular_open_surface_pair_with_proof,
+    validate_paired_pcurves_with_proof, LiftProof, LoopTraceStatus, OpenBoundaryContact,
+    PairedPcurveSegment, PcurveError, RegularOpenBranch, RegularOpenEndpoint, RegularOpenError,
+    RegularOpenTraceOptions, SeedSearchStatus, TraceAxis,
 };
 use crate::{
     cross, distance, norm,
@@ -352,6 +353,7 @@ fn march(
     origin: Option<([KnotCellId; 2], &RegularOpenEndpoint)>,
     budget: &mut usize,
     opts: &MulticellOptions,
+    proof: LiftProof,
 ) -> Result<(Vec<Leg>, Option<Closure>), MulticellError> {
     let mut legs: Vec<Leg> = Vec::new();
     let mut at = from.0;
@@ -385,13 +387,19 @@ fn march(
         *budget -= 1;
         let index = opts.max_legs - *budget;
         let [ca, cb] = cells.get(next);
-        let traced =
-            trace_regular_open_from_boundary(&ca.surface, &cb.surface, event, &entry, opts.trace)
-                .map_err(|source| MulticellError::Leg {
-                leg: index,
-                cells: next,
-                source,
-            })?;
+        let traced = trace_regular_open_from_boundary(
+            &ca.surface,
+            &cb.surface,
+            event,
+            &entry,
+            opts.trace,
+            proof,
+        )
+        .map_err(|source| MulticellError::Leg {
+            leg: index,
+            cells: next,
+            source,
+        })?;
         let mut leg = into_leg(next, traced);
         let uv = cx.distance4(leg.ends[0], event);
         let world = cx.world(leg.ends[0], event)?;
@@ -451,6 +459,7 @@ fn assemble(
     legs: Vec<Leg>,
     closure: Option<Closure>,
     tolerance_mm: f64,
+    proof: LiftProof,
 ) -> Result<MulticellBranch, MulticellError> {
     let closed = closure.is_some();
     let mut out = MulticellBranch {
@@ -490,12 +499,11 @@ fn assemble(
             ];
             let [a, b] = placed(c, [cursor, next], ends)?;
             let evidence =
-                validate_paired_pcurves(cx.a, cx.b, &a, &b, tolerance_mm).map_err(|source| {
-                    MulticellError::Certificate {
+                validate_paired_pcurves_with_proof(cx.a, cx.b, &a, &b, tolerance_mm, proof)
+                    .map_err(|source| MulticellError::Certificate {
                         segment: out.segments.len(),
                         source,
-                    }
-                })?;
+                    })?;
             out.max_lift_gap_bound_mm = out.max_lift_gap_bound_mm.max(evidence.lift_gap_bound_mm);
             out.max_sample_gap_mm = out.max_sample_gap_mm.max(evidence.max_sample_gap_mm);
             out.segments.push(PairedPcurveSegment { a, b, evidence });
@@ -598,14 +606,21 @@ fn trace(
     seed: [f64; 4],
     opts: &MulticellOptions,
     tolerance_mm: f64,
+    proof: LiftProof,
 ) -> Result<MulticellBranch, MulticellError> {
     let [ca, cb] = cells.get(home);
-    let first = trace_regular_open_surface_pair(&ca.surface, &cb.surface, seed, opts.trace)
-        .map_err(|source| MulticellError::Leg {
-            leg: 0,
-            cells: home,
-            source,
-        })?;
+    let first = trace_regular_open_surface_pair_with_proof(
+        &ca.surface,
+        &cb.surface,
+        seed,
+        opts.trace,
+        proof,
+    )
+    .map_err(|source| MulticellError::Leg {
+        leg: 0,
+        cells: home,
+        source,
+    })?;
     let first = into_leg(home, first);
     let mut budget = opts.max_legs - 1;
     let (forward, closure) = march(
@@ -615,17 +630,26 @@ fn trace(
         Some((home, &first.start)),
         &mut budget,
         opts,
+        proof,
     )?;
     let mut legs = Vec::new();
     if closure.is_none() {
-        let (back, _) = march(cx, cells, (home, &first.start), None, &mut budget, opts)?;
+        let (back, _) = march(
+            cx,
+            cells,
+            (home, &first.start),
+            None,
+            &mut budget,
+            opts,
+            proof,
+        )?;
         for leg in back.into_iter().rev() {
             legs.push(leg.reversed()?);
         }
     }
     legs.push(first);
     legs.extend(forward);
-    assemble(cx, legs, closure, tolerance_mm)
+    assemble(cx, legs, closure, tolerance_mm, proof)
 }
 
 /// Trace the regular component through a nearby interior seed across all
@@ -638,6 +662,16 @@ pub fn trace_multicell_surface_pair(
     b: &Surface,
     seed: [f64; 4],
     options: MulticellOptions,
+) -> Result<MulticellBranch, MulticellError> {
+    trace_multicell_surface_pair_with_proof(a, b, seed, options, LiftProof::Legacy)
+}
+
+pub(crate) fn trace_multicell_surface_pair_with_proof(
+    a: &Surface,
+    b: &Surface,
+    seed: [f64; 4],
+    options: MulticellOptions,
+    proof: LiftProof,
 ) -> Result<MulticellBranch, MulticellError> {
     let tolerance_mm = options.trace.curves.tolerance_mm;
     let opts = leg_options(options)?;
@@ -667,6 +701,7 @@ pub fn trace_multicell_surface_pair(
         seed,
         &opts,
         tolerance_mm,
+        proof,
     )
 }
 
@@ -720,6 +755,15 @@ pub fn discover_multicell_surface_pair(
     b: &Surface,
     options: MulticellOptions,
 ) -> Result<MulticellDiscovery, MulticellError> {
+    discover_multicell_surface_pair_with_proof(a, b, options, LiftProof::Legacy)
+}
+
+pub(crate) fn discover_multicell_surface_pair_with_proof(
+    a: &Surface,
+    b: &Surface,
+    options: MulticellOptions,
+    proof: LiftProof,
+) -> Result<MulticellDiscovery, MulticellError> {
     let tolerance_mm = options.trace.curves.tolerance_mm;
     let opts = leg_options(options)?;
     let screen = screen_knot_cell_pairs(a, b, options.screen)?;
@@ -755,7 +799,7 @@ pub fn discover_multicell_surface_pair(
                     continue;
                 }
                 tried += 1;
-                match trace(&cx, &cells, id, p, &opts, tolerance_mm) {
+                match trace(&cx, &cells, id, p, &opts, tolerance_mm, proof) {
                     Ok(branch) => {
                         if branches.iter().any(|x| same_branch(&cx, x, &branch)) {
                             repeated_seeds += 1;

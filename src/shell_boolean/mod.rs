@@ -16,9 +16,9 @@ use crate::{
     cross, distance,
     enclosure::{BoundsRelation, RefinedCandidate, SurfaceBounds},
     intersection::{
-        discover_multicell_surface_pair, discover_surface_pair_seeds, trace_multicell_surface_pair,
-        unexplained_boxes, MulticellBranch, MulticellDiscoveryStatus, MulticellError,
-        MulticellOptions, PairedPcurveSegment,
+        discover_multicell_surface_pair_with_proof, discover_surface_pair_seeds,
+        trace_multicell_surface_pair_with_proof, unexplained_boxes, LiftProof, MulticellBranch,
+        MulticellDiscoveryStatus, MulticellError, MulticellOptions, PairedPcurveSegment,
     },
     norm,
     nurbs::Surface,
@@ -28,8 +28,8 @@ use crate::{
         NativeSewFace,
     },
     trim::{
-        arrange_refined, clip_paired_branch, ArrangementCut, ArrangementError, ClipError,
-        ClippedBranch, FreeTrimRegion, ImprintArcOrigin, Refinement, MAX_REFINEMENT,
+        arrange_refined, clip_paired_branch_with_proof, ArrangementCut, ArrangementError,
+        ClipError, ClippedBranch, FreeTrimRegion, ImprintArcOrigin, Refinement, MAX_REFINEMENT,
     },
     Error, Point,
 };
@@ -351,6 +351,17 @@ fn face_pair(
     j: usize,
     o: &ShellBooleanOptions,
 ) -> R<Vec<ClippedBranch>> {
+    face_pair_with_proof(x, y, i, j, o, LiftProof::Legacy)
+}
+
+fn face_pair_with_proof(
+    x: &Operand<'_>,
+    y: &Operand<'_>,
+    i: usize,
+    j: usize,
+    o: &ShellBooleanOptions,
+    proof: LiftProof,
+) -> R<Vec<ClippedBranch>> {
     let (fa, fb) = (x.face(i), y.face(j));
     let faces = [fa.id, fb.id];
     let (sa, sb) = (fa.region.surface(), fb.region.surface());
@@ -360,7 +371,7 @@ fn face_pair(
     {
         return Ok(vec![]);
     }
-    let found = discover_multicell_surface_pair(sa, sb, o.intersection)
+    let found = discover_multicell_surface_pair_with_proof(sa, sb, o.intersection, proof)
         .map_err(|source| ShellBooleanError::Intersection { faces, source })?;
     if found.status == MulticellDiscoveryStatus::Separated {
         return Ok(vec![]);
@@ -376,7 +387,7 @@ fn face_pair(
         // it left unexplained is searched again directly; only a certified
         // branch counts, and the whole coverage check is then repeated.
         let fresh = if round < MAX_RECOVERY {
-            recover(sa, sb, &boxes, o)?
+            recover(sa, sb, &boxes, o, proof)?
         } else {
             None
         };
@@ -393,11 +404,12 @@ fn face_pair(
     let mut out = Vec::new();
     for b in &branches {
         out.extend(
-            clip_paired_branch(
+            clip_paired_branch_with_proof(
                 &fa.region,
                 &fb.region,
                 &b.segments,
                 o.intersection.trace.curves.tolerance_mm,
+                proof,
             )
             .map_err(|source| ShellBooleanError::Clip { faces, source })?,
         );
@@ -458,9 +470,10 @@ fn pair_branches(
     fb: &NativeSewFace,
     [sa, sb]: [&Surface; 2],
     o: &ShellBooleanOptions,
+    proof: LiftProof,
 ) -> R<Vec<MulticellBranch>> {
     let faces = [fa.id, fb.id];
-    let found = discover_multicell_surface_pair(sa, sb, o.intersection)
+    let found = discover_multicell_surface_pair_with_proof(sa, sb, o.intersection, proof)
         .map_err(|source| ShellBooleanError::Intersection { faces, source })?;
     if found.status == MulticellDiscoveryStatus::Separated {
         return Ok(vec![]);
@@ -476,7 +489,7 @@ fn pair_branches(
         // it left unexplained is searched again directly; only a certified
         // branch counts, and the whole coverage check is then repeated.
         let fresh = if round < MAX_RECOVERY {
-            recover(sa, sb, &boxes, o)?
+            recover(sa, sb, &boxes, o, proof)?
         } else {
             None
         };
@@ -549,6 +562,7 @@ fn recover(
     b: &Surface,
     boxes: &[RefinedCandidate],
     o: &ShellBooleanOptions,
+    proof: LiftProof,
 ) -> R<Option<MulticellBranch>> {
     let grown = |s: &Surface, uv: [[f64; 2]; 2]| {
         let d = [s.axes().0.domain(), s.axes().1.domain()];
@@ -572,7 +586,8 @@ fn recover(
                 fine.trace.trace.max_step =
                     (fine.trace.trace.max_step * scale).max(fine.trace.trace.min_step);
                 let seed = [p[0], p[1], q[0], q[1]];
-                if let Ok(found) = trace_multicell_surface_pair(a, b, seed, fine) {
+                if let Ok(found) = trace_multicell_surface_pair_with_proof(a, b, seed, fine, proof)
+                {
                     return Ok(Some(found));
                 }
             }
@@ -974,6 +989,16 @@ pub fn boolean_shells(
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
 ) -> R<NativeSolid> {
+    boolean_shells_with_proof(a, b, operation, options, LiftProof::Legacy)
+}
+
+fn boolean_shells_with_proof(
+    a: &NativeHoledTrimShell,
+    b: &NativeHoledTrimShell,
+    operation: NativeBooleanOperation,
+    options: ShellBooleanOptions,
+    proof: LiftProof,
+) -> R<NativeSolid> {
     if !options.tolerance_mm.is_finite()
         || !(options.intersection.trace.curves.tolerance_mm..=0.01).contains(&options.tolerance_mm)
         || !(1..=1 << 24).contains(&options.coverage_budget)
@@ -994,7 +1019,7 @@ pub fn boolean_shells(
     let mut pieces = Vec::new();
     for i in 0..a.faces().len() {
         for j in 0..b.faces().len() {
-            for branch in face_pair(&ops[0], &ops[1], i, j, &options)? {
+            for branch in face_pair_with_proof(&ops[0], &ops[1], i, j, &options, proof)? {
                 pieces.push(Piece {
                     faces: [i, j],
                     branch,
@@ -1047,7 +1072,37 @@ pub fn boolean_shells_flush(
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
 ) -> R<NativeSolid> {
-    let first = boolean_shells_flush_original(a, b, operation, options);
+    let first = boolean_shells_flush_with_proof(a, b, operation, options, LiftProof::Legacy);
+    // Do not replace an already accepted result (including the original
+    // analytic fallback). Retry only a typed invalid face arrangement.
+    // Each call's proof mode is a local Copy value, not global/TLS state.
+    if matches!(
+        &first,
+        Err(ShellBooleanError::Arrangement {
+            source: ArrangementError::InvalidFace {
+                source: Error::InvalidInput,
+                ..
+            },
+            ..
+        })
+    ) {
+        if let Ok(solid) =
+            boolean_shells_flush_with_proof(a, b, operation, options, LiftProof::Refined)
+        {
+            return Ok(solid);
+        }
+    }
+    first
+}
+
+fn boolean_shells_flush_with_proof(
+    a: &NativeHoledTrimShell,
+    b: &NativeHoledTrimShell,
+    operation: NativeBooleanOperation,
+    options: ShellBooleanOptions,
+    proof: LiftProof,
+) -> R<NativeSolid> {
+    let first = boolean_shells_flush_original(a, b, operation, options, proof);
     if !matches!(
         &first,
         Err(ShellBooleanError::Unresolved { .. } | ShellBooleanError::Arrangement { .. })
@@ -1058,7 +1113,7 @@ pub fn boolean_shells_flush(
     // missed branch without moving the source or relaxing millimetres.
     let ops = [Operand::new(a)?, Operand::new(b)?];
     let volumes = [measure_shell(a)?.volume_mm3, measure_shell(b)?.volume_mm3];
-    match flush_contact::boolean_analytic(&ops, operation, &options) {
+    match flush_contact::boolean_analytic_with_proof(&ops, operation, &options, proof) {
         Ok(Some(solid)) => flush_sane(solid, volumes, operation),
         _ => first,
     }
@@ -1068,6 +1123,7 @@ fn boolean_shells_flush_original(
     b: &NativeHoledTrimShell,
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
+    proof: LiftProof,
 ) -> R<NativeSolid> {
     if !options.tolerance_mm.is_finite()
         || !(options.intersection.trace.curves.tolerance_mm..=0.01).contains(&options.tolerance_mm)
@@ -1086,10 +1142,11 @@ fn boolean_shells_flush_original(
             });
         }
     }
-    if let Some(solid) = flush_contact::boolean(&ops, operation, &options, false)? {
+    if let Some(solid) = flush_contact::boolean_with_proof(&ops, operation, &options, false, proof)?
+    {
         return flush_sane(solid, volumes, operation);
     }
-    match boolean_shells(a, b, operation, options) {
+    match boolean_shells_with_proof(a, b, operation, options, proof) {
         // An edge in the extension of a face or mismatched independently
         // clipped edge fragments can require the shared contact arrangement
         // even without a detected initial contact. The alternative must
@@ -1098,7 +1155,7 @@ fn boolean_shells_flush_original(
             error @ (ShellBooleanError::Clip { .. }
             | ShellBooleanError::EdgeContact { .. }
             | ShellBooleanError::EdgeMismatch { .. }),
-        ) => match flush_contact::boolean(&ops, operation, &options, true) {
+        ) => match flush_contact::boolean_with_proof(&ops, operation, &options, true, proof) {
             Ok(Some(solid)) => flush_sane(solid, volumes, operation),
             Err(
                 contact @ (ShellBooleanError::NonManifoldContact { .. }

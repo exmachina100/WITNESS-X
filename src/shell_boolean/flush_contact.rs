@@ -20,7 +20,7 @@ use crate::{
     brep_boolean::{NativeBooleanOperation, NativeBooleanSourceFace},
     cross, distance,
     enclosure::{BoundsRelation, SurfaceBounds},
-    intersection::{pullback, validate_paired_pcurves, PairedPcurveSegment},
+    intersection::{pullback, validate_paired_pcurves_with_proof, LiftProof, PairedPcurveSegment},
     norm,
     nurbs::{Axis, Surface},
     sewing::{sew_closed_native_region_shell, NativeSewArc, NativeSewFace},
@@ -539,6 +539,7 @@ struct Fuse<'a, 'b> {
     corners: BTreeMap<(usize, usize, usize), Uv>,
     analytic: bool,
     used_analytic: bool,
+    proof: LiftProof,
 }
 
 fn contact_error(ops: &[Operand<'_>; 2], faces: [usize; 2]) -> ShellBooleanError {
@@ -596,6 +597,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
             corners: BTreeMap::new(),
             analytic: false,
             used_analytic: false,
+            proof: LiftProof::Legacy,
         };
         for (operand, op) in ops.iter().enumerate() {
             let mut names: BTreeMap<u64, usize> = BTreeMap::new();
@@ -906,7 +908,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
                     }
                 }
 
-                for b in pair_branches(fa, fb, [&wide[0][i], &wide[1][j]], self.o)? {
+                for b in pair_branches(fa, fb, [&wide[0][i], &wide[1][j]], self.o, self.proof)? {
                     for (segments, closed) in native_part(&b.segments, b.closed, own)? {
                         found.push(([i, j], segments, closed));
                     }
@@ -1325,7 +1327,11 @@ impl<'a, 'b> Fuse<'a, 'b> {
                                 self.surface(operand, u.face),
                             );
                             let limit = 0.5 * self.o.tolerance_mm;
-                            if validate_paired_pcurves(s, t, &r.curve, &u.curve, limit).is_err() {
+                            if validate_paired_pcurves_with_proof(
+                                s, t, &r.curve, &u.curve, limit, self.proof,
+                            )
+                            .is_err()
+                            {
                                 match self.transfer(s, &r.curve, t, &u.curve)? {
                                     Ok(c) => u.curve = c,
                                     Err(f) => return Ok(Err((spans[i].origin, f))),
@@ -1436,7 +1442,8 @@ impl<'a, 'b> Fuse<'a, 'b> {
     ) -> R<Result<UvCurve, f64>> {
         let (p, q) = (ends.poles()[0], ends.poles()[ends.poles().len() - 1]);
         let limit = 0.5 * self.o.tolerance_mm;
-        let good = |x: &UvCurve| validate_paired_pcurves(s, t, c, x, limit).is_ok();
+        let good =
+            |x: &UvCurve| validate_paired_pcurves_with_proof(s, t, c, x, limit, self.proof).is_ok();
         if s == t {
             let x = with_ends(c, p, q)?;
             if good(&x) {
@@ -1662,7 +1669,15 @@ impl<'a, 'b> Fuse<'a, 'b> {
                 vec![1.; 2],
             )?;
             if place(region, curve.bezier_point(0.5)?) != TrimLocation::Inside
-                || validate_paired_pcurves(s, s, &curve, &curve, self.o.tolerance_mm).is_err()
+                || validate_paired_pcurves_with_proof(
+                    s,
+                    s,
+                    &curve,
+                    &curve,
+                    self.o.tolerance_mm,
+                    self.proof,
+                )
+                .is_err()
             {
                 continue;
             }
@@ -2117,20 +2132,22 @@ impl<'a, 'b> Fuse<'a, 'b> {
 
 /// None if no vertex, edge or face of one body lies on the other, unless
 /// `always` asks for a result by this method anyway.
-pub(super) fn boolean(
+pub(super) fn boolean_with_proof(
     ops: &[Operand<'_>; 2],
     operation: NativeBooleanOperation,
     o: &ShellBooleanOptions,
     always: bool,
+    proof: LiftProof,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, always, false)
+    run(ops, operation, o, always, false, proof)
 }
-pub(super) fn boolean_analytic(
+pub(super) fn boolean_analytic_with_proof(
     ops: &[Operand<'_>; 2],
     operation: NativeBooleanOperation,
     o: &ShellBooleanOptions,
+    proof: LiftProof,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, true, true)
+    run(ops, operation, o, true, true, proof)
 }
 fn run(
     ops: &[Operand<'_>; 2],
@@ -2138,9 +2155,11 @@ fn run(
     o: &ShellBooleanOptions,
     always: bool,
     analytic: bool,
+    proof: LiftProof,
 ) -> R<Option<NativeSolid>> {
     let mut fuse = Fuse::new(ops, o)?;
     fuse.analytic = analytic;
+    fuse.proof = proof;
     let corners = |fuse: &Fuse<'_, '_>| -> [BTreeSet<usize>; 2] {
         [0, 1].map(|k| {
             let lines = fuse.lines.iter().filter(|l| l.operand == k);

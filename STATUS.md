@@ -1121,3 +1121,17 @@ Exact original local implementation trees all published with direct C41 parent e
 - Exact C43 d177dda native baseline selected 15/21 synthetic true-size U/D/I. The oblique frustum-box fixture refused all three operations with Arrangement/InvalidFace/InvalidInput (260 outer pieces against unchanged 256 limit); one large seeded cylinder fixture refused all three at depth40. Legacy true-mm paired margin consumed 5.575e-8 mm of 9e-8 mm target, forcing excess refinement. Scaling a test geometry is diagnostic, not equivalent to physical qualification.
 - New bounded outward interval rational Bezier paired-lift fallback only on prior tolerance refusal, original single clamped cells/support degree<=3 and path degree<=3, positive denominator and unchanged true-mm target. Exact stored control interval Bernstein difference ratios, conservative norm and independently sampled original stations; real 2e-7 mm perturbation refuses at 1e-7 mm, no source geometry/tolerance/arc-cap change.
 - Selected native **21/21** true-size operations pass. Independent OCCT7.8.1.1 seven synthetic solid inputs match shell Euler/genus and original native face provenance, immutable supports, maximum relative volume3.52384e-9, area2.76734e-9, centroid6.79483e-8 mm and max certified whole-edge3.64853e-7 mm. Pinned1.101 release338/338 across39 relevant targets, root+locked adapter strict all-target Clippy and fmt/diff green. [Proof and scope](docs/c43-raw-scale-pcurve-certificate.md), [independent reference](docs/evidence/c43-raw-scale-occt-v1.json), [comparison](docs/evidence/c43-raw-scale-verified-v1.json). Dedicated independent workflow and inherited frozen branch registration; no broader parity or score-change claim.
+
+### Synthetic true-scale scoped proof retry
+Original flush and analytic fallback run first with the legacy outward
+proof; any accepted result returns unchanged. Only typed invalid-face
+arrangement invokes a stronger request-local Bezier proof. Refusal retains
+the original error if the retry cannot pass every normal gate. No global
+mode, geometry movement, tolerance, arc cap, public API or benchmark
+criterion changes. Three additional standalone synthetic oblique
+box/round cases (nine U/D/I operations) independently match OCCT; a fourth
+harder synthetic case remains typed refusal. Original selected 21 records
+are unchanged. Pinned1.101 root+adapter all-target strict and fmt, 339/339
+retained native tests and proof unit pass. See
+docs/c43-raw-scale-refined-lift-certificate.md. No broader parity or score
+claim.

@@ -3265,11 +3265,11 @@ pub use arrangement::{
     arrange_free_region, ArrangementCut, ArrangementError, CutEnd, FaceArrangement, OutlineContact,
 };
 mod clip;
-pub(crate) use clip::crossings;
 pub use clip::{
     clip_paired_branch, imprint_trimmed_faces, ClipError, ClippedBranch, ClippedEnd, SideImprint,
     TrimmedImprint, TrimmedImprintError,
 };
+pub(crate) use clip::{clip_paired_branch_with_proof, crossings};
 mod imprint;
 pub use imprint::{
     imprint_paired_branches, ImprintArcOrigin, ImprintArcUse, ImprintError, ImprintFace,

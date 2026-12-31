@@ -6,11 +6,14 @@
 //! only a starting guess. Outlines of both faces meeting the branch at one
 //! point are joined only at rounding level, never by a tolerance.
 use super::{
-    arc_box, arrange_free_region, arrangement::on_domain_side, boxes_separated,
-    partition::validate_pair, ArrangementCut, ArrangementError, CutEnd, Error, FaceArrangement,
-    FreeTrimRegion, OutlineContact, PairedFreeTrimPartitionError, TrimLocation, TrimSegment, Uv,
-    UvCurve,
+    arc_box, arrange_free_region,
+    arrangement::on_domain_side,
+    boxes_separated,
+    partition::{validate_pair, validate_pair_with_proof},
+    ArrangementCut, ArrangementError, CutEnd, Error, FaceArrangement, FreeTrimRegion,
+    OutlineContact, PairedFreeTrimPartitionError, TrimLocation, TrimSegment, Uv, UvCurve,
 };
+use crate::intersection::LiftProof;
 use crate::{cross, distance, intersection::PairedPcurveSegment, norm, nurbs::Axis, Point};
 
 /// Normalized parameter gap below which two events need a joint solution.
@@ -661,6 +664,7 @@ fn certify(
     b: &FreeTrimRegion,
     parts: [Vec<UvCurve>; 2],
     tolerance_mm: f64,
+    proof: LiftProof,
 ) -> Result<Vec<PairedPcurveSegment>, ClipError> {
     let mut cursor = 0.;
     let mut out: [Vec<UvCurve>; 2] = [vec![], vec![]];
@@ -683,7 +687,8 @@ fn certify(
         }
         cursor = next;
     }
-    let evidence = validate_pair(a, b, &out[0], &out[1], tolerance_mm).map_err(ClipError::Pair)?;
+    let evidence = validate_pair_with_proof(a, b, &out[0], &out[1], tolerance_mm, proof)
+        .map_err(ClipError::Pair)?;
     let [x, y] = out;
     Ok(x.into_iter()
         .zip(y)
@@ -702,6 +707,16 @@ pub fn clip_paired_branch(
     segments: &[PairedPcurveSegment],
     tolerance_mm: f64,
 ) -> Result<Vec<ClippedBranch>, ClipError> {
+    clip_paired_branch_with_proof(a, b, segments, tolerance_mm, LiftProof::Legacy)
+}
+
+pub(crate) fn clip_paired_branch_with_proof(
+    a: &FreeTrimRegion,
+    b: &FreeTrimRegion,
+    segments: &[PairedPcurveSegment],
+    tolerance_mm: f64,
+    proof: LiftProof,
+) -> Result<Vec<ClippedBranch>, ClipError> {
     let curves = [
         segments.iter().map(|s| s.a.clone()).collect::<Vec<_>>(),
         segments.iter().map(|s| s.b.clone()).collect::<Vec<_>>(),
@@ -713,8 +728,8 @@ pub fn clip_paired_branch(
     {
         return Err(ClipError::InvalidInput);
     }
-    let evidence =
-        validate_pair(a, b, &curves[0], &curves[1], tolerance_mm).map_err(ClipError::Pair)?;
+    let evidence = validate_pair_with_proof(a, b, &curves[0], &curves[1], tolerance_mm, proof)
+        .map_err(ClipError::Pair)?;
     for c in &curves {
         if c.windows(2).any(|w| w[0].poles()[3] != w[1].poles()[0]) {
             return Err(ClipError::InvalidInput);
@@ -785,7 +800,7 @@ pub fn clip_paired_branch(
         let parts = clipper.piece(from, to, wrap)?;
         out.push(ClippedBranch {
             closed: false,
-            segments: certify(a, b, parts, tolerance_mm)?,
+            segments: certify(a, b, parts, tolerance_mm, proof)?,
             ends: Some([end(from), end(to)]),
         });
     }

@@ -420,7 +420,6 @@ pub use seeds::{
 };
 
 mod continuation;
-use continuation::trace_regular_open_from_boundary;
 pub use continuation::{
     discover_regular_open_surface_pair, trace_regular_closed_intersection,
     trace_regular_open_surface_pair, BoundarySide, LoopTraceOptions, LoopTraceReport,
@@ -428,13 +427,14 @@ pub use continuation::{
     RegularOpenDiscoveryStatus, RegularOpenEndpoint, RegularOpenError, RegularOpenSeedAttempt,
     RegularOpenTraceOptions,
 };
+use continuation::{trace_regular_open_from_boundary, trace_regular_open_surface_pair_with_proof};
 
 mod pcurves;
-pub(crate) use pcurves::pullback;
 pub use pcurves::{
     construct_paired_closed_pcurves, validate_paired_pcurves, PairedPcurveLoop,
     PairedPcurveSegment, PcurveError, PcurveEvidence, PcurveOptions,
 };
+pub(crate) use pcurves::{pullback, validate_paired_pcurves_with_proof, LiftProof};
 
 mod partition;
 pub use partition::{
@@ -466,6 +466,9 @@ pub use multicell::{
     discover_multicell_surface_pair, trace_multicell_surface_pair, CellPairCoverage, KnotEvent,
     KnotJoint, MulticellBranch, MulticellDiscovery, MulticellDiscoveryStatus, MulticellError,
     MulticellFailure, MulticellLeg, MulticellOptions,
+};
+pub(crate) use multicell::{
+    discover_multicell_surface_pair_with_proof, trace_multicell_surface_pair_with_proof,
 };
 
 mod cross_cell;

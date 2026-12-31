@@ -263,7 +263,12 @@ fn reference(r: &NativeSolid, expect: Reference, factor: f64) {
 }
 fn row(label: &str, size: f64, op: NativeBooleanOperation, r: &NativeSolid, edge: f64) {
     let m = r.measure();
-    println!("RAW_SCALE {{\"case\":\"{label}\",\"size\":{size},\"operation\":\"{op:?}\",\"volume_mm3\":{},\"area_mm2\":{},\"centroid_mm\":{:?},\"shells\":{},\"euler\":{},\"genus\":{},\"max_edge_bound_mm\":{edge}}}",
+    let prefix = if label.starts_with("replay") {
+        "RAW_SCALE_REFINED"
+    } else {
+        "RAW_SCALE"
+    };
+    println!("{prefix} {{\"case\":\"{label}\",\"size\":{size},\"operation\":\"{op:?}\",\"volume_mm3\":{},\"area_mm2\":{},\"centroid_mm\":{:?},\"shells\":{},\"euler\":{},\"genus\":{},\"max_edge_bound_mm\":{edge}}}",
         m.volume_mm3,m.area_mm2,m.centroid_mm,r.shells().len(),r.shells().iter().map(|s|s.euler_characteristic()).sum::<isize>(),r.shells().iter().map(|s|s.genus()).sum::<usize>());
 }
 fn identities(a: &NativeHoledTrimShell, b: &NativeHoledTrimShell, v: [f64; 3]) {
@@ -374,5 +379,186 @@ fn actual_seeded_multi_scale_probe() {
             }
             identities(&a, &b, v);
         }
+    }
+}
+
+#[test]
+fn actual_replay_more_oblique_raw_cases() {
+    let cases = [
+        (
+            [223.82141644058353, 98.54381753011008, 36.89118958848259],
+            [54.167558987416086, 60.343124836430874, 15.096594583121684],
+            [
+                0.26407970042128026,
+                0.16444032906745365,
+                -0.5059124540073483,
+            ],
+            [8.648051764616415, 5.067278870069016],
+            291.69539468556223,
+        ),
+        (
+            [159.65522100252525, 80.08774030778365, 147.1083859634325],
+            [95.52786588132557, 62.79492084215725, 57.67337161517155],
+            [
+                0.004229838839220346,
+                0.19791245084863585,
+                -0.9336734993494686,
+            ],
+            [31.73136283571252, 31.73136283571252],
+            381.3961678460111,
+        ),
+        (
+            [201.0204822941356, 284.3312361781791, 87.4526897585562],
+            [90.02389445400655, 181.53536166102904, 32.75090206204627],
+            [
+                -0.18066713704180537,
+                -0.231990575051092,
+                0.48920745344351446,
+            ],
+            [21.437780302761727, 21.437780302761727],
+            338.4611724668299,
+        ),
+        (
+            [69.70734101070448, 230.0355518576258, 205.687516533556],
+            [23.221224311871595, 130.54700727157808, 101.99974733551184],
+            [-0.9989588719412021, -0.248431538280389, 0.8187436986094261],
+            [8.334636445458836, 8.334636445458836],
+            286.5141867701021,
+        ),
+    ];
+    let expected: [[Reference; 3]; 4] = [
+        [
+            Reference {
+                volume: 853699.0012123694,
+                area: 79335.95460700446,
+                center: [111.96119328174159, 51.50785381295631, 13.000800729076515],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 809624.3362702451,
+                area: 68819.51285222893,
+                center: [112.17782750319624, 49.20266222048455, 18.499032410740455],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 4055.7400798025924,
+                area: 1446.489438272413,
+                center: [58.58720428049046, 63.09520280830863, 7.7781471920795715],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+        ],
+        [
+            Reference {
+                volume: 2957005.89195997,
+                area: 163447.07753824856,
+                center: [85.87919336676231, 64.51268377022079, -7.109863061158591],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 1750571.6701198907,
+                area: 100055.39734549254,
+                center: [78.64721854409235, 38.44441338010245, 76.80845903525459],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 130418.8030975858,
+                area: 15029.076218052676,
+                center: [95.67165040028246, 61.51288880217031, 29.873175942213592],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+        ],
+        [
+            Reference {
+                volume: 5395006.757188919,
+                area: 235955.86130055942,
+                center: [95.07153888545433, 139.06520605218557, 55.59539086927436],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 4906333.740472025,
+                area: 207559.4256741552,
+                center: [100.90953070955983, 141.68602584627743, 43.42402703254351],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 92147.37127328356,
+                area: 11725.07549785443,
+                center: [79.25029823603555, 167.70123098895792, 59.82308460486455],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+        ],
+        [
+            Reference {
+                volume: 3354088.472671269,
+                area: 168711.04214822478,
+                center: [32.65441239716166, 114.77799058349522, 104.47222298486078],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 3291561.223142944,
+                area: 156909.0920582621,
+                center: [34.90046617175146, 114.99244679089534, 102.82519943610022],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+            Reference {
+                volume: 6672.383927329816,
+                area: 2106.6960474172633,
+                center: [11.76884765828228, 127.51292145595191, 111.9990359112842],
+                shells: 1,
+                euler: 2,
+                genus: 0,
+            },
+        ],
+    ];
+    for (i, (bx, foot, dir, rr, h)) in cases.into_iter().enumerate() {
+        let a = app_box(bx, 1.);
+        let b = round(foot, dir, rr, h, 1.);
+        // The more demanding outer ring remains a typed refusal: no
+        // raised region arc cap or silent surface simplification.
+        if i == 2 {
+            for op in OPS {
+                assert!(matches!(
+                    boolean_shells_flush(&a, &b, op, ShellBooleanOptions::default()),
+                    Err(witness_x::shell_boolean::ShellBooleanError::Arrangement { .. })
+                ));
+            }
+            continue;
+        }
+        let mut volumes = [0.; 3];
+        for (k, op) in OPS.into_iter().enumerate() {
+            let (r, edge) = result(&a, &b, op);
+            reference(&r, expected[i][k], 1.);
+            volumes[k] = r.measure().volume_mm3;
+            row(
+                ["replay69", "replay70", "replay73", "replay80"][i],
+                1.,
+                op,
+                &r,
+                edge,
+            );
+        }
+        identities(&a, &b, volumes);
     }
 }

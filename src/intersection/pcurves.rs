@@ -185,6 +185,25 @@ pub fn validate_paired_pcurves(
     cb: &UvCurve,
     tolerance_mm: f64,
 ) -> Result<PcurveEvidence, PcurveError> {
+    validate_paired_pcurves_with_proof(a, b, ca, cb, tolerance_mm, LiftProof::Legacy)
+}
+
+/// Internal request-local lift proof mode. The public validator and all
+/// prior accepted operations retain the original certificate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LiftProof {
+    Legacy,
+    Refined,
+}
+
+pub(crate) fn validate_paired_pcurves_with_proof(
+    a: &Surface,
+    b: &Surface,
+    ca: &UvCurve,
+    cb: &UvCurve,
+    tolerance_mm: f64,
+    proof: LiftProof,
+) -> Result<PcurveEvidence, PcurveError> {
     if !valid_tolerance(tolerance_mm) {
         return Err(PcurveError::InvalidInput);
     }
@@ -242,7 +261,9 @@ pub fn validate_paired_pcurves(
         // homogeneous controls. Both paths use the same physical bound;
         // no sampled-only acceptance, changed support or relaxed budget.
         if sample <= tolerance_mm {
-            if let Some(evidence) = interval::bound(a, b, ca, cb, origin, sample, tolerance_mm) {
+            if let Some(evidence) =
+                interval::bound(a, b, ca, cb, (origin, sample), tolerance_mm, proof)
+            {
                 return Ok(evidence);
             }
         }
