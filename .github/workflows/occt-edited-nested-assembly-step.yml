@@ -14,6 +14,7 @@ on:
       - experiment/x04-rolling-crossed-g3-chart-capability-candidate
       - experiment/x04-app-geometry-capability-candidate
       - experiment/x04-app-stress-solid-fillet-capability-candidate
+      - experiment/x04-photon-light-path-capability-candidate
   workflow_dispatch:
 jobs:
   independent-edited-nested-assembly-step:

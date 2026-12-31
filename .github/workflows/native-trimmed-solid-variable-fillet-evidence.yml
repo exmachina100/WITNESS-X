@@ -4,6 +4,7 @@ on:
     branches:
       - experiment/x04-trimmed-solid-variable-fillet-capability-candidate
       - experiment/x04-app-stress-solid-fillet-capability-candidate
+      - experiment/x04-photon-light-path-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
