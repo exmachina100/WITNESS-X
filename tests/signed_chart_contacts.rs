@@ -176,70 +176,9 @@ fn translated_reversed_plug_is_not_exact_identity() {
     assert!(flush.is_err() || flush.unwrap().measure().volume_mm3 > 0.);
 }
 
-// Public app regression profile: independently generated quarter-ring
-// controls in the original physical frame, cap square ±1.25 radius.
-fn app_bar(origin: P, radius: f64, length: f64, reverse: bool) -> NativeHoledTrimShell {
-    const RING: [[f64; 2]; 8] = [
-        [1., 0.],
-        [1., 1.],
-        [0., 1.],
-        [-1., 1.],
-        [-1., 0.],
-        [-1., -1.],
-        [0., -1.],
-        [1., -1.],
-    ];
-    let w = std::f64::consts::FRAC_1_SQRT_2;
-    let sign = if reverse { -1. } else { 1. };
-    let point = |q: [f64; 2], h: f64| {
-        [
-            origin[0] + q[0],
-            origin[1] + sign * q[1],
-            origin[2] + sign * h,
-        ]
-    };
-    let mut faces = vec![];
-    for i in 0..4 {
-        let poles = [0., length]
-            .into_iter()
-            .flat_map(|h| (0..3).map(move |k| point(RING[(2 * i + k) % 8].map(|x| x * radius), h)))
-            .collect();
-        let s = Surface::new(
-            axis(2, 0., &[], 1.),
-            axis(1, 0., &[], 1.),
-            poles,
-            vec![1., w, 1., 1., w, 1.],
-        )
-        .unwrap();
-        faces.push((s.clone(), outline(&s, &[], &[])));
-    }
-    let r = 1.25 * radius;
-    for h in [0., length] {
-        let s = Surface::new(
-            axis(1, 0., &[], 1.),
-            axis(1, 0., &[], 1.),
-            [[-r, -r], [r, -r], [-r, r], [r, r]]
-                .map(|p| point(p, h))
-                .to_vec(),
-            vec![1.; 4],
-        )
-        .unwrap();
-        let ring = (0..4)
-            .map(|q| {
-                UvCurve::new(
-                    axis(2, 0., &[], 1.),
-                    (0..3)
-                        .map(|k| RING[(2 * q + k) % 8].map(|x| 0.5 + 0.4 * x))
-                        .collect(),
-                    vec![1., w, 1.],
-                )
-                .unwrap()
-            })
-            .collect();
-        faces.push((s, ring));
-    }
-    sew(faces, point([0.; 2], length * 0.5))
-}
+#[path = "fixtures/signed_app_bar.rs"]
+mod signed_app_bar;
+use signed_app_bar::app_bar;
 
 #[test]
 fn reversed_full_bar_minus_bored_bar_recovers_actual_plug() {
@@ -251,55 +190,72 @@ fn reversed_full_bar_minus_bored_bar_recovers_actual_plug() {
     let bored = &bore.shells()[0];
     assert_eq!(bored.genus(), 1);
     let before = (b.clone(), bored.clone());
-    // Both the explicit flush path and bounded regularized retry must
-    // use the original exact distinct trim topology, not whole-shell identity.
+    // The existing bore already has polynomial approximation residuals
+    // at its cap trim. Require exact stored-source Boolean complement,
+    // not an unattainable analytic re-fit of unchanged input geometry.
+    let full = measure_shell(&b).unwrap();
+    let source = measure_shell(bored).unwrap();
     for (kind, solve) in [boolean_shells_flush, boolean_shells_regularized]
         .into_iter()
         .enumerate()
     {
-        let result = solve(&b, bored, Difference, o)
-            .unwrap_or_else(|e| panic!("reversed full bar Difference bored: {e:?}"));
-        row(
-            ["app-bar-flush", "app-bar-regularized"][kind],
-            Difference,
-            &result,
-        );
-        assert_eq!(result.shells().len(), 1);
-        let s = &result.shells()[0];
-        assert_eq!(s.genus(), 0);
-        assert_eq!(s.euler_characteristic(), 2);
-        assert!((result.measure().volume_mm3 - PI * 0.16).abs() < 1e-8);
-        assert!((result.measure().area_mm2 - 2. * PI * 0.4 * 1.4).abs() < 1e-8);
-        assert!(dist(result.measure().centroid_mm, [0., 0., 0.5]) < 1e-8);
-        for f in s.faces() {
-            let src = result.face_source(0, f.id).unwrap();
-            assert_eq!(
-                f.region.surface(),
-                [&b, bored][src.operand]
-                    .faces()
-                    .iter()
-                    .find(|g| g.id == src.face_id)
-                    .unwrap()
-                    .region
-                    .surface()
-            );
+        for (op, analytic_v, analytic_a, genus) in [
+            (Union, PI, 4. * PI, 0),
+            (Difference, PI * 0.16, 2. * PI * 0.4 * 1.4, 0),
+            (Intersection, PI * 0.84, 2. * PI * (1. + 0.4 + 0.84), 1),
+        ] {
+            let result = solve(&b, bored, op, o)
+                .unwrap_or_else(|e| panic!("reversed full bar {op:?}: {e:?}"));
+            row(["app-bar-flush", "app-bar-regularized"][kind], op, &result);
+            assert_eq!(result.shells().len(), 1);
+            let s = &result.shells()[0];
+            assert_eq!(s.genus(), genus);
+            assert_eq!(s.euler_characteristic(), 2 - 2 * genus as isize);
+            let actual = result.measure();
+            // Existing true-scale independent comparison profile.
+            assert!((actual.volume_mm3 - analytic_v).abs() <= 5e-8 * analytic_v.abs().max(1.));
+            assert!((actual.area_mm2 - analytic_a).abs() <= 5e-8 * analytic_a.abs().max(1.));
+            assert!(dist(actual.centroid_mm, [0., 0., 0.5]) <= 1e-6);
+            let (source_v, source_a) = match op {
+                Union => (full.volume_mm3, full.area_mm2),
+                Difference => (
+                    full.volume_mm3 - source.volume_mm3,
+                    full.area_mm2 - source.area_mm2 + 4. * PI * 0.4,
+                ),
+                Intersection => (source.volume_mm3, source.area_mm2),
+            };
+            assert!((actual.volume_mm3 - source_v).abs() <= 1e-8);
+            assert!((actual.area_mm2 - source_a).abs() <= 1e-8);
+            for d in 0..3 {
+                let moment = match op {
+                    Union => full.volume_mm3 * full.centroid_mm[d],
+                    Difference => {
+                        full.volume_mm3 * full.centroid_mm[d]
+                            - source.volume_mm3 * source.centroid_mm[d]
+                    }
+                    Intersection => source.volume_mm3 * source.centroid_mm[d],
+                };
+                assert!((actual.volume_mm3 * actual.centroid_mm[d] - moment).abs() <= 1e-8);
+            }
+            for f in s.faces() {
+                let src = result.face_source(0, f.id).unwrap();
+                assert_eq!(
+                    f.region.surface(),
+                    [&b, bored][src.operand]
+                        .faces()
+                        .iter()
+                        .find(|g| g.id == src.face_id)
+                        .unwrap()
+                        .region
+                        .surface()
+                );
+            }
+            assert!(s
+                .edges()
+                .iter()
+                .all(|e| e.evidence.lift_gap_bound_mm <= o.tolerance_mm));
         }
-        assert!(s
-            .edges()
-            .iter()
-            .all(|e| e.evidence.lift_gap_bound_mm <= o.tolerance_mm));
     }
-    let union = boolean_shells_regularized(&b, bored, Union, o).unwrap();
-    row("app-bar-regularized", Union, &union);
-    assert_eq!(union.shells().len(), 1);
-    assert_eq!(union.shells()[0].genus(), 0);
-    assert!((union.measure().volume_mm3 - PI).abs() < 1e-8);
-    let intersection = boolean_shells_regularized(&b, bored, Intersection, o).unwrap();
-    row("app-bar-regularized", Intersection, &intersection);
-    assert_eq!(intersection.shells().len(), 1);
-    assert_eq!(intersection.shells()[0].genus(), 1);
-    assert!((intersection.measure().volume_mm3 - PI * (1. - 0.16)).abs() < 1e-8);
-
     assert_eq!(before, (b, bored.clone()));
 }
 

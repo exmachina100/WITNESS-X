@@ -28,7 +28,7 @@ jobs:
         run: |
           set -o pipefail
           cargo +1.101.0 test --release --test signed_chart_contacts -- --nocapture | tee /tmp/wx-signed-chart/native.txt
-      - run: python tools/occt_signed_chart_reference.py --check docs/evidence/signed-chart-occt-v1.json --native-log /tmp/wx-signed-chart/native.txt > /tmp/wx-signed-chart/occt.json
+      - run: python tools/occt_signed_chart_reference.py --check docs/evidence/signed-chart-occt-v2.json --native-log /tmp/wx-signed-chart/native.txt > /tmp/wx-signed-chart/occt.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
