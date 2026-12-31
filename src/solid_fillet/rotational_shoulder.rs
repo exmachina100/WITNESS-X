@@ -212,7 +212,8 @@ struct Law {
     weight: f64,
     radius: f64,
     arc_middle: [f64; 2],
-    source_circle: Option<[f64; 2]>, // axial center, radius
+    source_circle: Option<[f64; 2]>, // axial center, radius (upper)
+    lower_circle: Option<[f64; 2]>,
 }
 impl Law {
     fn new(p: [[f64; 2]; 3], radius: f64) -> R<Self> {
@@ -264,6 +265,7 @@ impl Law {
             radius,
             arc_middle: p[1],
             source_circle: None,
+            lower_circle: None,
         })
     }
     fn native_measure_targets(self) -> (f64, f64) {
@@ -291,16 +293,23 @@ impl Law {
         } else {
             (vlinear(h, b), alinear(h, b))
         };
-        let v = vlinear(a, l) + vupper + primitive(self.theta[1]) - primitive(self.theta[0]);
+        let (vlower, alower) = if let Some([z0, r0]) = self.lower_circle {
+            let x = a[1] - z0;
+            let y = l[1] - z0;
+            (
+                pi * (r0 * r0 * (y - x) - (y.powi(3) - x.powi(3)) / 3.),
+                2. * pi * r0 * (y - x),
+            )
+        } else {
+            (vlinear(a, l), alinear(a, l))
+        };
+        let v = vlower + vupper + primitive(self.theta[1]) - primitive(self.theta[0]);
         let band = 2.
             * pi
             * r
             * (c * (self.theta[1] - self.theta[0])
                 + r * (self.theta[1].sin() - self.theta[0].sin()));
-        (
-            v,
-            alinear(a, l) + aupper + band + pi * (a[0] * a[0] + b[0] * b[0]),
-        )
+        (v, alower + aupper + band + pi * (a[0] * a[0] + b[0] * b[0]))
     }
 }
 
@@ -447,9 +456,9 @@ impl CircleInterval {
         self.0[0].abs().max(self.0[1].abs())
     }
 }
-fn circular_law(p: [[f64; 2]; 5], w: f64, radius: f64) -> R<Law> {
+fn certified_axial_circle(p: [[f64; 2]; 3], w: f64) -> R<[f64; 2]> {
     use RotationalShoulderError::*;
-    let [a, _, b, m, h] = p;
+    let [b, m, h] = p;
     // Recover the axial-center circle from both actual endpoints. Only
     // this analytic class is admitted; do not fit a general rational conic.
     let dz = h[1] - b[1];
@@ -511,11 +520,27 @@ fn circular_law(p: [[f64; 2]; 5], w: f64, radius: f64) -> R<Law> {
     if scalar(q[0], tangent0).abs() > budget || scalar(q[2], tangent1).abs() > budget {
         return Err(UnsupportedSource);
     }
+    Ok([z0, r0])
+}
+fn circular_law(p: [[f64; 2]; 5], w: f64, radius: f64) -> R<Law> {
+    use RotationalShoulderError::*;
+    let [a, _, b, m, h] = p;
+    // Preserve previous lower-line validity guard after extracting
+    // common exact three-pole original circular identity certification.
+    if p.iter().flatten().any(|x| !x.is_finite())
+        || p.iter().any(|q| q[0] <= MIN_LENGTH)
+        || p.windows(2).any(|q| q[1][1] - q[0][1] <= MIN_LENGTH)
+    {
+        return Err(UnsupportedSource);
+    }
+    let [z0, r0] = certified_axial_circle([b, m, h], w)?;
+    let q0 = [b[0], b[1] - z0];
+    let scalar = |u: [f64; 2], v: [f64; 2]| u[0] * v[0] + u[1] * v[1];
     let dr = b[0] - a[0];
     let dz = b[1] - a[1];
     let len = dr.hypot(dz);
     let n = [dz / len, -dr / len];
-    let n_joint = q[0].map(|v| v / r0);
+    let n_joint = q0.map(|v| v / r0);
     let cross2 = |x: [f64; 2], y: [f64; 2]| x[0] * y[1] - x[1] * y[0];
     if cross2(n, n_joint) <= 1e-6 {
         return Err(NonConvexOrTangent);
@@ -526,7 +551,7 @@ fn circular_law(p: [[f64; 2]; 5], w: f64, radius: f64) -> R<Law> {
     let inner = r0 - radius;
     // C relative to circle origin. dot(n,C)=dot(n,P-O)-rho;
     // intersection with |C|=R-rho yields two candidates.
-    let k = scalar(n, q[0]) - radius;
+    let k = scalar(n, q0) - radius;
     let disc = inner * inner - k * k;
     if !disc.is_finite() || disc <= 0. {
         return Err(InsufficientClearance);
@@ -565,12 +590,152 @@ fn circular_law(p: [[f64; 2]; 5], w: f64, radius: f64) -> R<Law> {
             radius,
             arc_middle: middle,
             source_circle: Some([z0, r0]),
+            lower_circle: None,
         });
     }
     if candidates.len() != 1 {
         return Err(InsufficientClearance);
     }
     Ok(candidates[0])
+}
+
+/// Exact-degree quadratic profile with two original axial-center rational
+/// circular meridians. Both adjacent supports are spherical; their axial
+/// centers must be distinct and the selected shared circle convex.
+/// Additive API distinct from the line/circle and previous linear contracts.
+pub fn fillet_native_double_spherical_shoulder(
+    source: &ProfileRevolveResult,
+    spec: ProfileRevolveSpec,
+    mut selected: [u64; 4],
+    radius: f64,
+) -> R<RotationalShoulderFillet> {
+    use RotationalShoulderError::*;
+    if !radius.is_finite() || radius <= MIN_LENGTH {
+        return Err(InvalidInput);
+    }
+    selected.sort_unstable();
+    if selected != SHARP {
+        return Err(IncompatibleSelectedRim);
+    }
+    let c = &source.original_profile;
+    let mut axes = spec.axes;
+    axes.sort_unstable();
+    if axes != [0, 1, 2]
+        || c.axis().degree() != 2
+        || c.poles().len() != 5
+        || c.weights()[0] != 1.
+        || c.weights()[2] != 1.
+        || c.weights()[4] != 1.
+        || source.shell().faces().len() != 10
+        || source.shell().edges().len() != 20
+        || source.shell().vertex_count() != 12
+        || source.shell().genus() != 0
+    {
+        return Err(UnsupportedSource);
+    }
+    let verified = revolve_native_capped_profile(c, spec).map_err(|_| UnsupportedSource)?;
+    if verified.shell() != source.shell() || verified.face_sources != source.face_sources {
+        return Err(UnsupportedSource);
+    }
+    let p: [[f64; 2]; 5] = std::array::from_fn(|i| {
+        [
+            c.poles()[i][spec.axes[0]] - spec.base_center_mm[spec.axes[0]],
+            c.poles()[i][spec.axes[2]] - spec.base_center_mm[spec.axes[2]],
+        ]
+    });
+    let lower = certified_axial_circle([p[0], p[1], p[2]], c.weights()[1])?;
+    let upper = certified_axial_circle([p[2], p[3], p[4]], c.weights()[3])?;
+    let law = double_spherical_law([p[0], p[2], p[4]], lower, upper, radius)?;
+    emit_shoulder(source, spec, law)
+}
+fn double_spherical_law(p: [[f64; 2]; 3], lower: [f64; 2], upper: [f64; 2], radius: f64) -> R<Law> {
+    use RotationalShoulderError::*;
+    let [a, j, b] = p;
+    let [za, ra] = lower;
+    let [zb, rb] = upper;
+    let cross2 = |x: [f64; 2], y: [f64; 2]| x[0] * y[1] - x[1] * y[0];
+    let n0 = [j[0] / ra, (j[1] - za) / ra];
+    let n1 = [j[0] / rb, (j[1] - zb) / rb];
+    let dz = zb - za;
+    if dz.abs() <= MIN_LENGTH || cross2(n0, n1) <= 1e-6 {
+        return Err(NonConvexOrTangent);
+    }
+    if radius >= ra.min(rb) {
+        return Err(InsufficientClearance);
+    }
+    // Subtract inward circle equations relative to the lower center.
+    // Only positive physical radial root is admissible. The strict
+    // discriminant allows no zero-radius or tangent-axis singularity.
+    let aa = ra - radius;
+    let bb = rb - radius;
+    let local = ((aa - bb) * (aa + bb) + dz * dz) / (2. * dz);
+    let rad2 = (aa - local) * (aa + local);
+    if !rad2.is_finite() || rad2 <= 0. {
+        return Err(InsufficientClearance);
+    }
+    let center = [rad2.sqrt(), za + local];
+    let n = [
+        [center[0] / aa, local / aa],
+        [center[0] / bb, (local - dz) / bb],
+    ];
+    let d = n[0][0] * n[1][0] + n[0][1] * n[1][1];
+    let l = [ra * n[0][0], za + ra * n[0][1]];
+    let h = [rb * n[1][0], zb + rb * n[1][1]];
+    if center[0] - radius <= MIN_LENGTH
+        || l[1] - a[1] <= MIN_LENGTH
+        || j[1] - l[1] <= MIN_LENGTH
+        || h[1] - j[1] <= MIN_LENGTH
+        || b[1] - h[1] <= MIN_LENGTH
+        || cross2(n[0], n[1]) <= 1e-6
+        || 1. + d <= 1e-8
+        || [center, l, h].iter().flatten().any(|x| !x.is_finite())
+    {
+        return Err(InsufficientClearance);
+    }
+    // Actual stored rolling disk is bounded by both original circles.
+    // Independent numerical closure/inward tangency is checked before
+    // building any replacement supports.
+    gate(
+        "lower_offset_radius_mm",
+        (center[0].hypot(local) - aa).abs(),
+        1e-10,
+    )?;
+    gate(
+        "upper_offset_radius_mm",
+        (center[0].hypot(local - dz) - bb).abs(),
+        1e-10,
+    )?;
+    let middle = std::array::from_fn(|i| center[i] + radius * (n[0][i] + n[1][i]) / (1. + d));
+    let theta = n.map(|v| v[1].atan2(v[0]));
+    if !(l[1] < middle[1] && middle[1] < h[1] && theta[0] < theta[1]) {
+        return Err(InsufficientClearance);
+    }
+    Ok(Law {
+        p,
+        center,
+        contacts: [l, h],
+        theta,
+        weight: ((1. + d) * 0.5).sqrt(),
+        radius,
+        arc_middle: middle,
+        source_circle: Some(upper),
+        lower_circle: Some(lower),
+    })
+}
+// Safeguarded inversion of the actual source chart, no reparameterization.
+fn invert_axial(s: &Surface, spec: ProfileRevolveSpec, target: f64) -> R<f64> {
+    let [mut lo, mut hi] = s.axes().1.domain();
+    let u = s.axes().0.domain()[0];
+    for _ in 0..64 {
+        let mid = lo + (hi - lo) * 0.5;
+        let z = s.jet_ordered(u, mid, 0)?[0][0][spec.axes[2]] - spec.base_center_mm[spec.axes[2]];
+        if z < target {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Ok(lo + (hi - lo) * 0.5)
 }
 
 fn emit_shoulder(
@@ -592,23 +757,13 @@ fn emit_shoulder(
         let hs = upper.region.surface();
         let lv = ls.axes().1.domain();
         let hv = hs.axes().1.domain();
-        let lower_v = lv[0] + (lv[1] - lv[0]) * (l[1] - p[0][1]) / (p[1][1] - p[0][1]);
+        let lower_v = if law.lower_circle.is_some() {
+            invert_axial(ls, spec, l[1])?
+        } else {
+            lv[0] + (lv[1] - lv[0]) * (l[1] - p[0][1]) / (p[1][1] - p[0][1])
+        };
         let upper_v = if law.source_circle.is_some() {
-            // Safeguarded inversion on the actual original axial-monotone
-            // chart, no reparameterization or refit of its curved support.
-            let (mut lo, mut hi) = (hv[0], hv[1]);
-            let u = hs.axes().0.domain()[0];
-            for _ in 0..64 {
-                let mid = lo + (hi - lo) * 0.5;
-                let z = hs.jet_ordered(u, mid, 0)?[0][0][spec.axes[2]]
-                    - spec.base_center_mm[spec.axes[2]];
-                if z < h[1] {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            lo + (hi - lo) * 0.5
+            invert_axial(hs, spec, h[1])?
         } else {
             hv[0] + (hv[1] - hv[0]) * (h[1] - p[1][1]) / (p[2][1] - p[1][1])
         };
@@ -704,7 +859,7 @@ fn emit_shoulder(
                 let z = q[0][0][spec.axes[2]] - spec.base_center_mm[spec.axes[2]];
                 let r = (q[0][0][spec.axes[0]] - spec.base_center_mm[spec.axes[0]])
                     .hypot(q[0][0][spec.axes[1]] - spec.base_center_mm[spec.axes[1]]);
-                if let Some([z0, r0]) = law.source_circle {
+                for [z0, r0] in [law.lower_circle, law.source_circle].into_iter().flatten() {
                     // Whole analytic rolling disk is internally tangent to
                     // original circle and inward tangent to original line.
                     // Replay on stored actual surface (not a support fit).
@@ -714,7 +869,13 @@ fn emit_shoulder(
                         SEAM,
                     )?;
                 }
-                for j in 0..if law.source_circle.is_some() { 1 } else { 2 } {
+                for (j, circle) in [law.lower_circle, law.source_circle]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if circle.is_some() {
+                        continue;
+                    }
                     let m = (p[j + 1][0] - p[j][0]) / (p[j + 1][1] - p[j][1]);
                     gate(
                         "rolling_original_halfplane_mm",

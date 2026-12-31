@@ -468,6 +468,6 @@ pub use disjoint_box::{fillet_disjoint_blind_box_chains, DisjointBlindBoxFillet}
 
 mod rotational_shoulder;
 pub use rotational_shoulder::{
-    fillet_native_circular_meridian_shoulder, fillet_native_rotational_shoulder,
-    RotationalShoulderError, RotationalShoulderFillet,
+    fillet_native_circular_meridian_shoulder, fillet_native_double_spherical_shoulder,
+    fillet_native_rotational_shoulder, RotationalShoulderError, RotationalShoulderFillet,
 };
