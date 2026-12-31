@@ -24,6 +24,13 @@ on:
       - experiment/x04-app-stress-solid-fillet-capability-candidate
       - experiment/x04-nonlinear-solid-integration-capability-candidate
       - experiment/x04-nonlinear-rolling-solid-candidate
+      - experiment/x04-certified-bounded-ssi-capability-candidate
+      - experiment/x04-trimmed-conic-ssi-candidate
+      - recovery/post44-step-semantic-pmi
+      - recovery/post44-external-analytic-step
+      - recovery/post44-step-occurrence-xde
+      - recovery/post43-step-presentation-xde
+      - experiment/x04-ssi-neon-integration-capability-candidate
   workflow_dispatch:
 jobs:
   real-matched-operators:

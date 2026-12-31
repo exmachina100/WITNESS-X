@@ -7,6 +7,8 @@ on:
       - experiment/x04-app-geometry-capability-candidate
       - experiment/x04-app-stress-solid-fillet-capability-candidate
       - experiment/x04-nonlinear-solid-integration-capability-candidate
+      - experiment/x04-neon-step-capability-candidate
+      - experiment/x04-ssi-neon-integration-capability-candidate
   workflow_dispatch:
 jobs:
   independent-compound-signed-shell:

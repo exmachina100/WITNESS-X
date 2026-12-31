@@ -1,0 +1,316 @@
+{
+  "occt_version": "7.8.1.1",
+  "rows": [
+    {
+      "case": "half",
+      "edges": 1,
+      "vertices": 2,
+      "max_analytic_residual": 2.816635813474022e-13,
+      "stations": 101,
+      "world_endpoints_mm": [
+        [
+          [
+            0.49999985,
+            0.749999999999955,
+            -1.876369994533949e-17
+          ],
+          [
+            0.49999985,
+            0.25000000000004496,
+            -1.876369994533949e-17
+          ]
+        ]
+      ],
+      "expected_arc_count": 1,
+      "max_endpoint_gap_mm": 1.4999999997656452e-07
+    },
+    {
+      "case": "quarter",
+      "edges": 1,
+      "vertices": 2,
+      "max_analytic_residual": 1.3000933087037314e-08,
+      "stations": 101,
+      "world_endpoints_mm": [
+        [
+          [
+            0.49999985,
+            0.749999999999955,
+            -1.876369994533949e-17
+          ],
+          [
+            0.749999999999955,
+            0.49999985,
+            3.469446951953614e-18
+          ]
+        ]
+      ],
+      "expected_arc_count": 1,
+      "max_endpoint_gap_mm": 1.4999999997656452e-07
+    },
+    {
+      "case": "band",
+      "edges": 2,
+      "vertices": 4,
+      "max_analytic_residual": 2.989206104864195e-13,
+      "stations": 202,
+      "world_endpoints_mm": [
+        [
+          [
+            0.28349373565649993,
+            0.37499985,
+            -3.469446951953614e-18
+          ],
+          [
+            0.2834937356565,
+            0.62500015,
+            3.469446951953614e-18
+          ]
+        ],
+        [
+          [
+            0.7165062643435001,
+            0.62500015,
+            3.469446951953614e-18
+          ],
+          [
+            0.7165062643435001,
+            0.37499985,
+            -3.469446951953614e-18
+          ]
+        ]
+      ],
+      "expected_arc_count": 2,
+      "max_endpoint_gap_mm": 1.732051153669287e-07
+    },
+    {
+      "case": "hole",
+      "edges": 2,
+      "vertices": 4,
+      "max_analytic_residual": 3.162164058378991e-08,
+      "stations": 202,
+      "world_endpoints_mm": [
+        [
+          [
+            0.5624999925065971,
+            0.2579385698842046,
+            3.1923475910187307e-18
+          ],
+          [
+            0.5624999942270901,
+            0.7420614367795981,
+            -1.5880783614838202e-18
+          ]
+        ],
+        [
+          [
+            0.4374999999438586,
+            0.742061459355398,
+            -5.455045765874662e-19
+          ],
+          [
+            0.4375,
+            0.2579385408620363,
+            -9.540979117872439e-18
+          ]
+        ]
+      ],
+      "expected_arc_count": 2,
+      "max_endpoint_gap_mm": 2.99739442217118e-08
+    },
+    {
+      "case": "rational-trim",
+      "edges": 1,
+      "vertices": 2,
+      "max_analytic_residual": 4.2481296258500834e-13,
+      "stations": 101,
+      "world_endpoints_mm": [
+        [
+          [
+            0.3333333333333334,
+            0.6863389981249826,
+            5.2041704660472766e-18
+          ],
+          [
+            0.33333333333333337,
+            0.3136610018750175,
+            5.2041702043732365e-18
+          ]
+        ]
+      ],
+      "expected_arc_count": 1,
+      "max_endpoint_gap_mm": 1.5709546994867896e-16
+    },
+    {
+      "case": "closed",
+      "edges": 1,
+      "vertices": 2,
+      "max_analytic_residual": 2.724416423710574e-08,
+      "stations": 101,
+      "world_endpoints_mm": [
+        [
+          [
+            0.6666666666666665,
+            0.6863389981249828,
+            3.122502256758253e-17
+          ],
+          [
+            0.6666666666666665,
+            0.6863389981249828,
+            3.122502256758253e-17
+          ]
+        ]
+      ]
+    },
+    {
+      "case": "disjoint",
+      "edges": 0,
+      "vertices": 0,
+      "max_analytic_residual": 0,
+      "stations": 0,
+      "world_endpoints_mm": [],
+      "expected_arc_count": 0,
+      "max_endpoint_gap_mm": 0
+    },
+    {
+      "case": "tiny-half",
+      "edges": 0,
+      "vertices": 1,
+      "max_analytic_residual": 0,
+      "stations": 0,
+      "world_endpoints_mm": []
+    },
+    {
+      "case": "tangent-boundary",
+      "edges": 0,
+      "vertices": 1,
+      "max_analytic_residual": 0,
+      "stations": 0,
+      "world_endpoints_mm": []
+    },
+    {
+      "case": "multiple-holes",
+      "edges": 2,
+      "vertices": 4,
+      "max_analytic_residual": 3.067291422242935e-08,
+      "stations": 202,
+      "world_endpoints_mm": [
+        [
+          [
+            0.25793854079746886,
+            0.4374999999833287,
+            9.499759336611269e-19
+          ],
+          [
+            0.7420614593453048,
+            0.43749999994646493,
+            5.33912741966002e-19
+          ]
+        ],
+        [
+          [
+            0.7420614479960134,
+            0.5624999971232076,
+            3.1276037494956916e-19
+          ],
+          [
+            0.2579385408620365,
+            0.5625,
+            3.469446951953614e-18
+          ]
+        ]
+      ],
+      "expected_arc_count": 2,
+      "max_endpoint_gap_mm": 1.1507344924466576e-08
+    },
+    {
+      "case": "overlap-holes",
+      "edges": 2,
+      "vertices": 4,
+      "max_analytic_residual": 2.333677447119431e-08,
+      "stations": 202,
+      "world_endpoints_mm": [
+        [
+          [
+            0.37500002233758806,
+            0.716506312256286,
+            1.1313563971937098e-18
+          ],
+          [
+            0.37500001420078705,
+            0.28349367365034034,
+            1.1170359663094428e-17
+          ]
+        ],
+        [
+          [
+            0.6249999766632193,
+            0.2834936894743708,
+            -3.4934441439877145e-18
+          ],
+          [
+            0.625,
+            0.7165063509461097,
+            -1.0408340855860843e-17
+          ]
+        ]
+      ],
+      "expected_arc_count": 2,
+      "max_endpoint_gap_mm": 4.667355327891853e-08
+    },
+    {
+      "case": "hole-encloses-loop",
+      "edges": 0,
+      "vertices": 0,
+      "max_analytic_residual": 0,
+      "stations": 0,
+      "world_endpoints_mm": [],
+      "expected_arc_count": 0,
+      "max_endpoint_gap_mm": 0
+    },
+    {
+      "case": "hole-inside-loop",
+      "edges": 1,
+      "vertices": 2,
+      "max_analytic_residual": 2.724416423710574e-08,
+      "stations": 101,
+      "world_endpoints_mm": [
+        [
+          [
+            0.6666666666666665,
+            0.6863389981249828,
+            3.122502256758253e-17
+          ],
+          [
+            0.6666666666666665,
+            0.6863389981249828,
+            3.122502256758253e-17
+          ]
+        ]
+      ]
+    },
+    {
+      "case": "duplicate-half",
+      "edges": 1,
+      "vertices": 2,
+      "max_analytic_residual": 3.7970490640582e-09,
+      "stations": 101,
+      "world_endpoints_mm": [
+        [
+          [
+            0.5,
+            0.7499999999999999,
+            -1.8763699902680225e-17
+          ],
+          [
+            0.5,
+            0.25,
+            -1.876369976139132e-17
+          ]
+        ]
+      ],
+      "expected_arc_count": 1,
+      "max_endpoint_gap_mm": 1.1259674985591792e-16
+    }
+  ],
+  "formal_score": null
+}

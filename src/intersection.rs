@@ -485,3 +485,7 @@ pub use curve_graph::{
     intersect_cubic_curve_quadratic_graph, CurveGraphError, CurveGraphEvent, CurveGraphEventKind,
     CurveGraphIntersection,
 };
+
+pub mod affine_certificate;
+
+pub mod quadratic_graph;

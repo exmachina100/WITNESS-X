@@ -1,0 +1,379 @@
+{
+  "occt": "7.8.1.1",
+  "genuine_box": {
+    "dimensions": [
+      {
+        "type": "XCAFDimTolObjects_DimensionType.XCAFDimTolObjects_DimensionType_Location_LinearDistance",
+        "value": 20.0,
+        "lower": 0.05,
+        "upper": 0.1,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                9600.0,
+                [
+                  60.0,
+                  40.0,
+                  0.0
+                ]
+              ]
+            }
+          ],
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                9600.0,
+                [
+                  60.0,
+                  40.0,
+                  20.0
+                ]
+              ]
+            }
+          ]
+        ]
+      },
+      {
+        "type": "XCAFDimTolObjects_DimensionType.XCAFDimTolObjects_DimensionType_Location_Angular",
+        "value": 90.00000000000593,
+        "lower": 0.001,
+        "upper": 0.002,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                9600.0,
+                [
+                  60.0,
+                  40.0,
+                  20.0
+                ]
+              ]
+            }
+          ],
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                1599.9999999999998,
+                [
+                  0.0,
+                  40.0,
+                  10.0
+                ]
+              ]
+            }
+          ]
+        ]
+      }
+    ],
+    "tolerances": [
+      {
+        "type": "XCAFDimTolObjects_GeomToleranceType.XCAFDimTolObjects_GeomToleranceType_Flatness",
+        "value": 0.02,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                9600.0,
+                [
+                  60.0,
+                  40.0,
+                  20.0
+                ]
+              ]
+            }
+          ],
+          []
+        ]
+      }
+    ],
+    "solids": [
+      {
+        "valid": true,
+        "volume_center": [
+          192000.0,
+          [
+            60.0,
+            40.0,
+            10.0
+          ]
+        ],
+        "area_center": [
+          27200.0,
+          [
+            59.99999999999999,
+            40.0,
+            10.0
+          ]
+        ],
+        "faces": 6,
+        "edges": 12
+      }
+    ]
+  },
+  "genuine_cylinder": {
+    "dimensions": [
+      {
+        "type": "XCAFDimTolObjects_DimensionType.XCAFDimTolObjects_DimensionType_Size_Diameter",
+        "value": 16.0,
+        "lower": 0.05,
+        "upper": 0.1,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                1005.3096491488,
+                [
+                  5.258016244624741e-13,
+                  -5.817794896541885e-17,
+                  9.999999999999998
+                ]
+              ]
+            }
+          ],
+          []
+        ]
+      }
+    ],
+    "tolerances": [
+      {
+        "type": "XCAFDimTolObjects_GeomToleranceType.XCAFDimTolObjects_GeomToleranceType_Cylindricity",
+        "value": 0.03,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                1005.3096491488,
+                [
+                  5.258016244624741e-13,
+                  -5.817794896541885e-17,
+                  9.999999999999998
+                ]
+              ]
+            }
+          ],
+          []
+        ]
+      }
+    ],
+    "solids": [
+      {
+        "valid": true,
+        "volume_center": [
+          4021.2385965949343,
+          [
+            -2.3748141621594263e-15,
+            -4.4033753072303024e-16,
+            10.000000000000002
+          ]
+        ],
+        "area_center": [
+          1407.4335088082935,
+          [
+            3.7557258890177434e-13,
+            -1.7266969837988252e-16,
+            9.999999999999998
+          ]
+        ],
+        "faces": 3,
+        "edges": 3
+      }
+    ]
+  },
+  "native_box": {
+    "dimensions": [
+      {
+        "type": "XCAFDimTolObjects_DimensionType.XCAFDimTolObjects_DimensionType_Location_LinearDistance",
+        "value": 20.0,
+        "lower": 0.05,
+        "upper": 0.1,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                9599.999999999998,
+                [
+                  59.999999999999986,
+                  40.0,
+                  0.0
+                ]
+              ]
+            }
+          ],
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                9600.0,
+                [
+                  60.0,
+                  40.0,
+                  20.0
+                ]
+              ]
+            }
+          ]
+        ]
+      },
+      {
+        "type": "XCAFDimTolObjects_DimensionType.XCAFDimTolObjects_DimensionType_Location_Angular",
+        "value": 90.0,
+        "lower": 0.001,
+        "upper": 0.002,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                9600.0,
+                [
+                  60.0,
+                  40.0,
+                  20.0
+                ]
+              ]
+            }
+          ],
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                1599.9999999999998,
+                [
+                  0.0,
+                  40.0,
+                  10.0
+                ]
+              ]
+            }
+          ]
+        ]
+      }
+    ],
+    "tolerances": [
+      {
+        "type": "XCAFDimTolObjects_GeomToleranceType.XCAFDimTolObjects_GeomToleranceType_Flatness",
+        "value": 0.02,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                9600.0,
+                [
+                  60.0,
+                  40.0,
+                  20.0
+                ]
+              ]
+            }
+          ],
+          []
+        ]
+      }
+    ],
+    "solids": [
+      {
+        "valid": true,
+        "volume_center": [
+          192000.0,
+          [
+            60.0,
+            40.0,
+            10.0
+          ]
+        ],
+        "area_center": [
+          27200.0,
+          [
+            59.99999999999999,
+            40.0,
+            10.0
+          ]
+        ],
+        "faces": 6,
+        "edges": 12
+      }
+    ]
+  },
+  "native_pmi_on_genuine_cylinder": {
+    "dimensions": [
+      {
+        "type": "XCAFDimTolObjects_DimensionType.XCAFDimTolObjects_DimensionType_Size_Diameter",
+        "value": 16.0,
+        "lower": 0.05,
+        "upper": 0.1,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                1005.3096491488,
+                [
+                  5.258016244624741e-13,
+                  -5.817794896541885e-17,
+                  9.999999999999998
+                ]
+              ]
+            }
+          ],
+          []
+        ]
+      }
+    ],
+    "tolerances": [
+      {
+        "type": "XCAFDimTolObjects_GeomToleranceType.XCAFDimTolObjects_GeomToleranceType_Cylindricity",
+        "value": 0.03,
+        "references": [
+          [
+            {
+              "kind": "TopAbs_ShapeEnum.TopAbs_FACE",
+              "area_center": [
+                1005.3096491488,
+                [
+                  5.258016244624741e-13,
+                  -5.817794896541885e-17,
+                  9.999999999999998
+                ]
+              ]
+            }
+          ],
+          []
+        ]
+      }
+    ],
+    "solids": [
+      {
+        "valid": true,
+        "volume_center": [
+          4021.2385965949343,
+          [
+            -2.3748141621594263e-15,
+            -4.4033753072303024e-16,
+            10.000000000000002
+          ]
+        ],
+        "area_center": [
+          1407.4335088082935,
+          [
+            3.7557258890177434e-13,
+            -1.7266969837988252e-16,
+            9.999999999999998
+          ]
+        ],
+        "faces": 3,
+        "edges": 3
+      }
+    ]
+  }
+}

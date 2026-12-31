@@ -1,0 +1,232 @@
+{
+  "occt_version": "7.8.1.1",
+  "profile": "explicit analytic geometry only; metadata separately verified",
+  "results": {
+    "inch-ap242": {
+      "original": {
+        "valid": true,
+        "topology": [
+          1,
+          6,
+          12,
+          8
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "volume_mm3": 393289.5360000689,
+        "area_mm2": 33548.320000004955,
+        "centroid_mm": [
+          92.44188680051113,
+          -0.7789203348314435,
+          16.538344130259453
+        ]
+      },
+      "reexport": {
+        "valid": true,
+        "topology": [
+          1,
+          6,
+          12,
+          8
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "volume_mm3": 393289.53600004176,
+        "area_mm2": 33548.32000000247,
+        "centroid_mm": [
+          92.44188680051307,
+          -0.7789203348311791,
+          16.538344130257915
+        ]
+      },
+      "volume_gap_mm3": 2.7124769985675812e-08,
+      "area_gap_mm2": 2.4811015464365482e-09,
+      "centroid_gap_mm": 2.4953456180464748e-12,
+      "sampled_support_gap_mm": 2.375877272697835e-14,
+      "original_sha256": "0dfef310d045c8a977f79de587ea0351566e74d53b4dadaabdb2d35e7c85ea7e",
+      "reexport_sha256": "b43fe0f0a90207f5deb8fb8c3ca3bbe079ae4a879567bee07e7471b3b5f2fd2e"
+    },
+    "xde-ap242": {
+      "original": {
+        "valid": true,
+        "topology": [
+          1,
+          6,
+          12,
+          8
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "volume_mm3": 1680.0,
+        "area_mm2": 928.0,
+        "centroid_mm": [
+          10.0,
+          6.0,
+          3.5
+        ]
+      },
+      "reexport": {
+        "valid": true,
+        "topology": [
+          1,
+          6,
+          12,
+          8
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "volume_mm3": 1680.0,
+        "area_mm2": 928.0,
+        "centroid_mm": [
+          10.0,
+          6.0,
+          3.5
+        ]
+      },
+      "volume_gap_mm3": 0.0,
+      "area_gap_mm2": 0.0,
+      "centroid_gap_mm": 0.0,
+      "sampled_support_gap_mm": 0.0,
+      "original_sha256": "f1068ee2337f0b5ba01551c5861fef5ea68c6edc27276dd215e591bcd72eeee9",
+      "reexport_sha256": "a4bcf42eb779fd221dd9ac63a1edeb792748e78ac65a1b0267e581371ebdb2ac"
+    },
+    "pmi-box": {
+      "original": {
+        "valid": true,
+        "topology": [
+          1,
+          6,
+          12,
+          8
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "volume_mm3": 192000.0,
+        "area_mm2": 27200.0,
+        "centroid_mm": [
+          60.0,
+          40.0,
+          10.0
+        ]
+      },
+      "reexport": {
+        "valid": true,
+        "topology": [
+          1,
+          6,
+          12,
+          8
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "volume_mm3": 192000.0,
+        "area_mm2": 27200.0,
+        "centroid_mm": [
+          60.0,
+          40.0,
+          10.0
+        ]
+      },
+      "volume_gap_mm3": 0.0,
+      "area_gap_mm2": 0.0,
+      "centroid_gap_mm": 0.0,
+      "sampled_support_gap_mm": 0.0,
+      "original_sha256": "b04fa2e3fe48d25fadd05f9eccc1004b0de06a59990de7756e23171c8c5671e7",
+      "reexport_sha256": "469ba488cdacb77515a08aeb5c59e8f330e77e17ffce325c37277a229a031465"
+    },
+    "pmi-cylinder": {
+      "original": {
+        "valid": true,
+        "topology": [
+          1,
+          3,
+          3,
+          2
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          1,
+          0,
+          0
+        ],
+        "volume_mm3": 4021.2385965949343,
+        "area_mm2": 1407.433508808227,
+        "centroid_mm": [
+          1.130863886742584e-16,
+          -6.518735095898867e-16,
+          10.000000000000002
+        ]
+      },
+      "reexport": {
+        "valid": true,
+        "topology": [
+          1,
+          3,
+          3,
+          2
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          1,
+          0,
+          0
+        ],
+        "volume_mm3": 4021.2385965949343,
+        "area_mm2": 1407.433508808227,
+        "centroid_mm": [
+          1.130863886742584e-16,
+          -6.414118607618093e-16,
+          10.000000000000002
+        ]
+      },
+      "volume_gap_mm3": 0.0,
+      "area_gap_mm2": 0.0,
+      "centroid_gap_mm": 1.0461648828077484e-17,
+      "sampled_support_gap_mm": 8.881784197001252e-16,
+      "original_sha256": "f2338a9ebad6b365112c9bbc8c8a3dfb1fad28b88a15b6e063ce57b355f4692f",
+      "reexport_sha256": "7ade717f1877f5832093fa415b7cb291b65cf67a63186678a70131dc0f21ee8a"
+    }
+  }
+}

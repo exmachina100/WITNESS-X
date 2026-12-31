@@ -24,6 +24,9 @@ on:
       - experiment/x04-twentythird-capability-candidate
       - experiment/x04-twentyfourth-capability-candidate
       - experiment/x04-integration
+      - experiment/x04-certified-bounded-ssi-capability-candidate
+      - experiment/x04-trimmed-conic-ssi-candidate
+      - experiment/x04-ssi-neon-integration-capability-candidate
     paths:
       - STATUS.md
       - src/open_trim_mesh.rs
