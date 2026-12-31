@@ -647,3 +647,9 @@ fn prove(a: &Surface, b: &Surface) -> R<QuadraticGraphProof> {
 pub fn certify_quadratic_graph_ssi(a: &Surface, b: &Surface) -> QuadraticGraphProof {
     prove(a, b).unwrap_or_else(|reason| QuadraticGraphProof::Unresolved { reason })
 }
+
+mod trimmed;
+pub use trimmed::{
+    certify_trimmed_quadratic_graph_ssi, AlgebraicRootSign, ConicTrimEndpoint, TrimBoundaryRef,
+    TrimmedConicArc, TrimmedConicProof, TrimmedConicUnresolved,
+};
