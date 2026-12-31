@@ -58,3 +58,21 @@ Native source is not yet compiled or asserted green. The independent
 provider script now accepts a full actual station-labelled native test log;
 raw default exits1 if the unchanged prospective target fails, separately
 explicit --tight reports both raw and tight results.
+
+## Actual focused checkpoint
+Pinned Rust1.101 exact C51 baseline copied-test cargo check fails E0432
+(new additive API absent). Actual C52 focused2/2 passed, canonical and
+mirror/permuted original two spherical supports, both closed14F28E16V
+genus0 native shells, all source/cap/protected IDs and seam/G1 guards,
+and explicit noncircular/concentric/collapsed/wrong-selected refusals.
+Native canonical V145.93366801014835232 mm³ and
+A152.01444505686325215 mm², analytic errors5.60e-11/4.50e-11.
+Same original actual provider genuine valid one solid. Default raw exit1
+**RED** (64 actual native landmarks maximum1.72866113897e-5 mm,
+80 independent analytic stations1.72866113902e-5 mm, unchanged prospective
+1e-6 mm target); V/A gaps3.71795854903e-6/1.65180858858e-6.
+Separately explicit tight same-input exit0: native64 max3.98705815826e-10 mm,
+analytic80 max6.00928093782e-10 mm; V/A4.27576196671e-10/
+1.38072664413e-10. Both raw and tight records preserved; no ordinary
+provider parity or benchmark criteria change. Retained C50/C51 and
+all-target strict checks pending at this focused checkpoint.
