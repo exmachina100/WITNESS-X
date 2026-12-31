@@ -1,0 +1,96 @@
+{
+  "base_actual": "ee6d6014a05032f5a83701cf3090c9b90237113c",
+  "native_toolchain": "Rust 1.101.0 optimized",
+  "provider": "OCCT 7.8.1.1",
+  "metric_order": [
+    "volume_mm3",
+    "area_mm2",
+    "centroid_x_mm",
+    "centroid_y_mm",
+    "centroid_z_mm"
+  ],
+  "existing_tight_comparator": "tools/occt_edited_shell_step_reference.py",
+  "existing_comparator_limits": {
+    "volume_mm3": 1e-05,
+    "area_mm2": 0.0001,
+    "centroid_mm": 1e-05
+  },
+  "native_default_edge_tolerance_mm": 1e-06,
+  "cases": {
+    "rolling-source.stp": {
+      "native": [
+        23927.34233330011,
+        5150.027658713601,
+        19.974424275820677,
+        15.04316074544823,
+        9.972022233440068
+      ],
+      "occt_existing_tight_comparator": [
+        23927.342333300076,
+        5150.027658713596,
+        19.974424275820674,
+        15.04316074544823,
+        9.97202223344007
+      ],
+      "occt_existing_tight_component_errors": [
+        3.2741809263825417e-11,
+        5.4569682106375694e-12,
+        3.552713678800501e-15,
+        0.0,
+        1.7763568394002505e-15
+      ],
+      "occt_existing_tight_comparator_exit": 0,
+      "step_sha256": "b87fd1343bcaa94d70fff8c15a0f413b8d856b0bde4fd5bcd9a92eba13ccf417",
+      "step_bytes": 36377,
+      "occt_raw_default": {
+        "valid": true,
+        "solids": 1,
+        "faces": 7,
+        "edges": 15,
+        "vertices": 10,
+        "volume_mm3": 23927.342333237884,
+        "area_mm2": 5150.027658716671
+      },
+      "occt_raw_default_volume_error_mm3": 6.222398951649666e-08,
+      "occt_raw_default_area_error_mm2": 3.069544618483633e-09
+    },
+    "rolling-cut.stp": {
+      "native": [
+        23802.342333300123,
+        5250.027658713558,
+        19.961161002773782,
+        15.004000527778606,
+        9.93248842589939
+      ],
+      "occt_existing_tight_comparator": [
+        23802.34233330008,
+        5250.027658713595,
+        19.961161002773768,
+        15.004000527778603,
+        9.932488425899473
+      ],
+      "occt_existing_tight_component_errors": [
+        4.3655745685100555e-11,
+        3.728928277269006e-11,
+        1.4210854715202004e-14,
+        3.552713678800501e-15,
+        8.348877145181177e-14
+      ],
+      "occt_existing_tight_comparator_exit": 0,
+      "step_sha256": "187cabfb8ead84d9115f899cc7622bad47c6cf18f14ec44aab148257fce33b4c",
+      "step_bytes": 105663,
+      "occt_raw_default": {
+        "valid": true,
+        "solids": 1,
+        "faces": 12,
+        "edges": 51,
+        "vertices": 42,
+        "volume_mm3": 23802.342333229502,
+        "area_mm2": 5250.02765871667
+      },
+      "occt_raw_default_volume_error_mm3": 7.062044460326433e-08,
+      "occt_raw_default_area_error_mm2": 3.1122908694669604e-09
+    }
+  },
+  "formal_score": null
+}

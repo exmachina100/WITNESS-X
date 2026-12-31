@@ -429,6 +429,7 @@ pub use continuation::{
     RegularOpenTraceOptions,
 };
 
+pub(crate) mod high_degree_boundary;
 mod pcurves;
 pub(crate) use pcurves::pullback;
 pub use pcurves::{
