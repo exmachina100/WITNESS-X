@@ -17,7 +17,8 @@
 //! approximation, and no mutation of existing STEP or Boolean behavior.
 
 use super::external_analytic::{
-    ExternalAnalyticSolid, ExternalAnalyticSolidKind, PlanarFaceLoops, SolidGeometry,
+    CylThroughHole, ExternalAnalyticSolid, ExternalAnalyticSolidKind, PlanarFaceLoops,
+    SolidGeometry,
 };
 use super::{Placement, StepError, StepFile};
 use crate::nurbs::{Axis, Surface};
@@ -1082,6 +1083,21 @@ impl ExternalAnalyticSolid {
                 vertices,
                 faces,
             } => bridge_general_planar(self, vertex_ids, vertices, faces),
+            SolidGeometry::PlanarCylHoledPrism(data) => bridge_planar_cyl_holed_prism(
+                self,
+                &data.frame,
+                data.height_mm,
+                data.bot_face_id,
+                data.top_face_id,
+                &data.vertex_ids,
+                &data.vertices,
+                &data.bot_outer_v,
+                &data.bot_outer_e,
+                &data.top_outer_v,
+                &data.top_outer_e,
+                &data.side_walls,
+                &data.holes,
+            ),
         }
     }
 }
@@ -1880,6 +1896,450 @@ fn bridge_general_planar(
 
         let outer = ring_curves.remove(0);
         let region = FreeTrimRegion::new(surface, outer, ring_curves)?;
+        face_sources.insert(f.face_id, ExternalFaceProvenance::Exact(f.face_id));
+        sew_faces.push(NativeSewFace {
+            id: f.face_id,
+            region,
+            reversed,
+            arcs,
+        });
+    }
+
+    let r = analytic.report();
+    let provenance = ExternalEditableProvenance {
+        source_solid_id: r.solid_id,
+        source_shell_id: r.shell_id,
+        source_kind: r.kind,
+        face_sources,
+        edge_sources,
+        vertex_sources,
+    };
+    verify_and_finish(analytic, &sew_faces, provenance, max_dev)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bridge_planar_cyl_holed_prism(
+    analytic: &ExternalAnalyticSolid,
+    frame: &Placement,
+    height_mm: f64,
+    bot_face_id: u64,
+    top_face_id: u64,
+    vertex_ids: &[u64],
+    vertices: &[Point],
+    bot_outer_v: &[usize],
+    bot_outer_e: &[u64],
+    top_outer_v: &[usize],
+    top_outer_e: &[u64],
+    side_walls: &[PlanarFaceLoops],
+    holes: &[CylThroughHole],
+) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+    if !height_mm.is_finite() || height_mm <= 1e-6 || holes.is_empty() {
+        return Err(Error::InvalidInput.into());
+    }
+
+    // Compute collision-free deterministic ID base above all original STEP IDs.
+    let mut max_src = analytic
+        .report()
+        .solid_id
+        .max(analytic.report().shell_id)
+        .max(bot_face_id)
+        .max(top_face_id);
+    for &id in vertex_ids
+        .iter()
+        .chain(bot_outer_e.iter())
+        .chain(top_outer_e.iter())
+    {
+        max_src = max_src.max(id);
+    }
+    for sw in side_walls {
+        max_src = max_src.max(sw.face_id);
+        for el in &sw.edge_loops {
+            for &id in el {
+                max_src = max_src.max(id);
+            }
+        }
+    }
+    for h in holes {
+        for id in [
+            h.cyl_face_id,
+            h.bot_circle_edge_id,
+            h.top_circle_edge_id,
+            h.seam_edge_id,
+            h.bot_vertex_id,
+            h.top_vertex_id,
+        ] {
+            max_src = max_src.max(id);
+        }
+    }
+    let mut next_id = max_src;
+    let mut alloc = || -> u64 {
+        next_id += 1;
+        next_id
+    };
+
+    let mut face_sources = BTreeMap::new();
+    let mut edge_sources = BTreeMap::new();
+    let mut vertex_sources = BTreeMap::new();
+    for &vid in vertex_ids {
+        vertex_sources.insert(vid, ExternalVertexProvenance::Exact(vid));
+    }
+
+    const N: usize = 8;
+    let delta = std::f64::consts::TAU / N as f64;
+    let half = 0.5 * delta;
+    let w_mid = half.cos();
+    let u_ax = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
+    let v_ax = Axis::new(1, vec![0.0, 0.0, height_mm, height_mm])?;
+
+    let mut sew_faces = Vec::with_capacity(2 + side_walls.len() + N * holes.len());
+    let mut max_dev = 0.0_f64;
+
+    // 1. Build 8 exact rational octant-cylinder patches (reversed = true -> inward hole normal)
+    //    and exact CW cap-hole UV loops for every cylindrical through-hole.
+    let mut bot_hole_uv_loops: Vec<Vec<UvCurve>> = Vec::with_capacity(holes.len());
+    let mut bot_hole_arcs: Vec<NativeSewArc> = Vec::with_capacity(N * holes.len());
+    let mut top_hole_uv_loops: Vec<Vec<UvCurve>> = Vec::with_capacity(holes.len());
+    let mut top_hole_arcs: Vec<NativeSewArc> = Vec::with_capacity(N * holes.len());
+
+    for h in holes {
+        let r = h.radius_mm;
+        let r_corner = r / w_mid;
+        let [cx, cy] = h.center_2d;
+
+        let mut bot_verts = [0u64; N];
+        let mut top_verts = [0u64; N];
+        bot_verts[0] = h.bot_vertex_id;
+        top_verts[0] = h.top_vertex_id;
+        vertex_sources.insert(
+            h.bot_vertex_id,
+            ExternalVertexProvenance::Exact(h.bot_vertex_id),
+        );
+        vertex_sources.insert(
+            h.top_vertex_id,
+            ExternalVertexProvenance::Exact(h.top_vertex_id),
+        );
+        for i in 1..N {
+            bot_verts[i] = alloc();
+            top_verts[i] = alloc();
+            vertex_sources.insert(
+                bot_verts[i],
+                ExternalVertexProvenance::ChartSplitOnEdge {
+                    source_edge_id: h.bot_circle_edge_id,
+                    split_index: i as u8,
+                },
+            );
+            vertex_sources.insert(
+                top_verts[i],
+                ExternalVertexProvenance::ChartSplitOnEdge {
+                    source_edge_id: h.top_circle_edge_id,
+                    split_index: i as u8,
+                },
+            );
+        }
+
+        let mut bot_arcs = [0u64; N];
+        let mut top_arcs = [0u64; N];
+        let mut seam_edges = [0u64; N];
+        seam_edges[0] = h.seam_edge_id;
+        edge_sources.insert(
+            h.seam_edge_id,
+            ExternalEdgeProvenance::Exact(h.seam_edge_id),
+        );
+        for q in 0..N {
+            bot_arcs[q] = alloc();
+            top_arcs[q] = alloc();
+            edge_sources.insert(
+                bot_arcs[q],
+                ExternalEdgeProvenance::SplitFromEdge {
+                    source_edge_id: h.bot_circle_edge_id,
+                    segment_index: q as u8,
+                    segment_count: N as u8,
+                },
+            );
+            edge_sources.insert(
+                top_arcs[q],
+                ExternalEdgeProvenance::SplitFromEdge {
+                    source_edge_id: h.top_circle_edge_id,
+                    segment_index: q as u8,
+                    segment_count: N as u8,
+                },
+            );
+            if q > 0 {
+                seam_edges[q] = alloc();
+                edge_sources.insert(
+                    seam_edges[q],
+                    ExternalEdgeProvenance::ChartSplitOnFace {
+                        source_face_id: h.cyl_face_id,
+                        seam_index: q as u8,
+                    },
+                );
+            }
+        }
+
+        // Bitwise-identical periodic wraparound points in frame (x, y) around (cx, cy).
+        let ring_pts: [[f64; 2]; N] = std::array::from_fn(|q| {
+            let ang = h.seam_azimuth_rad + q as f64 * delta;
+            let (s, c) = ang.sin_cos();
+            [cx + r * c, cy + r * s]
+        });
+        let arc_ring = |q: usize| -> [[f64; 2]; 3] {
+            let thm = h.seam_azimuth_rad + q as f64 * delta + half;
+            let (sm, cm) = thm.sin_cos();
+            [
+                ring_pts[q],
+                [cx + r_corner * cm, cy + r_corner * sm],
+                ring_pts[(q + 1) % N],
+            ]
+        };
+
+        // 8 exact rational cylindrical octants with reversed = true (inward hole normal -r).
+        for q in 0..N {
+            let qn = (q + 1) % N;
+            let ring = arc_ring(q);
+            let mut poles = Vec::with_capacity(6);
+            for z in [0.0, height_mm] {
+                for pt in ring {
+                    poles.push(frame.transform([pt[0], pt[1], z])?);
+                }
+            }
+            let surf = Surface::new(
+                u_ax.clone(),
+                v_ax.clone(),
+                poles,
+                vec![1.0, w_mid, 1.0, 1.0, w_mid, 1.0],
+            )?;
+            for iu in 0..=4 {
+                let u = iu as f64 / 4.0;
+                for iv in 0..=4 {
+                    let v = height_mm * (iv as f64 / 4.0);
+                    let p = surf.jet_ordered(u, v, 0)?[0][0];
+                    let l = to_local(frame, p);
+                    let r_err = ((l[0] - cx).hypot(l[1] - cy) - r).abs();
+                    max_dev = max_dev.max(r_err);
+                }
+            }
+            let loop_uv = vec![
+                uv_line([0.0, 0.0], [1.0, 0.0])?,
+                uv_line([1.0, 0.0], [1.0, height_mm])?,
+                uv_line([1.0, height_mm], [0.0, height_mm])?,
+                uv_line([0.0, height_mm], [0.0, 0.0])?,
+            ];
+            let region = FreeTrimRegion::new(surf, loop_uv, vec![])?;
+            let fid = alloc();
+            face_sources.insert(
+                fid,
+                ExternalFaceProvenance::ChartSplit {
+                    source_face_id: h.cyl_face_id,
+                    chart_index: q as u8,
+                    chart_count: N as u8,
+                },
+            );
+            sew_faces.push(NativeSewFace {
+                id: fid,
+                region,
+                reversed: true,
+                arcs: vec![
+                    NativeSewArc {
+                        edge_id: bot_arcs[q],
+                        vertices: [bot_verts[q], bot_verts[qn]],
+                    },
+                    NativeSewArc {
+                        edge_id: seam_edges[qn],
+                        vertices: [bot_verts[qn], top_verts[qn]],
+                    },
+                    NativeSewArc {
+                        edge_id: top_arcs[q],
+                        vertices: [top_verts[qn], top_verts[q]],
+                    },
+                    NativeSewArc {
+                        edge_id: seam_edges[q],
+                        vertices: [top_verts[q], bot_verts[q]],
+                    },
+                ],
+            });
+        }
+
+        // Exact CW circular UV hole loop in frame (x, y) for both top and bottom caps.
+        let mut bot_cw = Vec::with_capacity(N);
+        let mut top_cw = Vec::with_capacity(N);
+        for step in 0..N {
+            let q = N - 1 - step;
+            let qn = (q + 1) % N;
+            let ring = arc_ring(q);
+            let rev_pts = vec![ring[2], ring[1], ring[0]];
+            let c = UvCurve::new(u_ax.clone(), rev_pts, vec![1.0, w_mid, 1.0])?;
+            bot_cw.push(c.clone());
+            top_cw.push(c);
+            bot_hole_arcs.push(NativeSewArc {
+                edge_id: bot_arcs[q],
+                vertices: [bot_verts[qn], bot_verts[q]],
+            });
+            top_hole_arcs.push(NativeSewArc {
+                edge_id: top_arcs[q],
+                vertices: [top_verts[qn], top_verts[q]],
+            });
+        }
+        bot_hole_uv_loops.push(bot_cw);
+        top_hole_uv_loops.push(top_cw);
+    }
+
+    // 2. Build both holed planar caps on exact bilinear planes aligned to `frame`.
+    let mut u_min = f64::INFINITY;
+    let mut u_max = f64::NEG_INFINITY;
+    let mut v_min = f64::INFINITY;
+    let mut v_max = f64::NEG_INFINITY;
+    for &p in vertices {
+        let l = to_local(frame, p);
+        u_min = u_min.min(l[0]);
+        u_max = u_max.max(l[0]);
+        v_min = v_min.min(l[1]);
+        v_max = v_max.max(l[1]);
+    }
+    let du_pad = ((u_max - u_min) * 0.01).max(1.0);
+    let dv_pad = ((v_max - v_min) * 0.01).max(1.0);
+
+    // Bottom cap (z = 0, reversed = true -> outward normal -frame.z).
+    {
+        let surf = bilinear_plane_surface(
+            frame,
+            u_min - du_pad,
+            u_max + du_pad,
+            v_min - dv_pad,
+            v_max + dv_pad,
+        )?;
+        let n = bot_outer_v.len();
+        let uvs: Vec<[f64; 2]> = bot_outer_v
+            .iter()
+            .map(|&vi| {
+                let l = to_local(frame, vertices[vi]);
+                [l[0], l[1]]
+            })
+            .collect();
+        let mut outer_curves = Vec::with_capacity(n);
+        let mut arcs = Vec::with_capacity(n + bot_hole_arcs.len());
+        // Reverse bot_outer_v (CW around +Z) to CCW in frame (x, y); reversed = true flips arcs back.
+        for step in 0..n {
+            let i = (n - step) % n;
+            let j = (i + n - 1) % n;
+            outer_curves.push(uv_line(uvs[i], uvs[j])?);
+            let eid = bot_outer_e[j];
+            edge_sources.insert(eid, ExternalEdgeProvenance::Exact(eid));
+            arcs.push(NativeSewArc {
+                edge_id: eid,
+                vertices: [vertex_ids[bot_outer_v[i]], vertex_ids[bot_outer_v[j]]],
+            });
+        }
+        arcs.extend(bot_hole_arcs);
+        let region = FreeTrimRegion::new(surf, outer_curves, bot_hole_uv_loops)?;
+        face_sources.insert(bot_face_id, ExternalFaceProvenance::Exact(bot_face_id));
+        sew_faces.push(NativeSewFace {
+            id: bot_face_id,
+            region,
+            reversed: true,
+            arcs,
+        });
+    }
+
+    // Top cap (z = height_mm, reversed = false -> outward normal +frame.z).
+    {
+        let top_frame = Placement {
+            origin: frame.transform([0.0, 0.0, height_mm])?,
+            ..*frame
+        };
+        let surf = bilinear_plane_surface(
+            &top_frame,
+            u_min - du_pad,
+            u_max + du_pad,
+            v_min - dv_pad,
+            v_max + dv_pad,
+        )?;
+        let n = top_outer_v.len();
+        let uvs: Vec<[f64; 2]> = top_outer_v
+            .iter()
+            .map(|&vi| {
+                let l = to_local(&top_frame, vertices[vi]);
+                [l[0], l[1]]
+            })
+            .collect();
+        let mut outer_curves = Vec::with_capacity(n);
+        let mut arcs = Vec::with_capacity(n + top_hole_arcs.len());
+        for i in 0..n {
+            let j = (i + 1) % n;
+            outer_curves.push(uv_line(uvs[i], uvs[j])?);
+            let eid = top_outer_e[i];
+            edge_sources.insert(eid, ExternalEdgeProvenance::Exact(eid));
+            arcs.push(NativeSewArc {
+                edge_id: eid,
+                vertices: [vertex_ids[top_outer_v[i]], vertex_ids[top_outer_v[j]]],
+            });
+        }
+        arcs.extend(top_hole_arcs);
+        let region = FreeTrimRegion::new(surf, outer_curves, top_hole_uv_loops)?;
+        face_sources.insert(top_face_id, ExternalFaceProvenance::Exact(top_face_id));
+        sew_faces.push(NativeSewFace {
+            id: top_face_id,
+            region,
+            reversed: false,
+            arcs,
+        });
+    }
+
+    // 3. Build all M straight planar side wall faces 1-to-1.
+    for f in side_walls {
+        let vloop = &f.vertex_loops[0];
+        let eloop = &f.edge_loops[0];
+        let n = vloop.len();
+        let mut wu_min = f64::INFINITY;
+        let mut wu_max = f64::NEG_INFINITY;
+        let mut wv_min = f64::INFINITY;
+        let mut wv_max = f64::NEG_INFINITY;
+        let mut uvs = Vec::with_capacity(n);
+        for &vi in vloop {
+            let l = to_local(&f.plane, vertices[vi]);
+            max_dev = max_dev.max(l[2].abs());
+            wu_min = wu_min.min(l[0]);
+            wu_max = wu_max.max(l[0]);
+            wv_min = wv_min.min(l[1]);
+            wv_max = wv_max.max(l[1]);
+            uvs.push([l[0], l[1]]);
+        }
+        let wdu = ((wu_max - wu_min) * 0.01).max(1.0);
+        let wdv = ((wv_max - wv_min) * 0.01).max(1.0);
+        let surface = bilinear_plane_surface(
+            &f.plane,
+            wu_min - wdu,
+            wu_max + wdu,
+            wv_min - wdv,
+            wv_max + wdv,
+        )?;
+        let reversed = !f.same_sense;
+        let mut curves = Vec::with_capacity(n);
+        let mut arcs = Vec::with_capacity(n);
+        if !reversed {
+            for i in 0..n {
+                let j = (i + 1) % n;
+                curves.push(uv_line(uvs[i], uvs[j])?);
+                let eid = eloop[i];
+                edge_sources.insert(eid, ExternalEdgeProvenance::Exact(eid));
+                arcs.push(NativeSewArc {
+                    edge_id: eid,
+                    vertices: [vertex_ids[vloop[i]], vertex_ids[vloop[j]]],
+                });
+            }
+        } else {
+            for step in 0..n {
+                let i = (n - step) % n;
+                let j = (i + n - 1) % n;
+                curves.push(uv_line(uvs[i], uvs[j])?);
+                let eid = eloop[j];
+                edge_sources.insert(eid, ExternalEdgeProvenance::Exact(eid));
+                arcs.push(NativeSewArc {
+                    edge_id: eid,
+                    vertices: [vertex_ids[vloop[i]], vertex_ids[vloop[j]]],
+                });
+            }
+        }
+        let region = FreeTrimRegion::new(surface, curves, vec![])?;
         face_sources.insert(f.face_id, ExternalFaceProvenance::Exact(f.face_id));
         sew_faces.push(NativeSewFace {
             id: f.face_id,
