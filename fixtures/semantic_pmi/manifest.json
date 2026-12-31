@@ -1,0 +1,50 @@
+{
+  "generator": "tools/generate_ap242_semantic_pmi_fixture.py",
+  "file": "ap242_plate_pmi_mm.stp",
+  "sha256": "7db3f780838bce8ede8fc2847af848dab7f041a718e7883bed2daf81055d190b",
+  "solid_id": 154,
+  "shell_id": 153,
+  "representation_id": 155,
+  "faces": {
+    "bottom": 92,
+    "top": 104,
+    "front": 116,
+    "back": 128,
+    "left": 140,
+    "right": 152
+  },
+  "length_edge_id": 40,
+  "shape_aspects": {
+    "SA_BOTTOM_FACE": 164,
+    "SA_TOP_FACE": 166,
+    "SA_FRONT_FACE": 168,
+    "SA_LENGTH_EDGE": 170
+  },
+  "dimensions": {
+    "plate_thickness": {
+      "id": 172,
+      "nominal_mm": 20.0,
+      "lower_mm": -0.05,
+      "upper_mm": 0.05
+    },
+    "plate_length": {
+      "id": 180,
+      "nominal_mm": 120.0,
+      "lower_mm": -0.1,
+      "upper_mm": 0.1
+    },
+    "orthogonality_angle": {
+      "id": 188,
+      "nominal_rad": 1.5707963267948966,
+      "lower_rad": -0.002,
+      "upper_rad": 0.002
+    }
+  },
+  "geometric_tolerances": {
+    "top_face_flatness": {
+      "id": 197,
+      "magnitude_mm": 0.02,
+      "aspect_id": 166
+    }
+  }
+}

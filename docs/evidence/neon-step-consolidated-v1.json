@@ -1,0 +1,324 @@
+{
+  "scope": "bounded corrected source composition, no remote checks or score claim",
+  "parents": [
+    {
+      "slice": "C43",
+      "commit": "d177dda0ba3502c4122b44f322e0c8fb2366b00a",
+      "tree": "914c1c37823126ea82cbb104833fdf2cdf73a3b5"
+    },
+    {
+      "slice": "presentation",
+      "commit": "3e25237dd066a3835fa151b2603b088f4f520ecd",
+      "tree": "44b4d6be241f08efb234aec44440b7cabd8fb7a5"
+    },
+    {
+      "slice": "occurrence",
+      "commit": "310040262c1648142dcf3f2587e72252c7a911c1",
+      "tree": "8a1b2eb18365fd22af90153b4e356d06ffe287aa"
+    },
+    {
+      "slice": "external_analytic",
+      "commit": "6b6a51b82a97e3c18230e427759f38e0a3324351",
+      "tree": "1ff1c8f9e65d77a884d5e24b5b9131e047bce681"
+    },
+    {
+      "slice": "semantic_pmi",
+      "commit": "fad3ad114096fc95895061187bf12bf48c196c0f",
+      "tree": "c789db69bdd5bc77918c1d5488e06e60d43c07d8"
+    }
+  ],
+  "corrected_nonoverlap_source_blobs_byte_identical": 52,
+  "native": {
+    "rust": "1.101.0",
+    "profile": "release",
+    "targets": 48,
+    "passed": 869,
+    "failed": 0,
+    "ignored": 0,
+    "target_results": {
+      "c43_app_geometry_cross_handoff": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "edited_assembly_step": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "edited_multiproduct_step": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "edited_nested_assembly_step": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "edited_rigid_assembly_step": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "edited_shell_explicit_tolerance": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "edited_shell_step": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_analytic_edges": {
+        "passed": 20,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_analytic_topology": {
+        "passed": 20,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_curved_faces": {
+        "passed": 40,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_faces": {
+        "passed": 20,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_foundation": {
+        "passed": 20,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_higher_degree": {
+        "passed": 40,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_multispan": {
+        "passed": 40,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_multispan_uv": {
+        "passed": 41,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_nonlinear_crossing": {
+        "passed": 40,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_pcurves": {
+        "passed": 30,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_polygon_export": {
+        "passed": 40,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_rational_faces": {
+        "passed": 40,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_solids": {
+        "passed": 41,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_uv_curved_shell": {
+        "passed": 32,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_compat_uv_nonlinear_crossing": {
+        "passed": 75,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_cross_profile": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_external_analytic": {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_external_analytic_actual": {
+        "passed": 10,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_foundation": {
+        "passed": 23,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_fused_graph_slab": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_graph_ellipse_lens": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_graph_ellipse_slab_boolean": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_graph_slab": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_graph_wedge": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_high_degree_graph_lens": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_legacy_curved_product": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_legacy_product": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_mapped_graph_products": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_neon_consolidated": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_occurrence_actual_xde": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_occurrence_presentation": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_orthogonal_boundary": {
+        "passed": 40,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_planar_solids": {
+        "passed": 30,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_presentation_metadata": {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_rational_pcurves": {
+        "passed": 163,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_rational_sweep_products": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_rational_torus": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_semantic_pmi": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_semantic_pmi_actual_xde": {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_unified": {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0
+      },
+      "step_variable_clipped_offset": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      }
+    },
+    "command": "cargo +1.101.0 test --release --test step_* --test edited_* --test c43_app_geometry_cross_handoff",
+    "log_sha256": "8e55530182e756ba2232e7743bf9c6f1be4031337ddde0fa3950af1c1f7bd3aa"
+  },
+  "strict": {
+    "root_all_targets_clippy": true,
+    "adapter_locked_all_targets_clippy": true,
+    "root_fmt": true,
+    "adapter_fmt": true,
+    "diff_check": true
+  },
+  "independent_reports": {
+    "presentation": {
+      "report": "docs/evidence/occt-step-presentation-xde-v1.json",
+      "sha256": "27a196dbb3c1701c05e7337c7c4d692b591a1023a4f0ed852d32946bdddcb226",
+      "regenerated_byte_identical": true
+    },
+    "occurrence": {
+      "report": "docs/evidence/occt-step-occurrence-xde-v1.json",
+      "sha256": "e7e05876d7419994dfe0b9754d5e1bc20a9afeeabcd3efa7c5304bc5eeb62c3f",
+      "regenerated_byte_identical": true
+    },
+    "external": {
+      "report": "docs/evidence/occt-external-analytic-actual-v1.json",
+      "sha256": "2b4083c1aab7446f9270a7008d88a921ed5697498d75aa2d23cb44f76065e8e4",
+      "regenerated_byte_identical": true
+    },
+    "pmi": {
+      "report": "docs/evidence/occt-step-semantic-pmi-xde-v1.json",
+      "sha256": "7680035a0f30bf3a36df72bde35d059e62cfa54109b54133891c0199fd4ea191",
+      "regenerated_byte_identical": true
+    },
+    "composition": {
+      "report": "docs/evidence/occt-neon-step-composition-v1.json",
+      "sha256": "42a142c34722aad31d61e1699c44155b34c684877e88a8a95c113d8e3d706855",
+      "actual_comparisons": 4
+    }
+  },
+  "bulk_vs_probe_step_outputs_byte_identical": 17,
+  "expected_push_workflows": 43,
+  "expected_push_expanded_jobs": 47,
+  "candidate_branch": "experiment/x04-neon-step-capability-candidate",
+  "formal_score_changed": false,
+  "remote_mutated": false,
+  "app_pin_changed": false
+}

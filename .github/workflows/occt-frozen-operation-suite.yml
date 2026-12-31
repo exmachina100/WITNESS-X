@@ -5,6 +5,10 @@ on:
       - recovery/c38-expanded-operation-suite
       - recovery/post41-rail-monotonicity
       - recovery/post43-claude-oblique-round-tools
+      - recovery/post44-step-semantic-pmi
+      - recovery/post44-external-analytic-step
+      - recovery/post44-step-occurrence-xde
+      - recovery/post43-step-presentation-xde
       - experiment/x04-*-capability-candidate
       - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-curved-fillets-capability-candidate

@@ -57,6 +57,33 @@ pub use sweep_sheet::{
 };
 mod legacy_product;
 pub use legacy_product::{LegacyFormationSource, LegacyProductBrep, LegacyProductIdentity};
+mod occurrence_presentation;
+pub use occurrence_presentation::{
+    export_styled_rigid_nested_edited_assembly, OccurrenceOverrideSpec, OccurrenceOverrideTarget,
+    PartDefinitionStyleSpec, StepAssemblyInstance, StepAssemblyPresentation, StepColorSource,
+    StepOccurrenceKey, StepOccurrenceStyleEncoding, StepOccurrenceStyleOverride, StepResolvedColor,
+    StyledRigidAssemblyExport, StyledRigidAssemblySpec,
+};
+mod presentation;
+pub use presentation::{
+    export_styled_edited_shell, FaceColorSpec, LayerSpec, StepColor, StepColorRgb,
+    StepLayerAssignment, StepPredefinedColor, StepPresentationMetadata, StepPresentationTargetKind,
+    StepStyledItem, StepSurfaceSide, StyledEditedShellStepExport, StyledShellSpec,
+};
+mod external_analytic;
+pub use external_analytic::{
+    export_external_analytic_solid, ExternalAnalyticFace, ExternalAnalyticFaceSupport,
+    ExternalAnalyticReport, ExternalAnalyticSolid, ExternalAnalyticSolidKind,
+    ExternalSolidLocation,
+};
+mod semantic_pmi;
+pub use semantic_pmi::{
+    export_ap242_with_semantic_pmi, BilateralToleranceSpec, DimensionSpec, DimensionTargetSpec,
+    GeometricToleranceSpec, SemanticPmiExport, SemanticPmiExportSpec, ShapeAspectSpec,
+    StepBilateralTolerance, StepDimensionKind, StepGeometricTolerance, StepGeometricToleranceKind,
+    StepPmiMeasureKind, StepPmiTarget, StepPmiTargetKind, StepSemanticDimension, StepSemanticPmi,
+    StepShapeAspect,
+};
 mod selection;
 mod unified;
 pub use analytic_edges::{
@@ -174,6 +201,7 @@ struct Parser<'a> {
     pos: usize,
     values: usize,
     max_args: usize,
+    schema_text: bool,
 }
 
 impl Parser<'_> {
@@ -275,10 +303,17 @@ impl Parser<'_> {
             } else {
                 // Preserve ASCII escape sequences literally; no Unicode
                 // code-page interpretation or metadata translation is claimed.
-                if !(32..=126).contains(&b) {
-                    return Err(self.syntax());
+                // OCCT wraps its FILE_SCHEMA OID across a physical line.
+                // Header schema text alone may contain CR/LF; do not relax
+                // DATA string validation or the ordinary header fields.
+                if self.schema_text && matches!(b, b'\r' | b'\n') {
+                    out.push(' ');
+                } else {
+                    if !(32..=126).contains(&b) {
+                        return Err(self.syntax());
+                    }
+                    out.push(char::from(b));
                 }
-                out.push(char::from(b));
             }
         }
     }
@@ -451,7 +486,9 @@ fn schema_of(args: &[Value]) -> Result<(Schema, String), StepError> {
         .next()
         .ok_or(StepError::UnsupportedSchema)?;
     let schema = match base {
-        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF" => Ok(Schema::Ap242),
+        // OCCT 7.8 emits the dotted identifier with its ISO OID.
+        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF"
+        | "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF." => Ok(Schema::Ap242),
         "CONFIG_CONTROL_DESIGN"
         | "AP203_CONFIGURATION_CONTROLLED_3D_DESIGN_OF_MECHANICAL_PARTS_AND_ASSEMBLIES_MIM_LF" => {
             Ok(Schema::Ap203)
@@ -479,6 +516,7 @@ impl StepFile {
             pos: 0,
             values: 0,
             max_args: 0,
+            schema_text: false,
         };
         p.keyword("ISO-10303-21")?;
         p.keyword("HEADER")?;
@@ -495,7 +533,9 @@ impl StepFile {
                 return Err(p.syntax());
             }
             header_order.push(name.clone());
+            p.schema_text = name == "FILE_SCHEMA";
             let args = p.args(0)?;
+            p.schema_text = false;
             p.expect(b';')?;
             match name.as_str() {
                 "FILE_SCHEMA" => schema = Some(schema_of(&args)?),
@@ -641,9 +681,12 @@ impl StepFile {
         self.entities
             .values()
             .filter(|e| {
-                e.components
-                    .iter()
-                    .any(|c| !KNOWN.contains(&c.name.as_str()))
+                e.components.iter().any(|c| {
+                    !KNOWN.contains(&c.name.as_str())
+                        && !presentation::PRESENTATION_KNOWN.contains(&c.name.as_str())
+                        && !external_analytic::EXTERNAL_ANALYTIC_KNOWN.contains(&c.name.as_str())
+                        && !semantic_pmi::SEMANTIC_PMI_KNOWN.contains(&c.name.as_str())
+                })
             })
             .map(|e| e.id)
             .collect()
@@ -720,6 +763,17 @@ fn xyz(v: &Value, id: u64) -> Result<Point, StepError> {
 
 impl StepFile {
     fn unit_scale(&self, id: u64, active: &mut BTreeSet<u64>) -> Result<f64, StepError> {
+        self.unit_scale_profile(id, active, false)
+    }
+
+    // Only the explicit external analytic profile may read OCCT's
+    // simple LENGTH_MEASURE_WITH_UNIT with an untyped numeric value.
+    fn unit_scale_profile(
+        &self,
+        id: u64,
+        active: &mut BTreeSet<u64>,
+        external: bool,
+    ) -> Result<f64, StepError> {
         if active.contains(&id) {
             return Err(StepError::CyclicReference(id));
         }
@@ -782,8 +836,15 @@ impl StepFile {
             } else {
                 entity.simple("LENGTH_MEASURE_WITH_UNIT", 2)?
             };
-            let x = length_measure(&m[0], mid)?;
-            x * self.unit_scale(reference(&m[1], mid)?, active)?
+            let x = if external
+                && entity.components.len() == 1
+                && matches!(m[0], Value::Real(_) | Value::Integer(_))
+            {
+                number(&m[0], mid)?
+            } else {
+                length_measure(&m[0], mid)?
+            };
+            x * self.unit_scale_profile(reference(&m[1], mid)?, active, external)?
         } else {
             return Err(StepError::UnsupportedEntity(id));
         };
@@ -797,6 +858,9 @@ impl StepFile {
     /// Require exactly one length unit per global assignment context
     /// and identical scale across all contexts. No inferred default unit.
     pub fn length_scale_mm(&self) -> Result<f64, StepError> {
+        self.length_scale_mm_profile(false)
+    }
+    fn length_scale_mm_profile(&self, external: bool) -> Result<f64, StepError> {
         let mut scale = None;
         for e in self.entities.values() {
             if let Some(a) = e.component("GLOBAL_UNIT_ASSIGNED_CONTEXT") {
@@ -807,7 +871,7 @@ impl StepFile {
                 for v in list(units, e.id)? {
                     let id = reference(v, e.id)?;
                     if self.entity(id)?.component("LENGTH_UNIT").is_some() {
-                        let x = self.unit_scale(id, &mut BTreeSet::new())?;
+                        let x = self.unit_scale_profile(id, &mut BTreeSet::new(), external)?;
                         if local.replace(x).is_some() {
                             return Err(StepError::AmbiguousUnits);
                         }
@@ -877,9 +941,18 @@ impl StepFile {
     }
 
     pub fn placement(&self, id: u64) -> Result<Placement, StepError> {
+        self.placement_profile(id, None)
+    }
+    // A caller-supplied, already validated external unit scale does not
+    // relax the canonical placement or point parser.
+    fn placement_profile(&self, id: u64, scale: Option<f64>) -> Result<Placement, StepError> {
         let a = self.entity(id)?.simple("AXIS2_PLACEMENT_3D", 4)?;
         name(&a[0], id)?;
-        let origin = self.point(reference(&a[1], id)?)?;
+        let origin_id = reference(&a[1], id)?;
+        let origin = match scale {
+            Some(scale) => self.point_scaled(origin_id, scale)?,
+            None => self.point(origin_id)?,
+        };
         let z = if a[2] == Value::Omitted {
             [0.0, 0.0, 1.0]
         } else {

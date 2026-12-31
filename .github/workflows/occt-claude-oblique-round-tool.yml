@@ -5,6 +5,7 @@ on:
       - recovery/post43-claude-oblique-round-tools
       - experiment/x04-integration
       - experiment/x04-app-geometry-capability-candidate
+      - experiment/x04-neon-step-capability-candidate
   workflow_dispatch:
 jobs:
   independent-app-round-tool:
