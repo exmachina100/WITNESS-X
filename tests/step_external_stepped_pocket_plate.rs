@@ -129,6 +129,8 @@ struct SteppedAdversaryHooks {
     malformed_unit_context: bool,
     per_pocket_cyl_dx: Vec<f64>,
     per_pocket_hi_dx: Vec<f64>,
+    per_pocket_floor_dz: Vec<f64>,
+    per_pocket_floor_tilt_x: Vec<f64>,
 }
 
 fn build_stepped_plate_step(o: &SteppedPlateOpts) -> (String, u64) {
@@ -471,8 +473,23 @@ fn build_stepped_plate_step_with_hooks(
         } else {
             (0.0, p.depth, p.depth)
         };
-        let floor_origin = to_w([0.0, 0.0], z_floor);
-        let floor_ax = g.ax3(floor_origin, o.frame.z, o.frame.x);
+        let fl_dz = hk.per_pocket_floor_dz.get(pi).copied().unwrap_or(0.0);
+        let fl_tilt = hk.per_pocket_floor_tilt_x.get(pi).copied().unwrap_or(0.0);
+        let fl_z = unit([
+            o.frame.z[0] + fl_tilt * o.frame.x[0],
+            o.frame.z[1] + fl_tilt * o.frame.x[1],
+            o.frame.z[2] + fl_tilt * o.frame.x[2],
+        ]);
+        let d_fx = dot(o.frame.x, fl_z);
+        let fl_x = unit([
+            o.frame.x[0] - d_fx * fl_z[0],
+            o.frame.x[1] - d_fx * fl_z[1],
+            o.frame.x[2] - d_fx * fl_z[2],
+        ]);
+        // Anchor the floor plane so that at p.center_2d its frame.z equals z_floor + fl_dz.
+        let fl_z_at_origin = z_floor + fl_dz + p.center_2d[0] * fl_tilt;
+        let floor_origin = to_w([0.0, 0.0], fl_z_at_origin);
+        let floor_ax = g.ax3(floor_origin, fl_z, fl_x);
         let floor_pl = g.add(format!("PLANE('',#{floor_ax})"));
 
         let (lo_pl, hi_pl) = if p.from_top {
@@ -1660,5 +1677,270 @@ fn original_source_pairwise_disjointness_adversaries_are_rejected() {
             "Adversary C: original pocket cylinder encroaching outer boundary (0.4e-6 mm clearance) MUST be rejected, got: {:?}",
             res.map(|x| *x.report())
         );
+    }
+}
+
+#[test]
+fn opposite_face_blind_pockets_3d_axial_disjointness_and_adversaries() {
+    let frame = tilted_frame([12.0, -7.0, 4.0], [0.25, -0.35, 0.90], [0.92, 0.15, -0.15]);
+    let outer_2d = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 60.0], [0.0, 60.0]];
+
+    // 1. Positive: Coaxial opposite-face blind pockets (100% XY overlap, 7 mm solid web in Z).
+    //    Verifies admission, exact volume/area/centroid, classification of web & cavities,
+    //    AP242 analytic re-export, editable NURBS bridge, and export_edited_shell round-trip.
+    {
+        let opts = SteppedPlateOpts {
+            schema: "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+            inches: false,
+            frame,
+            height: 20.0,
+            outer_2d: outer_2d.clone(),
+            pockets: vec![
+                BlindPocketSpec {
+                    center_2d: [50.0, 30.0],
+                    radius: 14.0,
+                    depth: 7.0,
+                    from_top: true,
+                    seam_azimuth: 0.3,
+                    flip_floor_normal: false,
+                    tilt_axis_x: 0.0,
+                },
+                BlindPocketSpec {
+                    center_2d: [50.0, 30.0],
+                    radius: 12.0,
+                    depth: 6.0,
+                    from_top: false,
+                    seam_azimuth: -0.5,
+                    flip_floor_normal: false,
+                    tilt_axis_x: 0.0,
+                },
+            ],
+            counterbores: vec![],
+        };
+        let (s, id) = build_stepped_plate_step(&opts);
+        let file = StepFile::parse(&s).unwrap();
+        let solid = file.external_analytic_solid(id).unwrap();
+        let r = solid.report();
+        assert_eq!(r.kind, ExternalAnalyticSolidKind::PlanarSteppedPocketPrism);
+        assert_eq!(r.face_count, 10); // 6 outer + 2*(cyl + floor)
+        assert_eq!(r.euler_characteristic, 2); // genus 0
+        let v_exp = 100.0 * 60.0 * 20.0 - PI * 14.0_f64.powi(2) * 7.0 - PI * 12.0_f64.powi(2) * 6.0;
+        let a_exp = 2.0 * (100.0 * 60.0) + 320.0 * 20.0 + TAU * 14.0 * 7.0 + TAU * 12.0 * 6.0;
+        close_rel(r.volume_mm3, v_exp, 1e-11);
+        close_rel(r.area_mm2, a_exp, 1e-11);
+
+        // Classify top pocket air, solid web between floors, and bottom pocket air.
+        assert_eq!(
+            solid
+                .classify(frame.transform([50.0, 30.0, 16.0]).unwrap())
+                .unwrap(),
+            ExternalSolidLocation::Outside
+        );
+        assert_eq!(
+            solid
+                .classify(frame.transform([50.0, 30.0, 9.5]).unwrap())
+                .unwrap(),
+            ExternalSolidLocation::Inside
+        );
+        assert_eq!(
+            solid
+                .classify(frame.transform([50.0, 30.0, 3.0]).unwrap())
+                .unwrap(),
+            ExternalSolidLocation::Outside
+        );
+
+        let bridged = file.external_analytic_editable_shell(id).unwrap();
+        assert_eq!(bridged.shell.genus(), 0);
+        assert!(bridged.max_support_deviation_mm <= 1e-10);
+        close_rel(
+            measure_shell(&bridged.shell).unwrap().volume_mm3,
+            v_exp,
+            1e-8,
+        );
+        let exported = export_edited_shell(&bridged.shell).unwrap();
+        let reread = StepFile::parse(&exported.text)
+            .unwrap()
+            .edited_native_shell(exported.solid_id)
+            .unwrap();
+        assert_eq!(reread.genus(), 0);
+        close_rel(measure_shell(&reread).unwrap().volume_mm3, v_exp, 1e-8);
+    }
+
+    // 2. Positive narrow Z-clearance control: coaxial opposite-face blind pockets with
+    //    exact 1.2e-6 mm solid web (height 20.0, depths 10.0 - 0.6e-6 each, zero shift/tilt).
+    let narrow_z_opts = || SteppedPlateOpts {
+        schema: "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+        inches: false,
+        frame,
+        height: 20.0,
+        outer_2d: outer_2d.clone(),
+        pockets: vec![
+            BlindPocketSpec {
+                center_2d: [50.0, 30.0],
+                radius: 12.0,
+                depth: 10.0 - 0.6e-6,
+                from_top: true,
+                seam_azimuth: 0.0,
+                flip_floor_normal: false,
+                tilt_axis_x: 0.0,
+            },
+            BlindPocketSpec {
+                center_2d: [50.0, 30.0],
+                radius: 12.0,
+                depth: 10.0 - 0.6e-6,
+                from_top: false,
+                seam_azimuth: 0.0,
+                flip_floor_normal: false,
+                tilt_axis_x: 0.0,
+            },
+        ],
+        counterbores: vec![],
+    };
+    {
+        let (s, id) = build_stepped_plate_step(&narrow_z_opts());
+        assert!(
+            StepFile::parse(&s)
+                .unwrap()
+                .external_analytic_solid(id)
+                .is_ok(),
+            "exact opposite-face pockets with 1.2e-6 mm Z clearance MUST be admitted"
+        );
+    }
+
+    // 3. Adversary Z1: touching floors (0 mm web -> depth 10 + depth 10 == height 20).
+    {
+        let mut opts = narrow_z_opts();
+        opts.pockets[0].depth = 10.0;
+        opts.pockets[1].depth = 10.0;
+        let (s, id) = build_stepped_plate_step(&opts);
+        assert!(StepFile::parse(&s)
+            .unwrap()
+            .external_analytic_solid(id)
+            .is_err());
+    }
+
+    // 4. Adversary Z2: overlapping in Z (depth 11 + depth 11 > height 20).
+    {
+        let mut opts = narrow_z_opts();
+        opts.pockets[0].depth = 11.0;
+        opts.pockets[1].depth = 11.0;
+        let (s, id) = build_stepped_plate_step(&opts);
+        assert!(StepFile::parse(&s)
+            .unwrap()
+            .external_analytic_solid(id)
+            .is_err());
+    }
+
+    // 5. Adversary Z3: ±0.8e-6 mm original floor-plane Z shifts on narrow 1.2e-6 mm web ->
+    //    actual floor planes overlap by 0.4e-6 mm while each plane is within 1e-6 mm of its circle.
+    {
+        let (s, id) = build_stepped_plate_step_with_hooks(
+            &narrow_z_opts(),
+            &SteppedAdversaryHooks {
+                per_pocket_floor_dz: vec![-0.8e-6, 0.8e-6],
+                ..Default::default()
+            },
+        );
+        assert!(StepFile::parse(&s)
+            .unwrap()
+            .external_analytic_solid(id)
+            .is_err());
+    }
+
+    // 6. Adversary Z4: opposite floor-plane tilts (±6.7e-8 rad over R=12 mm -> ±0.804e-6 mm at edge)
+    //    on narrow 1.2e-6 mm web -> tilted floor planes overlap by ~0.4e-6 mm at perimeter.
+    {
+        let (s, id) = build_stepped_plate_step_with_hooks(
+            &narrow_z_opts(),
+            &SteppedAdversaryHooks {
+                per_pocket_floor_tilt_x: vec![6.7e-8, -6.7e-8],
+                ..Default::default()
+            },
+        );
+        assert!(StepFile::parse(&s)
+            .unwrap()
+            .external_analytic_solid(id)
+            .is_err());
+    }
+
+    // 7. Adversary Z5: same-face XY-overlapping blind pockets MUST still be rejected.
+    {
+        let opts = SteppedPlateOpts {
+            schema: "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+            inches: false,
+            frame,
+            height: 20.0,
+            outer_2d: outer_2d.clone(),
+            pockets: vec![
+                BlindPocketSpec {
+                    center_2d: [42.0, 30.0],
+                    radius: 12.0,
+                    depth: 6.0,
+                    from_top: true,
+                    seam_azimuth: 0.0,
+                    flip_floor_normal: false,
+                    tilt_axis_x: 0.0,
+                },
+                BlindPocketSpec {
+                    center_2d: [56.0, 30.0],
+                    radius: 12.0,
+                    depth: 6.0,
+                    from_top: true,
+                    seam_azimuth: 0.0,
+                    flip_floor_normal: false,
+                    tilt_axis_x: 0.0,
+                },
+            ],
+            counterbores: vec![],
+        };
+        let (s, id) = build_stepped_plate_step(&opts);
+        assert!(StepFile::parse(&s)
+            .unwrap()
+            .external_analytic_solid(id)
+            .is_err());
+    }
+
+    // 8. Adversary Z6: opposite-face Z-overlapping blind pockets with XY canonical gap 1.2e-6 mm
+    //    and ±0.8e-6 mm original cylinder shifts -> fails 3D Z-certificate AND fails 2D XY guard.
+    {
+        let opts = SteppedPlateOpts {
+            schema: "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+            inches: false,
+            frame,
+            height: 20.0,
+            outer_2d,
+            pockets: vec![
+                BlindPocketSpec {
+                    center_2d: [30.0, 30.0],
+                    radius: 12.0,
+                    depth: 12.0,
+                    from_top: true,
+                    seam_azimuth: 0.0,
+                    flip_floor_normal: false,
+                    tilt_axis_x: 0.0,
+                },
+                BlindPocketSpec {
+                    center_2d: [54.0000012, 30.0],
+                    radius: 12.0,
+                    depth: 12.0,
+                    from_top: false,
+                    seam_azimuth: 0.0,
+                    flip_floor_normal: false,
+                    tilt_axis_x: 0.0,
+                },
+            ],
+            counterbores: vec![],
+        };
+        let (s, id) = build_stepped_plate_step_with_hooks(
+            &opts,
+            &SteppedAdversaryHooks {
+                per_pocket_cyl_dx: vec![0.8e-6, -0.8e-6],
+                ..Default::default()
+            },
+        );
+        assert!(StepFile::parse(&s)
+            .unwrap()
+            .external_analytic_solid(id)
+            .is_err());
     }
 }

@@ -3389,8 +3389,83 @@ fn admit_planar_stepped_pocket_prism(
             }
         }
     }
+    // Conservative 3D axial Z-extent certificate for blind pockets (canonical floor,
+    // original floor circle tilt, original floor support PLANE over full disk radius,
+    // original cylinder span, and seam vertex). Used ONLY to certify opposite-face
+    // blind pockets that are strictly separated in Z (> MAX_GAP_MM).
+    struct BlindPocketZBounds {
+        from_top: bool,
+        z_can_floor: f64,
+        orig_z_min: f64,
+        orig_z_max: f64,
+    }
+    let mut pocket_z_bounds = Vec::with_capacity(pockets.len());
+    for (pi, pk) in pockets.iter().enumerate() {
+        let cc = cyl_by_face[&pk.cyl_face_id];
+        let s = &cavity_orig_sections[pi][0];
+        let z_can_floor = if pk.from_top {
+            height_mm - pk.depth_mm
+        } else {
+            pk.depth_mm
+        };
+        let (cp_fl, r_fl, v_fl) = if pk.from_top {
+            (cc.bot_circle_pl, cc.bot_circle_r, cc.bot_vertex_pt)
+        } else {
+            (cc.top_circle_pl, cc.top_circle_r, cc.top_vertex_pt)
+        };
+        let c_fl_l = to_local(&frame, cp_fl.origin);
+        let c_tilt_dz = r_fl * norm(cross(cp_fl.z, frame.z));
+        let v_fl_z = to_local(&frame, v_fl)[2];
+        let fl_pl = &pk.floor_plane;
+        let nz = dot(fl_pl.z, frame.z);
+        if !nz.is_finite() || nz.abs() < 1.0 - ANGLE_TOL {
+            return Err(invalid(pk.floor_face_id));
+        }
+        let p_dist = dot(sub(cp_fl.origin, fl_pl.origin), fl_pl.z);
+        let z_plane_c = c_fl_l[2] - p_dist / nz;
+        let r_disk = r_fl.max(s.cyl_r_eff);
+        let p_tilt_dz = r_disk * norm(cross(fl_pl.z, frame.z)) / nz.abs();
+        let orig_z_min = z_can_floor
+            .min(cc.z_lo)
+            .min(c_fl_l[2] - c_tilt_dz)
+            .min(z_plane_c - p_tilt_dz)
+            .min(v_fl_z);
+        let orig_z_max = z_can_floor
+            .max(cc.z_hi)
+            .max(c_fl_l[2] + c_tilt_dz)
+            .max(z_plane_c + p_tilt_dz)
+            .max(v_fl_z);
+        if !orig_z_min.is_finite() || !orig_z_max.is_finite() {
+            return Err(invalid(pk.floor_face_id));
+        }
+        pocket_z_bounds.push(BlindPocketZBounds {
+            from_top: pk.from_top,
+            z_can_floor,
+            orig_z_min,
+            orig_z_max,
+        });
+    }
+
+    let opposite_pockets_3d_axially_disjoint = |i: usize, j: usize| -> bool {
+        if i >= pocket_z_bounds.len() || j >= pocket_z_bounds.len() {
+            return false;
+        }
+        let bi = &pocket_z_bounds[i];
+        let bj = &pocket_z_bounds[j];
+        if bi.from_top == bj.from_top {
+            return false;
+        }
+        let (top_b, bot_b) = if bi.from_top { (bi, bj) } else { (bj, bi) };
+        let can_sep = top_b.z_can_floor - bot_b.z_can_floor;
+        let orig_sep = top_b.orig_z_min - bot_b.orig_z_max;
+        can_sep.is_finite() && orig_sep.is_finite() && can_sep > MAX_GAP_MM && orig_sep > MAX_GAP_MM
+    };
+
     for i in 0..cavity_disks.len() {
         for j in (i + 1)..cavity_disks.len() {
+            if opposite_pockets_3d_axially_disjoint(i, j) {
+                continue;
+            }
             let d = (cavity_disks[i].0[0] - cavity_disks[j].0[0])
                 .hypot(cavity_disks[i].0[1] - cavity_disks[j].0[1]);
             if !d.is_finite() || d <= cavity_disks[i].1 + cavity_disks[j].1 + MAX_GAP_MM {

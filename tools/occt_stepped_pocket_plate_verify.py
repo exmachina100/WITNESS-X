@@ -268,12 +268,26 @@ def build_positive_cases() -> dict[str, tuple[object, str, str, bool, int]]:
     s5 = cut_cyl(s5, 45.0, 27.5, 11.0, 11.0, 22.0)
     s5 = apply_trsf(s5, tr_mm)
 
+    # 6. XDE STEPCAFControl_Writer tilted coaxial opposite-face blind pockets (100% XY overlap, 7 mm Z web), genus 0
+    s6 = BRepPrimAPI_MakeBox(100.0, 60.0, 20.0).Shape()
+    s6 = cut_cyl(s6, 50.0, 30.0, 14.0, 13.0, 25.0)  # top-entry blind pocket, depth 7
+    s6 = cut_cyl(s6, 50.0, 30.0, 12.0, -5.0, 6.0)   # bottom-entry blind pocket, depth 6
+    s6 = apply_trsf(s6, tr_mm)
+
+    # 7. Tilted AP214IS MM partially XY-overlapping opposite-face blind pockets (4 mm Z web), genus 0
+    s7 = BRepPrimAPI_MakeBox(100.0, 60.0, 20.0).Shape()
+    s7 = cut_cyl(s7, 42.0, 30.0, 12.0, 12.0, 25.0)  # top-entry blind pocket, depth 8
+    s7 = cut_cyl(s7, 56.0, 30.0, 12.0, -5.0, 8.0)   # bottom-entry blind pocket, depth 8
+    s7 = apply_trsf(s7, tr_l)
+
     return {
         "blind_pocket_ap214_mm": (s1, "AP214IS", "MM", False, 0),
         "counterbore_ap214_mm": (s2, "AP214IS", "MM", False, 1),
         "concave_l_mixed_pocket_cbore_ap242_mm": (s3, "AP242DIS", "MM", False, 1),
         "bottom_pocket_top_cbore_ap242_inch": (s4, "AP242DIS", "INCH", False, 1),
         "xde_counterbore_ap242_mm": (s5, "AP242DIS", "MM", True, 1),
+        "xde_opposite_face_coaxial_pockets_ap242_mm": (s6, "AP242DIS", "MM", True, 0),
+        "opposite_face_partial_xy_overlap_pockets_ap214_mm": (s7, "AP214IS", "MM", False, 0),
     }
 
 
@@ -315,12 +329,17 @@ def build_invalid_cases() -> dict[str, tuple[object, str, str]]:
             break
     filleted = fillet.Shape()
 
+    # 6. Opposite-face blind pockets that overlap in both XY and Z (breakthrough)
+    opp_overlap = cut_cyl(box, 42.0, 30.0, 12.0, 8.0, 25.0)
+    opp_overlap = cut_cyl(opp_overlap, 54.0, 30.0, 12.0, -5.0, 12.0)
+
     return {
         "invalid_pure_through_hole": (pure_thru, "AP242DIS", "MM"),
         "invalid_oblique_pocket": (oblique, "AP242DIS", "MM"),
         "invalid_overlapping_cavities": (overlap, "AP242DIS", "MM"),
         "invalid_three_step_counterbore": (triple, "AP242DIS", "MM"),
         "invalid_filleted_pocket_plate": (filleted, "AP242DIS", "MM"),
+        "invalid_opposite_face_z_overlapping_pockets": (opp_overlap, "AP242DIS", "MM"),
     }
 
 
