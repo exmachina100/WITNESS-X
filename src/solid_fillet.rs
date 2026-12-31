@@ -465,3 +465,8 @@ pub use blind_mouth::{fillet_blind_box_pocket_mouth, BlindMouthFillet};
 
 mod disjoint_box;
 pub use disjoint_box::{fillet_disjoint_blind_box_chains, DisjointBlindBoxFillet};
+
+mod rotational_shoulder;
+pub use rotational_shoulder::{
+    fillet_native_rotational_shoulder, RotationalShoulderError, RotationalShoulderFillet,
+};

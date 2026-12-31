@@ -1152,3 +1152,43 @@ Actual first combined release red on C46 original blind-mouth fixture (`InvalidI
 Actual corrected release 37/37 distinct tests across 15 targets, including all original raw 67 app stress, raw/scaled bolt, existing curved/flush/regularized and new compact+segmented source handoffs. Pinned root and locked Photon adapter all-target Clippy -D warnings and both formats passed. Independent actual OCCT separate/combined fillet landmarks max1.465e-14mm, old actual native volume/area unchanged; perpendicular and true envelope independent analytic integrals unchanged, distinct OCCT variable geometry still not equivalent-geometry claim. Explicit part-size STEP independent readback valid and original tolerances unchanged. All original frozen evidence workloads retained. Exact candidate40 and integration post33 workflow registrations; no score or production/main change.
 
 Final exact corrected-source fresh pinned Rust1.101 full frozen v2 exits0: 16/19 measured matches, all19 individual dispositions and original13 case records identical to accepted C43; C37/C38 and supplemental report JSON byte-identical; C36 all numerical/topology data and every actual STEP DATA section identical (provider generated FILE_NAME timestamp changes hashes only). Formal WX-K100 score/rank remain null. Frozen v2 unit3/3 passed.
+
+### C50 exact closed curved rotational shoulder (local native source)
+
+Actual base add3ab0, G24/J14 distinct from terminal planar rim, AT02 and
+linear variable rolling. Original certified capped two-line meridian
+revolution with cylinder→cone, mirrored cone→cylinder (translated axis
+permutation/reverse edge selection), cone→cone (odd axis permutation);
+unique convex offset sphere center C=P−ρ(n0+n1)/(1+n0·n1), contacts
+C+ρn_i, exact rational quadratic meridian [L,P,H] and original angular
+gauge product. Both original curved supports, caps and protected original
+IDs remain; retire the four sharp edge/vertex identities, add four exact
+rolling patches. Actual stored positive product weights, monotonic axial
+control rows, signed monotonic quadrant controls, clearance and whole
+normal coefficient bound justify scoped embedding. Revalidate actual
+source shell and provenance, reject corrupt metadata, invalid selection,
+tangent/concave/interference, nonlinear/unsupported source and invalid
+radius. Actual completed 14F28E16V genus0 Euler2 all three, existing strict
+whole seam max1.676380708e-8mm, projected-normal lower0.104986424,
+radius2.24265051e-14mm, envelope1.67782455e-14mm, G1 angle3.58383564e-12deg,
+original contact1.32930374e-14mm. Independent physical Simpson mass and
+analytic V/A gate at existing tolerances. Native V/A cylcone and mirror
+1300.579429234/632.468319829, conecone1497.246425314/670.643198767.
+
+Actual integrated pinned Rust1.101 native18/18 (two new,16 retained seven
+original targets). Independent genuine original OCCT selected shoulder
+valid solid cases3, default prospective raw boundary comparator RED at
+unchanged1e-6 (max8.175957504e-6mm), default command exit1 retained. Original
+mass/area within unchanged thresholds. Distinct owner-approved explicit
+same-input provider approximation settings
+(Tang,Tesp,T2d,TApp3d,TolApp2d,Fleche)=(1e-8,1e-8,1e-8,1e-8,1e-8,1e-6)
+actual3/3 valid same-source solid, 192 station-identified original
+landmarks max6.942588208e-10mm, V gap1.341959432e-9mm³, A4.481535143e-10mm².
+No default/provider parity or frozen benchmark/criteria change. Native
+source/test outputs and source gate serial capture with strict complete
+station inventory, no app/main/integration mutation or publication.
+See docs/j14-exact-rotational-shoulder-fillet.md.
+Pinned Rust1.101 rustfmt and all-target Clippy -D warnings passed on
+actual full integrated crate source. Separate local source candidate,
+all original dedicated/source/combined exact CI gates mandatory before
+integration. No remote change.
