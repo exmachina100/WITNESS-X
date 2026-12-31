@@ -89,3 +89,14 @@ three centroid coordinates. The test also independently parses the
 native exact STEP, checks the old public UV parser refusal, and
 perturbs a shared high-degree world curve interior pole to confirm rejection.
 
+
+Final bounded local checks: pinned optimized **16/16** distinct native
+identities (4 new + 12 previously committed across seven suites),
+zero failures or ignored, all-target strict Clippy `-D warnings`,
+rustfmt and diff checks pass. Retained suites: original three C47
+nonlinear integration suites, original edited STEP, explicit strict
+default/part-size STEP tolerance, compact blind fillet, and all five
+true-scale flush Boolean tests including the 4500 mm arch and 32-hole
+two-scale sequences. Full root release/CI and a reviewed actual
+integration pin remain separate requirements; no formal score change.
+
