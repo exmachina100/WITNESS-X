@@ -16,7 +16,9 @@
 //! (`ExternalEditableBridgeError::UnsupportedSolidKind`). No fitting, no mesh
 //! approximation, and no mutation of existing STEP or Boolean behavior.
 
-use super::external_analytic::{ExternalAnalyticSolid, ExternalAnalyticSolidKind, SolidGeometry};
+use super::external_analytic::{
+    ExternalAnalyticSolid, ExternalAnalyticSolidKind, PlanarFaceLoops, SolidGeometry,
+};
 use super::{Placement, StepError, StepFile};
 use crate::nurbs::{Axis, Surface};
 use crate::sewing::{
@@ -1075,6 +1077,11 @@ impl ExternalAnalyticSolid {
                 *north_pole_vertex_id,
                 *u_seam_rad,
             ),
+            SolidGeometry::GeneralPlanar {
+                vertex_ids,
+                vertices,
+                faces,
+            } => bridge_general_planar(self, vertex_ids, vertices, faces),
         }
     }
 }
@@ -1755,6 +1762,132 @@ fn bridge_sphere(
             })
             .collect(),
     });
+
+    let r = analytic.report();
+    let provenance = ExternalEditableProvenance {
+        source_solid_id: r.solid_id,
+        source_shell_id: r.shell_id,
+        source_kind: r.kind,
+        face_sources,
+        edge_sources,
+        vertex_sources,
+    };
+    verify_and_finish(analytic, &sew_faces, provenance, max_dev)
+}
+
+fn bridge_general_planar(
+    analytic: &ExternalAnalyticSolid,
+    vertex_ids: &[u64],
+    vertices: &[Point],
+    faces: &[PlanarFaceLoops],
+) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+    let mut face_sources = BTreeMap::new();
+    let mut edge_sources = BTreeMap::new();
+    let mut vertex_sources = BTreeMap::new();
+    for &vid in vertex_ids {
+        vertex_sources.insert(vid, ExternalVertexProvenance::Exact(vid));
+    }
+
+    let mut sew_faces = Vec::with_capacity(faces.len());
+    let mut max_dev = 0.0_f64;
+
+    for f in faces {
+        if f.vertex_loops.is_empty() || f.vertex_loops.len() != f.edge_loops.len() {
+            return Err(Error::InvalidInput.into());
+        }
+        let mut u_min = f64::INFINITY;
+        let mut u_max = f64::NEG_INFINITY;
+        let mut v_min = f64::INFINITY;
+        let mut v_max = f64::NEG_INFINITY;
+        let mut uv_loops: Vec<Vec<[f64; 2]>> = Vec::with_capacity(f.vertex_loops.len());
+
+        for vloop in &f.vertex_loops {
+            let mut uvs = Vec::with_capacity(vloop.len());
+            for &vi in vloop {
+                let l = to_local(&f.plane, vertices[vi]);
+                max_dev = max_dev.max(l[2].abs());
+                u_min = u_min.min(l[0]);
+                u_max = u_max.max(l[0]);
+                v_min = v_min.min(l[1]);
+                v_max = v_max.max(l[1]);
+                uvs.push([l[0], l[1]]);
+            }
+            uv_loops.push(uvs);
+        }
+
+        // Pad bilinear planar surface UV domain slightly to avoid 1-ULP boundary overshoot
+        // while keeping the exact affine plane S(u, v) = origin + u*x + v*y.
+        let du_pad = ((u_max - u_min) * 0.01).max(1.0);
+        let dv_pad = ((v_max - v_min) * 0.01).max(1.0);
+        let surface = bilinear_plane_surface(
+            &f.plane,
+            u_min - du_pad,
+            u_max + du_pad,
+            v_min - dv_pad,
+            v_max + dv_pad,
+        )?;
+
+        let reversed = !f.same_sense;
+        let mut ring_curves: Vec<Vec<UvCurve>> = Vec::with_capacity(uv_loops.len());
+        let mut arcs: Vec<NativeSewArc> = Vec::new();
+
+        for (li, (uvs, (vloop, eloop))) in uv_loops
+            .iter()
+            .zip(f.vertex_loops.iter().zip(f.edge_loops.iter()))
+            .enumerate()
+        {
+            let n = uvs.len();
+            if n < 3 || eloop.len() != n {
+                return Err(Error::InvalidInput.into());
+            }
+            let mut curves = Vec::with_capacity(n);
+            if !reversed {
+                for i in 0..n {
+                    let j = (i + 1) % n;
+                    curves.push(uv_line(uvs[i], uvs[j])?);
+                    let eid = eloop[i];
+                    edge_sources.insert(eid, ExternalEdgeProvenance::Exact(eid));
+                    arcs.push(NativeSewArc {
+                        edge_id: eid,
+                        vertices: [vertex_ids[vloop[i]], vertex_ids[vloop[j]]],
+                    });
+                }
+            } else {
+                // Reverse UV loop traversal so FreeTrimRegion sees CCW outer + CW holes in (u, v);
+                // NativeSewFace.reversed = true flips the oriented edges and normal back to -plane.z.
+                for step in 0..n {
+                    let i = (n - step) % n;
+                    let j = (i + n - 1) % n;
+                    curves.push(uv_line(uvs[i], uvs[j])?);
+                    let eid = eloop[j];
+                    edge_sources.insert(eid, ExternalEdgeProvenance::Exact(eid));
+                    arcs.push(NativeSewArc {
+                        edge_id: eid,
+                        vertices: [vertex_ids[vloop[i]], vertex_ids[vloop[j]]],
+                    });
+                }
+            }
+            // Verify sampled edge lifts match the exact plane within tolerance.
+            if li == 0 {
+                for c in &curves {
+                    let uv = c.jet(0.5)?[0];
+                    let p = surface.jet_ordered(uv[0], uv[1], 0)?[0][0];
+                    max_dev = max_dev.max(to_local(&f.plane, p)[2].abs());
+                }
+            }
+            ring_curves.push(curves);
+        }
+
+        let outer = ring_curves.remove(0);
+        let region = FreeTrimRegion::new(surface, outer, ring_curves)?;
+        face_sources.insert(f.face_id, ExternalFaceProvenance::Exact(f.face_id));
+        sew_faces.push(NativeSewFace {
+            id: f.face_id,
+            region,
+            reversed,
+            arcs,
+        });
+    }
 
     let r = analytic.report();
     let provenance = ExternalEditableProvenance {
