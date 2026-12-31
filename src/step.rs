@@ -54,6 +54,13 @@ pub use sweep_sheet::{
 };
 mod legacy_product;
 pub use legacy_product::{LegacyFormationSource, LegacyProductBrep, LegacyProductIdentity};
+mod occurrence_presentation;
+pub use occurrence_presentation::{
+    export_styled_rigid_nested_edited_assembly, OccurrenceOverrideSpec, OccurrenceOverrideTarget,
+    PartDefinitionStyleSpec, StepAssemblyInstance, StepAssemblyPresentation, StepColorSource,
+    StepOccurrenceKey, StepOccurrenceStyleOverride, StepResolvedColor, StyledRigidAssemblyExport,
+    StyledRigidAssemblySpec,
+};
 mod presentation;
 pub use presentation::{
     export_styled_edited_shell, FaceColorSpec, LayerSpec, StepColor, StepColorRgb,

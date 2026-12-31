@@ -17,6 +17,7 @@ pub(super) const PRESENTATION_KNOWN: &[&str] = &[
     "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION",
     "STYLED_ITEM",
     "OVER_RIDING_STYLED_ITEM",
+    "CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM",
     "PRESENTATION_STYLE_ASSIGNMENT",
     "SURFACE_STYLE_USAGE",
     "SURFACE_SIDE_STYLE",
@@ -277,25 +278,25 @@ pub struct StyledEditedShellStepExport {
     pub layer_ids: BTreeMap<String, u64>,
 }
 
-fn text_value(v: &Value, id: u64) -> Result<String, StepError> {
+pub(super) fn text_value(v: &Value, id: u64) -> Result<String, StepError> {
     match v {
         Value::Text(s) => Ok(s.clone()),
         _ => Err(invalid(id)),
     }
 }
 
-fn valid_text(s: &str, allow_empty: bool) -> bool {
+pub(super) fn valid_text(s: &str, allow_empty: bool) -> bool {
     (allow_empty || !s.is_empty())
         && s.len() <= 256
         && s.is_ascii()
         && !s.chars().any(char::is_control)
 }
 
-fn quote(s: &str) -> String {
+pub(super) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-fn classify_target(entity: &Entity) -> Result<StepPresentationTargetKind, StepError> {
+pub(super) fn classify_target(entity: &Entity) -> Result<StepPresentationTargetKind, StepError> {
     if entity.component("MANIFOLD_SOLID_BREP").is_some() {
         Ok(StepPresentationTargetKind::ManifoldSolidBrep)
     } else if entity.component("BREP_WITH_VOIDS").is_some() {
@@ -314,7 +315,7 @@ fn classify_target(entity: &Entity) -> Result<StepPresentationTargetKind, StepEr
 }
 
 impl StepFile {
-    fn is_ap203_ed1(&self) -> bool {
+    pub(super) fn is_ap203_ed1(&self) -> bool {
         self.schema == Schema::Ap203
             && self.schema_name.split_ascii_whitespace().next() == Some("CONFIG_CONTROL_DESIGN")
     }
@@ -339,7 +340,7 @@ impl StepFile {
         }
     }
 
-    fn parse_surface_style_usage(
+    pub(super) fn parse_surface_style_usage(
         &self,
         id: u64,
     ) -> Result<(StepSurfaceSide, StepColor), StepError> {
@@ -384,7 +385,7 @@ impl StepFile {
         Ok((side, color))
     }
 
-    fn parse_styled_item(&self, id: u64) -> Result<Vec<StepStyledItem>, StepError> {
+    pub(super) fn parse_styled_item(&self, id: u64) -> Result<Vec<StepStyledItem>, StepError> {
         let entity = self.entity(id)?;
         let (args, overridden_style_id) = if entity.component("STYLED_ITEM").is_some() {
             (entity.simple("STYLED_ITEM", 3)?, None)
@@ -587,13 +588,12 @@ fn validate_color_rgb(rgb: StepColorRgb) -> Result<(), StepError> {
     StepColorRgb::new(rgb.red, rgb.green, rgb.blue).map(|_| ())
 }
 
-fn emit_styled_item(
+pub(super) fn emit_style_assignment(
     out: &mut String,
     next: &mut u64,
     color_name: &str,
     rgb: StepColorRgb,
     side: StepSurfaceSide,
-    target_id: u64,
 ) -> u64 {
     let mut add = |body: String| -> u64 {
         *next += 1;
@@ -616,8 +616,22 @@ fn emit_styled_item(
         "SURFACE_STYLE_USAGE({},#{sss})",
         side.as_step_enum()
     ));
-    let psa = add(format!("PRESENTATION_STYLE_ASSIGNMENT((#{ssu}))"));
-    add(format!("STYLED_ITEM('',(#{psa}),#{target_id})"))
+    add(format!("PRESENTATION_STYLE_ASSIGNMENT((#{ssu}))"))
+}
+
+pub(super) fn emit_styled_item(
+    out: &mut String,
+    next: &mut u64,
+    color_name: &str,
+    rgb: StepColorRgb,
+    side: StepSurfaceSide,
+    target_id: u64,
+) -> u64 {
+    let psa = emit_style_assignment(out, next, color_name, rgb, side);
+    *next += 1;
+    let id = *next;
+    let _ = writeln!(out, "#{id}=STYLED_ITEM('',(#{psa}),#{target_id});");
+    id
 }
 
 /// Export an edited closed native shell to AP242 with deterministic
