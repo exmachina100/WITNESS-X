@@ -1,0 +1,2 @@
+# Preserve actual STEPCAFControl writer fixture bytes.
+fixtures/semantic_pmi/*.step -text -diff

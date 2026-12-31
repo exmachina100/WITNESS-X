@@ -76,6 +76,7 @@ fn independent_ap242_plate_semantic_pmi_and_native_geometry_verification() {
         .find(|d| d.name == "plate_thickness")
         .unwrap();
     assert_eq!(d_thick.entity_id, 172);
+    assert_eq!(d_thick.description, "Overall plate thickness");
     assert_eq!(d_thick.measure_kind, StepPmiMeasureKind::LengthMm);
     assert!((d_thick.nominal_value - 20.0).abs() <= 1e-12);
     let tol_t = d_thick.tolerance.as_ref().unwrap();

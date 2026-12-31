@@ -21,6 +21,7 @@ pub(super) const SEMANTIC_PMI_KNOWN: &[&str] = &[
     "GEOMETRIC_ITEM_SPECIFIC_USAGE",
     "DIMENSIONAL_SIZE",
     "DIMENSIONAL_LOCATION",
+    "ANGULAR_LOCATION",
     "DIMENSIONAL_CHARACTERISTIC_REPRESENTATION",
     "SHAPE_DIMENSION_REPRESENTATION",
     "MEASURE_REPRESENTATION_ITEM",
@@ -52,6 +53,21 @@ const UNSUPPORTED_PMI_ENTITIES: &[&str] = &[
     "STRAIGHTNESS_TOLERANCE",
     "GEOMETRIC_TOLERANCE_WITH_DATUM_REFERENCE",
     "GEOMETRIC_TOLERANCE_WITH_MODIFIERS",
+    "GEOMETRIC_TOLERANCE",
+    "GEOMETRIC_TOLERANCE_WITH_DEFINED_UNIT",
+    "TOLERANCE_ZONE",
+    "DATUM",
+    "DATUM_FEATURE",
+    "DATUM_REFERENCE",
+    "DATUM_TARGET",
+    "DATUM_SYSTEM",
+    "ANGULAR_SIZE",
+    "DIMENSIONAL_LOCATION_WITH_PATH",
+    "DIMENSIONAL_SIZE_WITH_PATH",
+    "SHAPE_ASPECT_RELATIONSHIP",
+    "COMPOSITE_SHAPE_ASPECT",
+    "LIMITS_AND_FITS",
+    "QUALIFIED_REPRESENTATION_ITEM",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +122,7 @@ pub enum StepDimensionKind {
 pub struct StepSemanticDimension {
     pub entity_id: u64,
     pub name: String,
+    pub description: String,
     pub kind: StepDimensionKind,
     pub characteristic_rep_id: u64,
     pub dimension_rep_id: u64,
@@ -309,7 +326,7 @@ impl StepFile {
             };
             let scale = self.unit_scale(unit_id, &mut BTreeSet::new())?;
             let val = raw * scale;
-            if !val.is_finite() {
+            if !val.is_finite() || (raw != 0.0 && val == 0.0) {
                 return Err(invalid(id));
             }
             Ok((StepPmiMeasureKind::LengthMm, val))
@@ -333,20 +350,103 @@ impl StepFile {
         }
     }
 
-    /// Collect all `ADVANCED_FACE` and `EDGE_CURVE` IDs reachable from a
-    /// `ADVANCED_BREP_SHAPE_REPRESENTATION` to verify semantic PMI targets
-    /// actually belong to that representation's B-rep topology.
+    // OCCT's AP242 writer uses untyped MEASURE_WITH_UNIT (nonnegative
+    // magnitude) for both deviations. Keep this distinct from the earlier
+    // explicit signed LENGTH/PLANE_ANGLE_MEASURE_WITH_UNIT representation.
+    fn generic_deviation(&self, id: u64) -> Result<(StepPmiMeasureKind, f64), StepError> {
+        let a = self.entity(id)?.simple("MEASURE_WITH_UNIT", 2)?;
+        let raw = number(&a[0], id)?;
+        if raw < 0.0 {
+            return Err(invalid(id));
+        }
+        let unit_id = reference(&a[1], id)?;
+        let unit = self.entity(unit_id)?;
+        let (kind, value) = if unit.component("LENGTH_UNIT").is_some() {
+            (
+                StepPmiMeasureKind::LengthMm,
+                raw * self.unit_scale(unit_id, &mut BTreeSet::new())?,
+            )
+        } else if unit.component("PLANE_ANGLE_UNIT").is_some() {
+            self.check_radian_unit(unit_id)?;
+            (StepPmiMeasureKind::PlaneAngleRad, raw)
+        } else {
+            return Err(StepError::UnsupportedEntity(unit_id));
+        };
+        if !value.is_finite() || (raw != 0.0 && value == 0.0) {
+            return Err(invalid(id));
+        }
+        Ok((kind, value))
+    }
+
+    // Membership follows the topology links only, never a generic transitive
+    // reference closure (a malformed geometry/support/context could otherwise
+    // falsely attach PMI to an unrelated face).
     fn representation_topology_members(&self, rep_id: u64) -> Result<BTreeSet<u64>, StepError> {
-        let mut reachable = BTreeSet::new();
-        self.collect_dependencies(rep_id, &mut BTreeSet::new(), &mut reachable)?;
+        let a = self
+            .entity(rep_id)?
+            .simple("ADVANCED_BREP_SHAPE_REPRESENTATION", 3)?;
         let mut members = BTreeSet::new();
-        for id in reachable {
-            let e = self.entity(id)?;
-            if e.component("ADVANCED_FACE").is_some() || e.component("EDGE_CURVE").is_some() {
-                members.insert(id);
+        for v in list(&a[1], rep_id)? {
+            let solid_id = reference(v, rep_id)?;
+            let solid = self.entity(solid_id)?;
+            if solid.component("AXIS2_PLACEMENT_3D").is_some() {
+                continue;
+            }
+            let s = solid.simple("MANIFOLD_SOLID_BREP", 2)?;
+            let shell_id = reference(&s[1], solid_id)?;
+            let shell = self.entity(shell_id)?.simple("CLOSED_SHELL", 2)?;
+            for fv in list(&shell[1], shell_id)? {
+                let fid = reference(fv, shell_id)?;
+                if !members.insert(fid) {
+                    return Err(invalid(fid));
+                }
+                let f = self.entity(fid)?.simple("ADVANCED_FACE", 4)?;
+                for bv in list(&f[1], fid)? {
+                    let bid = reference(bv, fid)?;
+                    let be = self.entity(bid)?;
+                    let bound = if be.component("FACE_OUTER_BOUND").is_some() {
+                        be.simple("FACE_OUTER_BOUND", 3)?
+                    } else {
+                        be.simple("FACE_BOUND", 3)?
+                    };
+                    let lid = reference(&bound[1], bid)?;
+                    let l = self.entity(lid)?.simple("EDGE_LOOP", 2)?;
+                    for ev in list(&l[1], lid)? {
+                        let oid = reference(ev, lid)?;
+                        let oe = self.entity(oid)?.simple("ORIENTED_EDGE", 5)?;
+                        let eid = reference(&oe[3], oid)?;
+                        self.entity(eid)?.simple("EDGE_CURVE", 5)?;
+                        members.insert(eid);
+                    }
+                }
             }
         }
+        if members.is_empty() {
+            return Err(invalid(rep_id));
+        }
         Ok(members)
+    }
+
+    fn pmi_representation_owner(&self, rep_id: u64) -> Result<u64, StepError> {
+        let mut owner = None;
+        for entity in self.entities.values() {
+            if let Some(a) = entity.component("SHAPE_DEFINITION_REPRESENTATION") {
+                if a.len() != 2 {
+                    return Err(invalid(entity.id));
+                }
+                if reference(&a[1], entity.id)? != rep_id {
+                    continue;
+                }
+                let pds_id = reference(&a[0], entity.id)?;
+                let pds = self.entity(pds_id)?.simple("PRODUCT_DEFINITION_SHAPE", 3)?;
+                self.entity(reference(&pds[2], pds_id)?)?
+                    .simple("PRODUCT_DEFINITION", 4)?;
+                if owner.replace(pds_id).is_some() {
+                    return Err(invalid(entity.id));
+                }
+            }
+        }
+        owner.ok_or(invalid(rep_id))
     }
 
     /// Read and strictly validate bounded AP242 semantic PMI: `SHAPE_ASPECT` +
@@ -359,7 +459,15 @@ impl StepFile {
         // 1. Explicitly refuse unsupported GD&T subtypes or tessellated annotations.
         for e in self.entities.values() {
             for c in &e.components {
-                if UNSUPPORTED_PMI_ENTITIES.contains(&c.name.as_str()) {
+                if UNSUPPORTED_PMI_ENTITIES.contains(&c.name.as_str())
+                    || ((c.name.ends_with("_TOLERANCE")
+                        || c.name.starts_with("ANNOTATION_")
+                        || c.name.starts_with("DATUM_")
+                        || c.name.starts_with("GEOMETRIC_TOLERANCE_")
+                        || c.name.starts_with("DIMENSIONAL_SIZE_")
+                        || c.name.starts_with("DIMENSIONAL_LOCATION_"))
+                        && !SEMANTIC_PMI_KNOWN.contains(&c.name.as_str()))
+                {
                     return Err(StepError::UnsupportedEntity(e.id));
                 }
             }
@@ -436,7 +544,7 @@ impl StepFile {
             let args = e.simple("SHAPE_ASPECT", 4)?;
             let sa_name = text_value(&args[0], e.id)?;
             let description = optional_text_value(&args[1], e.id)?;
-            if !valid_text(&sa_name, false) || !valid_text(&description, true) {
+            if !valid_text(&sa_name, true) || !valid_text(&description, true) {
                 return Err(invalid(e.id));
             }
             let pds_id = reference(&args[2], e.id)?;
@@ -445,7 +553,7 @@ impl StepFile {
                 return Err(invalid(e.id));
             }
             let (representation_id, targets) = aspect_links.remove(&e.id).ok_or(invalid(e.id))?;
-            if targets.is_empty() {
+            if targets.is_empty() || self.pmi_representation_owner(representation_id)? != pds_id {
                 return Err(invalid(e.id));
             }
             valid_aspects.insert(e.id);
@@ -461,6 +569,9 @@ impl StepFile {
 
         // 4. Parse DIMENSIONAL_CHARACTERISTIC_REPRESENTATION -> SHAPE_DIMENSION_REPRESENTATION.
         let mut dim_rep_map: BTreeMap<u64, (u64, u64, StepPmiMeasureKind, f64)> = BTreeMap::new();
+        let mut used_dimension_reps = BTreeSet::new();
+        let mut used_nominals = BTreeSet::new();
+        let mut used_tolerance_values = BTreeSet::new();
         for e in self.entities.values() {
             if e.component("DIMENSIONAL_CHARACTERISTIC_REPRESENTATION")
                 .is_none()
@@ -486,8 +597,11 @@ impl StepFile {
             {
                 return Err(invalid(ctx_id));
             }
-            let (measure_kind, nominal) =
-                self.parse_measure_with_unit(reference(item_val, sdr_id)?, true)?;
+            let nominal_id = reference(item_val, sdr_id)?;
+            if !used_dimension_reps.insert(sdr_id) || !used_nominals.insert(nominal_id) {
+                return Err(invalid(e.id));
+            }
+            let (measure_kind, nominal) = self.parse_measure_with_unit(nominal_id, true)?;
             if !nominal.is_finite() || nominal <= 0.0 {
                 return Err(invalid(sdr_id));
             }
@@ -510,10 +624,29 @@ impl StepFile {
             let tv_id = reference(&args[0], e.id)?;
             let dim_id = reference(&args[1], e.id)?;
             let tv = self.entity(tv_id)?.simple("TOLERANCE_VALUE", 2)?;
-            let (lo_kind, lower) =
-                self.parse_measure_with_unit(reference(&tv[0], tv_id)?, false)?;
-            let (hi_kind, upper) =
-                self.parse_measure_with_unit(reference(&tv[1], tv_id)?, false)?;
+            if !used_tolerance_values.insert(tv_id) {
+                // Identify the second offending PLUS_MINUS_TOLERANCE, as
+                // required by the established duplicate diagnostic contract.
+                return Err(invalid(e.id));
+            }
+            let lo_id = reference(&tv[0], tv_id)?;
+            let hi_id = reference(&tv[1], tv_id)?;
+            let lo_generic = self.entity(lo_id)?.components.len() == 1
+                && self.entity(lo_id)?.component("MEASURE_WITH_UNIT").is_some();
+            let hi_generic = self.entity(hi_id)?.components.len() == 1
+                && self.entity(hi_id)?.component("MEASURE_WITH_UNIT").is_some();
+            if lo_generic != hi_generic {
+                return Err(invalid(tv_id));
+            }
+            let ((lo_kind, lower), (hi_kind, upper)) = if lo_generic {
+                let (k, mag) = self.generic_deviation(lo_id)?;
+                ((k, -mag), self.generic_deviation(hi_id)?)
+            } else {
+                (
+                    self.parse_measure_with_unit(lo_id, false)?,
+                    self.parse_measure_with_unit(hi_id, false)?,
+                )
+            };
             if lo_kind != hi_kind || lower > upper {
                 return Err(invalid(tv_id));
             }
@@ -537,7 +670,7 @@ impl StepFile {
         // 6. Parse all DIMENSIONAL_SIZE and DIMENSIONAL_LOCATION records.
         let mut dimensions = Vec::new();
         for e in self.entities.values() {
-            let (dim_name, kind) = if e.component("DIMENSIONAL_SIZE").is_some() {
+            let (dim_name, description, kind) = if e.component("DIMENSIONAL_SIZE").is_some() {
                 self.validate_dependencies(e.id)?;
                 let args = e.simple("DIMENSIONAL_SIZE", 2)?;
                 let sa_id = reference(&args[0], e.id)?;
@@ -547,26 +680,41 @@ impl StepFile {
                 }
                 (
                     label,
+                    String::new(),
                     StepDimensionKind::Size {
                         shape_aspect_id: sa_id,
                     },
                 )
-            } else if e.component("DIMENSIONAL_LOCATION").is_some() {
+            } else if e.component("DIMENSIONAL_LOCATION").is_some()
+                || e.component("ANGULAR_LOCATION").is_some()
+            {
                 self.validate_dependencies(e.id)?;
-                let args = e.simple("DIMENSIONAL_LOCATION", 4)?;
+                let angular = e.component("ANGULAR_LOCATION").is_some();
+                let args = if angular {
+                    let a = e.simple("ANGULAR_LOCATION", 5)?;
+                    // Only equal sense verified; no supplementary angle guessing.
+                    if enumeration(&a[4], e.id)? != "EQUAL" {
+                        return Err(invalid(e.id));
+                    }
+                    a
+                } else {
+                    e.simple("DIMENSIONAL_LOCATION", 4)?
+                };
                 let label = text_value(&args[0], e.id)?;
-                optional_text_value(&args[1], e.id)?;
+                let description = optional_text_value(&args[1], e.id)?;
                 let sa1 = reference(&args[2], e.id)?;
                 let sa2 = reference(&args[3], e.id)?;
                 if !valid_aspects.contains(&sa1)
                     || !valid_aspects.contains(&sa2)
                     || sa1 == sa2
-                    || !valid_text(&label, false)
+                    || !valid_text(&label, angular)
+                    || !valid_text(&description, true)
                 {
                     return Err(invalid(e.id));
                 }
                 (
                     label,
+                    description,
                     StepDimensionKind::Location {
                         relating_shape_aspect_id: sa1,
                         related_shape_aspect_id: sa2,
@@ -577,6 +725,44 @@ impl StepFile {
             };
             let (characteristic_rep_id, dimension_rep_id, measure_kind, nominal_value) =
                 dim_rep_map.remove(&e.id).ok_or(invalid(e.id))?;
+            if e.component("ANGULAR_LOCATION").is_some()
+                && measure_kind != StepPmiMeasureKind::PlaneAngleRad
+            {
+                return Err(invalid(e.id));
+            }
+            let get_aspect = |id: u64| {
+                shape_aspects
+                    .iter()
+                    .find(|a| a.entity_id == id)
+                    .ok_or(invalid(e.id))
+            };
+            let first = match kind {
+                StepDimensionKind::Size { shape_aspect_id } => get_aspect(shape_aspect_id)?,
+                StepDimensionKind::Location {
+                    relating_shape_aspect_id,
+                    related_shape_aspect_id,
+                } => {
+                    let a = get_aspect(relating_shape_aspect_id)?;
+                    let b = get_aspect(related_shape_aspect_id)?;
+                    if a.representation_id != b.representation_id
+                        || a.product_definition_shape_id != b.product_definition_shape_id
+                    {
+                        return Err(invalid(e.id));
+                    }
+                    a
+                }
+            };
+            let shape_rep = self
+                .entity(first.representation_id)?
+                .simple("ADVANCED_BREP_SHAPE_REPRESENTATION", 3)?;
+            let dim_rep = self
+                .entity(dimension_rep_id)?
+                .simple("SHAPE_DIMENSION_REPRESENTATION", 3)?;
+            if reference(&shape_rep[2], first.representation_id)?
+                != reference(&dim_rep[2], dimension_rep_id)?
+            {
+                return Err(invalid(e.id));
+            }
             let tolerance = tol_map.remove(&e.id);
             if let Some(t) = tolerance {
                 if t.kind != measure_kind {
@@ -586,6 +772,7 @@ impl StepFile {
             dimensions.push(StepSemanticDimension {
                 entity_id: e.id,
                 name: dim_name,
+                description,
                 kind,
                 characteristic_rep_id,
                 dimension_rep_id,
@@ -600,6 +787,18 @@ impl StepFile {
         }
         if let Some((_, tol)) = tol_map.into_iter().next() {
             return Err(invalid(tol.plus_minus_id));
+        }
+
+        for e in self.entities.values() {
+            if (e.component("SHAPE_DIMENSION_REPRESENTATION").is_some()
+                && !used_dimension_reps.contains(&e.id))
+                || (e.component("MEASURE_REPRESENTATION_ITEM").is_some()
+                    && !used_nominals.contains(&e.id))
+                || (e.component("TOLERANCE_VALUE").is_some()
+                    && !used_tolerance_values.contains(&e.id))
+            {
+                return Err(invalid(e.id));
+            }
         }
 
         // 7. Parse supported datum-free form geometric tolerances.
@@ -623,7 +822,7 @@ impl StepFile {
             let args = e.simple(comp_name, 4)?;
             let gt_name = text_value(&args[0], e.id)?;
             let description = optional_text_value(&args[1], e.id)?;
-            if !valid_text(&gt_name, false) || !valid_text(&description, true) {
+            if !valid_text(&gt_name, true) || !valid_text(&description, true) {
                 return Err(invalid(e.id));
             }
             let (m_kind, magnitude_mm) =
@@ -696,9 +895,11 @@ pub fn export_ap242_with_semantic_pmi(
         let uid = reference(u, ctx3d_id)?;
         let ue = parsed_base.entity(uid)?;
         if ue.component("LENGTH_UNIT").is_some() {
-            len_unit_id = Some(uid);
-        } else if ue.component("PLANE_ANGLE_UNIT").is_some() {
-            ang_unit_id = Some(uid);
+            if len_unit_id.replace(uid).is_some() {
+                return Err(StepError::AmbiguousUnits);
+            }
+        } else if ue.component("PLANE_ANGLE_UNIT").is_some() && ang_unit_id.replace(uid).is_some() {
+            return Err(StepError::AmbiguousUnits);
         }
     }
     let len_unit_id = len_unit_id.ok_or(StepError::AmbiguousUnits)?;
@@ -810,10 +1011,17 @@ pub fn export_ap242_with_semantic_pmi(
                 }
                 let &sa1 = shape_aspect_ids.get(relating).ok_or(Error::InvalidInput)?;
                 let &sa2 = shape_aspect_ids.get(related).ok_or(Error::InvalidInput)?;
-                add(format!(
-                    "DIMENSIONAL_LOCATION({},'',#{sa1},#{sa2})",
-                    quote(d.name)
-                ))
+                if d.measure_kind == StepPmiMeasureKind::PlaneAngleRad {
+                    add(format!(
+                        "ANGULAR_LOCATION({},'',#{sa1},#{sa2},.EQUAL.)",
+                        quote(d.name)
+                    ))
+                } else {
+                    add(format!(
+                        "DIMENSIONAL_LOCATION({},'',#{sa1},#{sa2})",
+                        quote(d.name)
+                    ))
+                }
             }
         };
         let nom_id = match d.measure_kind {
@@ -841,7 +1049,17 @@ pub fn export_ap242_with_semantic_pmi(
             {
                 return Err(Error::InvalidInput.into());
             }
-            let (lo_id, hi_id) = match tol.kind {
+            let (lo_id, hi_id) = if tol.lower <= 0.0 && tol.upper >= 0.0 {
+                let unit = match tol.kind {
+                    StepPmiMeasureKind::LengthMm => len_unit_id,
+                    StepPmiMeasureKind::PlaneAngleRad => ang_unit_id,
+                };
+                (
+                    add(format!("MEASURE_WITH_UNIT({},#{unit})", real(-tol.lower))),
+                    add(format!("MEASURE_WITH_UNIT({},#{unit})", real(tol.upper))),
+                )
+            } else {
+                match tol.kind {
                 StepPmiMeasureKind::LengthMm => (
                     add(format!(
                         "(LENGTH_MEASURE_WITH_UNIT() MEASURE_WITH_UNIT(LENGTH_MEASURE({}),#{len_unit_id}))",
@@ -862,6 +1080,7 @@ pub fn export_ap242_with_semantic_pmi(
                         real(tol.upper)
                     )),
                 ),
+            }
             };
             let tv_id = add(format!("TOLERANCE_VALUE(#{lo_id},#{hi_id})"));
             add(format!("PLUS_MINUS_TOLERANCE(#{tv_id},#{dim_id})"));
@@ -882,7 +1101,7 @@ pub fn export_ap242_with_semantic_pmi(
             .get(gt.aspect_index)
             .ok_or(Error::InvalidInput)?;
         let mag_id = add(format!(
-            "(LENGTH_MEASURE_WITH_UNIT() MEASURE_WITH_UNIT(LENGTH_MEASURE({}),#{len_unit_id}))",
+            "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE({}),#{len_unit_id})",
             real(gt.magnitude_mm)
         ));
         let kw = match gt.kind {
