@@ -371,3 +371,6 @@ pub(super) fn contains(
     }
     Ok(None)
 }
+
+#[cfg(test)]
+mod ray_profile_tests;
