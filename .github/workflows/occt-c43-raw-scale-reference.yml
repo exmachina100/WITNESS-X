@@ -5,6 +5,7 @@ on:
       - recovery/post43-raw-scale-pcurve
       - recovery/post43-raw-scale-proof-retry
       - experiment/x04-true-scale-pcurve-capability-candidate
+      - experiment/x04-rational-round-section-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:

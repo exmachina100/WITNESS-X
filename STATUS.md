@@ -1159,3 +1159,5 @@ graph gate required. See docs/rational-plane-round-section.md. No broader
 parity or score claim.
 
 Local scope composition: rational section recovery inherits the explicit native BooleanInterval/Refined modes; direct public SSI and sewing remain Legacy. Source-specific exact composed native and independent gates must run before publication.
+
+Exact scoped composition verification: pinned Rust1.101 native20/20 across eight integration targets (all historical graph ellipse variants and raw rational-section fixture tests), full library33/33 including final rational graph/refusal and explicit Boolean-only proof. All three independently regenerated OCCT reports byte-identical (21+9+12 operations, 30 retained and 12 new). Production and touched integration strict Clippy, fmt and diff clean. Added only rational candidate branch registrations to the 32 prior filtered workflow bodies (exact reversal verified); preserve earlier unfiltered gates and the new dedicated rational graph workflow. No frozen criterion change. [Exact composition evidence](docs/evidence/rational-round-scoped-composition-verification-v1.txt).

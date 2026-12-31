@@ -5,6 +5,7 @@ on:
       - recovery/native-mass-properties-next
       - experiment/x04-*-capability-candidate
       - experiment/x04-true-scale-pcurve-capability-candidate
+      - experiment/x04-rational-round-section-capability-candidate
       - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-curved-fillets-capability-candidate
       - experiment/x04-solid-fillets-g3-step-candidate
