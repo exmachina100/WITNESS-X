@@ -239,13 +239,42 @@ fn deterministic_export_and_reread_semantic_pmi_preserving_geometry() {
 
 #[test]
 fn strict_refusals_for_schema_dangling_ambiguous_unsupported_and_tessellated_pmi() {
-    let base = load_fixture();
+    let fixture = load_fixture();
+    let lf = fixture.replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    for base in [lf, crlf] {
+        verify_strict_refusals(&base);
+    }
+}
 
+/// Insert one actual DATA entity without assuming platform line endings.
+/// Preserve the fixture bytes except for the requested negative-control record.
+fn parse_with_data_entity(base: &str, id: u64, component: &str, args: &str) -> StepFile {
+    let original = StepFile::parse(base).unwrap();
+    assert_eq!(original.entity(id), Err(StepError::MissingReference(id)));
+
+    let (data, footer) = base
+        .rsplit_once("ENDSEC;")
+        .expect("DATA section terminator");
+    assert_eq!(footer.trim(), "END-ISO-10303-21;");
+    assert!(data.ends_with('\n'));
+    let eol = if data.ends_with("\r\n") { "\r\n" } else { "\n" };
+    let record = format!("#{id}={component}({args});");
+    let mutated = format!("{data}{record}{eol}ENDSEC;{footer}");
+    assert_ne!(mutated, base);
+    assert_eq!(mutated.matches(&record).count(), 1);
+    let parsed = StepFile::parse(&mutated).unwrap();
+    assert!(parsed.entity(id).unwrap().component(component).is_some());
+    parsed
+}
+
+fn verify_strict_refusals(base: &str) {
     // 1. AP214 carrying semantic PMI -> UnsupportedSchema.
     let ap214 = base.replace(
         "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
         "AUTOMOTIVE_DESIGN",
     );
+    assert_ne!(base, ap214);
     assert_eq!(
         StepFile::parse(&ap214).unwrap().semantic_pmi(),
         Err(StepError::UnsupportedSchema)
@@ -267,6 +296,7 @@ fn strict_refusals_for_schema_dangling_ambiguous_unsupported_and_tessellated_pmi
         "#167=GEOMETRIC_ITEM_SPECIFIC_USAGE('','Top face link',#166,#155,#104);",
         "#167=GEOMETRIC_ITEM_SPECIFIC_USAGE('','Bad link',#166,#155,#5);",
     );
+    assert_ne!(base, bad_target);
     assert_eq!(
         StepFile::parse(&bad_target).unwrap().semantic_pmi(),
         Err(StepError::UnsupportedEntity(5))
@@ -284,14 +314,8 @@ fn strict_refusals_for_schema_dangling_ambiguous_unsupported_and_tessellated_pmi
     );
 
     // 5. Duplicate PLUS_MINUS_TOLERANCE on same dimension -> InvalidEntity.
-    let dup_tol = base.replace(
-        "ENDSEC;\nEND-ISO-10303-21;",
-        "#900=PLUS_MINUS_TOLERANCE(#178,#172);\nENDSEC;\nEND-ISO-10303-21;",
-    );
-    assert_eq!(
-        StepFile::parse(&dup_tol).unwrap().semantic_pmi(),
-        Err(StepError::InvalidEntity(900))
-    );
+    let dup_tol = parse_with_data_entity(base, 900, "PLUS_MINUS_TOLERANCE", "#178,#172");
+    assert_eq!(dup_tol.semantic_pmi(), Err(StepError::InvalidEntity(900)));
 
     // 6. Zero/non-positive geometric tolerance magnitude -> InvalidEntity.
     let zero_gt = base.replace(
@@ -302,22 +326,18 @@ fn strict_refusals_for_schema_dangling_ambiguous_unsupported_and_tessellated_pmi
     assert!(StepFile::parse(&zero_gt).unwrap().semantic_pmi().is_err());
 
     // 7. Tessellated annotation occurrence must NOT be silently ignored -> UnsupportedEntity.
-    let tess = base.replace(
-        "ENDSEC;\nEND-ISO-10303-21;",
-        "#901=TESSELLATED_ANNOTATION_OCCURRENCE('fake_pmi',(),#104);\nENDSEC;\nEND-ISO-10303-21;",
+    let tess = parse_with_data_entity(
+        base,
+        901,
+        "TESSELLATED_ANNOTATION_OCCURRENCE",
+        "'fake_pmi',(),#104",
     );
-    assert_eq!(
-        StepFile::parse(&tess).unwrap().semantic_pmi(),
-        Err(StepError::UnsupportedEntity(901))
-    );
+    assert_eq!(tess.semantic_pmi(), Err(StepError::UnsupportedEntity(901)));
 
     // 8. Unsupported GD&T subtype (POSITION_TOLERANCE) -> UnsupportedEntity.
-    let pos_gt = base.replace(
-        "ENDSEC;\nEND-ISO-10303-21;",
-        "#902=POSITION_TOLERANCE('pos','',#196,#166);\nENDSEC;\nEND-ISO-10303-21;",
-    );
+    let pos_gt = parse_with_data_entity(base, 902, "POSITION_TOLERANCE", "'pos','',#196,#166");
     assert_eq!(
-        StepFile::parse(&pos_gt).unwrap().semantic_pmi(),
+        pos_gt.semantic_pmi(),
         Err(StepError::UnsupportedEntity(902))
     );
 }
