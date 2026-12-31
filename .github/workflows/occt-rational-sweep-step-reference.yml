@@ -32,6 +32,7 @@ on:
       - experiment/x04-partial-oblique-conic-capability-candidate
       - experiment/x04-root-free-oblique-conic-capability-candidate
       - experiment/x04-strict-rational-step-capability-candidate
+      - experiment/x04-native-edited-material-void-step-capability-candidate
   workflow_dispatch:
 jobs:
   actual-step-open-curved-products:
