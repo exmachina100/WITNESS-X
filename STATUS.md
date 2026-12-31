@@ -1209,3 +1209,19 @@ integration. No remote change.
   max3.98787531909e-10 mm, V/A gaps4.06771505368e-10 mm³/
   1.24657617562e-10 mm². Raw default exit1 preserved; no default parity
   or frozen score change. Dedicated exact source workflow pending.
+
+### J14 original double-spherical shoulder (isolated capability source)
+- Additive actual degree-2 two rational original sphere meridians, distinct
+  exact axial circle centers; original circle homogeneous coefficient
+  bounds, positive inward offset intersection, both original source
+  stations inverted separately, native closed14F28E16V genus0 canonical
+  and reflected/permuted shells. Original C50/C51 APIs retained.
+- Pinned actual focused2/2 + retained22/22=24/24, fmt and all-target strict
+  Clippy green. Native canonical V145.933668010148352 mm³,
+  A152.014445056863252 mm². Same actual original two-arc OCCT valid solid:
+  raw default **RED** unchanged prospective1e-6 mm,64 native landmarks
+  max1.72866113897e-5 mm; explicit tight native64 max3.98705815826e-10
+  mm, analytic80 max6.00928093782e-10 mm, V/A4.27576196671e-10 mm³/
+  1.38072664413e-10 mm². Separate raw exit1/tight exit0 records retained,
+  no default parity or frozen criterion change. Dedicated source gate
+  pending publication after earlier actual source sequence is green.

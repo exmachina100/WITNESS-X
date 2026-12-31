@@ -76,3 +76,13 @@ analytic80 max6.00928093782e-10 mm; V/A4.27576196671e-10/
 1.38072664413e-10. Both raw and tight records preserved; no ordinary
 provider parity or benchmark criteria change. Retained C50/C51 and
 all-target strict checks pending at this focused checkpoint.
+
+## Final local retained/strict checkpoint
+Actual nine retained targets include old C50 linear and C51 circular
+meridian shoulders and native capped/rational revolve, cylinder/frustum,
+circular rim, solid/box-corner fillet and linear variable rolling.
+All22/22 retained plus focused2/2=24/24. Pinned1.101 cargo fmt --check,
+cargo clippy --all-targets -- -D warnings both passed. The existing
+C50/C51 gate retains both original jobs unchanged with a third distinct
+double-spherical job for this candidate and integration when present.
+No raw default parity or score change.
