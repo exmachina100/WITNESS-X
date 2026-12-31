@@ -300,8 +300,19 @@ fn reversed_full_bar_minus_bored_bar_recovers_actual_plug() {
     assert_eq!(intersection.shells()[0].genus(), 1);
     assert!((intersection.measure().volume_mm3 - PI * (1. - 0.16)).abs() < 1e-8);
 
+    assert_eq!(before, (b, bored.clone()));
+}
+
+#[test]
+fn actually_shifted_public_bar_retains_typed_refusal() {
+    let a = app_bar([0., 0., 0.], 1., 1., false);
+    let tool = app_bar([0., 0., -0.5], 0.4, 2., false);
     let shifted = app_bar([1e-15, 0., 1.], 1., 1., true);
+    let o = ShellBooleanOptions::default();
+    let bore = boolean_shells_flush(&a, &tool, Difference, o).unwrap();
+    let bored = &bore.shells()[0];
+    // The physical crescent is below the current admitted profile.
+    // It may not be silently dropped as an exact rechart.
     assert!(boolean_shells_regularized(&shifted, bored, Difference, o).is_err());
     assert!(boolean_shells_flush(&shifted, bored, Difference, o).is_err());
-    assert_eq!(before, (b, bored.clone()));
 }
