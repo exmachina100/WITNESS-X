@@ -1,0 +1,43 @@
+name: Independent oblique bore point-containment proof
+on:
+  push:
+    branches:
+      - experiment/x04-oblique-containment-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-and-independent-classification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.3.5
+      - name: Native directed root, boundary, orientation and full-library proof
+        run: |
+          set -euo pipefail
+          cargo +1.101.0 test --release --lib -- --nocapture | tee /tmp/wx-oblique-native.log
+          test "$(grep -o 'OBLIQUE_CONTAINMENT ' /tmp/wx-oblique-native.log | wc -l)" = 4
+          grep -F 'bounded_resultant_roots_cover_simple_signs_but_refuse_tangent_and_endpoint' /tmp/wx-oblique-native.log
+          grep -F 'transposed_chart_crossing_sign_is_certified_directly' /tmp/wx-oblique-native.log
+          grep -F 'oblique_direct_certificate_refuses_original_boundary_and_unsupported_support' /tmp/wx-oblique-native.log
+          grep -F 'oblique_certificate_preserves_transposed_original_wall_chart_orientation' /tmp/wx-oblique-native.log
+          grep -F 'true_scale_oblique_bore_points_resolve_on_both_sides_without_scaling' /tmp/wx-oblique-native.log
+      - name: Independent actual OCCT and exact Fraction classification
+        run: |
+          set -euo pipefail
+          python tools/occt_oblique_bore_containment_reference.py /tmp/wx-oblique-native.log | tee /tmp/wx-oblique-independent.json
+          echo '55c051f3595538f940dc31e8e8c25429c2a6914a08dbe53c8b552159b0482b97  /tmp/wx-oblique-independent.json' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oblique-directed-classification
+          path: |
+            /tmp/wx-oblique-native.log
+            /tmp/wx-oblique-independent.json
+          if-no-files-found: error

@@ -46,6 +46,7 @@ on:
       - experiment/x04-photon-light-path-capability-candidate
       - experiment/x04-photon-saddle-shoulder-capability-candidate
       - experiment/x04-near-bore-containment-capability-candidate
+      - experiment/x04-oblique-containment-capability-candidate
   workflow_dispatch:
 jobs:
   actual-occt-offset:
