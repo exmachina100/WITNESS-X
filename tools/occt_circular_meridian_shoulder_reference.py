@@ -107,10 +107,10 @@ def read_native(path):
     return result,points
 
 
-def main(path=None):
+def main(path=None, explicit_tight=False):
     target=analytic()
     result,points=read_native(path) if path else (target,{})
-    for tight in (False,True):
+    for tight in ((False,True) if explicit_tight or path is None else (False,)):
         solid,shell=fixture(tight)
         v,a=GProp_GProps(),GProp_GProps()
         BRepGProp.VolumeProperties_s(solid,v,1e-10)
@@ -127,8 +127,10 @@ def main(path=None):
               f"mode={'native' if path else 'analytic-fixture-only'} V={v.Mass():.17g} A={a.Mass():.17g} "
               f"targetV={target[0]:.17g} targetA={target[1]:.17g} dV={dv:.12g} dA={da:.12g} "
               f"landmarks={len(points)} max_gap={worst:.12g} result={'PASS' if passed else 'RED'}")
-        if tight:
+        if tight or (path is not None and not explicit_tight):
             assert passed
 
 if __name__=="__main__":
-    main(sys.argv[1] if len(sys.argv)>1 else None)
+    args=[arg for arg in sys.argv[1:] if arg!="--tight"]
+    assert len(args)<=1
+    main(args[0] if args else None, "--tight" in sys.argv[1:])

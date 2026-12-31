@@ -54,3 +54,27 @@ permuted translated larger original cone+same spherical meridian with
 reversed selection; materially perturbed original rational weight,
 collapsed radius, concave orientation and wrong rim refuse. Existing
 C50 tests remain unchanged. No formal benchmark criteria changed.
+
+## Actual focused checkpoint
+Pinned Rust 1.101.0 actual exact-C50 copied test baseline cargo check
+fails E0432 (the previous native API does not exist). Actual C51 focused
+native test target passed 4/4 serial, including original translated
+cone/sphere and canonical cylinder/sphere solid, no ignored tests.
+Canonical native V=190.57079068751431805 mm³,
+A=185.19812805015158119 mm²; analytic gaps7.51e-11 and5.21e-11.
+Both closed shells 14 faces,28 edges,16 vertices, genus0. All native
+whole-seam, original surface identity and G1 guards passed; actual
+64 canonical native rolling landmarks were emitted.
+
+Actual provider on the same original line plus arc and selected shoulder:
+ordinary default result **RED** at unchanged prospective1e-6 mm boundary
+target: max landmark gap1.72951518964e-5 mm; mass V/A gaps3.62865131365e-6
+mm³ and1.60344208666e-6 mm². Raw mode exits1.
+Separately explicit tighter provider parameters
+(Tang,Tesp,T2d,TApp3d,TolApp2d,Fleche)=(1e-8,1e-8,1e-8,1e-8,1e-8,1e-6),
+same original geometry and selected radius: **PASS** genuine valid solid,
+all64 landmarks max3.98787531909e-10 mm, V/A gaps4.06771505368e-10 mm³/
+1.24657617562e-10 mm². Tight mode reports both raw and tight evidence;
+this does not close ordinary provider parity. Existing C50 or frozen
+comparison criteria not changed. Retained C50 tests and full strict
+all-target lint remain pending on this exact source checkpoint.
