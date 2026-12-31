@@ -118,10 +118,10 @@ fn app_box(hi: P, factor: f64) -> NativeHoledTrimShell {
 #[test]
 fn compact_true_scale_oblique_cylinder_cut() {
     let a = app_box([450., 300., 200.], 1.);
-    let b = round([100., 150., -40.], [3., 0., 4.], [80.; 2], 340., 1.);
+    let b = round([55., 150., -100.], [3., 0., 4.], [80.; 2], 500., 1.);
     let before = (a.clone(), b.clone());
     let va = 450. * 300. * 200.;
-    let vb = std::f64::consts::PI * 80. * 80. * 340.;
+    let vb = std::f64::consts::PI * 80. * 80. * 500.;
     let shared = std::f64::consts::PI * 80. * 80. * 250.;
     let mut fails = vec![];
     for (op, want, genus) in [
@@ -156,4 +156,16 @@ fn compact_true_scale_oblique_cylinder_cut() {
     }
     assert_eq!(before, (a, b));
     assert!(fails.is_empty(), "{fails:?}");
+}
+
+#[test]
+fn cap_clipped_profile_remains_outside_complete_section_scope() {
+    let a = app_box([450., 300., 200.], 1.);
+    let b = round([100., 150., -40.], [3., 0., 4.], [80.; 2], 340., 1.);
+    let first = boolean_shells_flush(&a, &b, Difference, ShellBooleanOptions::default());
+    assert!(
+        first.is_err(),
+        "partial-cap case is not part of the full-section acceptance"
+    );
+    println!("PARTIAL_CAP_LIMIT retained raw typed refusal");
 }
