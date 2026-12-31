@@ -25,15 +25,49 @@ including that refusal.
    original segment. The bound (1e-12 in domain-normalized UV, and 1e-8 mm
    after lifting) holds over whole segments. No least-squares fit exists in
    this path. The parent only drives the solver.
-4. **Continuity.** The certified parent uses the existing exact strip
-   composition and hard-constraint solver. Residuals are then measured on
-   each *original* arc through its own map, with the existing gates:
-   1e-8 mm, 0.1 degree, 1e-7 shape operator. A separate control-net bound
-   (at most 1e-8 mm) covers the complete solved edge.
+4. **Solve.** The certified parent uses the existing exact strip
+   composition and hard-constraint solver. Station residuals on each
+   *original* arc keep their existing gates: 1e-8 mm, 0.1 degree, 1e-7 shape
+   operator.
+5. **Whole-segment proof.** Acceptance finally requires the outward bounds in
+   the next section. Steps 1 to 4 cannot accept a side by themselves.
 
-Angle and curvature conformity between stations rests on the solver's
-algebraic seam constraints. Only the position bound is separately certified
-over the whole edge.
+## Whole-segment proof on the originals
+
+The first version (`8aee8f39`) bounded surface-to-parent and
+parent-to-original positions separately, each by 1e-8 mm, and checked G1/G2
+on originals only at stations. That was insufficient. A regression test
+reproduces an accepted side with a total gap of 1.00008e-8 mm whose stations
+all read below 1e-8 mm.
+
+`segmented_proof` compares the solved surface directly with each original
+arc on its original support. The parent, auxiliary strip, solver residuals
+and stations are not inputs.
+
+- The difference between the edge and a local chart of the original support
+  is formed as homogeneous Bernstein polynomials, including its transverse
+  and second-order terms. Cancellation happens in the coefficients.
+- Unit normal and world shape operator differences follow from the mean
+  value theorem, using interval forward differentiation.
+- Subintervals are refined adaptively. Every support cell that the original
+  arc can touch is checked, on both sides of a knot crossing. An arc lying on
+  a knot line uses the retained side.
+- Every operation is rounded outward. Overflow and invalid operations become
+  the whole line, which no gate accepts.
+
+The single position bound covers the complete original-to-surface distance,
+so no budgets are added. Bounds are in `SegmentMatchReport::proved` and
+always use the side's solve order. `certify_segmented_continuity` repeats the
+proof for an existing surface without solving. If the proof does not close,
+the result is `ContinuityNotProved` with the refusing bound. That means
+unproved, not necessarily wrong.
+
+After moving to the candidate's projective gauge, parent weights, segment
+fractions, and the directed parent bound are all validated again.
+
+Reported bounds are upper bounds and can be loose. Near a support knot they
+include short extensions of the neighboring cell, so values just under a
+gate there do not indicate a real residual of that size.
 
 Each segment keeps and reports its own requested order. A surface side has
 one solve order, so the strictest request is solved and gated on the entire
@@ -44,7 +78,8 @@ side and reported as `solved_order`. No request is downgraded.
 `SegmentCount` (2 to 8 admitted), `UnsupportedOrder`,
 `InvalidArcOrInterval`, `MismatchedSupport`, `SegmentGap`, `ClosedSide`,
 `DegenerateSegment` (below 1e-6 of the side), `TangentBreak`,
-`CurvatureBreak`, `NotOneRationalArc`, plus every existing `TrimMatchError`
+`CurvatureBreak`, `NotOneRationalArc`, `DegenerateGauge`,
+`ContinuityNotProved`, plus every existing `TrimMatchError`
 such as `BoundaryGap` and `TransverseSide`.
 
 ## Not supported
@@ -57,6 +92,10 @@ such as `BoundaryGap` and `TransverseSide`.
   free-rail ruled bridge.
 - A candidate edge whose speed differs from the parent by more than a
   projective gauge. It is refused, not refitted.
+- Near-singular supports and very small features can be refused at G2 because
+  roundoff in curvature, not the geometry, exceeds the gate.
+- The proof covers segmented sides only. Single-arc trim matches, native
+  edges, fans and bridges keep their existing station checks.
 - The existing strip limits remain: composed degree at most 12, one
   constant UV offset per side, and that offset must stay in the support
   domain.

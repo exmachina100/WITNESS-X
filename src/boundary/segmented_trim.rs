@@ -10,7 +10,13 @@
 //! holds for the entire segment; it is neither sampled nor fitted.
 //!
 //! The parent only drives the solver. Original segments stay untouched and
-//! every reported residual is measured on them.
+//! every reported residual is measured on them. Acceptance does not rest on
+//! the parent, the solver or stations: `segmented_proof` encloses the
+//! solved surface directly against each original arc and support.
+#[path = "segmented_proof.rs"]
+mod proof;
+pub use proof::SegmentContinuityBound;
+
 use super::{
     certify_strip_normal, match_mixed_impl, measure, prepare_curve_strip, restrict_arc, uv,
     validate_trim_inward, Residuals, TrimEdgeMatch, TrimMatchError, TrimMatchReport,
@@ -20,7 +26,7 @@ use crate::{
     boundary::EdgeMatch,
     network::{Edge, EdgeRef, NetworkError, Seam},
     nurbs::{Axis, IsoCurve, Surface},
-    refine::{align_mixed_network, bezier_cells, surface_deviation_bound, Direction},
+    refine::{align_mixed_network, surface_deviation_bound, Direction},
     spline_network::TransverseMap,
     trim::{FreeTrimRegion, UvCurve},
     Error, Point,
@@ -32,7 +38,7 @@ const MIN_SHARE: f64 = 1e-6;
 /// Control-net deviation of a segment from its parent, in UV normalized by
 /// the support domain.
 const PARENT_UV_TOL: f64 = 1e-12;
-const POSITION_MM: f64 = 1e-8;
+use proof::POSITION_MM;
 const TANGENT_DEG: f64 = 1e-6;
 const CURVATURE_PER_MM: f64 = 1e-7;
 /// Below this, the candidate already uses the parent's own gauge and the
@@ -129,6 +135,11 @@ pub enum SegmentedSideIssue {
         segment: usize,
         deviation_uv: f64,
     },
+    /// The candidate edge's end speeds imply a projective gauge in which
+    /// the parent no longer has admissible finite positive weights.
+    DegenerateGauge {
+        gauge: f64,
+    },
     Geometry(Error),
 }
 impl From<Error> for SegmentedSideIssue {
@@ -144,6 +155,16 @@ pub enum SegmentedMatchError {
         side: usize,
         issue: SegmentedSideIssue,
     },
+    /// Whole-segment continuity against the original arc and support could
+    /// not be proved within the unchanged gates. `bound` is the outward
+    /// enclosure on the refusing subinterval, infinite where none exists.
+    /// It is not evidence that the surface actually violates the gate.
+    ContinuityNotProved {
+        side: usize,
+        segment: usize,
+        order: usize,
+        bound: SegmentContinuityBound,
+    },
     /// The exact composition, preflight, solve or residual gate refused.
     Match(TrimMatchError),
 }
@@ -154,14 +175,12 @@ impl<T: Into<TrimMatchError>> From<T> for SegmentedMatchError {
 }
 
 /// Strictly monotone map from the side fraction to one original segment's
-/// native parameter: a composition of affine and projective maps whose
-/// factors are all positive.
+/// native parameter: affine onto the segment, then projective with one
+/// positive factor, then affine onto the native interval.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SegmentParameterMap {
     fractions: [f64; 2],
-    parent: [f64; 2],
     native: [f64; 2],
-    gauge: f64,
     factor: f64,
 }
 fn projective(c: f64, y: f64) -> [f64; 2] {
@@ -186,10 +205,7 @@ impl SegmentParameterMap {
         if !(a <= f && f <= b) {
             return Err(Error::InvalidInput);
         }
-        let [x, dx] = projective(self.gauge, f);
-        let len = self.parent[1] - self.parent[0];
-        let y = ((x - self.parent[0]) / len).clamp(0., 1.);
-        let [z, dz] = projective(self.factor, y);
+        let [z, dz] = projective(self.factor, ((f - a) / (b - a)).clamp(0., 1.));
         let extent = self.native[1] - self.native[0];
         let t = if f == a {
             self.native[0]
@@ -198,7 +214,7 @@ impl SegmentParameterMap {
         } else {
             self.native[0] + extent * z
         };
-        Ok([t, extent * dz * dx / len])
+        Ok([t, extent * dz / (b - a)])
     }
     pub fn native_parameter(&self, side_fraction: f64) -> Result<f64, Error> {
         Ok(self.evaluate(side_fraction)?[0])
@@ -208,12 +224,42 @@ impl SegmentParameterMap {
     pub fn native_derivative(&self, side_fraction: f64) -> Result<f64, Error> {
         Ok(self.evaluate(side_fraction)?[1])
     }
-    fn set_gauge(&mut self, gauge: f64) {
-        // Inverse of x = C f / (1 - f + C f).
-        let inverse = |x: f64| x / (gauge * (1. - x) + x);
-        self.gauge = gauge;
-        self.fractions = self.parent.map(inverse);
+}
+
+/// Outward deviation of every original segment from a parent, normalized
+/// UV and lifted. Used again whenever parent or maps change.
+fn parent_bounds(
+    segments: &[TrimSideSegment<'_>],
+    parent: &UvCurve,
+    maps: &[SegmentParameterMap],
+) -> Result<[f64; 2], SegmentedSideIssue> {
+    let share = |m: &SegmentParameterMap| m.fractions[1] - m.fractions[0];
+    if let Some(segment) = maps
+        .iter()
+        .position(|m| share(m).is_nan() || share(m) <= MIN_SHARE)
+    {
+        return Err(SegmentedSideIssue::DegenerateSegment { segment });
     }
+    let surface = segments[0].neighbor.surface();
+    let domain = [surface.axes().0.domain(), surface.axes().1.domain()];
+    let mut uv = 0_f64;
+    for (segment, (s, m)) in segments.iter().zip(maps).enumerate() {
+        let arc = &s.neighbor.loops()[s.ring][s.arc];
+        let deviation_uv = proof::parent_deviation(parent, arc, m, domain);
+        if !(m.factor.is_finite() && m.factor > 0. && deviation_uv <= PARENT_UV_TOL) {
+            return Err(SegmentedSideIssue::NotOneRationalArc {
+                segment,
+                deviation_uv,
+            });
+        }
+        uv = uv.max(deviation_uv);
+    }
+    let [a, b] = proof::derivative_bounds(surface);
+    let lifted = (uv * (a + b).next_up()).next_up();
+    if !lifted.is_finite() || lifted > POSITION_MM {
+        return Err(SegmentedSideIssue::Geometry(Error::ConstraintViolation));
+    }
+    Ok([uv, lifted])
 }
 
 /// Certified single-arc parent of one ordered segment chain.
@@ -241,22 +287,40 @@ impl CertifiedTrimSide {
     pub fn max_source_deviation_bound_mm(&self) -> f64 {
         self.source_bound_mm
     }
-    fn regauge(&mut self, gauge: f64) -> Result<(), Error> {
+    /// Move to the candidate's gauge, x = C f / (1 - f + C f), and prove
+    /// the moved, rounded parent and maps again.
+    fn regauge(
+        &mut self,
+        segments: &[TrimSideSegment<'_>],
+        gauge: f64,
+    ) -> Result<(), SegmentedSideIssue> {
+        let refuse = SegmentedSideIssue::DegenerateGauge { gauge };
         if !(gauge.is_finite() && gauge > 0.) {
-            return Err(Error::Singular);
+            return Err(refuse);
         }
         if (gauge - 1.).abs() <= GAUGE_TOL {
             return Ok(());
         }
-        let weights = scaled_weights(&self.parent, gauge);
-        self.parent = UvCurve::new(
+        let parent = UvCurve::new(
             self.parent.axis().clone(),
             self.parent.poles().to_vec(),
-            weights,
-        )?;
-        for m in &mut self.maps {
-            m.set_gauge(gauge);
+            scaled_weights(&self.parent, gauge),
+        )
+        .map_err(|_| refuse)?;
+        let mut maps = self.maps.clone();
+        for m in &mut maps {
+            let f = m.fractions.map(|x| x / (gauge * (1. - x) + x));
+            let speed = f.map(|f| 1. - f + gauge * f);
+            m.factor *= speed[1] / speed[0];
+            m.fractions = f;
         }
+        let [uv_bound, source_bound_mm] = parent_bounds(segments, &parent, &maps)?;
+        *self = Self {
+            parent,
+            maps,
+            uv_bound,
+            source_bound_mm,
+        };
         Ok(())
     }
 }
@@ -287,58 +351,6 @@ fn polar(h: &[H], a: f64, b: f64, b_count: usize) -> H {
         }
     }
     work[0]
-}
-
-/// Whole-segment deviation of two rational curves with the same Bernstein
-/// basis, from their homogeneous control points only.
-fn rational_bound(a: &[H], b: &[H]) -> f64 {
-    let scale = a[0][2] / b[0][2];
-    let origin = [a[0][0] / a[0][2], a[0][1] / a[0][2]];
-    let (mut h, mut dw, mut radius, mut low) = (0_f64, 0_f64, 0_f64, f64::INFINITY);
-    for (x, y) in a.iter().zip(b) {
-        let y = y.map(|v| v * scale);
-        if !(x[2] > 0. && y[2] > 0.) {
-            return f64::INFINITY;
-        }
-        let local = |q: H| [q[0] - origin[0] * q[2], q[1] - origin[1] * q[2]];
-        let (p, q) = (local(*x), local(y));
-        h = h.max((p[0] - q[0]).hypot(p[1] - q[1]));
-        dw = dw.max((x[2] - y[2]).abs());
-        radius = radius.max((q[0] / y[2]).hypot(q[1] / y[2]));
-        low = low.min(x[2]);
-    }
-    let bound = (h + dw * radius) / low;
-    if bound.is_finite() {
-        bound
-    } else {
-        f64::INFINITY
-    }
-}
-
-/// Conservative |dS| per unit of domain-normalized U and V. On a positive
-/// rational Bezier cell, |S_u| <= p (max w / min w)^2 diam(poles) / width.
-fn derivative_bounds(surface: &Surface) -> Result<[f64; 2], Error> {
-    let domains = [surface.axes().0.domain(), surface.axes().1.domain()];
-    let mut out = [0_f64; 2];
-    for cell in bezier_cells(surface)? {
-        let mut diameter = 0_f64;
-        for (i, a) in cell.poles().iter().enumerate() {
-            for b in &cell.poles()[i + 1..] {
-                diameter = diameter.max(crate::distance(*a, *b));
-            }
-        }
-        let (lo, hi) = cell
-            .weights()
-            .iter()
-            .fold((f64::INFINITY, 0_f64), |(a, b), &w| (a.min(w), b.max(w)));
-        for (k, axis) in [cell.axes().0, cell.axes().1].into_iter().enumerate() {
-            let [a, b] = axis.domain();
-            let extent = domains[k][1] - domains[k][0];
-            let bound = axis.degree() as f64 * (hi / lo).powi(2) * diameter * extent / (b - a);
-            out[k] = out[k].max(bound);
-        }
-    }
-    Ok(out)
 }
 
 fn unit(v: Point) -> Result<(Point, f64), Error> {
@@ -628,40 +640,21 @@ pub fn certify_trim_side(
     let axis = Axis::new(n, [vec![0.; n + 1], vec![1.; n + 1]].concat())?;
     let parent = UvCurve::new(axis, poles, weights).map_err(|_| refuse(f64::INFINITY))?;
 
-    // Certify the returned, rounded parent against every whole segment.
-    let whole = homogeneous(&parent, 1., 1.);
-    let mut uv_bound = 0_f64;
-    for (segment, net) in nets.iter().enumerate() {
-        let (a, b) = (breaks[segment], breaks[segment + 1]);
-        let part: Vec<H> = (0..=n).map(|j| polar(&whole, a, b, j)).collect();
-        let deviation_uv = rational_bound(net, &part);
-        if deviation_uv > PARENT_UV_TOL {
-            return Err(NotOneRationalArc {
-                segment,
-                deviation_uv,
-            });
-        }
-        uv_bound = uv_bound.max(deviation_uv);
-    }
-    let source_bound_mm = uv_bound * derivative_bounds(surface)?.iter().sum::<f64>();
-    if !source_bound_mm.is_finite() || source_bound_mm > POSITION_MM {
-        return Err(Geometry(Error::ConstraintViolation));
-    }
-    let maps = segments
+    let maps: Vec<SegmentParameterMap> = segments
         .iter()
         .enumerate()
         .map(|(i, s)| SegmentParameterMap {
             fractions: [breaks[i], breaks[i + 1]],
-            parent: [breaks[i], breaks[i + 1]],
             native: if reverse {
                 [s.span[1], s.span[0]]
             } else {
                 s.span
             },
-            gauge: 1.,
             factor: factors[i],
         })
         .collect();
+    // Certify the returned, rounded parent against every whole original.
+    let [uv_bound, source_bound_mm] = parent_bounds(segments, &parent, &maps)?;
     Ok(CertifiedTrimSide {
         parent,
         maps,
@@ -680,6 +673,8 @@ pub struct SegmentMatchReport {
     pub candidate_interval: [f64; 2],
     pub candidate_parameter_interval: [f64; 2],
     pub map: SegmentParameterMap,
+    /// Proved over the entire original segment at the side's solve order.
+    pub proved: SegmentContinuityBound,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct SegmentedSideReport {
@@ -691,7 +686,9 @@ pub struct SegmentedSideReport {
     /// Whole-edge control-net bound between the returned patch edge and the
     /// exact lift of the certified parent.
     pub certified_boundary_gap_bound_mm: f64,
-    /// Whole-segment bound between the parent and the original arcs.
+    /// Whole-segment bound between the parent and the original arcs. Not
+    /// to be added to the previous one: see `SegmentMatchReport::proved`
+    /// for the total original-to-surface bound.
     pub certified_source_bound_mm: f64,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -754,7 +751,7 @@ pub(super) fn prepare<'a>(
     let mut side = certify_trim_side(m.segments, m.reverse).map_err(refuse)?;
     let source = m.segments[0].neighbor.surface();
     let gauge = candidate_gauge(candidate, m.candidate_edge, source, &side.parent)?;
-    side.regauge(gauge)?;
+    side.regauge(m.segments, gauge).map_err(refuse)?;
     let order = m.segments.iter().map(|s| s.order).max().unwrap_or(0);
     let (strip, cell, used_auxiliary) =
         prepare_curve_strip(source, &side.parent, m.uv_offset, order)?;
@@ -836,10 +833,75 @@ fn edge_bound(a: &IsoCurve, b: &IsoCurve) -> Result<f64, TrimMatchError> {
     Ok(surface_deviation_bound(&s[0], &s[1])?)
 }
 
-pub(super) fn report(
+/// Exact f64 break parameters of a segment on the native along axis. The
+/// proof's correspondence is defined by these stored values.
+fn native_interval(along: &Axis, m: &SegmentParameterMap) -> [f64; 2] {
+    let [lo, hi] = along.domain();
+    m.fractions.map(|f| {
+        if f == 0. {
+            lo
+        } else if f == 1. {
+            hi
+        } else {
+            lo + (hi - lo) * f
+        }
+    })
+}
+fn along(surface: &Surface, edge: Edge) -> &Axis {
+    match edge {
+        Edge::UMin | Edge::UMax => surface.axes().1,
+        _ => surface.axes().0,
+    }
+}
+
+fn prove(
+    surface: &Surface,
+    m: &SegmentedTrimMatch<'_>,
+    maps: &[SegmentParameterMap],
+    order: usize,
+    side: usize,
+) -> Result<Vec<SegmentContinuityBound>, SegmentedMatchError> {
+    let axis = along(surface, m.candidate_edge);
+    m.segments
+        .iter()
+        .zip(maps)
+        .enumerate()
+        .map(|(segment, (s, map))| {
+            proof::certify_segment(surface, m, s, map, native_interval(axis, map), order).map_err(
+                |bound| SegmentedMatchError::ContinuityNotProved {
+                    side,
+                    segment,
+                    order,
+                    bound,
+                },
+            )
+        })
+        .collect()
+}
+
+/// Prove an existing surface edge against the original segments, without
+/// solving. Returns whole-segment outward bounds at the strictest requested
+/// order, or refuses if any of them cannot be proved within the gates.
+/// `m.widths`, `m.map` and `m.shear` describe the seam chart that was
+/// solved; an unsuitable chart can only cause a refusal.
+pub fn certify_segmented_continuity(
+    surface: &Surface,
+    m: &SegmentedTrimMatch<'_>,
+) -> Result<Vec<SegmentContinuityBound>, SegmentedMatchError> {
+    let refuse = |issue| SegmentedMatchError::Side { side: 0, issue };
+    let mut side = certify_trim_side(m.segments, m.reverse).map_err(refuse)?;
+    let source = m.segments[0].neighbor.surface();
+    let gauge = candidate_gauge(surface, m.candidate_edge, source, &side.parent)?;
+    side.regauge(m.segments, gauge).map_err(refuse)?;
+    let order = m.segments.iter().map(|s| s.order).max().unwrap_or(0);
+    prove(surface, m, &side.maps, order, 0)
+}
+
+fn report(
     surface: &Surface,
     p: &PreparedSide<'_>,
-) -> Result<SegmentedSideReport, TrimMatchError> {
+    side: usize,
+) -> Result<SegmentedSideReport, SegmentedMatchError> {
     let edge = p.source.candidate_edge;
     let (direction, end) = match edge {
         Edge::UMin => (Direction::V, 0),
@@ -847,9 +909,9 @@ pub(super) fn report(
         Edge::VMin => (Direction::U, 0),
         Edge::VMax => (Direction::U, 1),
     };
-    let (along, across) = match direction {
-        Direction::U => (surface.axes().0, surface.axes().1),
-        Direction::V => (surface.axes().1, surface.axes().0),
+    let across = match direction {
+        Direction::U => surface.axes().1,
+        Direction::V => surface.axes().0,
     };
     let bound = edge_bound(
         &surface.iso_curve(direction, across.domain()[end])?,
@@ -858,9 +920,10 @@ pub(super) fn report(
     if bound > POSITION_MM {
         return Err(NetworkError::Validation.into());
     }
+    let proved = prove(surface, &p.source, &p.side.maps, p.order, side)?;
     let strip_stations = super::trim_multicell::validation_fractions(&p.strip, false);
     let mut segments = vec![];
-    for (s, map) in p.source.segments.iter().zip(&p.side.maps) {
+    for ((s, map), proved) in p.source.segments.iter().zip(&p.side.maps).zip(proved) {
         let [a, b] = map.fractions;
         let mut stations: Vec<f64> = fractions(map)
             .chain(strip_stations.iter().copied().filter(|f| a < *f && *f < b))
@@ -879,7 +942,6 @@ pub(super) fn report(
             curvature,
         } = r;
         r.gate(s.ring, s.arc, p.order)?;
-        let [lo, hi] = along.domain();
         segments.push(SegmentMatchReport {
             report: TrimMatchReport {
                 candidate_edge: edge,
@@ -895,16 +957,9 @@ pub(super) fn report(
                 used_auxiliary_jet_strip: p.used_auxiliary,
             },
             candidate_interval: [a, b],
-            candidate_parameter_interval: [a, b].map(
-                |f| {
-                    if f == 1. {
-                        hi
-                    } else {
-                        lo + (hi - lo) * f
-                    }
-                },
-            ),
+            candidate_parameter_interval: native_interval(along(surface, edge), map),
             map: *map,
+            proved,
         });
     }
     Ok(SegmentedSideReport {
@@ -945,7 +1000,11 @@ pub fn match_segmented_neighbors(
             })?,
         );
     }
-    let (boundary, sides) =
-        match_mixed_impl(candidate, native, trimmed, &prepared, normal_direction, &[])?;
+    let boundary = match_mixed_impl(candidate, native, trimmed, &prepared, normal_direction, &[])?;
+    let sides = prepared
+        .iter()
+        .enumerate()
+        .map(|(side, p)| report(&boundary.patch.surface, p, side))
+        .collect::<Result<_, _>>()?;
     Ok(SegmentedMatchedBoundary { boundary, sides })
 }

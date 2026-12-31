@@ -20,9 +20,10 @@ use crate::{
 #[path = "segmented_trim.rs"]
 mod segmented_trim;
 pub use segmented_trim::{
-    certify_trim_side, match_segmented_neighbors, CertifiedTrimSide, SegmentMatchReport,
-    SegmentParameterMap, SegmentedMatchError, SegmentedMatchedBoundary, SegmentedSideIssue,
-    SegmentedSideReport, SegmentedTrimMatch, TrimSideSegment,
+    certify_segmented_continuity, certify_trim_side, match_segmented_neighbors, CertifiedTrimSide,
+    SegmentContinuityBound, SegmentMatchReport, SegmentParameterMap, SegmentedMatchError,
+    SegmentedMatchedBoundary, SegmentedSideIssue, SegmentedSideReport, SegmentedTrimMatch,
+    TrimSideSegment,
 };
 #[path = "trim_jet_extension.rs"]
 mod trim_jet_extension;
@@ -561,7 +562,7 @@ pub fn match_mixed_neighbors(
     trimmed: &[TrimEdgeMatch<'_>],
     normal_direction: Point,
 ) -> Result<TrimMatchedBoundary, TrimMatchError> {
-    Ok(match_mixed_impl(candidate, native, trimmed, &[], normal_direction, &[])?.0)
+    match_mixed_impl(candidate, native, trimmed, &[], normal_direction, &[])
 }
 
 /// Match continuity across the two original opposing V-boundaries of a
@@ -583,15 +584,14 @@ pub fn match_ruled_bridge_neighbors(
     {
         return Err(NetworkError::InvalidInput.into());
     }
-    Ok(match_mixed_impl(
+    match_mixed_impl(
         candidate,
         native,
         trimmed,
         &[],
         normal_direction,
         &[Edge::UMin, Edge::UMax],
-    )?
-    .0)
+    )
 }
 
 /// Prevent unchecked singular normals, including between source stations,
@@ -694,7 +694,7 @@ fn match_mixed_impl(
     sides: &[segmented_trim::PreparedSide<'_>],
     normal_direction: Point,
     free_generated_sides: &[Edge],
-) -> Result<(TrimMatchedBoundary, Vec<SegmentedSideReport>), TrimMatchError> {
+) -> Result<TrimMatchedBoundary, TrimMatchError> {
     let count = native.len() + trimmed.len() + sides.len();
     if count == 0 || count > 4 || trimmed.iter().any(|m| m.order > 2) {
         return Err(NetworkError::InvalidInput.into());
@@ -839,23 +839,18 @@ fn match_mixed_impl(
             used_auxiliary_jet_strip: used_auxiliary,
         });
     }
-    let mut side_reports = vec![];
     for p in sides {
         if p.used_auxiliary {
             require_along(p.source.candidate_edge, p.order)?;
         }
-        side_reports.push(segmented_trim::report(&solved.patch.surface, p)?);
     }
-    Ok((
-        TrimMatchedBoundary {
-            patch: solved.patch,
-            native_edges: solved.edges[..native.len()].to_vec(),
-            edges: reports,
-            max_protected_edge_gap_mm: solved.max_protected_edge_gap_mm,
-            bridge_regularity: solved.bridge_regularity,
-        },
-        side_reports,
-    ))
+    Ok(TrimMatchedBoundary {
+        patch: solved.patch,
+        native_edges: solved.edges[..native.len()].to_vec(),
+        edges: reports,
+        max_protected_edge_gap_mm: solved.max_protected_edge_gap_mm,
+        bridge_regularity: solved.bridge_regularity,
+    })
 }
 pub fn match_trimmed_neighbors(
     candidate: &Surface,
