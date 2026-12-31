@@ -17,6 +17,7 @@
 //! Every operation is rounded outward. Overflow and invalid operations
 //! widen to the whole line, which no gate accepts.
 use super::{SegmentParameterMap, SegmentedTrimMatch, TrimSideSegment};
+use crate::boundary::TrimCorrespondence;
 use crate::{
     network::Edge,
     nurbs::{Axis, Surface},
@@ -578,6 +579,29 @@ fn arc_net(arc: &UvCurve, m: &SegmentParameterMap, base: [f64; 2], size: [f64; 2
     })
 }
 
+/// The same homogeneous arc in a nonuniform side fraction f, y = phi(f).
+/// `lower` and `upper` are phi's homogeneous barycentric coordinates 1 - y
+/// and y, so the composition is one outward de Casteljau scheme.
+fn corresponded(net: [Poly; 3], phi: Option<&TrimCorrespondence>) -> [Poly; 3] {
+    let Some(phi) = phi else {
+        return net;
+    };
+    let pairs = || phi.ordinates().iter().zip(phi.weights());
+    let upper: Poly = pairs().map(|(&y, &w)| I::point(y) * I::point(w)).collect();
+    let lower: Poly = pairs()
+        .map(|(&y, &w)| (ONE - I::point(y)) * I::point(w))
+        .collect();
+    net.map(|p| {
+        let mut work: Vec<Poly> = p.into_iter().map(|x| vec![x]).collect();
+        for level in (1..work.len()).rev() {
+            for i in 0..level {
+                work[i] = sum(&product(&lower, &work[i]), &product(&upper, &work[i + 1]));
+            }
+        }
+        work.swap_remove(0)
+    })
+}
+
 /// Outward whole-segment UV deviation between an original arc and the
 /// parent on the segment's side fractions, in domain-normalized UV.
 pub(super) fn parent_deviation(
@@ -962,6 +986,7 @@ struct Context<'a> {
 struct Block<'a> {
     arc: &'a UvCurve,
     map: &'a SegmentParameterMap,
+    phi: Option<&'a TrimCorrespondence>,
     /// Block ends in the segment's local parameter.
     local: [I; 2],
     global: [I; 2],
@@ -972,7 +997,7 @@ struct Block<'a> {
 fn piece(c: &Context<'_>, b: &Block<'_>, cell: &Cell, cover: [f64; 2]) -> Option<Piece> {
     let size = cell.bounds.map(|[a, b]| b - a);
     let arc_from = |base: [f64; 2]| {
-        arc_net(b.arc, b.map, base, size)
+        corresponded(arc_net(b.arc, b.map, base, size), b.phi)
             .map(|p| restrict(&p, b.local[0], b.local[1]))
             .map(|p| restrict(&p, I::point(cover[0]), I::point(cover[1])))
     };
@@ -1263,7 +1288,8 @@ pub(in crate::boundary) enum Refusal {
 }
 
 /// Prove one segment within the gates for `order`, or return why the first
-/// failing subinterval was refused. `native` must be a nonempty part of the
+/// failing subinterval was refused. `phi` replaces the affine side fraction
+/// of a single whole-edge segment. `native` must be a nonempty part of the
 /// along-edge domain; it is covered without omission or the proof fails.
 pub(super) fn certify_segment(
     surface: &Surface,
@@ -1271,6 +1297,7 @@ pub(super) fn certify_segment(
     segment: &TrimSideSegment<'_>,
     map: &SegmentParameterMap,
     native: [f64; 2],
+    phi: Option<&TrimCorrespondence>,
     order: usize,
 ) -> Result<SegmentContinuityBound, Refusal> {
     let unproved = Refusal::Bound(SegmentContinuityBound::unproved(order));
@@ -1331,6 +1358,7 @@ pub(super) fn certify_segment(
         let block = Block {
             arc,
             map,
+            phi,
             local: ends.map(|x| x.local(fractions)),
             global: ends.map(|x| x.fraction),
             edge: rows
@@ -1357,8 +1385,8 @@ pub(super) fn certify_segment(
                 let sides: Vec<Poly> = {
                     let base = |k: usize| [cell.bounds[0][k], cell.bounds[1][k]];
                     let one = [1.; 2];
-                    let low = arc_net(arc, map, base(0), one);
-                    let high = arc_net(arc, map, base(1), one);
+                    let low = corresponded(arc_net(arc, map, base(0), one), phi);
+                    let high = corresponded(arc_net(arc, map, base(1), one), phi);
                     (0..2)
                         .flat_map(|k| [low[k].clone(), scale(&high[k], -ONE)])
                         .map(|p| restrict(&p, block.local[0], block.local[1]))

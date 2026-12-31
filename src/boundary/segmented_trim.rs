@@ -24,7 +24,7 @@ use super::{
     TrimMatchedBoundary, TrimStripIssue,
 };
 use crate::{
-    boundary::EdgeMatch,
+    boundary::{EdgeMatch, TrimCorrespondence},
     network::{Edge, EdgeRef, NetworkError, Seam},
     nurbs::{Axis, IsoCurve, Surface},
     refine::{align_mixed_network, surface_deviation_bound, Direction},
@@ -698,12 +698,18 @@ pub struct SegmentedMatchedBoundary {
     pub sides: Vec<SegmentedSideReport>,
 }
 
-/// A segmented side after certification and exact strip composition.
-pub(super) struct PreparedSide<'a> {
+/// What the solver needs from one prepared logical side. The strip runs in
+/// the candidate edge's direction.
+pub(super) struct SolverSide<'a> {
     pub(super) source: SegmentedTrimMatch<'a>,
     pub(super) order: usize,
     pub(super) strip: Surface,
     pub(super) used_auxiliary: bool,
+}
+
+/// A segmented side after certification and exact strip composition.
+struct PreparedSide<'a> {
+    solver: SolverSide<'a>,
     cell: Surface,
     side: CertifiedTrimSide,
 }
@@ -742,7 +748,7 @@ fn candidate_gauge(
     Ok((ratio[0] / ratio[1]).sqrt())
 }
 
-pub(super) fn prepare<'a>(
+fn prepare<'a>(
     candidate: &Surface,
     m: SegmentedTrimMatch<'a>,
     normal_direction: Point,
@@ -790,10 +796,12 @@ pub(super) fn prepare<'a>(
         certify_strip_normal(&strip, 0.5, normal_direction, false)?;
     }
     Ok(PreparedSide {
-        source: m,
-        order,
-        strip,
-        used_auxiliary,
+        solver: SolverSide {
+            source: m,
+            order,
+            strip,
+            used_auxiliary,
+        },
         cell,
         side,
     })
@@ -906,7 +914,7 @@ fn prove(
         .zip(maps.iter().zip(natives))
         .enumerate()
         .map(|(segment, (s, (map, native)))| {
-            proof::certify_segment(surface, m, s, map, native, order).map_err(|e| match e {
+            proof::certify_segment(surface, m, s, map, native, None, order).map_err(|e| match e {
                 proof::Refusal::Side => {
                     TrimMatchError::Unsupported(TrimStripIssue::TransverseSide).into()
                 }
@@ -922,10 +930,11 @@ fn prove(
 }
 
 /// The same whole-segment proof for one ordinary trim match, whose
-/// correspondence is affine over the complete edge.
+/// correspondence over the complete edge is affine, or `phi` if supplied.
 pub(super) fn certify_single_arc(
     surface: &Surface,
     m: &TrimEdgeMatch<'_>,
+    phi: Option<&TrimCorrespondence>,
 ) -> Result<SegmentContinuityBound, proof::Refusal> {
     let segment = TrimSideSegment {
         neighbor: m.neighbor,
@@ -953,7 +962,7 @@ pub(super) fn certify_single_arc(
         factor: 1.,
     };
     let whole = along(surface, m.candidate_edge).domain();
-    proof::certify_segment(surface, &side, &segment, &map, whole, m.order)
+    proof::certify_segment(surface, &side, &segment, &map, whole, phi, m.order)
 }
 
 /// Prove an existing surface edge against the original segments, without
@@ -979,7 +988,7 @@ fn report(
     p: &PreparedSide<'_>,
     side: usize,
 ) -> Result<SegmentedSideReport, SegmentedMatchError> {
-    let edge = p.source.candidate_edge;
+    let edge = p.solver.source.candidate_edge;
     let (direction, end) = match edge {
         Edge::UMin => (Direction::V, 0),
         Edge::UMax => (Direction::V, 1),
@@ -992,15 +1001,28 @@ fn report(
     };
     let bound = edge_bound(
         &surface.iso_curve(direction, across.domain()[end])?,
-        &p.strip.iso_curve(Direction::U, 0.)?,
+        &p.solver.strip.iso_curve(Direction::U, 0.)?,
     )?;
     if bound > POSITION_MM {
         return Err(NetworkError::Validation.into());
     }
-    let proved = prove(surface, &p.source, &p.side.maps, p.order, side)?;
-    let strip_stations = super::trim_multicell::validation_fractions(&p.strip, false);
+    let proved = prove(
+        surface,
+        &p.solver.source,
+        &p.side.maps,
+        p.solver.order,
+        side,
+    )?;
+    let strip_stations = super::trim_multicell::validation_fractions(&p.solver.strip, false);
     let mut segments = vec![];
-    for ((s, map), proved) in p.source.segments.iter().zip(&p.side.maps).zip(proved) {
+    for ((s, map), proved) in p
+        .solver
+        .source
+        .segments
+        .iter()
+        .zip(&p.side.maps)
+        .zip(proved)
+    {
         let [a, b] = map.fractions;
         let mut stations: Vec<f64> = fractions(map)
             .chain(strip_stations.iter().copied().filter(|f| a < *f && *f < b))
@@ -1012,26 +1034,26 @@ fn report(
             let t = map.native_parameter(f)?;
             points.push((f, s.neighbor.loops()[s.ring][s.arc].jet(t)?[0]));
         }
-        let r = measure(surface, edge, &p.cell, p.order, &points)?;
+        let r = measure(surface, edge, &p.cell, p.solver.order, &points)?;
         let Residuals {
             gap,
             angle,
             curvature,
         } = r;
-        r.gate(s.ring, s.arc, p.order)?;
+        r.gate(s.ring, s.arc, p.solver.order)?;
         segments.push(SegmentMatchReport {
             report: TrimMatchReport {
                 candidate_edge: edge,
                 ring: s.ring,
                 arc: s.arc,
                 neighbor_span: s.span,
-                reverse: p.source.reverse,
+                reverse: p.solver.source.reverse,
                 requested_order: s.order,
                 max_gap_mm: gap,
                 max_normal_angle_deg: (s.order > 0).then_some(angle),
                 max_shape_operator_gap: (s.order > 1).then_some(curvature),
                 stations: stations.len(),
-                used_auxiliary_jet_strip: p.used_auxiliary,
+                used_auxiliary_jet_strip: p.solver.used_auxiliary,
             },
             candidate_interval: [a, b],
             candidate_parameter_interval: native_interval(along(surface, edge), map),
@@ -1041,7 +1063,7 @@ fn report(
     }
     Ok(SegmentedSideReport {
         candidate_edge: edge,
-        solved_order: p.order,
+        solved_order: p.solver.order,
         segments,
         certified_boundary_gap_bound_mm: bound,
         certified_source_bound_mm: p.side.source_bound_mm,
@@ -1077,7 +1099,14 @@ pub fn match_segmented_neighbors(
             })?,
         );
     }
-    let boundary = match_mixed_impl(candidate, native, trimmed, &prepared, normal_direction, &[])?;
+    let boundary = match_mixed_impl(
+        candidate,
+        native,
+        trimmed,
+        &prepared.iter().map(|p| &p.solver).collect::<Vec<_>>(),
+        normal_direction,
+        &[],
+    )?;
     let sides = prepared
         .iter()
         .enumerate()

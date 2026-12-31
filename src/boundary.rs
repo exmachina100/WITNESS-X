@@ -436,6 +436,10 @@ pub use guides::{
 
 mod trim_matching;
 pub use trim_matching::{
+    certify_corresponded_continuity, match_certified_corresponded_trims, CorrespondedTrimMatch,
+    TrimCorrespondence,
+};
+pub use trim_matching::{
     certify_segmented_continuity, certify_trim_side, match_segmented_neighbors, CertifiedTrimSide,
     SegmentContinuityBound, SegmentMatchReport, SegmentParameterMap, SegmentedMatchError,
     SegmentedMatchedBoundary, SegmentedSideIssue, SegmentedSideReport, SegmentedTrimMatch,

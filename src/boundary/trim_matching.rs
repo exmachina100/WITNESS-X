@@ -23,6 +23,12 @@ pub use certified_trim::{
     certify_trimmed_continuity, match_certified_trimmed_neighbors, CertifiedTrimError,
     CertifiedTrimmedBoundary,
 };
+#[path = "corresponded_trim.rs"]
+mod corresponded_trim;
+pub use corresponded_trim::{
+    certify_corresponded_continuity, match_certified_corresponded_trims, CorrespondedTrimMatch,
+    TrimCorrespondence,
+};
 #[path = "segmented_trim.rs"]
 mod segmented_trim;
 pub use segmented_trim::{
@@ -697,7 +703,7 @@ fn match_mixed_impl(
     candidate: &Surface,
     native: &[EdgeMatch<'_>],
     trimmed: &[TrimEdgeMatch<'_>],
-    sides: &[segmented_trim::PreparedSide<'_>],
+    sides: &[&segmented_trim::SolverSide<'_>],
     normal_direction: Point,
     free_generated_sides: &[Edge],
 ) -> Result<TrimMatchedBoundary, TrimMatchError> {
