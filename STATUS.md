@@ -1387,3 +1387,25 @@ Full local retained/native/adapter/frozen gates required; no promotion.
 - No physical, degree, arrangement or frozen criterion changes and no
   private app body or broader parity claim. See
   docs/x04-root-free-oblique-section-branch.md and exact OCCT evidence.
+
+### X0.4 strict edited-shell rational quadratic STEP fallback
+- Existing bounded cubic and special high-order routes remain unchanged;
+  an exhausted cubic fit can now select an authentic original rational
+  quadratic tensor-boundary restriction or exactly affine axis-plane
+  pcurve lift. Both original stored source lifts and canonical endpoints
+  certify the shared 3D curve at the original physical tolerance.
+  Strict reader requires actual source owner and independently proves
+  both incident pcurves; special high-order ownership remains mandatory.
+- Exact independent public predecessor 836344e refused all8 strict
+  source and Boolean shells at factors1/4; new source passes all8
+  at unchanged 1e−6, native writer bound ≤9.450e−7, readback seam
+  ≤4.962e−7. Actual independent OCCT valid one solids and genus match
+  all8, max ΔV3.095e−5 mm³, ΔA4.632e−7 mm², centroid2.220e−10 mm;
+  2,744 sampled memberships match. Independent quadrature convergence
+  and analytic volumes verified without changing fixed absolute gates.
+- Former radius36 strict cubic refusal now requires authentic rational
+  strict positive and exact source retention; loose serialized cubic
+  profile still refuses at strict reader tolerance. Tiny source-owner
+  tamper, invalid budgets and prior high-order checks remain mandatory.
+  No standalone inward shell or multi-shell writer claim. No private
+  app data or score change. See strict rational STEP proof documentation.

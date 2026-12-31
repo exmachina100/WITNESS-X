@@ -276,7 +276,14 @@ fn check_strict_quadratic_step(sh: &NativeHoledTrimShell, tag: &str) -> bool {
                 );
                 let changed = out.text.replace(old, &altered);
                 let tampered = StepFile::parse(&changed).unwrap();
-                assert_ne!(tampered.curve(*cid).unwrap().weights(), c.weights());
+                let changed_curve = tampered.curve(*cid).unwrap();
+                assert_ne!(changed_curve.weights(), c.weights());
+                for i in 0..=16 {
+                    let t = i as f64 / 16.;
+                    let a = c.jet_ordered(t, 0).unwrap()[0];
+                    let b = changed_curve.jet_ordered(t, 0).unwrap()[0];
+                    assert!((a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]) < tol);
+                }
                 assert!(tampered
                     .edited_native_shell_with_tolerance(out.solid_id, tol)
                     .is_err());

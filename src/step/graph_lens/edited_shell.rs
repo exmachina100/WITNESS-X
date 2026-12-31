@@ -9,6 +9,7 @@ use crate::{
         validate_paired_pcurves,
     },
     nurbs::{Axis, IsoCurve, Surface},
+    refine::restrict_surface,
     sewing::{sew_closed_native_region_shell, NativeHoledTrimShell, NativeSewArc, NativeSewFace},
     shell_boolean::{measure_shell, NativeSolid},
     step::{compressed, invalid, list, real, reference, Schema, StepError, StepFile, Value},
@@ -73,6 +74,123 @@ fn certify(s: &Surface, c: &UvCurve, p: &[Point], edge_mm: f64) -> Result<f64, S
         .map_err(|_| fail())?
         .lift_gap_bound_mm)
 }
+/// A bounded original-source lift whose true world curve is rational
+/// quadratic. Either select/restrict one actual tensor-boundary row of a
+/// single positive rational quadratic x linear patch, or apply the exact
+/// affine axis-aligned rectangle map to an original quadratic pcurve.
+/// No sampled fit, support replacement or degree/cubic-budget expansion.
+fn original_quadratic_source(s: &Surface, c: &UvCurve) -> Option<IsoCurve> {
+    let (u, v) = s.axes();
+    let domains = [u.domain(), v.domain()];
+    if c.axis().degree() == 1 && c.poles().len() == 2 && c.weights() == [1., 1.] {
+        let [a, b] = [c.poles()[0], c.poles()[1]];
+        let varying = if u.degree() == 2
+            && u.pole_count() == 3
+            && v.degree() == 1
+            && v.pole_count() == 2
+            && a[0] != b[0]
+            && a[1] == b[1]
+            && (a[1] == domains[1][0] || a[1] == domains[1][1])
+        {
+            Some(0)
+        } else if v.degree() == 2
+            && v.pole_count() == 3
+            && u.degree() == 1
+            && u.pole_count() == 2
+            && a[1] != b[1]
+            && a[0] == b[0]
+            && (a[0] == domains[0][0] || a[0] == domains[0][1])
+        {
+            Some(1)
+        } else {
+            None
+        };
+        if let Some(k) = varying {
+            let mut bounds = domains;
+            bounds[k] = [a[k].min(b[k]), a[k].max(b[k])];
+            if bounds[k][0] < domains[k][0] || bounds[k][1] > domains[k][1] {
+                return None;
+            }
+            let q = if bounds == domains {
+                s.clone()
+            } else {
+                restrict_surface(s, bounds).ok()?
+            };
+            let side = usize::from(a[1 - k] == domains[1 - k][1]);
+            let indices = if k == 0 {
+                [side * 3, side * 3 + 1, side * 3 + 2]
+            } else {
+                [side, side + 2, side + 4]
+            };
+            let mut poles = indices.iter().map(|&i| q.poles()[i]).collect::<Vec<_>>();
+            let mut weights = indices.iter().map(|&i| q.weights()[i]).collect::<Vec<_>>();
+            if a[k] > b[k] {
+                poles.reverse();
+                weights.reverse();
+            }
+            return IsoCurve::new(axis(2, 0., 1.).ok()?, poles, weights).ok();
+        }
+    }
+    if c.axis().degree() != 2
+        || c.poles().len() != 3
+        || u.degree() != 1
+        || v.degree() != 1
+        || s.poles().len() != 4
+        || s.weights() != [1.; 4]
+        || c.poles()
+            .iter()
+            .any(|q| (0..2).any(|k| q[k] < domains[k][0] || q[k] > domains[k][1]))
+    {
+        return None;
+    }
+    let p = s.poles();
+    let x = (0..3).filter(|&k| p[0][k] != p[1][k]).collect::<Vec<_>>();
+    let y = (0..3).filter(|&k| p[0][k] != p[2][k]).collect::<Vec<_>>();
+    if x.len() != 1
+        || y.len() != 1
+        || x[0] == y[0]
+        || p[3][x[0]] != p[1][x[0]]
+        || p[3][y[0]] != p[2][y[0]]
+        || (0..3)
+            .filter(|&k| k != x[0] && k != y[0])
+            .any(|k| p[3][k] != p[0][k])
+    {
+        return None;
+    }
+    let poles = c
+        .poles()
+        .iter()
+        .map(|p| s.jet_ordered(p[0], p[1], 0).ok().map(|j| j[0][0]))
+        .collect::<Option<Vec<_>>>()?;
+    IsoCurve::new(axis(2, 0., 1.).ok()?, poles, c.weights().to_vec()).ok()
+}
+fn same_curve(a: &IsoCurve, b: &IsoCurve) -> bool {
+    a.axis() == b.axis() && a.poles() == b.poles() && a.weights() == b.weights()
+}
+/// Validate the actual stored rational quadratic shared 3D edge by
+/// independently pulling the original source pcurve and that edge into
+/// the existing paired-lift certificate at exactly the caller budget.
+fn validate_quadratic_step_edge(
+    s: &Surface,
+    uv: &UvCurve,
+    edge: &IsoCurve,
+    edge_mm: f64,
+) -> Result<f64, StepError> {
+    if edge.axis().degree() != 2 || edge.poles().len() != 3 || edge.axis().domain() != [0., 1.] {
+        return Err(fail());
+    }
+    let q = Surface::new(
+        axis(2, 0., 1.)?,
+        axis(1, 0., 1.)?,
+        [edge.poles(), edge.poles()].concat(),
+        [edge.weights(), edge.weights()].concat(),
+    )?;
+    let t = UvCurve::new(axis(1, 0., 1.)?, vec![[0., 0.], [1., 0.]], vec![1.; 2])?;
+    Ok(validate_paired_pcurves(s, &q, uv, &t, edge_mm)
+        .map_err(|_| fail())?
+        .lift_gap_bound_mm)
+}
+
 fn edge_curve(
     a: &Surface,
     ca: &UvCurve,
@@ -140,6 +258,24 @@ fn edge_curve(
                 IsoCurve::new(Axis::new(3, knots)?, poles, vec![1.; len])?,
                 bound,
             ));
+        }
+    }
+    // Preserve the existing successful cubic representation; only the
+    // exhausted bounded fit may try an authentic original rational
+    // quadratic. Neither approximation budget nor tolerance changes.
+    for (s, uv) in [(a, ca), (b, cb)] {
+        if let Some(c) = original_quadratic_source(s, uv) {
+            if point_gap(c.poles()[0], ends[0]) > edge_mm
+                || point_gap(*c.poles().last().ok_or_else(fail)?, ends[1]) > edge_mm
+            {
+                continue;
+            }
+            if let (Ok(ea), Ok(eb)) = (
+                validate_quadratic_step_edge(a, ca, &c, edge_mm),
+                validate_quadratic_step_edge(b, cb, &c, edge_mm),
+            ) {
+                return Ok((c, ea.max(eb)));
+            }
         }
     }
     Err(fail())
@@ -429,6 +565,38 @@ fn flag(v: &Value) -> Result<bool, StepError> {
         _ => Err(fail()),
     }
 }
+/// A direct serialized rational edge must have at least one exact
+/// original-source owner. Keep the prior special high-order route
+/// mandatory whenever its source profile is present; otherwise both
+/// incident faces must independently certify the new low-degree route.
+struct DirectEdgeReadback {
+    high_required: bool,
+    high_owner: bool,
+    high_valid: bool,
+    low_owner: bool,
+    low_valid: bool,
+}
+impl Default for DirectEdgeReadback {
+    fn default() -> Self {
+        Self {
+            high_required: false,
+            high_owner: false,
+            high_valid: true,
+            low_owner: false,
+            low_valid: true,
+        }
+    }
+}
+impl DirectEdgeReadback {
+    fn valid(&self) -> bool {
+        if self.high_required {
+            self.high_owner && self.high_valid
+        } else {
+            self.low_owner && self.low_valid
+        }
+    }
+}
+
 impl StepFile {
     /// Read the bounded writer profile from STEP records, re-evaluate all
     /// referenced original pcurve/3D curve lifts and independently resew.
@@ -453,9 +621,9 @@ impl StepFile {
         let sh = reference(&solid[1], id)?;
         let shell = self.entity(sh)?.simple("CLOSED_SHELL", 2)?;
         let mut faces = vec![];
-        // A rational direct-edge record is admitted only if one of its
-        // actual incident faces owns the full bounded tensor boundary.
-        let mut tensor_edges: BTreeMap<u64, bool> = BTreeMap::new();
+        // Authenticate direct rational edges from their original
+        // incident source geometry and verify both stored pcurve lifts.
+        let mut direct_edges: BTreeMap<u64, DirectEdgeReadback> = BTreeMap::new();
         for fr in list(&shell[1], sh)? {
             let fid = reference(fr, sh)?;
             let f = self.entity(fid)?.simple("ADVANCED_FACE", 4)?;
@@ -537,24 +705,35 @@ impl StepFile {
                     }
                     let uv = if forward { uv } else { uv.reversed_bezier()? };
                     if [2, 9].contains(&c.axis().degree()) {
-                        let owned = tensor_edges.entry(eid).or_insert(false);
+                        let state = direct_edges.entry(eid).or_default();
+                        state.high_required |= c.axis().degree() == 9;
                         if let Some(expected) = original_tensor_boundary(&s, &uv) {
-                            // Require the actual serialized native boundary,
-                            // never a different fitted/high-order curve.
-                            if c.axis() != expected.axis()
-                                || c.poles() != expected.poles()
-                                || c.weights() != expected.weights()
-                            {
+                            // Preserve the original mandatory high-order owner
+                            // and proof; a low-degree mate cannot bypass it.
+                            if !same_curve(&c, &expected) {
                                 return Err(fail());
                             }
-                            *owned = true;
+                            state.high_required = true;
+                            state.high_owner = true;
+                        }
+                        if c.axis().degree() == 2 {
+                            if let Some(expected) = original_quadratic_source(&s, &uv) {
+                                state.low_owner |= same_curve(&c, &expected);
+                            }
                         }
                         if point_gap(c.poles()[0], points[0]) > edge_mm
                             || point_gap(*c.poles().last().ok_or_else(fail)?, points[1]) > edge_mm
                         {
                             return Err(fail());
                         }
-                        validate_tensor_step_edge(&s, &uv, &c, edge_mm).map_err(|_| fail())?;
+                        let high_ok = validate_tensor_step_edge(&s, &uv, &c, edge_mm).is_ok();
+                        let low_ok = c.axis().degree() == 2
+                            && validate_quadratic_step_edge(&s, &uv, &c, edge_mm).is_ok();
+                        state.high_valid &= high_ok;
+                        state.low_valid &= low_ok;
+                        if !high_ok && !low_ok {
+                            return Err(fail());
+                        }
                     } else {
                         let n = (c.poles().len() - 1) / 3;
                         if ![1, 2, 4, 8, 16, MAX_PARTS].contains(&n)
@@ -606,7 +785,7 @@ impl StepFile {
                 arcs,
             });
         }
-        if tensor_edges.values().any(|owned| !owned) {
+        if direct_edges.values().any(|e| !e.valid()) {
             return Err(fail());
         }
         let result = sew_closed_native_region_shell(&faces, edge_mm).map_err(|_| fail())?;

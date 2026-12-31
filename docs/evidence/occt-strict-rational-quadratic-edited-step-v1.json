@@ -1,0 +1,645 @@
+{
+  "scope": "public strict native edited-shell quadratic edge two-scale readback",
+  "cases": [
+    {
+      "tag": "tool-1",
+      "actual_occt_valid_one_solid": true,
+      "source_owner_rational_edges": 8,
+      "native_edge_bound_mm": 2.216724775152e-08,
+      "native_readback_seam_mm": 2.216724034481e-08,
+      "reference": {
+        "volume_mm3": 1963495.4084936203,
+        "area_mm2": 94247.77960769382,
+        "centroid_mm": [
+          105.71428571428571,
+          103.57142857142856,
+          17.14285714285713
+        ],
+        "volume_integration_estimate": 3.4740138600732176e-16,
+        "area_integration_estimate": 3.618764437576267e-16
+      },
+      "step_readback": {
+        "volume_mm3": 1963495.408494104,
+        "area_mm2": 94247.77960772277,
+        "centroid_mm": [
+          105.71428571428572,
+          103.5714285714286,
+          17.142857142857142
+        ],
+        "volume_integration_estimate": 2.66804264453623e-16,
+        "area_integration_estimate": 2.3160092400488105e-16
+      },
+      "analytic_volume_mm3": 1963495.4084936208,
+      "quadrature_refined_reference": {
+        "volume_mm3": 1963495.4084936203,
+        "area_mm2": 94247.77960769384,
+        "centroid_mm": [
+          105.71428571428571,
+          103.57142857142854,
+          17.14285714285713
+        ],
+        "volume_integration_estimate": 9.313225746154788e-17,
+        "area_integration_estimate": 7.237528875152533e-16
+      },
+      "quadrature_refined_readback": {
+        "volume_mm3": 1963495.408494104,
+        "area_mm2": 94247.77960772278,
+        "centroid_mm": [
+          105.71428571428572,
+          103.57142857142854,
+          17.14285714285714
+        ],
+        "volume_integration_estimate": 3.5573901927136623e-16,
+        "area_integration_estimate": 3.7056147840767315e-16
+      },
+      "volume_gap_mm3": 4.835892468690872e-07,
+      "area_gap_mm2": 2.8943759389221668e-08,
+      "centroid_gap_mm": 4.618527782440651e-14,
+      "reference_topology": {
+        "faces": 3,
+        "edges": 3,
+        "vertices": 2,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "step_topology": {
+        "faces": 6,
+        "edges": 12,
+        "vertices": 8,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "sampled_membership": {
+        "matched": 343,
+        "inside": 39,
+        "outside": 304,
+        "boundary_skipped": 0,
+        "mismatched": 0
+      }
+    },
+    {
+      "tag": "tool-4",
+      "actual_occt_valid_one_solid": true,
+      "source_owner_rational_edges": 8,
+      "native_edge_bound_mm": 8.86689910061e-08,
+      "native_readback_seam_mm": 8.866896137925e-08,
+      "reference": {
+        "volume_mm3": 125663706.1435917,
+        "area_mm2": 1507964.4737231012,
+        "centroid_mm": [
+          422.85714285714283,
+          414.2857142857142,
+          68.57142857142853
+        ],
+        "volume_integration_estimate": 3.4740138600732176e-16,
+        "area_integration_estimate": 3.618764437576267e-16
+      },
+      "step_readback": {
+        "volume_mm3": 125663706.14362265,
+        "area_mm2": 1507964.4737235643,
+        "centroid_mm": [
+          422.8571428571429,
+          414.2857142857144,
+          68.57142857142857
+        ],
+        "volume_integration_estimate": 2.66804264453623e-16,
+        "area_integration_estimate": 2.3160092400488105e-16
+      },
+      "analytic_volume_mm3": 125663706.14359173,
+      "quadrature_refined_reference": {
+        "volume_mm3": 125663706.1435917,
+        "area_mm2": 1507964.4737231014,
+        "centroid_mm": [
+          422.85714285714283,
+          414.28571428571416,
+          68.57142857142853
+        ],
+        "volume_integration_estimate": 9.313225746154788e-17,
+        "area_integration_estimate": 7.237528875152533e-16
+      },
+      "quadrature_refined_readback": {
+        "volume_mm3": 125663706.14362265,
+        "area_mm2": 1507964.4737235645,
+        "centroid_mm": [
+          422.8571428571429,
+          414.28571428571416,
+          68.57142857142856
+        ],
+        "volume_integration_estimate": 3.5573901927136623e-16,
+        "area_integration_estimate": 3.7056147840767315e-16
+      },
+      "volume_gap_mm3": 3.094971179962158e-05,
+      "area_gap_mm2": 4.631001502275467e-07,
+      "centroid_gap_mm": 1.8474111129762605e-13,
+      "reference_topology": {
+        "faces": 3,
+        "edges": 3,
+        "vertices": 2,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "step_topology": {
+        "faces": 6,
+        "edges": 12,
+        "vertices": 8,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "sampled_membership": {
+        "matched": 343,
+        "inside": 39,
+        "outside": 304,
+        "boundary_skipped": 0,
+        "mismatched": 0
+      }
+    },
+    {
+      "tag": "Union-1",
+      "actual_occt_valid_one_solid": true,
+      "source_owner_rational_edges": 15,
+      "native_edge_bound_mm": 2.980215706512e-07,
+      "native_readback_seam_mm": 1.240454686355e-07,
+      "reference": {
+        "volume_mm3": 4023716.694115308,
+        "area_mm2": 191810.67388661776,
+        "centroid_mm": [
+          92.98961245898907,
+          116.59279256802309,
+          23.725964602992985
+        ],
+        "volume_integration_estimate": 2.709550253001652e-16,
+        "area_integration_estimate": 4.517853690567779e-16
+      },
+      "step_readback": {
+        "volume_mm3": 4023716.694115754,
+        "area_mm2": 191810.67388664564,
+        "centroid_mm": [
+          92.9896124589958,
+          116.59279256802968,
+          23.72596460300727
+        ],
+        "volume_integration_estimate": 5.715826234958523e-16,
+        "area_integration_estimate": 2.3160092400488105e-16
+      },
+      "analytic_volume_mm3": 4023716.6941154073,
+      "quadrature_refined_reference": {
+        "volume_mm3": 4023716.694115308,
+        "area_mm2": 191810.67388661776,
+        "centroid_mm": [
+          92.98961245898911,
+          116.5927925680231,
+          23.725964602992985
+        ],
+        "volume_integration_estimate": 2.7095502530016515e-16,
+        "area_integration_estimate": 9.035707381135556e-16
+      },
+      "quadrature_refined_readback": {
+        "volume_mm3": 4023716.694115755,
+        "area_mm2": 191810.6738866456,
+        "centroid_mm": [
+          92.98961245899577,
+          116.59279256802967,
+          23.725964603007267
+        ],
+        "volume_integration_estimate": 3.719112200585091e-16,
+        "area_integration_estimate": 3.484654029781335e-16
+      },
+      "volume_gap_mm3": 4.461035132408142e-07,
+      "area_gap_mm2": 2.7881469577550888e-08,
+      "centroid_gap_mm": 1.7109494695475725e-11,
+      "reference_topology": {
+        "faces": 10,
+        "edges": 18,
+        "vertices": 12,
+        "inner_rings": 2,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "step_topology": {
+        "faces": 16,
+        "edges": 38,
+        "vertices": 26,
+        "inner_rings": 2,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "sampled_membership": {
+        "matched": 343,
+        "inside": 46,
+        "outside": 297,
+        "boundary_skipped": 0,
+        "mismatched": 0
+      }
+    },
+    {
+      "tag": "Difference-1",
+      "actual_occt_valid_one_solid": true,
+      "source_owner_rational_edges": 7,
+      "native_edge_bound_mm": 2.980215706512e-07,
+      "native_readback_seam_mm": 1.240454686355e-07,
+      "reference": {
+        "volume_mm3": 2060221.285621683,
+        "area_mm2": 141545.1914291951,
+        "centroid_mm": [
+          80.86235327293763,
+          129.00281308284667,
+          29.999999999974236
+        ],
+        "volume_integration_estimate": 4.573621481539331e-15,
+        "area_integration_estimate": 3.6187644375751116e-16
+      },
+      "step_readback": {
+        "volume_mm3": 2060221.2856216507,
+        "area_mm2": 141545.19142919622,
+        "centroid_mm": [
+          80.86235327294588,
+          129.0028130828606,
+          29.99999999999884
+        ],
+        "volume_integration_estimate": 3.672904445537268e-16,
+        "area_integration_estimate": 2.1189833339638083e-16
+      },
+      "analytic_volume_mm3": 2060221.285621786,
+      "quadrature_refined_reference": {
+        "volume_mm3": 2060221.2856216833,
+        "area_mm2": 141545.19142919508,
+        "centroid_mm": [
+          80.86235327293763,
+          129.0028130828467,
+          29.999999999974236
+        ],
+        "volume_integration_estimate": 3.892729618015737e-16,
+        "area_integration_estimate": 7.237528875150222e-16
+      },
+      "quadrature_refined_readback": {
+        "volume_mm3": 2060221.2856216512,
+        "area_mm2": 141545.1914291962,
+        "centroid_mm": [
+          80.86235327294587,
+          129.00281308286057,
+          29.99999999999883
+        ],
+        "volume_integration_estimate": 2.633969361012927e-16,
+        "area_integration_estimate": 3.484654029781335e-16
+      },
+      "volume_gap_mm3": 3.236345946788788e-08,
+      "area_gap_mm2": 1.1059455573558807e-09,
+      "centroid_gap_mm": 2.945176090582416e-11,
+      "reference_topology": {
+        "faces": 7,
+        "edges": 15,
+        "vertices": 10,
+        "inner_rings": 2,
+        "euler": 0,
+        "genus": 1,
+        "shells": 1
+      },
+      "step_topology": {
+        "faces": 10,
+        "edges": 26,
+        "vertices": 18,
+        "inner_rings": 2,
+        "euler": 0,
+        "genus": 1,
+        "shells": 1
+      },
+      "sampled_membership": {
+        "matched": 343,
+        "inside": 40,
+        "outside": 303,
+        "boundary_skipped": 0,
+        "mismatched": 0
+      }
+    },
+    {
+      "tag": "Intersection-1",
+      "actual_occt_valid_one_solid": true,
+      "source_owner_rational_edges": 7,
+      "native_edge_bound_mm": 2.980215760218e-07,
+      "native_readback_seam_mm": 1.24045480032e-07,
+      "reference": {
+        "volume_mm3": 549778.7143782862,
+        "area_mm2": 40317.105721076034,
+        "centroid_mm": [
+          110.00000000006035,
+          110.0000000000953,
+          30.000000000183846
+        ],
+        "volume_integration_estimate": 7.904077392593884e-16,
+        "area_integration_estimate": 3.6187644375751116e-16
+      },
+      "step_readback": {
+        "volume_mm3": 549778.714378349,
+        "area_mm2": 40317.10572107713,
+        "centroid_mm": [
+          109.99999999999807,
+          109.99999999999724,
+          29.999999999994753
+        ],
+        "volume_integration_estimate": 1.8115308026681204e-16,
+        "area_integration_estimate": 1.9851507771846955e-16
+      },
+      "analytic_volume_mm3": 549778.7143782139,
+      "quadrature_refined_reference": {
+        "volume_mm3": 549778.7143782862,
+        "area_mm2": 40317.105721076034,
+        "centroid_mm": [
+          110.00000000006035,
+          110.00000000009526,
+          30.000000000183853
+        ],
+        "volume_integration_estimate": 7.520384315283396e-16,
+        "area_integration_estimate": 7.237528875150222e-16
+      },
+      "quadrature_refined_readback": {
+        "volume_mm3": 549778.714378349,
+        "area_mm2": 40317.10572107713,
+        "centroid_mm": [
+          109.99999999999807,
+          109.99999999999726,
+          29.999999999994756
+        ],
+        "volume_integration_estimate": 3.6230616053362394e-16,
+        "area_integration_estimate": 1.9851507771846955e-16
+      },
+      "volume_gap_mm3": 6.28642737865448e-08,
+      "area_gap_mm2": 1.0986695997416973e-09,
+      "centroid_gap_mm": 2.2192467979316505e-10,
+      "reference_topology": {
+        "faces": 3,
+        "edges": 3,
+        "vertices": 2,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "step_topology": {
+        "faces": 6,
+        "edges": 14,
+        "vertices": 10,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "sampled_membership": {
+        "matched": 343,
+        "inside": 29,
+        "outside": 314,
+        "boundary_skipped": 0,
+        "mismatched": 0
+      }
+    },
+    {
+      "tag": "Union-4",
+      "actual_occt_valid_one_solid": true,
+      "source_owner_rational_edges": 16,
+      "native_edge_bound_mm": 9.449887536142e-07,
+      "native_readback_seam_mm": 4.961818745421e-07,
+      "reference": {
+        "volume_mm3": 257517868.42338693,
+        "area_mm2": 3068970.782185993,
+        "centroid_mm": [
+          371.95844983597704,
+          466.37117027212327,
+          94.90385841203691
+        ],
+        "volume_integration_estimate": 3.0663077029690176e-15,
+        "area_integration_estimate": 4.517853690575072e-16
+      },
+      "step_readback": {
+        "volume_mm3": 257517868.42340827,
+        "area_mm2": 3068970.7821863303,
+        "centroid_mm": [
+          371.9584498359832,
+          466.3711702721187,
+          94.90385841202908
+        ],
+        "volume_integration_estimate": 5.715826234958523e-16,
+        "area_integration_estimate": 2.3160092400488105e-16
+      },
+      "analytic_volume_mm3": 257517868.42338607,
+      "quadrature_refined_reference": {
+        "volume_mm3": 257517868.42338693,
+        "area_mm2": 3068970.782185992,
+        "centroid_mm": [
+          371.95844983597704,
+          466.37117027212327,
+          94.90385841203691
+        ],
+        "volume_integration_estimate": 2.391285620100901e-16,
+        "area_integration_estimate": 9.035707381150144e-16
+      },
+      "quadrature_refined_readback": {
+        "volume_mm3": 257517868.42340833,
+        "area_mm2": 3068970.78218633,
+        "centroid_mm": [
+          371.95844983598306,
+          466.37117027211866,
+          94.90385841202907
+        ],
+        "volume_integration_estimate": 3.719112200585091e-16,
+        "area_integration_estimate": 3.484654029781335e-16
+      },
+      "volume_gap_mm3": 2.1338462829589844e-05,
+      "area_gap_mm2": 3.371387720108032e-07,
+      "centroid_gap_mm": 1.0939820183754857e-11,
+      "reference_topology": {
+        "faces": 10,
+        "edges": 18,
+        "vertices": 12,
+        "inner_rings": 2,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "step_topology": {
+        "faces": 16,
+        "edges": 38,
+        "vertices": 26,
+        "inner_rings": 2,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "sampled_membership": {
+        "matched": 343,
+        "inside": 46,
+        "outside": 297,
+        "boundary_skipped": 0,
+        "mismatched": 0
+      }
+    },
+    {
+      "tag": "Difference-4",
+      "actual_occt_valid_one_solid": true,
+      "source_owner_rational_edges": 8,
+      "native_edge_bound_mm": 9.449887536142e-07,
+      "native_readback_seam_mm": 4.961818745421e-07,
+      "reference": {
+        "volume_mm3": 131854162.27979428,
+        "area_mm2": 2264723.0628670133,
+        "centroid_mm": [
+          323.4494130917886,
+          516.0112523314367,
+          120.00000000000702
+        ],
+        "volume_integration_estimate": 5.03219466096992e-15,
+        "area_integration_estimate": 3.618764437576228e-16
+      },
+      "step_readback": {
+        "volume_mm3": 131854162.27978565,
+        "area_mm2": 2264723.0628671395,
+        "centroid_mm": [
+          323.4494130917835,
+          516.0112523314424,
+          119.99999999999535
+        ],
+        "volume_integration_estimate": 3.672904445537268e-16,
+        "area_integration_estimate": 2.1189833339638083e-16
+      },
+      "analytic_volume_mm3": 131854162.2797943,
+      "quadrature_refined_reference": {
+        "volume_mm3": 131854162.27979428,
+        "area_mm2": 2264723.062867013,
+        "centroid_mm": [
+          323.4494130917886,
+          516.0112523314368,
+          120.00000000000702
+        ],
+        "volume_integration_estimate": 3.892729618015737e-16,
+        "area_integration_estimate": 7.237528875152456e-16
+      },
+      "quadrature_refined_readback": {
+        "volume_mm3": 131854162.27978568,
+        "area_mm2": 2264723.062867139,
+        "centroid_mm": [
+          323.44941309178347,
+          516.0112523314423,
+          119.99999999999532
+        ],
+        "volume_integration_estimate": 2.633969361012927e-16,
+        "area_integration_estimate": 3.484654029781335e-16
+      },
+      "volume_gap_mm3": 8.627772331237793e-06,
+      "area_gap_mm2": 1.2619420886039734e-07,
+      "centroid_gap_mm": 1.392937076710557e-11,
+      "reference_topology": {
+        "faces": 7,
+        "edges": 15,
+        "vertices": 10,
+        "inner_rings": 2,
+        "euler": 0,
+        "genus": 1,
+        "shells": 1
+      },
+      "step_topology": {
+        "faces": 10,
+        "edges": 26,
+        "vertices": 18,
+        "inner_rings": 2,
+        "euler": 0,
+        "genus": 1,
+        "shells": 1
+      },
+      "sampled_membership": {
+        "matched": 343,
+        "inside": 40,
+        "outside": 303,
+        "boundary_skipped": 0,
+        "mismatched": 0
+      }
+    },
+    {
+      "tag": "Intersection-4",
+      "actual_occt_valid_one_solid": true,
+      "source_owner_rational_edges": 8,
+      "native_edge_bound_mm": 9.449887489502e-07,
+      "native_readback_seam_mm": 4.961819201279e-07,
+      "reference": {
+        "volume_mm3": 35185837.72019999,
+        "area_mm2": 645073.691537108,
+        "centroid_mm": [
+          440.00000000001575,
+          439.9999999999901,
+          119.99999999996771
+        ],
+        "volume_integration_estimate": 5.3000803745830285e-15,
+        "area_integration_estimate": 3.618764437576228e-16
+      },
+      "step_readback": {
+        "volume_mm3": 35185837.72021434,
+        "area_mm2": 645073.6915372341,
+        "centroid_mm": [
+          439.99999999999227,
+          439.999999999989,
+          119.99999999997901
+        ],
+        "volume_integration_estimate": 1.8115308026681204e-16,
+        "area_integration_estimate": 1.9851507771846955e-16
+      },
+      "analytic_volume_mm3": 35185837.72020569,
+      "quadrature_refined_reference": {
+        "volume_mm3": 35185837.72019999,
+        "area_mm2": 645073.691537108,
+        "centroid_mm": [
+          440.0000000000158,
+          439.99999999999005,
+          119.99999999996777
+        ],
+        "volume_integration_estimate": 1.6630760260990688e-16,
+        "area_integration_estimate": 7.237528875152456e-16
+      },
+      "quadrature_refined_readback": {
+        "volume_mm3": 35185837.72021434,
+        "area_mm2": 645073.6915372341,
+        "centroid_mm": [
+          439.99999999999227,
+          439.99999999998903,
+          119.99999999997902
+        ],
+        "volume_integration_estimate": 3.6230616053362394e-16,
+        "area_integration_estimate": 1.9851507771846955e-16
+      },
+      "volume_gap_mm3": 1.4349818229675293e-05,
+      "area_gap_mm2": 1.260777935385704e-07,
+      "centroid_gap_mm": 2.6078095514747433e-11,
+      "reference_topology": {
+        "faces": 3,
+        "edges": 3,
+        "vertices": 2,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "step_topology": {
+        "faces": 6,
+        "edges": 14,
+        "vertices": 10,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "shells": 1
+      },
+      "sampled_membership": {
+        "matched": 343,
+        "inside": 29,
+        "outside": 314,
+        "boundary_skipped": 0,
+        "mismatched": 0
+      }
+    }
+  ]
+}
