@@ -35,6 +35,7 @@ on:
       - experiment/x04-app-geometry-capability-candidate
       - experiment/x04-neon-step-capability-candidate
       - experiment/x04-external-editable-bridge-capability-candidate
+      - experiment/x04-external-cone-frustum-capability-candidate
   workflow_dispatch:
 jobs:
   actual-mapped-product-readback:

@@ -26,6 +26,10 @@ def gen(out):
       'box_ap242_inch':(BRepPrimAPI_MakeBox(inch_other,4.,3.,2.).Shape(),'AP242DIS','INCH'),
       'cylinder_ap214_mm':(BRepPrimAPI_MakeCylinder(frame,35.,90.).Shape(),'AP214IS','MM'),
       'cylinder_ap242_inch':(BRepPrimAPI_MakeCylinder(inch_other,1.2,3.5).Shape(),'AP242DIS','INCH'),
+      'frustum_ap214_mm':(BRepPrimAPI_MakeCone(frame,18.,37.,70.).Shape(),'AP214IS','MM'),
+      'frustum_ap242_inch':(BRepPrimAPI_MakeCone(inch_other,1.2,.6,3.).Shape(),'AP242DIS','INCH'),
+      'frustum_decreasing_ap214_mm':(BRepPrimAPI_MakeCone(other,42.,16.,76.).Shape(),'AP214IS','MM'),
+      'cone_apex_decreasing_ap214_mm':(BRepPrimAPI_MakeCone(frame,30.,0.,60.).Shape(),'AP214IS','MM'),
       'cone_frustum_ap242_mm':(BRepPrimAPI_MakeCone(frame,15.,40.,75.).Shape(),'AP242DIS','MM'),
       'cone_apex_ap242_mm':(BRepPrimAPI_MakeCone(other,0.,30.,60.).Shape(),'AP242DIS','MM'),
     }
@@ -92,7 +96,7 @@ def compare(a,b,label):
 
 def verify(inputs,outputs,report):
     rows={}
-    for name in ['box_ap214_mm','box_ap242_inch','cylinder_ap214_mm','cylinder_ap242_inch']:
+    for name in ['box_ap214_mm','box_ap242_inch','cylinder_ap214_mm','cylinder_ap242_inch','frustum_ap214_mm','frustum_ap242_inch','frustum_decreasing_ap214_mm','cone_frustum_ap242_mm']:
         p=inputs/(name+'.step');a=read_shape(p)
         b=read_shape(outputs/(name+'-bridge.step'));tool=read_shape(outputs/(name+'-tool.step'))
         cut=BRepAlgoAPI_Cut(a,tool);assert cut.IsDone();c=cut.Shape()

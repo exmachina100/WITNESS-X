@@ -1,0 +1,1097 @@
+{
+  "occt_version": "7.8.1.1",
+  "results": {
+    "box_ap214_mm": {
+      "source_sha256": "7333194c64b8482e50350599c89510213334cc5c9d4f458724af02046abf6f6e",
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            6,
+            12,
+            8
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "volume_mm3": 479999.99999997707,
+          "area_mm2": 39199.999999999614,
+          "centroid_mm": [
+            100.66688516519466,
+            -6.740197925340677,
+            15.594475764847896
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            6,
+            12,
+            8
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 479999.9999999468,
+          "area_mm2": 39199.999999996595,
+          "centroid_mm": [
+            100.66688516519712,
+            -6.740197925340615,
+            15.594475764845626
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 2,
+          "genus": 0
+        },
+        "volume_gap_mm3": 3.026798367500305e-08,
+        "area_gap_mm2": 3.0195224098861217e-09,
+        "centroid_gap_mm": 3.3468962358596714e-12,
+        "sampled_trimmed_world_gap_mm": 3.1776437161565096e-14,
+        "stations": 444
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            24,
+            16
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 459999.9999999773,
+          "area_mm2": 42399.999999999585,
+          "centroid_mm": [
+            100.66688516519444,
+            -6.740197925340855,
+            15.594475764848143
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            72,
+            64
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 459999.9999999469,
+          "area_mm2": 42399.999999996566,
+          "centroid_mm": [
+            100.66688516519704,
+            -6.7401979253407935,
+            15.594475764845782
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 3.0384398996829987e-08,
+        "area_gap_mm2": 3.0195224098861217e-09,
+        "centroid_gap_mm": 3.5128449089064425e-12,
+        "sampled_trimmed_world_gap_mm": 1.071129917681996e-13,
+        "stations": 1088
+      }
+    },
+    "box_ap242_inch": {
+      "source_sha256": "89fb30cc9270714043a1aac33556d0599f7abc0e92b35a2c05ee5c9b6affda1f",
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            6,
+            12,
+            8
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "volume_mm3": 393289.5359999136,
+          "area_mm2": 33548.31999999557,
+          "centroid_mm": [
+            -46.22646043909355,
+            68.86950648509072,
+            -33.4425931343756
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            6,
+            12,
+            8
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 393289.5359999501,
+          "area_mm2": 33548.31999999837,
+          "centroid_mm": [
+            -46.2264604390885,
+            68.8695064850969,
+            -33.4425931343793
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 2,
+          "genus": 0
+        },
+        "volume_gap_mm3": 3.6496203392744064e-08,
+        "area_gap_mm2": 2.801243681460619e-09,
+        "centroid_gap_mm": 8.800013693822479e-12,
+        "sampled_trimmed_world_gap_mm": 2.4613922385709617e-14,
+        "stations": 436
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            24,
+            16
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 372969.5359999185,
+          "area_mm2": 36812.31999999458,
+          "centroid_mm": [
+            -46.22646043909397,
+            68.86950648508927,
+            -33.44259313437615
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            76,
+            68
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 372969.53599995497,
+          "area_mm2": 36812.31999999737,
+          "centroid_mm": [
+            -46.2264604390886,
+            68.86950648509578,
+            -33.44259313438007
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 3.6496203392744064e-08,
+        "area_gap_mm2": 2.7939677238464355e-09,
+        "centroid_gap_mm": 9.30293662608885e-12,
+        "sampled_trimmed_world_gap_mm": 5.797022905113892e-14,
+        "stations": 1080
+      }
+    },
+    "cylinder_ap214_mm": {
+      "source_sha256": "3a3bc270908f375e18be29a356d68484e3a8ae221579b1059049951d03a6f9c0",
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            3,
+            3,
+            2
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            1,
+            0,
+            0
+          ],
+          "volume_mm3": 346360.59005827206,
+          "area_mm2": 27488.935718910485,
+          "centroid_mm": [
+            34.81980506061958,
+            4.639610121239229,
+            49.27922024247837
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            24,
+            16
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 346360.59005827416,
+          "area_mm2": 27488.935718910667,
+          "centroid_mm": [
+            34.81980506061964,
+            4.639610121239292,
+            49.27922024247859
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 2,
+          "genus": 0
+        },
+        "volume_gap_mm3": 2.0954757928848267e-09,
+        "area_gap_mm2": 1.8189894035458565e-10,
+        "centroid_gap_mm": 2.378743447087095e-13,
+        "sampled_trimmed_world_gap_mm": 1.1581903806695598e-11,
+        "stations": 925
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            7,
+            15,
+            10
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            1,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 310360.59005827206,
+          "area_mm2": 33888.93571891047,
+          "centroid_mm": [
+            34.81980506061956,
+            4.639610121239241,
+            49.279220242478345
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            14,
+            92,
+            80
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 310360.5900582743,
+          "area_mm2": 33888.93571891066,
+          "centroid_mm": [
+            34.81980506061969,
+            4.639610121239352,
+            49.27922024247855
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 2.2118911147117615e-09,
+        "area_gap_mm2": 1.8917489796876907e-10,
+        "centroid_gap_mm": 2.70206297781751e-13,
+        "sampled_trimmed_world_gap_mm": 1.1581903806695598e-11,
+        "stations": 1537
+      }
+    },
+    "cylinder_ap242_inch": {
+      "source_sha256": "4b5c52ad15bf5a5173a3d9afbaf3560c490098a5d85e499fed13397eba7ef68f",
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            3,
+            3,
+            2
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            1,
+            0,
+            0
+          ],
+          "volume_mm3": 259466.65857656416,
+          "area_mm2": 22862.641456880112,
+          "centroid_mm": [
+            -26.548811856544322,
+            56.94722766528328,
+            28.7329801561598
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            24,
+            16
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 259466.65857649886,
+          "area_mm2": 22862.641456873702,
+          "centroid_mm": [
+            -26.548811856538546,
+            56.947227665274504,
+            28.73298015616018
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 2,
+          "genus": 0
+        },
+        "volume_gap_mm3": 6.530899554491043e-08,
+        "area_gap_mm2": 6.410118658095598e-09,
+        "centroid_gap_mm": 1.0512806346409205e-11,
+        "sampled_trimmed_world_gap_mm": 5.953140825187887e-11,
+        "stations": 925
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            7,
+            15,
+            10
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            1,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 223906.6585765754,
+          "area_mm2": 29174.641456877856,
+          "centroid_mm": [
+            -26.548811856545086,
+            56.947227665285226,
+            28.732980156159066
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            14,
+            92,
+            80
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 223906.65857651018,
+          "area_mm2": 29174.641456871446,
+          "centroid_mm": [
+            -26.548811856538414,
+            56.947227665274504,
+            28.73298015616022
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 6.522168405354023e-08,
+        "area_gap_mm2": 6.410118658095598e-09,
+        "centroid_gap_mm": 1.2681164018275129e-11,
+        "sampled_trimmed_world_gap_mm": 5.953140825187887e-11,
+        "stations": 1537
+      }
+    },
+    "frustum_ap214_mm": {
+      "source_sha256": "bce3008a0061da1df22a5a71a37d99e0b4478bbe9336bdbbbc32dbcad5978b10",
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            3,
+            3,
+            2
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            2,
+            0,
+            0
+          ],
+          "volume_mm3": 172923.73162896858,
+          "area_mm2": 17851.476073822025,
+          "centroid_mm": [
+            34.32930045571556,
+            3.6586009114242155,
+            47.31720182285199
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            24,
+            16
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 172923.73162886396,
+          "area_mm2": 17851.476073812733,
+          "centroid_mm": [
+            34.32930045571052,
+            3.6586009114210287,
+            47.317201822842065
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 2,
+          "genus": 0
+        },
+        "volume_gap_mm3": 1.0462827049195766e-07,
+        "area_gap_mm2": 9.291397873312235e-09,
+        "centroid_gap_mm": 1.157866887574801e-11,
+        "sampled_trimmed_world_gap_mm": 3.7280232849129686e-11,
+        "stations": 925
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            7,
+            15,
+            10
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            2,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 165923.73162896853,
+          "area_mm2": 20451.476073822025,
+          "centroid_mm": [
+            34.40066890895344,
+            3.8013378179056105,
+            47.60267563581197
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            14,
+            84,
+            72
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 165923.73162886396,
+          "area_mm2": 20451.476073812733,
+          "centroid_mm": [
+            34.40066890895055,
+            3.8013378179010404,
+            47.60267563580188
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 1.045700628310442e-07,
+        "area_gap_mm2": 9.291397873312235e-09,
+        "centroid_gap_mm": 1.1447765598155094e-11,
+        "sampled_trimmed_world_gap_mm": 3.7280232849129686e-11,
+        "stations": 1553
+      }
+    },
+    "frustum_ap242_inch": {
+      "source_sha256": "0142e09a27f8234f5a08cc179dd1e1ea1a307dc2a8cdc1e8a93c0d6e1ed8bd82",
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            3,
+            3,
+            2
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            2,
+            0,
+            0
+          ],
+          "volume_mm3": 129733.32928825924,
+          "area_mm2": 14809.926767459623,
+          "centroid_mm": [
+            -21.79817941359186,
+            45.862418631724545,
+            20.656905003132565
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            24,
+            16
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 129733.32928823182,
+          "area_mm2": 14809.92676745636,
+          "centroid_mm": [
+            -21.798179413587672,
+            45.86241863171762,
+            20.656905003130625
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 2,
+          "genus": 0
+        },
+        "volume_gap_mm3": 2.741580829024315e-08,
+        "area_gap_mm2": 3.2632669899612665e-09,
+        "centroid_gap_mm": 8.324772334451517e-12,
+        "sampled_trimmed_world_gap_mm": 8.18473760952176e-11,
+        "stations": 925
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            7,
+            15,
+            10
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            2,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 122113.32928826098,
+          "area_mm2": 17657.926767458925,
+          "centroid_mm": [
+            -21.631429408270996,
+            45.473335285975224,
+            20.373429994086443
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            14,
+            84,
+            72
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 122113.32928823358,
+          "area_mm2": 17657.926767455665,
+          "centroid_mm": [
+            -21.631429408267184,
+            45.47333528596785,
+            20.373429994083846
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 2.7401256375014782e-08,
+        "area_gap_mm2": 3.259629011154175e-09,
+        "centroid_gap_mm": 8.699047061357282e-12,
+        "sampled_trimmed_world_gap_mm": 8.18473760952176e-11,
+        "stations": 1553
+      }
+    },
+    "frustum_decreasing_ap214_mm": {
+      "source_sha256": "deed05357db013fa40d4a7862ab965b24978b54453a27132e526e1ce51bf3aa0",
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            3,
+            3,
+            2
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            2,
+            0,
+            0
+          ],
+          "volume_mm3": 214248.24139430278,
+          "area_mm2": 20982.10629199045,
+          "centroid_mm": [
+            -20.95402033072849,
+            43.89271410504278,
+            19.22183456226059
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            24,
+            16
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 214248.24139428433,
+          "area_mm2": 20982.106291989265,
+          "centroid_mm": [
+            -20.95402033072707,
+            43.89271410503894,
+            19.221834562260643
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 2,
+          "genus": 0
+        },
+        "volume_gap_mm3": 1.8451828509569168e-08,
+        "area_gap_mm2": 1.1859810911118984e-09,
+        "centroid_gap_mm": 4.0919874846119946e-12,
+        "sampled_trimmed_world_gap_mm": 7.083627576388639e-11,
+        "stations": 925
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            7,
+            15,
+            10
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            2,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 206648.24139430295,
+          "area_mm2": 23822.10629199038,
+          "centroid_mm": [
+            -20.82590015435467,
+            43.593767026836325,
+            19.004030262424973
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            14,
+            88,
+            76
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 206648.2413942845,
+          "area_mm2": 23822.106291989207,
+          "centroid_mm": [
+            -20.825900154353338,
+            43.59376702683275,
+            19.00403026242436
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 1.8451828509569168e-08,
+        "area_gap_mm2": 1.1750671546906233e-09,
+        "centroid_gap_mm": 3.862904318552071e-12,
+        "sampled_trimmed_world_gap_mm": 7.083627576388639e-11,
+        "stations": 1553
+      }
+    },
+    "cone_frustum_ap242_mm": {
+      "source_sha256": "8ae2d391b8bd7be390b050210b30e2bdd094c1214a282ca2a7908c1b82ce994c",
+      "bridge": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            3,
+            3,
+            2
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            2,
+            0,
+            0
+          ],
+          "volume_mm3": 190459.05462398886,
+          "area_mm2": 19393.46545827758,
+          "centroid_mm": [
+            35.50314201071116,
+            6.006284021428007,
+            52.01256804285329
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            10,
+            24,
+            16
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 190459.05462410473,
+          "area_mm2": 19393.46545828761,
+          "centroid_mm": [
+            35.50314201071567,
+            6.006284021431345,
+            52.01256804286268
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 2,
+          "genus": 0
+        },
+        "volume_gap_mm3": 1.1586234904825687e-07,
+        "area_gap_mm2": 1.0029907571151853e-08,
+        "centroid_gap_mm": 1.0942298293846455e-11,
+        "sampled_trimmed_world_gap_mm": 3.169895933772755e-11,
+        "stations": 925
+      },
+      "cut": {
+        "reference": {
+          "valid": true,
+          "topology": [
+            1,
+            7,
+            15,
+            10
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            2,
+            0,
+            0,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 182959.05462398884,
+          "area_mm2": 22193.465458277584,
+          "centroid_mm": [
+            35.59824407323295,
+            6.196488146467265,
+            52.39297629293399
+          ]
+        },
+        "native": {
+          "valid": true,
+          "topology": [
+            1,
+            14,
+            88,
+            76
+          ],
+          "degenerate_edges": 0,
+          "face_kinds": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "volume_mm3": 182959.05462410473,
+          "area_mm2": 22193.465458287617,
+          "centroid_mm": [
+            35.59824407323588,
+            6.1964881464717445,
+            52.39297629294338
+          ]
+        },
+        "boundary_topology": {
+          "shells": 1,
+          "euler": 0,
+          "genus": 1
+        },
+        "volume_gap_mm3": 1.1589145287871361e-07,
+        "area_gap_mm2": 1.0033545549958944e-08,
+        "centroid_gap_mm": 1.0812456635614826e-11,
+        "sampled_trimmed_world_gap_mm": 3.169895933772755e-11,
+        "stations": 1553
+      }
+    }
+  }
+}
