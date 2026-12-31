@@ -12,8 +12,8 @@ The proof is the certifier described in
 [segmented side matching](segmented-trim-side-matching.md), used with one
 segment and the match's own affine correspondence. It covers position,
 normal and world shape operator, including nonzero seam shear, and checks
-every support cell the arc can touch. The retained side of an arc lying on
-a knot line is proved separately. Seam charts outside the solver's admitted
+every support cell the arc can touch. The retained side is proved from the
+trim ring over the entire arc. Seam charts outside the solver's admitted
 ranges are refused, because a negative scale would describe a fold.
 
 The published entry points are unchanged and still validate at stations.

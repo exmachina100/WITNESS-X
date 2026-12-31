@@ -20,7 +20,7 @@ use super::{SegmentParameterMap, SegmentedTrimMatch, TrimSideSegment};
 use crate::{
     network::Edge,
     nurbs::{Axis, Surface},
-    trim::UvCurve,
+    trim::{FreeTrimRegion, UvCurve},
     Point,
 };
 use std::ops::{Add, Mul, Neg, Sub};
@@ -103,6 +103,9 @@ impl I {
             lo: r.lo.max(0.),
             hi: r.hi,
         }
+    }
+    fn magnitude(self) -> f64 {
+        self.lo.abs().max(self.hi.abs())
     }
     fn hull(self, b: Self) -> Self {
         Self {
@@ -966,24 +969,144 @@ fn cover(sides: &[Poly], range: [f64; 2], depth: usize) -> Option<[f64; 2]> {
     }
 }
 
-/// Whether the original arc can enter this knot span at all, decided on
-/// its exact control coordinates. An arc lying on a knot line belongs to
-/// the retained side selected by the transverse offset.
-fn admissible(arc: &UvCurve, k: usize, [a, b]: [f64; 2], offset: f64) -> bool {
-    let (lo, hi) = arc
-        .poles()
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| {
-            (l.min(p[k]), h.max(p[k]))
-        });
-    if lo == hi && (lo == a || lo == b) {
-        return (lo == a && offset >= 0.) || (lo == b && offset <= 0.);
+/// Whether the material of the trimmed face lies left of ring traversal.
+/// Decided by the signed area of the simple ring: chords plus an outward
+/// bound on the area between every arc and its chord, refined until the
+/// sign is certain. `None` if it never is. Along one arc of a simple loop
+/// the retained side cannot change, so this holds for the entire arc.
+fn retained_left(region: &FreeTrimRegion, ring: usize) -> Option<bool> {
+    let s = region.surface();
+    let domain = [s.axes().0.domain(), s.axes().1.domain()];
+    let mut arcs = region.loops().get(ring)?.clone();
+    let base = arcs.first()?.poles()[0];
+    // Subdivided control points are rounded, by a few units in the last
+    // place of the native coordinates per level. Budget that explicitly.
+    let magnitude = domain.iter().fold(1_f64, |m, d| {
+        m.max(d[0].abs().max(d[1].abs()) / (d[1] - d[0]))
+    });
+    for level in 0..8 {
+        let slack = (level * arcs.len()) as f64 * 256. * f64::EPSILON * magnitude;
+        let mut area = I::point(-slack).hull(I::point(slack));
+        for c in &arcs {
+            let p: Vec<[I; 2]> = c
+                .poles()
+                .iter()
+                .map(|q| {
+                    std::array::from_fn(|k| {
+                        (I::point(q[k]) - I::point(base[k]))
+                            .div(I::point(domain[k][1]) - I::point(domain[k][0]))
+                    })
+                })
+                .collect();
+            let (a, b) = (p[0], p[p.len() - 1]);
+            let chord = [b[0] - a[0], b[1] - a[1]];
+            area = area + a[0] * chord[1] - a[1] * chord[0];
+            // A simple arc inside its control hull encloses at most the
+            // hull's extent along the chord times its deviation across it.
+            // Both factors carry one chord length, removed by division.
+            let mut across = ZERO;
+            let mut reach = ZERO;
+            for q in &p {
+                let d = [q[0] - a[0], q[1] - a[1]];
+                across = across.hull(d[0] * chord[1] - d[1] * chord[0]);
+                reach = reach.hull(d[0] * chord[0] + d[1] * chord[1]);
+            }
+            let square = chord[0].sqr() + chord[1].sqr();
+            let extent = I::point((reach.hi - reach.lo).next_up());
+            let bulge = (extent * across).div(square);
+            let bulge = I::point(2. * bulge.magnitude());
+            area = area + (-bulge).hull(bulge);
+        }
+        if area.lo > 0. || area.hi < 0. {
+            // Holes keep the outside of their ring.
+            return Some((area.lo > 0.) == (ring == 0));
+        }
+        arcs = arcs
+            .iter()
+            .map(|c| {
+                let [lo, hi] = c.axis().domain();
+                c.split_bezier(lo + (hi - lo) * 0.5)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?
+            .into_iter()
+            .flat_map(|(a, b)| [a, b])
+            .collect();
     }
-    lo < b && hi > a
+    None
 }
 
-/// Prove one segment within the gates for `order`, or return the bound of
-/// the first subinterval on which that failed.
+/// Prove that the caller's offset enters the retained face along the whole
+/// selected span. A positive-weight Bezier tangent is a nonnegative
+/// combination of its control legs, so testing every leg is sufficient.
+fn enters_retained_side(
+    segment: &TrimSideSegment<'_>,
+    arc: &UvCurve,
+    m: &SegmentParameterMap,
+    offset: [f64; 2],
+) -> bool {
+    let Some(left) = retained_left(segment.neighbor, segment.ring) else {
+        return false;
+    };
+    // Reversed traversal exchanges left and right.
+    let left = left == (m.native[0] < m.native[1]);
+    let [u, v, w] = arc_net(arc, m, arc.poles()[0], [1.; 2]);
+    let points: Vec<[I; 2]> = (0..w.len())
+        .map(|i| [u[i].div(w[i]), v[i].div(w[i])])
+        .collect();
+    let d = offset.map(I::point);
+    points.windows(2).all(|p| {
+        let leg = [p[1][0] - p[0][0], p[1][1] - p[0][1]];
+        let turn = leg[0] * d[1] - leg[1] * d[0];
+        if left {
+            turn.lo > 0.
+        } else {
+            turn.hi < 0.
+        }
+    })
+}
+
+/// Whether one-sided jets of this knot span belong to the retained face
+/// somewhere along the arc, decided on exact control coordinates.
+///
+/// An arc lying on a knot line belongs to its proved retained side only. A
+/// span the arc merely touches, at an end or a graze, has no arc length but
+/// may still hold face material at that point. It is left out only if the
+/// entire face, inside its outer control hull, stays out of the span.
+fn admissible(region: &FreeTrimRegion, arc: &UvCurve, k: usize, span: [f64; 2], d: f64) -> bool {
+    let range = |poles: &mut dyn Iterator<Item = f64>| {
+        poles.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| {
+            (l.min(p), h.max(p))
+        })
+    };
+    let [a, b] = span;
+    let (lo, hi) = range(&mut arc.poles().iter().map(|p| p[k]));
+    if lo == hi && (lo == a || lo == b) {
+        return (lo == a && d > 0.) || (lo == b && d < 0.);
+    }
+    if lo < b && hi > a {
+        return true;
+    }
+    let (lo_face, hi_face) = range(
+        &mut region.loops()[0]
+            .iter()
+            .flat_map(|c| c.poles())
+            .map(|p| p[k]),
+    );
+    lo <= b && hi >= a && lo_face < b && hi_face > a
+}
+
+/// Why a segment was not certified.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::boundary) enum Refusal {
+    /// The supplied offset is not proved to enter the retained face.
+    Side,
+    Bound(SegmentContinuityBound),
+}
+
+/// Prove one segment within the gates for `order`, or return why the first
+/// failing subinterval was refused. `native` must be a nonempty part of the
+/// along-edge domain; it is covered without omission or the proof fails.
 pub(super) fn certify_segment(
     surface: &Surface,
     m: &SegmentedTrimMatch<'_>,
@@ -991,8 +1114,8 @@ pub(super) fn certify_segment(
     map: &SegmentParameterMap,
     native: [f64; 2],
     order: usize,
-) -> Result<SegmentContinuityBound, SegmentContinuityBound> {
-    let unproved = SegmentContinuityBound::unproved(order);
+) -> Result<SegmentContinuityBound, Refusal> {
+    let unproved = Refusal::Bound(SegmentContinuityBound::unproved(order));
     let source = segment.neighbor.surface();
     let arc = &segment.neighbor.loops()[segment.ring][segment.arc];
     let origin = surface.poles()[0];
@@ -1009,6 +1132,19 @@ pub(super) fn certify_segment(
         order,
         along: along.domain(),
     };
+    let [start, end] = along.domain();
+    if !(native.iter().all(|x| x.is_finite())
+        && start <= native[0]
+        && native[0] < native[1]
+        && native[1] <= end)
+    {
+        return Err(unproved);
+    }
+    if !enters_retained_side(segment, arc, map, m.uv_offset) {
+        return Err(Refusal::Side);
+    }
+    // Everything up to here is certified on every admissible cell.
+    let mut reached = native[0];
     let mut total = SegmentContinuityBound::new(order);
     let mut nodes = 0;
     let (us, vs) = (spans(source.axes().0), spans(source.axes().1));
@@ -1016,6 +1152,9 @@ pub(super) fn certify_segment(
         let ends = [a.max(native[0]), b.min(native[1])];
         if ends[0] >= ends[1] {
             continue;
+        }
+        if ends[0] != reached {
+            return Err(unproved);
         }
         let block = Block {
             arc,
@@ -1031,13 +1170,14 @@ pub(super) fn certify_segment(
                 .collect(),
         };
         let mut covered = false;
+        let region = segment.neighbor;
         for &v in vs
             .iter()
-            .filter(|s| admissible(arc, 1, [s.1, s.2], m.uv_offset[1]))
+            .filter(|s| admissible(region, arc, 1, [s.1, s.2], m.uv_offset[1]))
         {
             for &u in us
                 .iter()
-                .filter(|s| admissible(arc, 0, [s.1, s.2], m.uv_offset[0]))
+                .filter(|s| admissible(region, arc, 0, [s.1, s.2], m.uv_offset[0]))
             {
                 let cell = cell(context.source, &context.source_net, [u, v]);
                 let sides: Vec<Poly> = {
@@ -1075,7 +1215,7 @@ pub(super) fn certify_segment(
                         continue;
                     }
                     if depth >= MAX_DEPTH || nodes >= MAX_NODES {
-                        return Err(bound);
+                        return Err(Refusal::Bound(bound));
                     }
                     let [left, right] = p.split();
                     stack.push((right, depth + 1));
@@ -1086,6 +1226,10 @@ pub(super) fn certify_segment(
         if !covered {
             return Err(unproved);
         }
+        reached = ends[1];
+    }
+    if reached != native[1] {
+        return Err(unproved);
     }
     Ok(total)
 }

@@ -15,12 +15,13 @@
 //! solved surface directly against each original arc and support.
 #[path = "segmented_proof.rs"]
 mod proof;
+pub(in crate::boundary) use proof::Refusal;
 pub use proof::SegmentContinuityBound;
 
 use super::{
     certify_strip_normal, match_mixed_impl, measure, prepare_curve_strip, restrict_arc, uv,
     validate_trim_inward, Residuals, TrimEdgeMatch, TrimMatchError, TrimMatchReport,
-    TrimMatchedBoundary,
+    TrimMatchedBoundary, TrimStripIssue,
 };
 use crate::{
     boundary::EdgeMatch,
@@ -854,6 +855,14 @@ fn along(surface: &Surface, edge: Edge) -> &Axis {
     }
 }
 
+/// The solver's own admitted seam chart ranges. In particular a negative
+/// scale would describe a surface folded back over the retained face.
+pub(super) fn valid_chart(widths: [f64; 2], map: TransverseMap, shear: [f64; 2]) -> bool {
+    map.valid()
+        && widths.iter().all(|w| (1e-3..=1e3).contains(w))
+        && shear.iter().all(|s| (-1.0..=1.0).contains(s))
+}
+
 fn prove(
     surface: &Surface,
     m: &SegmentedTrimMatch<'_>,
@@ -861,20 +870,44 @@ fn prove(
     order: usize,
     side: usize,
 ) -> Result<Vec<SegmentContinuityBound>, SegmentedMatchError> {
+    if !valid_chart(m.widths, m.map, m.shear) {
+        return Err(NetworkError::InvalidInput.into());
+    }
     let axis = along(surface, m.candidate_edge);
+    let natives: Vec<_> = maps.iter().map(|map| native_interval(axis, map)).collect();
+    // Break parameters are rounded in the native domain. A segment without
+    // its own strictly increasing interval would leave part of the original
+    // side unexamined.
+    let degenerate = |segment| SegmentedMatchError::Side {
+        side,
+        issue: SegmentedSideIssue::DegenerateSegment { segment },
+    };
+    let mut reached = axis.domain()[0];
+    for (segment, n) in natives.iter().enumerate() {
+        if !(n[0] == reached && n[1].is_finite() && n[0] < n[1]) {
+            return Err(degenerate(segment));
+        }
+        reached = n[1];
+    }
+    if natives.len() != m.segments.len() || reached != axis.domain()[1] {
+        return Err(degenerate(natives.len().saturating_sub(1)));
+    }
     m.segments
         .iter()
-        .zip(maps)
+        .zip(maps.iter().zip(natives))
         .enumerate()
-        .map(|(segment, (s, map))| {
-            proof::certify_segment(surface, m, s, map, native_interval(axis, map), order).map_err(
-                |bound| SegmentedMatchError::ContinuityNotProved {
+        .map(|(segment, (s, (map, native)))| {
+            proof::certify_segment(surface, m, s, map, native, order).map_err(|e| match e {
+                proof::Refusal::Side => {
+                    TrimMatchError::Unsupported(TrimStripIssue::TransverseSide).into()
+                }
+                proof::Refusal::Bound(bound) => SegmentedMatchError::ContinuityNotProved {
                     side,
                     segment,
                     order,
                     bound,
                 },
-            )
+            })
         })
         .collect()
 }
@@ -884,7 +917,7 @@ fn prove(
 pub(super) fn certify_single_arc(
     surface: &Surface,
     m: &TrimEdgeMatch<'_>,
-) -> Result<SegmentContinuityBound, SegmentContinuityBound> {
+) -> Result<SegmentContinuityBound, proof::Refusal> {
     let segment = TrimSideSegment {
         neighbor: m.neighbor,
         ring: m.ring,

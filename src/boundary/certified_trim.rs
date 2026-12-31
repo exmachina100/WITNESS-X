@@ -50,23 +50,22 @@ fn prove(
     if !valid || !m.uv_offset.iter().all(|x| x.is_finite()) {
         return Err(TrimMatchError::Unsupported(TrimStripIssue::InvalidArcOrInterval).into());
     }
-    // The solver's own admitted chart ranges. In particular a negative
-    // scale would describe a surface folded back over the retained face.
-    let chart = m.map.valid()
-        && m.widths.iter().all(|w| (1e-3..=1e3).contains(w))
-        && m.shear.iter().all(|s| (-1.0..=1.0).contains(s));
+    let chart = segmented_trim::valid_chart(m.widths, m.map, m.shear);
     if m.order > 2 || !chart {
         return Err(NetworkError::InvalidInput.into());
     }
-    // The offset selects the retained one-sided jets when the arc lies on
-    // a support knot line, so its side has to be proved here as well.
     validate_trim_inward(*m)?;
-    segmented_trim::certify_single_arc(surface, m).map_err(|bound| {
-        CertifiedTrimError::ContinuityNotProved {
+    // The certifier proves the retained side again, over the entire arc and
+    // from the trim ring itself.
+    segmented_trim::certify_single_arc(surface, m).map_err(|e| match e {
+        segmented_trim::Refusal::Side => {
+            TrimMatchError::Unsupported(TrimStripIssue::TransverseSide).into()
+        }
+        segmented_trim::Refusal::Bound(bound) => CertifiedTrimError::ContinuityNotProved {
             edge,
             order: m.order,
             bound,
-        }
+        },
     })
 }
 

@@ -52,6 +52,15 @@ and stations are not inputs.
 - Subintervals are refined adaptively. Every support cell that the original
   arc can touch is checked, on both sides of a knot crossing. An arc lying on
   a knot line uses the retained side.
+- The retained side comes from the signed area of the trim ring, enclosed
+  outward, not from the caller or a midpoint. The supplied offset must be
+  proved to enter that side along the whole arc, or the result is
+  `TransverseSide`.
+- A cell the arc only touches, at an end or a graze, is also certified
+  unless the face's outer control hull stays out of it.
+- Segment intervals on the native edge must be strictly increasing and
+  cover the edge without omission. A break lost to rounding is refused as
+  `DegenerateSegment`. Seam charts outside the solver's ranges are refused.
 - Every operation is rounded outward. Overflow and invalid operations become
   the whole line, which no gate accepts.
 
