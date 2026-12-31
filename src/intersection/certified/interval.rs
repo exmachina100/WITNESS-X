@@ -5,7 +5,7 @@ use crate::{
     enclosure::RefinedCandidate,
     intersection::PairedPcurveSegment,
     nurbs::{Axis, Surface},
-    trim::{FreeTrimRegion, TrimLocation},
+    trim::{FreeTrimRegion, TrimLocation, UvCurve},
     Error, Point,
 };
 
@@ -227,12 +227,21 @@ fn de_boor_1d(pts: &[[Iv; 4]], knots: &[f64], span: usize, deg: usize, t: Iv) ->
                 .sub(Iv::point(left_k)?)?
                 .div_pos(den)?
                 .intersect(unit_iv)?;
+            let alpha_0 = alpha.mid().clamp(0.0, 1.0);
+            let a0 = Iv::point(alpha_0)?;
+            let one_minus_a0 = Iv::ONE.sub(a0)?;
+            let d_alpha = alpha.sub(a0)?;
             let prev_a = d[k - 1];
             let prev_b = d[k];
             for m in 0..4 {
                 let diff = prev_b[m].sub(prev_a[m])?;
                 let interp = prev_a[m].add(alpha.mul(diff)?)?;
-                d[k][m] = interp.intersect(prev_a[m].hull(prev_b[m]))?;
+                let centered = one_minus_a0
+                    .mul(prev_a[m])?
+                    .add(a0.mul(prev_b[m])?)?
+                    .add(d_alpha.mul(diff)?)?;
+                let tight = centered.intersect(interp).unwrap_or(centered);
+                d[k][m] = tight.intersect(prev_a[m].hull(prev_b[m]))?;
             }
         }
     }
@@ -479,64 +488,223 @@ pub(super) fn eval_surface_box_jets(
     })
 }
 
-/// Outward-padded conservative trim exclusion: proves `uv` lies strictly outside
-/// the material of `region` without touching any outer or hole `UvCurve`.
+/// Evaluate an unmodified clamped rational Bezier `UvCurve` over sub-interval
+/// `[t_lo, t_hi] subseteq arc.axis().domain()` in outward-rounded interval arithmetic.
+fn eval_uv_curve_box_iv(arc: &UvCurve, [t_lo, t_hi]: [f64; 2]) -> IvR<Option<[Iv; 2]>> {
+    let deg = arc.axis().degree();
+    let poles = arc.poles();
+    let weights = arc.weights();
+    if poles.len() != deg + 1 || weights.len() != deg + 1 || deg == 0 || deg > 12 {
+        return Ok(None);
+    }
+    let [d0, d1] = arc.axis().domain();
+    if d1 <= d0 || t_lo > t_hi {
+        return Ok(None);
+    }
+    let span = Iv::point(d1)?.sub(Iv::point(d0)?)?;
+    let s_iv = Iv::checked(t_lo.clamp(d0, d1), t_hi.clamp(d0, d1))?
+        .sub(Iv::point(d0)?)?
+        .div_pos(span)?
+        .intersect(Iv { lo: 0.0, hi: 1.0 })?;
+    let s_mid = s_iv.mid();
+    let origin = arc.bezier_point(d0 + s_mid * (d1 - d0)).unwrap_or([
+        0.5 * (poles[0][0] + poles[deg][0]),
+        0.5 * (poles[0][1] + poles[deg][1]),
+    ]);
+
+    let mut d = [[Iv::ZERO; 3]; 13];
+    let mut hull_u: Option<Iv> = None;
+    let mut hull_v: Option<Iv> = None;
+    for i in 0..=deg {
+        let w = weights[i];
+        if !w.is_finite() || w <= 0.0 {
+            return Ok(None);
+        }
+        let du = Iv::point(poles[i][0])?.sub(Iv::point(origin[0])?)?;
+        let dv = Iv::point(poles[i][1])?.sub(Iv::point(origin[1])?)?;
+        let w_iv = Iv::point(w)?;
+        d[i] = [du.mul(w_iv)?, dv.mul(w_iv)?, w_iv];
+        hull_u = Some(hull_u.map_or(du, |h| h.hull(du)));
+        hull_v = Some(hull_v.map_or(dv, |h| h.hull(dv)));
+    }
+    for r in 1..=deg {
+        for j in (r..=deg).rev() {
+            for c in 0..3 {
+                d[j][c] = lerp_iv(d[j - 1][c], d[j][c], s_iv)?;
+            }
+        }
+    }
+    let w = d[deg][2];
+    if w.lo <= 0.0 {
+        return Ok(None);
+    }
+    let rel_u = d[deg][0]
+        .div_pos(w)?
+        .intersect(hull_u.ok_or(Error::InvalidInput)?)?;
+    let rel_v = d[deg][1]
+        .div_pos(w)?
+        .intersect(hull_v.ok_or(Error::InvalidInput)?)?;
+    Ok(Some([
+        rel_u.add(Iv::point(origin[0])?)?,
+        rel_v.add(Iv::point(origin[1])?)?,
+    ]))
+}
+
+fn classify_open_half_plane(du: Iv, dv: Iv) -> Option<i32> {
+    if du.lo > 0.0 {
+        Some(0) // Right half-plane (-pi/2, +pi/2)
+    } else if dv.lo > 0.0 {
+        Some(1) // Upper half-plane (0, pi)
+    } else if du.hi < 0.0 {
+        Some(2) // Left half-plane (pi/2, 3*pi/2)
+    } else if dv.hi < 0.0 {
+        Some(3) // Lower half-plane (-pi, 0)
+    } else {
+        None
+    }
+}
+
+/// Compute `4 * winding_number(loop_arcs, pt)` as an exact integer topological
+/// invariant using outward-rounded rational Bezier interval enclosures confined
+/// to open coordinate half-planes around `pt`. Returns `Ok(None)` if any sub-arc
+/// or endpoint join cannot be separated into a single open half-plane.
+fn certified_loop_winding_times_4(arcs: &[UvCurve], pt: [f64; 2]) -> IvR<Option<i32>> {
+    if arcs.is_empty() {
+        return Ok(None);
+    }
+    let pt_u = Iv::point(pt[0])?;
+    let pt_v = Iv::point(pt[1])?;
+    let mut half_planes: Vec<i32> = Vec::with_capacity(arcs.len() * 4);
+
+    for (idx, arc) in arcs.iter().enumerate() {
+        let [d0, d1] = arc.axis().domain();
+        let mut stack = vec![([d0, d1], 0usize)];
+        while let Some(([a, b], depth)) = stack.pop() {
+            let Some([bu, bv]) = eval_uv_curve_box_iv(arc, [a, b])? else {
+                return Ok(None);
+            };
+            let du = bu.sub(pt_u)?;
+            let dv = bv.sub(pt_v)?;
+            if let Some(hp) = classify_open_half_plane(du, dv) {
+                half_planes.push(hp);
+                continue;
+            }
+            if depth >= 12 {
+                return Ok(None);
+            }
+            let mid = a + 0.5 * (b - a);
+            if mid <= a || mid >= b {
+                return Ok(None);
+            }
+            // Push right then left so pop() visits `[d0, d1]` strictly in forward order.
+            stack.push(([mid, b], depth + 1));
+            stack.push(([a, mid], depth + 1));
+        }
+
+        // Certify join segment between `arc` end pole and next arc start pole if not bit-identical.
+        let next_arc = &arcs[(idx + 1) % arcs.len()];
+        let (Some(&p_end), Some(&p_next)) = (arc.poles().last(), next_arc.poles().first()) else {
+            return Ok(None);
+        };
+        if p_end != p_next {
+            let ju = Iv::point(p_end[0])?.hull(Iv::point(p_next[0])?).sub(pt_u)?;
+            let jv = Iv::point(p_end[1])?.hull(Iv::point(p_next[1])?).sub(pt_v)?;
+            let Some(j_hp) = classify_open_half_plane(ju, jv) else {
+                return Ok(None);
+            };
+            half_planes.push(j_hp);
+        }
+    }
+    if half_planes.is_empty() {
+        return Ok(None);
+    }
+    let mut total_quarters = 0i32;
+    for i in 0..half_planes.len() {
+        let q0 = half_planes[i];
+        let q1 = half_planes[(i + 1) % half_planes.len()];
+        match (q1 + 4 - q0) % 4 {
+            0 => {}
+            1 => total_quarters += 1,
+            3 => total_quarters -= 1,
+            _ => return Ok(None),
+        }
+    }
+    if (total_quarters & 3) != 0 {
+        return Ok(None);
+    }
+    Ok(Some(total_quarters))
+}
+
+/// Rigorous outward-interval curved-trim exclusion: returns `Ok(true)` ONLY when
+/// 1. Every rational Bezier `UvCurve` in `region.loops()` is proven strictly disjoint
+///    from the closed rectangle `uv` by outward-rounded interval enclosures directly
+///    on the unmodified curve poles and weights, AND
+/// 2. Since `uv` is connected and disjoint from `partial(region)`, an exact outward-interval
+///    half-plane winding calculation around `center in uv` proves `winding(outer) == 0`
+///    OR `|winding(hole)| == 1`.
 pub(super) fn certified_trim_excludes(
     region: &FreeTrimRegion,
     uv: [[f64; 2]; 2],
 ) -> Result<bool, Error> {
-    let center = uv.map(|r| r[0] + 0.5 * (r[1] - r[0]));
+    if region.loops().is_empty() || uv[0][0] > uv[0][1] || uv[1][0] > uv[1][1] {
+        return Ok(false);
+    }
+    let center = [
+        (uv[0][0] + 0.5 * (uv[0][1] - uv[0][0])).clamp(uv[0][0], uv[0][1]),
+        (uv[1][0] + 0.5 * (uv[1][1] - uv[1][0])).clamp(uv[1][0], uv[1][1]),
+    ];
+    // Fast negative-only filter: never used to accept exclusion, only to skip interior boxes.
     if region.classify(center)? != TrimLocation::Outside {
         return Ok(false);
     }
-    let (u, v) = region.surface().axes();
-    let bounds = [u.domain(), v.domain()];
-    let widths = bounds.map(|b| b[1] - b[0]);
-    let pad = 2e-10;
-    let target: [[f64; 2]; 2] = std::array::from_fn(|k| {
-        let lo = ((uv[k][0] - bounds[k][0]) / widths[k] - pad).next_down();
-        let hi = ((uv[k][1] - bounds[k][0]) / widths[k] + pad).next_up();
-        [lo, hi]
-    });
+
+    // 1. Prove `uv` is strictly disjoint from EVERY trim loop curve in outward interval arithmetic.
     for arc in region.loops().iter().flatten() {
-        let (w_lo, w_hi) = arc
-            .weights()
-            .iter()
-            .fold((f64::INFINITY, 0.0_f64), |(l, h), &w| (l.min(w), h.max(w)));
-        let sub_margin = (64.0 * f64::EPSILON * (w_hi / w_lo.max(1e-12))).next_up();
-        let mut stack = vec![(arc.clone(), 0usize)];
-        while let Some((c, depth)) = stack.pop() {
-            let cbox: [[f64; 2]; 2] = std::array::from_fn(|k| {
-                let mut lo = f64::INFINITY;
-                let mut hi = f64::NEG_INFINITY;
-                for p in c.poles() {
-                    let x = (p[k] - bounds[k][0]) / widths[k];
-                    lo = lo.min(x);
-                    hi = hi.max(x);
-                }
-                [
-                    (lo - sub_margin * (depth + 1) as f64).next_down(),
-                    (hi + sub_margin * (depth + 1) as f64).next_up(),
-                ]
-            });
-            let separated = (0..2).any(|k| cbox[k][1] < target[k][0] || target[k][1] < cbox[k][0]);
-            if separated {
+        let [d0, d1] = arc.axis().domain();
+        let mut stack = vec![([d0, d1], 0usize)];
+        while let Some(([a, b], depth)) = stack.pop() {
+            let Some([bu, bv]) = eval_uv_curve_box_iv(arc, [a, b])? else {
+                return Ok(false);
+            };
+            let disjoint =
+                bu.hi < uv[0][0] || uv[0][1] < bu.lo || bv.hi < uv[1][0] || uv[1][1] < bv.lo;
+            if disjoint {
                 continue;
             }
-            if depth >= 11 {
+            if depth >= 12 {
                 return Ok(false);
             }
-            let [lo, hi] = c.axis().domain();
-            let mid = lo + 0.5 * (hi - lo);
-            if mid <= lo || mid >= hi {
+            let mid = a + 0.5 * (b - a);
+            if mid <= a || mid >= b {
                 return Ok(false);
             }
-            let (l, r) = c.split_bezier(mid)?;
-            stack.push((l, depth + 1));
-            stack.push((r, depth + 1));
+            stack.push(([a, mid], depth + 1));
+            stack.push(([mid, b], depth + 1));
         }
     }
-    Ok(true)
+
+    // 2. Prove `center in uv` has exact topological winding number 0 in `region`!
+    let Some(w_outer) = certified_loop_winding_times_4(&region.loops()[0], center)? else {
+        return Ok(false);
+    };
+    if w_outer == 0 {
+        return Ok(true);
+    }
+    if w_outer.abs() != 4 {
+        return Ok(false);
+    }
+    for hole in &region.loops()[1..] {
+        let Some(w_hole) = certified_loop_winding_times_4(hole, center)? else {
+            return Ok(false);
+        };
+        if w_hole.abs() == 4 {
+            return Ok(true);
+        }
+        if w_hole != 0 {
+            return Ok(false);
+        }
+    }
+    Ok(false)
 }
 
 fn sub_unit_direction(v: Point) -> Option<Point> {
@@ -617,9 +785,17 @@ pub(super) fn certified_box_separation(
     }
 
     let mid3 = |v: [Iv; 3]| [v[0].mid(), v[1].mid(), v[2].mid()];
-    let na = crate::cross(mid3(ja.du), mid3(ja.dv));
+    let tu_a = mid3(ja.du);
+    let na = crate::cross(tu_a, mid3(ja.dv));
     let nb = crate::cross(mid3(jb.du), mid3(jb.dv));
-    for cand in [mid3(fc), na, nb, crate::cross(na, nb)] {
+    for cand in [
+        mid3(fc),
+        tu_a,
+        crate::cross(na, tu_a),
+        na,
+        nb,
+        crate::cross(na, nb),
+    ] {
         let Some(d) = sub_unit_direction(cand) else {
             continue;
         };
@@ -678,12 +854,46 @@ pub(super) fn exact_pole_4d_box(seg: &PairedPcurveSegment) -> [[f64; 2]; 4] {
     b
 }
 
-fn eval_paired_coord(seg: &PairedPcurveSegment, s: f64, axis: usize) -> IvR<f64> {
-    if axis < 2 {
-        Ok(seg.a.bezier_point(s)?[axis])
-    } else {
-        Ok(seg.b.bezier_point(s)?[axis - 2])
+fn lerp_iv(a: Iv, b: Iv, t: Iv) -> IvR<Iv> {
+    a.add(t.mul(b.sub(a)?)?)?.intersect(a.hull(b))
+}
+
+fn eval_cubic_1d_iv(p: [f64; 4], u: Iv) -> IvR<Iv> {
+    let p0 = Iv::point(p[0])?;
+    let p1 = Iv::point(p[1])?;
+    let p2 = Iv::point(p[2])?;
+    let p3 = Iv::point(p[3])?;
+    let q0 = lerp_iv(p0, p1, u)?;
+    let q1 = lerp_iv(p1, p2, u)?;
+    let q2 = lerp_iv(p2, p3, u)?;
+    let r0 = lerp_iv(q0, q1, u)?;
+    let r1 = lerp_iv(q1, q2, u)?;
+    lerp_iv(r0, r1, u)
+}
+
+fn eval_paired_coord_iv(seg: &PairedPcurveSegment, s: f64, axis: usize) -> IvR<Iv> {
+    let curve = if axis < 2 { &seg.a } else { &seg.b };
+    let idx = axis % 2;
+    let [d0, d1] = curve.axis().domain();
+    let poles = curve.poles();
+    if poles.len() != 4 || d1 <= d0 {
+        return Err(Error::InvalidInput);
     }
+    if s <= d0 {
+        return Iv::point(poles[0][idx]);
+    }
+    if s >= d1 {
+        return Iv::point(poles[3][idx]);
+    }
+    let span = Iv::point(d1)?.sub(Iv::point(d0)?)?;
+    let u = Iv::point(s)?
+        .sub(Iv::point(d0)?)?
+        .div_pos(span)?
+        .intersect(Iv { lo: 0.0, hi: 1.0 })?;
+    eval_cubic_1d_iv(
+        [poles[0][idx], poles[1][idx], poles[2][idx], poles[3][idx]],
+        u,
+    )
 }
 
 fn eval_paired_point4(seg: &PairedPcurveSegment, s: f64) -> IvR<[f64; 4]> {
@@ -692,54 +902,80 @@ fn eval_paired_point4(seg: &PairedPcurveSegment, s: f64) -> IvR<[f64; 4]> {
     Ok([pa[0], pa[1], pb[0], pb[1]])
 }
 
-fn split_cubic2_right(p: [[f64; 2]; 4], t: f64) -> [[f64; 2]; 4] {
-    let lerp = |a: [f64; 2], b: [f64; 2]| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
-    let q0 = lerp(p[0], p[1]);
-    let q1 = lerp(p[1], p[2]);
-    let q2 = lerp(p[2], p[3]);
-    let r0 = lerp(q0, q1);
-    let r1 = lerp(q1, q2);
-    let s0 = lerp(r0, r1);
-    [s0, r1, q2, p[3]]
+fn split_cubic_right_iv(p: [Iv; 4], t: Iv) -> IvR<[Iv; 4]> {
+    let q0 = lerp_iv(p[0], p[1], t)?;
+    let q1 = lerp_iv(p[1], p[2], t)?;
+    let q2 = lerp_iv(p[2], p[3], t)?;
+    let r0 = lerp_iv(q0, q1, t)?;
+    let r1 = lerp_iv(q1, q2, t)?;
+    let s0 = lerp_iv(r0, r1, t)?;
+    Ok([s0, r1, q2, p[3]])
 }
 
-fn split_cubic2_left(p: [[f64; 2]; 4], t: f64) -> [[f64; 2]; 4] {
-    let lerp = |a: [f64; 2], b: [f64; 2]| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
-    let q0 = lerp(p[0], p[1]);
-    let q1 = lerp(p[1], p[2]);
-    let q2 = lerp(p[2], p[3]);
-    let r0 = lerp(q0, q1);
-    let r1 = lerp(q1, q2);
-    let s0 = lerp(r0, r1);
-    [p[0], q0, r0, s0]
+fn split_cubic_left_iv(p: [Iv; 4], t: Iv) -> IvR<[Iv; 4]> {
+    let q0 = lerp_iv(p[0], p[1], t)?;
+    let q1 = lerp_iv(p[1], p[2], t)?;
+    let q2 = lerp_iv(p[2], p[3], t)?;
+    let r0 = lerp_iv(q0, q1, t)?;
+    let r1 = lerp_iv(q1, q2, t)?;
+    let s0 = lerp_iv(r0, r1, t)?;
+    Ok([p[0], q0, r0, s0])
 }
 
-fn sub_cubic2_poles(p: [[f64; 2]; 4], [d0, d1]: [f64; 2], s_lo: f64, s_hi: f64) -> [[f64; 2]; 4] {
-    let span = d1 - d0;
-    if span <= 0.0 {
-        return p;
-    }
-    let u0 = ((s_lo - d0) / span).clamp(0.0, 1.0);
-    let u1 = ((s_hi - d0) / span).clamp(u0, 1.0);
-    let right = if u0 > 0.0 {
-        split_cubic2_right(p, u0)
-    } else {
-        p
-    };
-    if u1 < 1.0 && 1.0 - u0 > 1e-15 {
-        let tau = ((u1 - u0) / (1.0 - u0)).clamp(0.0, 1.0);
-        split_cubic2_left(right, tau)
-    } else {
-        right
-    }
-}
-
-fn sub_segment_4d_hull(
-    seg: &PairedPcurveSegment,
+fn sub_cubic_1d_hull_iv(
+    p: [f64; 4],
+    [d0, d1]: [f64; 2],
     s_lo: f64,
     s_hi: f64,
-    pad: [f64; 4],
-) -> IvR<[[f64; 2]; 4]> {
+    unsplit_bound: [f64; 2],
+) -> IvR<[f64; 2]> {
+    if d1 <= d0 || (s_lo <= d0 && s_hi >= d1) {
+        return Ok(unsplit_bound);
+    }
+    let span = Iv::point(d1)?.sub(Iv::point(d0)?)?;
+    let u0_iv = Iv::point(s_lo.clamp(d0, d1))?
+        .sub(Iv::point(d0)?)?
+        .div_pos(span)?;
+    let u1_iv = Iv::point(s_hi.clamp(d0, d1))?
+        .sub(Iv::point(d0)?)?
+        .div_pos(span)?;
+    // Use downward u0_lo <= exact u0 and upward tau_hi >= exact (u1 - u0_lo)/(1 - u0_lo)
+    // so the split sub-interval in [0, 1] is a guaranteed real-arithmetic superset!
+    let u0_lo = u0_iv.lo.clamp(0.0, 1.0);
+    let u1_hi = u1_iv.hi.clamp(u0_lo, 1.0);
+    let base = [
+        Iv::point(p[0])?,
+        Iv::point(p[1])?,
+        Iv::point(p[2])?,
+        Iv::point(p[3])?,
+    ];
+    let right = if u0_lo > 0.0 {
+        split_cubic_right_iv(base, Iv::point(u0_lo)?)?
+    } else {
+        base
+    };
+    let rem = Iv::ONE.sub(Iv::point(u0_lo)?)?;
+    let sub_poles = if u1_hi < 1.0 && rem.lo > 1e-14 {
+        let num = Iv::point(u1_hi)?.sub(Iv::point(u0_lo)?)?;
+        let tau_hi = num.div_pos(rem)?.hi.clamp(0.0, 1.0);
+        if tau_hi < 1.0 {
+            split_cubic_left_iv(right, Iv::point(tau_hi)?)?
+        } else {
+            right
+        }
+    } else {
+        right
+    };
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for q in sub_poles {
+        lo = lo.min(q.lo);
+        hi = hi.max(q.hi);
+    }
+    Ok([lo.max(unsplit_bound[0]), hi.min(unsplit_bound[1])])
+}
+
+fn sub_segment_4d_hull_iv(seg: &PairedPcurveSegment, s_lo: f64, s_hi: f64) -> IvR<[[f64; 2]; 4]> {
     let unsplit = exact_pole_4d_box(seg);
     let dom = seg.a.axis().domain();
     if s_lo <= dom[0] && s_hi >= dom[1] {
@@ -747,31 +983,39 @@ fn sub_segment_4d_hull(
     }
     let pa = seg.a.poles();
     let pb = seg.b.poles();
-    let ca = sub_cubic2_poles([pa[0], pa[1], pa[2], pa[3]], dom, s_lo, s_hi);
-    let cb = sub_cubic2_poles([pb[0], pb[1], pb[2], pb[3]], dom, s_lo, s_hi);
-    let mut b = [[f64::INFINITY, f64::NEG_INFINITY]; 4];
-    for q in ca {
-        b[0][0] = b[0][0].min(q[0]);
-        b[0][1] = b[0][1].max(q[0]);
-        b[1][0] = b[1][0].min(q[1]);
-        b[1][1] = b[1][1].max(q[1]);
+    if pa.len() != 4 || pb.len() != 4 {
+        return Err(Error::InvalidInput);
     }
-    for q in cb {
-        b[2][0] = b[2][0].min(q[0]);
-        b[2][1] = b[2][1].max(q[0]);
-        b[3][0] = b[3][0].min(q[1]);
-        b[3][1] = b[3][1].max(q[1]);
-    }
-    // In exact real arithmetic, a unit-weight Bezier curve on `[s_lo, s_hi]` lies in BOTH
-    // the outward-padded de Casteljau box `b +/- pad` AND `unsplit` (exact min/max of
-    // stored poles, which have zero evaluation error). Intersecting both prevents artificial
-    // spill across knot-cell or domain boundaries.
-    Ok(std::array::from_fn(|k| {
-        [
-            (b[k][0] - pad[k]).next_down().max(unsplit[k][0]),
-            (b[k][1] + pad[k]).next_up().min(unsplit[k][1]),
-        ]
-    }))
+    Ok([
+        sub_cubic_1d_hull_iv(
+            [pa[0][0], pa[1][0], pa[2][0], pa[3][0]],
+            dom,
+            s_lo,
+            s_hi,
+            unsplit[0],
+        )?,
+        sub_cubic_1d_hull_iv(
+            [pa[0][1], pa[1][1], pa[2][1], pa[3][1]],
+            dom,
+            s_lo,
+            s_hi,
+            unsplit[1],
+        )?,
+        sub_cubic_1d_hull_iv(
+            [pb[0][0], pb[1][0], pb[2][0], pb[3][0]],
+            dom,
+            s_lo,
+            s_hi,
+            unsplit[2],
+        )?,
+        sub_cubic_1d_hull_iv(
+            [pb[0][1], pb[1][1], pb[2][1], pb[3][1]],
+            dom,
+            s_lo,
+            s_hi,
+            unsplit[3],
+        )?,
+    ])
 }
 
 fn exact_endpoint_coord(seg: &PairedPcurveSegment, end: usize, axis: usize) -> f64 {
@@ -793,12 +1037,11 @@ fn segment_in_cell(seg: &PairedPcurveSegment, cell_bounds: [[f64; 2]; 4], pad: [
     (0..4).all(|k| cell_bounds[k][0] - pad[k] <= b[k][0] && b[k][1] <= cell_bounds[k][1] + pad[k])
 }
 
-/// Extract an outward-padded 3D free-coordinate enclosure of `segments` over a
-/// contiguous parameter sub-arc `[s_start, s_end]` inside `cell_bounds` whose gauge
-/// coordinate `g` continuously spans `[t_lo, t_hi]` (`t(s_start) <= t_lo` and
-/// `t(s_end) >= t_hi`, or reversed), selecting the spanning sub-arc that minimizes
-/// the extended free-coordinate diameter `hull(free_ranges, Y_gamma)` so opposite
-/// sides of a single-cell closed loop never shadow each other.
+/// Extract a rigorous outward-rounded 3D free-coordinate enclosure of `segments`
+/// over a contiguous parameter sub-arc `[s_start, s_end]` inside `cell_bounds`
+/// whose gauge coordinate `g` continuously spans `[t_lo, t_hi]` in exact real
+/// arithmetic (`t(s_start) <= t_lo` and `t(s_end) >= t_hi`, or reversed),
+/// selecting the spanning sub-arc that minimizes `hull(free_ranges, Y_gamma)`.
 pub(super) type SpanningSubarc = ([[f64; 2]; 3], f64, [f64; 4]);
 
 #[allow(clippy::too_many_arguments)]
@@ -816,7 +1059,6 @@ pub(super) fn spanning_subarc_free_hull(
     if n == 0 {
         return Ok(None);
     }
-    let pad_g = pad[g];
     let free_scale: [f64; 3] =
         free.map(|idx| (cell_bounds[idx][1] - cell_bounds[idx][0]).max(1e-12));
     let ext_cost = |fh: [[f64; 2]; 3]| -> f64 {
@@ -836,13 +1078,13 @@ pub(super) fn spanning_subarc_free_hull(
             continue;
         }
         let h0 = exact_pole_4d_box(&segments[start_idx]);
-        if h0[g][1] + pad_g < t_lo || h0[g][0] - pad_g > t_hi {
+        if h0[g][1] < t_lo || h0[g][0] > t_hi {
             continue;
         }
         let max_win = if closed {
-            6.min(n)
+            10.min(n)
         } else {
-            6.min(n - start_idx)
+            10.min(n - start_idx)
         };
         for win in 1..=max_win {
             let end_idx = (start_idx + win - 1) % n;
@@ -851,11 +1093,11 @@ pub(super) fn spanning_subarc_free_hull(
             }
             if win >= 2 {
                 let prev_idx = (start_idx + win - 2) % n;
+                // Require exact endpoint pole sharing so Intermediate Value Theorem holds
+                // continuously across segment joins without jump gaps.
                 let joined = (0..4).all(|k| {
-                    (exact_endpoint_coord(&segments[prev_idx], 1, k)
-                        - exact_endpoint_coord(&segments[end_idx], 0, k))
-                    .abs()
-                        <= 4.0 * pad[k]
+                    exact_endpoint_coord(&segments[prev_idx], 1, k)
+                        == exact_endpoint_coord(&segments[end_idx], 0, k)
                 });
                 if !joined {
                     break;
@@ -863,8 +1105,6 @@ pub(super) fn spanning_subarc_free_hull(
             }
             let s_first = &segments[start_idx];
             let s_last = &segments[end_idx];
-            // Clamped Bezier curves equal their stored first/last poles identically
-            // at domain endpoints in exact real arithmetic (zero evaluation error).
             let t_start = exact_endpoint_coord(s_first, 0, g);
             let t_end = exact_endpoint_coord(s_last, 1, g);
             let (inc, covers) = if t_start <= t_lo && t_end >= t_hi {
@@ -877,8 +1117,6 @@ pub(super) fn spanning_subarc_free_hull(
             if !covers {
                 continue;
             }
-            // Tighten `s_lo` inside `(a0, a1)` and `s_hi` inside `(b0, b1)` only
-            // where outward-padded `eval_paired_coord` preserves coverage.
             let [a0, a1] = s_first.a.axis().domain();
             let mut s_lo = a0;
             let cand = if win == 1 {
@@ -888,8 +1126,8 @@ pub(super) fn spanning_subarc_free_hull(
                     if mid <= a0 || mid >= a1 {
                         break;
                     }
-                    let val = eval_paired_coord(s_first, mid, g)?;
-                    if (inc && val <= t_lo - pad_g) || (!inc && val >= t_hi + pad_g) {
+                    let val = eval_paired_coord_iv(s_first, mid, g)?;
+                    if (inc && val.hi <= t_lo) || (!inc && val.lo >= t_hi) {
                         s_lo = mid;
                     } else {
                         hi_bound = mid;
@@ -902,21 +1140,19 @@ pub(super) fn spanning_subarc_free_hull(
                     if mid <= s_lo || mid >= a1 {
                         break;
                     }
-                    let val = eval_paired_coord(s_first, mid, g)?;
-                    if (inc && val >= t_hi + pad_g) || (!inc && val <= t_lo - pad_g) {
+                    let val = eval_paired_coord_iv(s_first, mid, g)?;
+                    if (inc && val.lo >= t_hi) || (!inc && val.hi <= t_lo) {
                         s_hi = mid;
                     } else {
                         lo_bound = mid;
                     }
                 }
-                let hull = sub_segment_4d_hull(s_first, s_lo, s_hi, pad)?;
-                let clamped: [[f64; 2]; 4] = std::array::from_fn(|k| {
-                    [
-                        hull[k][0].clamp(cell_bounds[k][0], cell_bounds[k][1]),
-                        hull[k][1].clamp(cell_bounds[k][0], cell_bounds[k][1]),
-                    ]
-                });
-                let free_hull = free.map(|idx| clamped[idx]);
+                let hull = sub_segment_4d_hull_iv(s_first, s_lo, s_hi)?;
+                if (0..4).any(|k| hull[k][0] < cell_bounds[k][0] || hull[k][1] > cell_bounds[k][1])
+                {
+                    continue;
+                }
+                let free_hull = free.map(|idx| hull[idx]);
                 let sample = eval_paired_point4(s_first, s_lo + 0.5 * (s_hi - s_lo))?;
                 (free_hull, s_first.evidence.lift_gap_bound_mm, sample)
             } else {
@@ -926,8 +1162,8 @@ pub(super) fn spanning_subarc_free_hull(
                     if mid <= a0 || mid >= a1 {
                         break;
                     }
-                    let val = eval_paired_coord(s_first, mid, g)?;
-                    if (inc && val <= t_lo - pad_g) || (!inc && val >= t_hi + pad_g) {
+                    let val = eval_paired_coord_iv(s_first, mid, g)?;
+                    if (inc && val.hi <= t_lo) || (!inc && val.lo >= t_hi) {
                         s_lo = mid;
                     } else {
                         hi_bound = mid;
@@ -941,8 +1177,8 @@ pub(super) fn spanning_subarc_free_hull(
                     if mid <= b0 || mid >= b1 {
                         break;
                     }
-                    let val = eval_paired_coord(s_last, mid, g)?;
-                    if (inc && val >= t_hi + pad_g) || (!inc && val <= t_lo - pad_g) {
+                    let val = eval_paired_coord_iv(s_last, mid, g)?;
+                    if (inc && val.lo >= t_hi) || (!inc && val.hi <= t_lo) {
                         s_hi = mid;
                     } else {
                         lo_bound = mid;
@@ -950,20 +1186,26 @@ pub(super) fn spanning_subarc_free_hull(
                 }
                 let mut free_hull = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
                 let mut max_lift = 0.0_f64;
+                let mut in_cell_ok = true;
                 for step in 0..win {
                     let idx = (start_idx + step) % n;
                     let seg = &segments[idx];
                     let [d0, d1] = seg.a.axis().domain();
                     let l = if step == 0 { s_lo } else { d0 };
                     let r = if step + 1 == win { s_hi } else { d1 };
-                    let h = sub_segment_4d_hull(seg, l, r, pad)?;
+                    let h = sub_segment_4d_hull_iv(seg, l, r)?;
+                    if (0..4).any(|k| h[k][0] < cell_bounds[k][0] || h[k][1] > cell_bounds[k][1]) {
+                        in_cell_ok = false;
+                        break;
+                    }
                     for (m, &f_idx) in free.iter().enumerate() {
-                        let lo = h[f_idx][0].clamp(cell_bounds[f_idx][0], cell_bounds[f_idx][1]);
-                        let hi = h[f_idx][1].clamp(cell_bounds[f_idx][0], cell_bounds[f_idx][1]);
-                        free_hull[m][0] = free_hull[m][0].min(lo);
-                        free_hull[m][1] = free_hull[m][1].max(hi);
+                        free_hull[m][0] = free_hull[m][0].min(h[f_idx][0]);
+                        free_hull[m][1] = free_hull[m][1].max(h[f_idx][1]);
                     }
                     max_lift = max_lift.max(seg.evidence.lift_gap_bound_mm);
+                }
+                if !in_cell_ok {
+                    continue;
                 }
                 let mid_seg = &segments[(start_idx + win / 2) % n];
                 let [m0, m1] = mid_seg.a.axis().domain();
@@ -974,29 +1216,32 @@ pub(super) fn spanning_subarc_free_hull(
             if best.as_ref().is_none_or(|(best_c, _)| cost < *best_c) {
                 best = Some((cost, cand));
             }
-            // Minimal covering window from `start_idx` found; wider windows from `start_idx`
-            // only enlarge `free_hull`.
             break;
         }
     }
     Ok(best.map(|(_, c)| c))
 }
 
-/// Theorem (Interval Implicit-Function Tube Completeness):
-/// Prove that inside `box4 = a_uv x b_uv` (contained in single smooth knot-cell pair
+/// Theorem (Parameterized 3D Interval Krawczyk Existence & Uniqueness Tube):
+/// Proves that inside `box4 = a_uv x b_uv` (contained in smooth knot-cell pair
 /// `cell_bounds`), a known certified branch `(segments, closed)` accounts for ALL
-/// solutions of `S_A(u_A, v_A) = S_B(u_B, v_B)`.
+/// solutions of `F(t, y) := S_A(u_A, v_A) - S_B(u_B, v_B) = 0`:
 ///
-/// Returns `Ok(Some(eta_normalized))` when:
-/// 1. For some gauge coordinate `g in 0..4`, the branch has a continuous sub-arc
-///    spanning `I_g` whose free coordinates lie in `Y_gamma`.
-/// 2. The extended box `B_hat = I_g x hull(B_free, Y_gamma)` lies inside `cell_bounds`.
-/// 3. For fixed matrix `A = (mid d_y F(B_hat))^{-1}`, the outward interval matrix
-///    `R = I_3 - A * d_y F(B_hat)` satisfies `||R||_inf <= rho < 1`.
+/// 1. For gauge coordinate `g in 0..4` with `I_g = box4[g]`, `segments` has a
+///    continuous in-cell sub-arc spanning `I_g` whose free coordinates lie in `Y_gamma`.
+/// 2. There exists a 3D free-coordinate box `Y_hat` inside `cell_bounds_free`
+///    containing BOTH `box4_free` and `Y_gamma`, and a center `y0 in int(Y_hat)`.
+/// 3. For `A = (mid d_y F(I_g, Y_hat))^{-1}`, the parameterized 3D Krawczyk image
+///    `K(I_g, Y_hat) = y0 - A * F(I_g, y0) + (I_3 - A * d_y F(I_g, Y_hat)) * (Y_hat - y0)`
+///    satisfies BOTH `||I_3 - A * d_y F(I_g, Y_hat)||_inf <= rho < 1` AND strict
+///    parameter-wise inclusion `Y_hat[r].lo < K[r].lo <= K[r].hi < Y_hat[r].hi`
+///    for every `r in 0..3`.
 ///
-/// Then `y -> F(t, y)` is strictly injective on `hull(B_free, Y_gamma)` for EVERY
-/// `t in I_g`, so NO second branch, small closed loop, or bifurcation can exist in
-/// `box4`, and any exact root in `box4` lies within certified parametric bound `eta`.
+/// By Krawczyk's Theorem applied at each fixed `t in I_g`, for every `t in I_g`
+/// there EXISTS a unique exact root `y*(t) in K(I_g, Y_hat) subset int(Y_hat)` of
+/// `F(t, y) = 0`, no second branch or tiny closed loop can exist anywhere in
+/// `I_g x Y_hat supseteq box4`, and the spanning sub-arc lies within certified
+/// parametric distance `eta` of `y*(t)`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn certified_ift_tube_explains_box(
     a: &Surface,
@@ -1027,7 +1272,6 @@ pub(super) fn certified_ift_tube_explains_box(
         (2.5 * (ranges[k][1] - ranges[k][0])).max(0.06 * cell_w[k]) + pad[k]
     });
 
-    // Quick proximity filter: is any in-cell segment within the physical IFT tube neighborhood?
     let touches = segments.iter().any(|seg| {
         segment_in_cell(seg, cell_bounds, pad) && {
             let h = exact_pole_4d_box(seg);
@@ -1055,7 +1299,8 @@ pub(super) fn certified_ift_tube_explains_box(
         else {
             continue;
         };
-        let mut ext = ranges;
+
+        let mut h_hull = [[0.0; 2]; 3];
         let mut inside_cell = true;
         for (m, &idx) in free.iter().enumerate() {
             let lo = ranges[idx][0].min(y_gamma[m][0]);
@@ -1064,82 +1309,206 @@ pub(super) fn certified_ift_tube_explains_box(
                 inside_cell = false;
                 break;
             }
-            ext[idx] = [lo, hi];
+            h_hull[m] = [lo, hi];
         }
         if !inside_cell {
             continue;
         }
 
-        let ja = eval_surface_box_jets(a, span_a, [ext[0], ext[1]], 1)?;
-        let jb = eval_surface_box_jets(b, span_b, [ext[2], ext[3]], 1)?;
-        let cols: [[Iv; 3]; 4] = [
-            ja.du,
-            ja.dv,
-            jb.du.map(|x| Iv {
+        // Choose center y0 at the midpoint of Y_gamma, clamped strictly inside cell_bounds.
+        let mut y0 = [0.0; 3];
+        let mut y0_ok = true;
+        for (m, &idx) in free.iter().enumerate() {
+            let eps_wall = (16.0 * f64::EPSILON * cell_w[idx].max(1.0)).next_up();
+            if cell_bounds[idx][0] + eps_wall >= cell_bounds[idx][1] - eps_wall {
+                y0_ok = false;
+                break;
+            }
+            y0[m] = (0.5 * (y_gamma[m][0] + y_gamma[m][1])).clamp(
+                cell_bounds[idx][0] + eps_wall,
+                cell_bounds[idx][1] - eps_wall,
+            );
+        }
+        if !y0_ok {
+            continue;
+        }
+
+        // Evaluate F(t_mid, y0) and d_g F(I_g, y0) in outward-rounded interval arithmetic:
+        // By the 1D Mean Value Theorem on each smooth scalar row psi_r(t) = (A * F(t, y0))_r,
+        //   psi_r(t) in (A * F(t_mid, y0))_r + ((A * d_g F(I_g, y0))_r) * (I_g - t_mid)
+        // for every t in I_g, avoiding Cartesian interval loss of tangential correlation on tilted surfaces.
+        let t_mid =
+            (ranges[g][0] + 0.5 * (ranges[g][1] - ranges[g][0])).clamp(ranges[g][0], ranges[g][1]);
+        let dt_iv = Iv::checked(ranges[g][0], ranges[g][1])?.sub(Iv::point(t_mid)?)?;
+        let mut pt_mid = ranges;
+        let mut pt_seg = ranges;
+        pt_mid[g] = [t_mid, t_mid];
+        for (m, &idx) in free.iter().enumerate() {
+            pt_mid[idx] = [y0[m], y0[m]];
+            pt_seg[idx] = [y0[m], y0[m]];
+        }
+        let f_mid_y0 = sub3(
+            eval_surface_box_jets(a, span_a, [pt_mid[0], pt_mid[1]], 0)?.point,
+            eval_surface_box_jets(b, span_b, [pt_mid[2], pt_mid[3]], 0)?.point,
+        )?;
+        let ja_y0 = eval_surface_box_jets(a, span_a, [pt_seg[0], pt_seg[1]], 1)?;
+        let jb_y0 = eval_surface_box_jets(b, span_b, [pt_seg[2], pt_seg[3]], 1)?;
+        let f_ig_y0 = sub3(ja_y0.point, jb_y0.point)?;
+        let cols_y0: [[Iv; 3]; 4] = [
+            ja_y0.du,
+            ja_y0.dv,
+            jb_y0.du.map(|x| Iv {
                 lo: -x.hi,
                 hi: -x.lo,
             }),
-            jb.dv.map(|x| Iv {
+            jb_y0.dv.map(|x| Iv {
                 lo: -x.hi,
                 hi: -x.lo,
             }),
         ];
-        // Build 3x3 interval free Jacobian columns `j_cols[col_m][row] = cols[free[col_m]][row]`.
-        let j_cols: [[Iv; 3]; 3] = free.map(|idx| cols[idx]);
-        let j_mid: [[f64; 3]; 3] =
-            std::array::from_fn(|r| std::array::from_fn(|c| j_cols[c][r].mid()));
-        let Some(a_inv) = invert_3x3(j_mid) else {
+        let dg_f_y0 = cols_y0[g];
+        let j0_mid: [[f64; 3]; 3] =
+            std::array::from_fn(|r| std::array::from_fn(|c| cols_y0[free[c]][r].mid()));
+        let Some(a0_inv) = invert_3x3(j0_mid) else {
             continue;
         };
-
-        // Compute R = I_3 - A * J_free in outward interval arithmetic and ||R||_inf.
-        let mut rho = 0.0_f64;
-        let mut max_row_l2 = 0.0_f64;
-        let mut valid = true;
-        for (r, a_row) in a_inv.iter().enumerate() {
-            let mut row_sum = 0.0_f64;
-            let mut a_l2_sq = 0.0_f64;
-            for &a_rk in a_row {
-                a_l2_sq = (a_l2_sq + (a_rk * a_rk).next_up()).next_up();
-            }
-            max_row_l2 = max_row_l2.max(a_l2_sq.sqrt().next_up());
-            for (c, j_col) in j_cols.iter().enumerate() {
-                let mut prod = Iv::ZERO;
-                for (&a_rk, &j_kc) in a_row.iter().zip(j_col) {
-                    let term = Iv::point(a_rk)?.mul(j_kc)?;
-                    prod = prod.add(term)?;
+        let step_rad: [f64; 3] = std::array::from_fn(|m| {
+            let mut c0 = Iv::ZERO;
+            let mut slope = Iv::ZERO;
+            for (k, &a_mk) in a0_inv[m].iter().enumerate() {
+                if let Ok(av) = Iv::point(a_mk) {
+                    c0 = c0
+                        .add(av.mul(f_mid_y0[k]).unwrap_or(Iv::ZERO))
+                        .unwrap_or(c0);
+                    slope = slope
+                        .add(av.mul(dg_f_y0[k]).unwrap_or(Iv::ZERO))
+                        .unwrap_or(slope);
                 }
-                let entry = if r == c {
-                    Iv::ONE.sub(prod)?
-                } else {
-                    Iv::ZERO.sub(prod)?
-                };
-                row_sum = (row_sum + entry.abs_max()).next_up();
-                if !row_sum.is_finite() {
-                    valid = false;
+            }
+            c0.add(slope.mul(dt_iv).unwrap_or(Iv::ZERO))
+                .map(|iv| iv.abs_max())
+                .unwrap_or(0.0)
+        });
+
+        for infl in [1.12_f64, 1.35_f64, 2.0_f64] {
+            let mut y_hat = [[0.0; 2]; 3];
+            let mut ext = ranges;
+            let mut box_ok = true;
+            for (m, &idx) in free.iter().enumerate() {
+                let min_margin = (64.0 * f64::EPSILON * cell_w[idx].max(1.0)).next_up();
+                let req_lo = (y0[m] - h_hull[m][0]).max(0.0).max(step_rad[m]);
+                let req_hi = (h_hull[m][1] - y0[m]).max(0.0).max(step_rad[m]);
+                let lo = (y0[m] - infl * req_lo - min_margin)
+                    .next_down()
+                    .max(cell_bounds[idx][0]);
+                let hi = (y0[m] + infl * req_hi + min_margin)
+                    .next_up()
+                    .min(cell_bounds[idx][1]);
+                if !(lo <= h_hull[m][0] && h_hull[m][1] <= hi && lo < y0[m] && y0[m] < hi) {
+                    box_ok = false;
                     break;
                 }
+                y_hat[m] = [lo, hi];
+                ext[idx] = [lo, hi];
             }
-            if !valid {
-                break;
+            if !box_ok {
+                continue;
             }
-            rho = rho.max(row_sum);
-        }
-        if !valid || !rho.is_finite() || rho >= 0.90 {
-            continue;
-        }
-        let denom = (1.0 - rho).next_down();
-        if denom <= 0.0 {
-            continue;
-        }
-        let eta_native = ((max_row_l2 * lift_bound_mm).next_up() / denom).next_up();
-        let min_width = free
-            .into_iter()
-            .map(|idx| full_domains[idx][1] - full_domains[idx][0])
-            .fold(f64::INFINITY, f64::min);
-        let eta_norm = (eta_native / min_width.max(1e-12)).next_up();
-        if eta_norm.is_finite() {
-            return Ok(Some(eta_norm));
+
+            let ja = eval_surface_box_jets(a, span_a, [ext[0], ext[1]], 1)?;
+            let jb = eval_surface_box_jets(b, span_b, [ext[2], ext[3]], 1)?;
+            let cols: [[Iv; 3]; 4] = [
+                ja.du,
+                ja.dv,
+                jb.du.map(|x| Iv {
+                    lo: -x.hi,
+                    hi: -x.lo,
+                }),
+                jb.dv.map(|x| Iv {
+                    lo: -x.hi,
+                    hi: -x.lo,
+                }),
+            ];
+            let j_cols: [[Iv; 3]; 3] = free.map(|idx| cols[idx]);
+            let j_mid: [[f64; 3]; 3] =
+                std::array::from_fn(|r| std::array::from_fn(|c| j_cols[c][r].mid()));
+            let Some(a_inv) = invert_3x3(j_mid) else {
+                continue;
+            };
+
+            let dy_iv: [Iv; 3] = [
+                Iv::checked(y_hat[0][0], y_hat[0][1])?.sub(Iv::point(y0[0])?)?,
+                Iv::checked(y_hat[1][0], y_hat[1][1])?.sub(Iv::point(y0[1])?)?,
+                Iv::checked(y_hat[2][0], y_hat[2][1])?.sub(Iv::point(y0[2])?)?,
+            ];
+
+            let mut rho = 0.0_f64;
+            let mut max_row_l2 = 0.0_f64;
+            let mut strict_included = true;
+            for (r, a_row) in a_inv.iter().enumerate() {
+                let mut row_sum = 0.0_f64;
+                let mut a_l2_sq = 0.0_f64;
+                let mut af_direct = Iv::ZERO;
+                let mut af_mid = Iv::ZERO;
+                let mut af_slope = Iv::ZERO;
+                for (k, &a_rk) in a_row.iter().enumerate() {
+                    a_l2_sq = (a_l2_sq + (a_rk * a_rk).next_up()).next_up();
+                    let av = Iv::point(a_rk)?;
+                    af_direct = af_direct.add(av.mul(f_ig_y0[k])?)?;
+                    af_mid = af_mid.add(av.mul(f_mid_y0[k])?)?;
+                    af_slope = af_slope.add(av.mul(dg_f_y0[k])?)?;
+                }
+                let af_mvt = af_mid.add(af_slope.mul(dt_iv)?)?;
+                let af_r = af_mvt.intersect(af_direct).unwrap_or(af_mvt);
+                max_row_l2 = max_row_l2.max(a_l2_sq.sqrt().next_up());
+
+                let mut r_dy = Iv::ZERO;
+                for (c, j_col) in j_cols.iter().enumerate() {
+                    let mut prod = Iv::ZERO;
+                    for (&a_rk, &j_kc) in a_row.iter().zip(j_col) {
+                        prod = prod.add(Iv::point(a_rk)?.mul(j_kc)?)?;
+                    }
+                    let entry = if r == c {
+                        Iv::ONE.sub(prod)?
+                    } else {
+                        Iv::ZERO.sub(prod)?
+                    };
+                    row_sum = (row_sum + entry.abs_max()).next_up();
+                    r_dy = r_dy.add(entry.mul(dy_iv[c])?)?;
+                    if !row_sum.is_finite() {
+                        strict_included = false;
+                        break;
+                    }
+                }
+                if !strict_included {
+                    break;
+                }
+                let k_r = Iv::point(y0[r])?.sub(af_r)?.add(r_dy)?;
+                if !k_r.lo.is_finite()
+                    || !k_r.hi.is_finite()
+                    || !(y_hat[r][0] < k_r.lo && k_r.hi < y_hat[r][1])
+                {
+                    strict_included = false;
+                    break;
+                }
+                rho = rho.max(row_sum);
+            }
+            if !strict_included || !rho.is_finite() || rho >= 0.90 {
+                continue;
+            }
+            let denom = (1.0 - rho).next_down();
+            if denom <= 0.0 {
+                continue;
+            }
+            let eta_native = ((max_row_l2 * lift_bound_mm).next_up() / denom).next_up();
+            let min_width = free
+                .into_iter()
+                .map(|idx| full_domains[idx][1] - full_domains[idx][0])
+                .fold(f64::INFINITY, f64::min);
+            let eta_norm = (eta_native / min_width.max(1e-12)).next_up();
+            if eta_norm.is_finite() {
+                return Ok(Some(eta_norm));
+            }
         }
     }
     Ok(None)

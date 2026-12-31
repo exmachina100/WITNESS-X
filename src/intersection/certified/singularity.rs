@@ -349,13 +349,20 @@ pub(super) fn solve_tangential_stationary_point(
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum MorseBoxCertificate {
-    /// Strictly convex/concave Monge difference on `box4` with strictly nonzero
-    /// same-signed critical height `h(x*)`: proves `S_A != S_B` everywhere on `box4`!
+    /// Strictly convex/concave Monge difference on surjective 2D Monge charts covering
+    /// `box4` with strictly same-signed critical height `h(x*)`: proves `S_A != S_B`
+    /// everywhere on `box4` with positive 3D Euclidean lower bound!
     NearMissSeparated { gap_lower_mm: f64 },
-    /// Krawczyk-unique stationary point + strictly definite Monge Hessian on `box4`.
-    IsolatedTangency { exact_zero_normal_gap: bool },
-    /// Krawczyk-unique stationary point + strictly indefinite (`det < 0`) Hessian on `box4`.
-    BranchPoint { exact_zero_normal_gap: bool },
+    /// Strictly convex/concave Monge difference with strictly opposite-signed critical
+    /// height `h(x*)` (`pos_def && h_star.hi < 0` or `neg_def && h_star.lo > 0`):
+    /// proves a genuine closed penetration loop surrounds `p*` (never an isolated tangency!).
+    PenetrationMicroLoop,
+    /// Krawczyk-unique stationary point with `S_A(p*) - S_B(p*) == [0, 0]^3` and
+    /// `Phi(p*) == [0, 0]^4` in outward interval arithmetic + strictly definite Monge Hessian.
+    IsolatedTangency,
+    /// Krawczyk-unique stationary point with `S_A(p*) - S_B(p*) == [0, 0]^3` and
+    /// `Phi(p*) == [0, 0]^4` in outward interval arithmetic + strictly indefinite Monge Hessian.
+    BranchPoint,
 }
 
 fn find_owning_span(axis: &Axis, range: [f64; 2]) -> Option<usize> {
@@ -378,9 +385,237 @@ fn interval_invert_2x2(m: [[Iv; 2]; 2]) -> IvR<[[Iv; 2]; 2]> {
     ])
 }
 
+fn monge_xy_box_iv(
+    surface: &Surface,
+    span: [usize; 2],
+    uv: [[f64; 2]; 2],
+    origin: Point,
+    e1: Point,
+    e2: Point,
+) -> IvR<[Iv; 2]> {
+    let orig = [
+        Iv::point(origin[0])?,
+        Iv::point(origin[1])?,
+        Iv::point(origin[2])?,
+    ];
+    let e1v = [Iv::point(e1[0])?, Iv::point(e1[1])?, Iv::point(e1[2])?];
+    let e2v = [Iv::point(e2[0])?, Iv::point(e2[1])?, Iv::point(e2[2])?];
+    let c = [
+        (uv[0][0] + 0.5 * (uv[0][1] - uv[0][0])).clamp(uv[0][0], uv[0][1]),
+        (uv[1][0] + 0.5 * (uv[1][1] - uv[1][0])).clamp(uv[1][0], uv[1][1]),
+    ];
+    let pc = eval_surface_box_jets(surface, span, [[c[0], c[0]], [c[1], c[1]]], 0)?.point;
+    let j = eval_surface_box_jets(surface, span, uv, 1)?;
+    let du = Iv::checked(uv[0][0], uv[0][1])?.sub(Iv::point(c[0])?)?;
+    let dv = Iv::checked(uv[1][0], uv[1][1])?.sub(Iv::point(c[1])?)?;
+
+    let d_box = sub3(j.point, orig)?;
+    let direct0 = dot3(e1v, d_box)?;
+    let direct1 = dot3(e2v, d_box)?;
+
+    let dc = sub3(pc, orig)?;
+    let mvt0 = dot3(e1v, dc)?
+        .add(dot3(e1v, j.du)?.mul(du)?)?
+        .add(dot3(e1v, j.dv)?.mul(dv)?)?;
+    let mvt1 = dot3(e2v, dc)?
+        .add(dot3(e2v, j.du)?.mul(du)?)?
+        .add(dot3(e2v, j.dv)?.mul(dv)?)?;
+    Ok([
+        mvt0.intersect(direct0).unwrap_or(mvt0),
+        mvt1.intersect(direct1).unwrap_or(mvt1),
+    ])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn monge_xy_hull_of_box4(
+    a: &Surface,
+    span_a: [usize; 2],
+    uv_a: [[f64; 2]; 2],
+    b: &Surface,
+    span_b: [usize; 2],
+    uv_b: [[f64; 2]; 2],
+    origin: Point,
+    e1: Point,
+    e2: Point,
+) -> IvR<[Iv; 2]> {
+    let xa = monge_xy_box_iv(a, span_a, uv_a, origin, e1, e2)?;
+    let xb = monge_xy_box_iv(b, span_b, uv_b, origin, e1, e2)?;
+    Ok([xa[0].hull(xb[0]), xa[1].hull(xb[1])])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_monge_hat_uv(
+    surface: &Surface,
+    span: [usize; 2],
+    cell_uv: [[f64; 2]; 2],
+    base_uv: [[f64; 2]; 2],
+    center_uv: [f64; 2],
+    origin: Point,
+    target_x: [Iv; 2],
+    e1: Point,
+    e2: Point,
+) -> IvR<Option<[[f64; 2]; 2]>> {
+    if !(cell_uv[0][0] < center_uv[0]
+        && center_uv[0] < cell_uv[0][1]
+        && cell_uv[1][0] < center_uv[1]
+        && center_uv[1] < cell_uv[1][1])
+    {
+        return Ok(None);
+    }
+    let orig = [
+        Iv::point(origin[0])?,
+        Iv::point(origin[1])?,
+        Iv::point(origin[2])?,
+    ];
+    let e1v = [Iv::point(e1[0])?, Iv::point(e1[1])?, Iv::point(e1[2])?];
+    let e2v = [Iv::point(e2[0])?, Iv::point(e2[1])?, Iv::point(e2[2])?];
+    let jc = eval_surface_box_jets(
+        surface,
+        span,
+        [[center_uv[0], center_uv[0]], [center_uv[1], center_uv[1]]],
+        1,
+    )?;
+    let dc = sub3(jc.point, orig)?;
+    let xc = [dot3(e1v, dc)?, dot3(e2v, dc)?];
+    let rx0 = target_x[0].hull(xc[0]).sub(xc[0])?.abs_max();
+    let rx1 = target_x[1].hull(xc[1]).sub(xc[1])?.abs_max();
+    let m = [
+        [dot3(e1v, jc.du)?.mid(), dot3(e1v, jc.dv)?.mid()],
+        [dot3(e2v, jc.du)?.mid(), dot3(e2v, jc.dv)?.mid()],
+    ];
+    let Some(inv) = invert_2x2(m) else {
+        return Ok(None);
+    };
+    let pre_u = inv[0][0].abs() * rx0 + inv[0][1].abs() * rx1;
+    let pre_v = inv[1][0].abs() * rx0 + inv[1][1].abs() * rx1;
+    let box_u = (center_uv[0] - base_uv[0][0])
+        .max(base_uv[0][1] - center_uv[0])
+        .max(0.0);
+    let box_v = (center_uv[1] - base_uv[1][0])
+        .max(base_uv[1][1] - center_uv[1])
+        .max(0.0);
+    let cell_w_u = (cell_uv[0][1] - cell_uv[0][0]).max(1e-12);
+    let cell_w_v = (cell_uv[1][1] - cell_uv[1][0]).max(1e-12);
+    let infl_hat = if pre_u.max(box_u) <= 0.05 * cell_w_u && pre_v.max(box_v) <= 0.05 * cell_w_v {
+        1.18
+    } else {
+        1.35
+    };
+    let eps_u = (64.0 * f64::EPSILON * cell_w_u.max(1.0)).next_up();
+    let eps_v = (64.0 * f64::EPSILON * cell_w_v.max(1.0)).next_up();
+    let half_u = (infl_hat * pre_u.max(box_u) + eps_u).next_up();
+    let half_v = (infl_hat * pre_v.max(box_v) + eps_v).next_up();
+    let hat = [
+        [
+            (center_uv[0] - half_u).next_down().max(cell_uv[0][0]),
+            (center_uv[0] + half_u).next_up().min(cell_uv[0][1]),
+        ],
+        [
+            (center_uv[1] - half_v).next_down().max(cell_uv[1][0]),
+            (center_uv[1] + half_v).next_up().min(cell_uv[1][1]),
+        ],
+    ];
+    if !hat[0][0].is_finite()
+        || !hat[0][1].is_finite()
+        || !hat[1][0].is_finite()
+        || !hat[1][1].is_finite()
+        || hat[0][0] > base_uv[0][0]
+        || base_uv[0][1] > hat[0][1]
+        || hat[1][0] > base_uv[1][0]
+        || base_uv[1][1] > hat[1][1]
+    {
+        return Ok(None);
+    }
+    Ok(Some(hat))
+}
+
+/// Verify that `p -> ((S(p) - origin).e1, (S(p) - origin).e2)` on `hat_uv` is a
+/// global Monge diffeomorphism covering the entire convex 2D rectangle `target_x`,
+/// returning `Ok(Some(max_monge_slope))` where `max_monge_slope >= ||\nabla_x z_S||_2`.
+#[allow(clippy::too_many_arguments)]
+fn verify_monge_preimage_and_slope(
+    surface: &Surface,
+    span: [usize; 2],
+    hat_uv: [[f64; 2]; 2],
+    center_uv: [f64; 2],
+    origin: Point,
+    target_x: [Iv; 2],
+    e1: Point,
+    e2: Point,
+    n0: Point,
+) -> IvR<Option<f64>> {
+    if !(hat_uv[0][0] < center_uv[0]
+        && center_uv[0] < hat_uv[0][1]
+        && hat_uv[1][0] < center_uv[1]
+        && center_uv[1] < hat_uv[1][1])
+    {
+        return Ok(None);
+    }
+    let orig = [
+        Iv::point(origin[0])?,
+        Iv::point(origin[1])?,
+        Iv::point(origin[2])?,
+    ];
+    let e1v = [Iv::point(e1[0])?, Iv::point(e1[1])?, Iv::point(e1[2])?];
+    let e2v = [Iv::point(e2[0])?, Iv::point(e2[1])?, Iv::point(e2[2])?];
+    let n0v = [Iv::point(n0[0])?, Iv::point(n0[1])?, Iv::point(n0[2])?];
+
+    let pc = eval_surface_box_jets(
+        surface,
+        span,
+        [[center_uv[0], center_uv[0]], [center_uv[1], center_uv[1]]],
+        0,
+    )?
+    .point;
+    let dc = sub3(pc, orig)?;
+    let xc = [dot3(e1v, dc)?, dot3(e2v, dc)?];
+
+    let j = eval_surface_box_jets(surface, span, hat_uv, 1)?;
+    let ns = cross3(j.du, j.dv)?;
+    let ns_n0 = dot3(ns, n0v)?;
+    if ns_n0.lo <= 0.0 && ns_n0.hi >= 0.0 {
+        return Ok(None);
+    }
+    let js = [
+        [dot3(e1v, j.du)?, dot3(e1v, j.dv)?],
+        [dot3(e2v, j.du)?, dot3(e2v, j.dv)?],
+    ];
+    let Ok(js_inv) = interval_invert_2x2(js) else {
+        return Ok(None);
+    };
+
+    let dx0 = target_x[0].hull(xc[0]).sub(xc[0])?;
+    let dx1 = target_x[1].hull(xc[1]).sub(xc[1])?;
+    let pre_u = Iv::point(center_uv[0])?
+        .add(js_inv[0][0].mul(dx0)?)?
+        .add(js_inv[0][1].mul(dx1)?)?;
+    let pre_v = Iv::point(center_uv[1])?
+        .add(js_inv[1][0].mul(dx0)?)?
+        .add(js_inv[1][1].mul(dx1)?)?;
+    if !pre_u.lo.is_finite()
+        || !pre_u.hi.is_finite()
+        || !pre_v.lo.is_finite()
+        || !pre_v.hi.is_finite()
+        || !(hat_uv[0][0] < pre_u.lo && pre_u.hi < hat_uv[0][1])
+        || !(hat_uv[1][0] < pre_v.lo && pre_v.hi < hat_uv[1][1])
+    {
+        return Ok(None);
+    }
+
+    let zu = dot3(n0v, j.du)?;
+    let zv = dot3(n0v, j.dv)?;
+    let gz1 = zu.mul(js_inv[0][0])?.add(zv.mul(js_inv[1][0])?)?;
+    let gz2 = zu.mul(js_inv[0][1])?.add(zv.mul(js_inv[1][1])?)?;
+    let slope = gz1.abs_max().hypot(gz2.abs_max()).next_up();
+    if !slope.is_finite() {
+        return Ok(None);
+    }
+    Ok(Some(slope))
+}
+
 /// Exact interval Monge Hessian `\nabla_x^2 z_S(x) = J_S^{-T} \tilde{L}_S J_S^{-1}`
 /// over `uv` on `surface`, plus check that `p -> x(p)` is an orientation-preserving
-/// Monge chart (`N_S . n0 > 0` and condition upper bound of `J_S`).
+/// Monge chart (`N_S . n0 != 0` and condition upper bound of `J_S`).
 fn interval_monge_hessian(
     surface: &Surface,
     span: [usize; 2],
@@ -442,9 +677,420 @@ fn interval_monge_hessian(
     Ok(Some((h, cond_upper)))
 }
 
+fn min_quad_on_interval(b: Iv, c: f64, t: Iv) -> IvR<f64> {
+    if !c.is_finite() || c <= 0.0 {
+        return Err(Error::Singular);
+    }
+    let min_nonneg = |beta_lo: f64, l_pos: f64, u_pos: f64| -> IvR<f64> {
+        let b_iv = Iv::point(beta_lo)?;
+        let c_iv = Iv::point(c)?;
+        let half_c = Iv::point((0.5 * c).next_down().max(0.0))?;
+        let l_iv = Iv::point(l_pos)?;
+        let u_iv = Iv::point(u_pos)?;
+        if b_iv.add(c_iv.mul(l_iv)?)?.lo >= 0.0 {
+            return Ok(b_iv.mul(l_iv)?.add(half_c.mul(l_iv.square()?)?)?.lo);
+        }
+        if b_iv.add(c_iv.mul(u_iv)?)?.hi <= 0.0 {
+            return Ok(b_iv.mul(u_iv)?.add(half_c.mul(u_iv.square()?)?)?.lo);
+        }
+        let denom = (2.0 * c).next_down();
+        if denom <= 0.0 {
+            return Err(Error::Singular);
+        }
+        let drop = ((beta_lo * beta_lo).next_up() / denom).next_up();
+        Ok(-drop)
+    };
+
+    let mut mn = f64::INFINITY;
+    if t.hi >= 0.0 {
+        mn = mn.min(min_nonneg(b.lo, t.lo.max(0.0), t.hi)?);
+    }
+    if t.lo <= 0.0 {
+        mn = mn.min(min_nonneg(-b.hi, (-t.hi).max(0.0), -t.lo)?);
+    }
+    Ok(mn)
+}
+
+/// Second-order Monge Taylor + constrained completing-the-square separation theorem for
+/// near-tangential boxes (curved parabolic ridge near-misses, elliptic near-misses,
+/// saddle necks, and micro-loop interior disks). Returns `Ok(Some(gap_lower_mm))`
+/// with `gap_lower_mm > 0` ONLY when `S_A(q_A) != S_B(q_B)` for ALL `(q_A, q_B)`
+/// in `uv_a x uv_b`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn certified_second_order_monge_separation(
+    a: &Surface,
+    span_a: [usize; 2],
+    uv_a: [[f64; 2]; 2],
+    b: &Surface,
+    span_b: [usize; 2],
+    uv_b: [[f64; 2]; 2],
+    cell_bounds: [[f64; 2]; 4],
+) -> IvR<Option<f64>> {
+    let mut ca = uv_a.map(|r| 0.5 * (r[0] + r[1]));
+    let cb = uv_b.map(|r| 0.5 * (r[0] + r[1]));
+
+    let align_b_to_a = |qa: [f64; 2], mut qb: [f64; 2]| -> Option<[f64; 2]> {
+        let ja0 = a.jet_ordered(qa[0], qa[1], 1).ok()?;
+        let na0 = unit(cross(ja0[1][0], ja0[0][1]))?;
+        let (f1, f2, _) = tangent_frame(na0)?;
+        let pad_u = 1e-12 * (cell_bounds[2][1] - cell_bounds[2][0]);
+        let pad_v = 1e-12 * (cell_bounds[3][1] - cell_bounds[3][0]);
+        qb[0] = qb[0].clamp(cell_bounds[2][0] + pad_u, cell_bounds[2][1] - pad_u);
+        qb[1] = qb[1].clamp(cell_bounds[3][0] + pad_v, cell_bounds[3][1] - pad_v);
+        for _ in 0..6 {
+            let jb = b.jet_ordered(qb[0], qb[1], 1).ok()?;
+            let d = sub(jb[0][0], ja0[0][0]);
+            let r = [-dot(f1, d), -dot(f2, d)];
+            if r[0].hypot(r[1]) <= 1e-15 {
+                break;
+            }
+            let m = [
+                [dot(f1, jb[1][0]), dot(f1, jb[0][1])],
+                [dot(f2, jb[1][0]), dot(f2, jb[0][1])],
+            ];
+            let inv = invert_2x2(m)?;
+            qb[0] = (qb[0] + inv[0][0] * r[0] + inv[0][1] * r[1])
+                .clamp(cell_bounds[2][0] + pad_u, cell_bounds[2][1] - pad_u);
+            qb[1] = (qb[1] + inv[1][0] * r[0] + inv[1][1] * r[1])
+                .clamp(cell_bounds[3][0] + pad_v, cell_bounds[3][1] - pad_v);
+        }
+        Some(qb)
+    };
+
+    let Some(mut cb0) = align_b_to_a(ca, cb) else {
+        return Ok(None);
+    };
+    let Some(mut info) = analyze_relative_hessian(a, b, [ca[0], ca[1], cb0[0], cb0[1]]) else {
+        return Ok(None);
+    };
+    if info.normal_angle_deg > 18.0 {
+        return Ok(None);
+    }
+
+    // When a rank-1 ridge passes inside/near `uv_a`, shift the Taylor center `ca`
+    // up to 0.75 * box_width along the transverse curvature axis to zero out `g_perp`,
+    // eliminating off-ridge curvature-interval amplification `g_perp^2 * (1/k_min - 1/k)`.
+    let ca_clamp = [
+        [
+            uv_a[0][0].max(cell_bounds[0][0] + 1e-12 * (cell_bounds[0][1] - cell_bounds[0][0])),
+            uv_a[0][1].min(cell_bounds[0][1] - 1e-12 * (cell_bounds[0][1] - cell_bounds[0][0])),
+        ],
+        [
+            uv_a[1][0].max(cell_bounds[1][0] + 1e-12 * (cell_bounds[1][1] - cell_bounds[1][0])),
+            uv_a[1][1].min(cell_bounds[1][1] - 1e-12 * (cell_bounds[1][1] - cell_bounds[1][0])),
+        ],
+    ];
+    for _ in 0..3 {
+        let [k1, k2] = info.eigenvalues;
+        let idx = usize::from(k2.abs() > k1.abs());
+        let k_steep = info.eigenvalues[idx];
+        if k_steep.abs() <= 1e-6 {
+            break;
+        }
+        let w = info.eigenvectors_2d[idx];
+        let dir_xyz = [
+            w[0] * info.e1[0] + w[1] * info.e2[0],
+            w[0] * info.e1[1] + w[1] * info.e2[1],
+            w[0] * info.e1[2] + w[1] * info.e2[2],
+        ];
+        let Ok(jb) = b.jet_ordered(cb0[0], cb0[1], 1) else {
+            break;
+        };
+        let Some(nb) = unit(cross(jb[1][0], jb[0][1])) else {
+            break;
+        };
+        let nb_n0 = dot(nb, info.normal_a);
+        if nb_n0.abs() <= 0.2 {
+            break;
+        }
+        // Monge slope of `z_A - z_B` along `dir_xyz` at `x_A(ca)` (`z_A` has 0 slope in `info.normal_a` frame!):
+        // `dz_B / dx_steep = -(nb . dir_xyz) / (nb . n0)`, so `g_steep = -dz_B / dx_steep = +(nb . dir_xyz) / (nb . n0)`.
+        let g_steep = dot(nb, dir_xyz) / nb_n0;
+        let step_x = -g_steep / k_steep;
+        if !step_x.is_finite() || step_x.abs() <= 1e-14 {
+            break;
+        }
+        let dx_2d = [step_x * w[0], step_x * w[1]];
+        let dua = [
+            info.ja_inv[0][0] * dx_2d[0] + info.ja_inv[0][1] * dx_2d[1],
+            info.ja_inv[1][0] * dx_2d[0] + info.ja_inv[1][1] * dx_2d[1],
+        ];
+        let next_ca = [
+            (ca[0] + dua[0]).clamp(ca_clamp[0][0], ca_clamp[0][1]),
+            (ca[1] + dua[1]).clamp(ca_clamp[1][0], ca_clamp[1][1]),
+        ];
+        if (next_ca[0] - ca[0]).hypot(next_ca[1] - ca[1]) <= 1e-14 {
+            break;
+        }
+        let Some(next_cb) = align_b_to_a(next_ca, cb0) else {
+            break;
+        };
+        let Some(next_info) =
+            analyze_relative_hessian(a, b, [next_ca[0], next_ca[1], next_cb[0], next_cb[1]])
+        else {
+            break;
+        };
+        ca = next_ca;
+        cb0 = next_cb;
+        info = next_info;
+    }
+
+    // Rotate `(e1, e2)` into the principal curvature directions at `(ca, cb0)` so `H_12 ~ 0`!
+    let v0 = info.eigenvectors_2d[0];
+    let n0 = info.normal_a;
+    let Some(e1) = unit([
+        v0[0] * info.e1[0] + v0[1] * info.e2[0],
+        v0[0] * info.e1[1] + v0[1] * info.e2[1],
+        v0[0] * info.e1[2] + v0[1] * info.e2[2],
+    ]) else {
+        return Ok(None);
+    };
+    let Some(e2) = unit(cross(n0, e1)) else {
+        return Ok(None);
+    };
+    let origin = info.xyz_a;
+    let orig = [
+        Iv::point(origin[0])?,
+        Iv::point(origin[1])?,
+        Iv::point(origin[2])?,
+    ];
+    let e1v = [Iv::point(e1[0])?, Iv::point(e1[1])?, Iv::point(e1[2])?];
+    let e2v = [Iv::point(e2[0])?, Iv::point(e2[1])?, Iv::point(e2[2])?];
+    let n0v = [Iv::point(n0[0])?, Iv::point(n0[1])?, Iv::point(n0[2])?];
+
+    // 2D (e1, e2) overlap `X_int = x_A(uv_a) \cap x_B(uv_b)`: any 3D intersection must lie in `X_int`.
+    let xa = monge_xy_box_iv(a, span_a, uv_a, origin, e1, e2)?;
+    let xb = monge_xy_box_iv(b, span_b, uv_b, origin, e1, e2)?;
+    if xa[0].hi < xb[0].lo || xb[0].hi < xa[0].lo || xa[1].hi < xb[1].lo || xb[1].hi < xa[1].lo {
+        let gx = (xb[0].lo - xa[0].hi).max(xa[0].lo - xb[0].hi).max(0.0);
+        let gy = (xb[1].lo - xa[1].hi).max(xa[1].lo - xb[1].hi).max(0.0);
+        let g = gx.hypot(gy).next_down();
+        if g > 0.0 {
+            return Ok(Some(g));
+        }
+    }
+    let x_int = [
+        Iv::checked(xa[0].lo.max(xb[0].lo), xa[0].hi.min(xb[0].hi))?,
+        Iv::checked(xa[1].lo.max(xb[1].lo), xa[1].hi.min(xb[1].hi))?,
+    ];
+
+    let ja_ca = eval_surface_box_jets(a, span_a, [[ca[0], ca[0]], [ca[1], ca[1]]], 1)?;
+    let da_ca = sub3(ja_ca.point, orig)?;
+    let x0 = [dot3(e1v, da_ca)?, dot3(e2v, da_ca)?];
+    let x_target = [x_int[0].hull(x0[0]), x_int[1].hull(x0[1])];
+    let x_full_b = [xa[0].hull(xb[0]).hull(x0[0]), xa[1].hull(xb[1]).hull(x0[1])];
+
+    let base_a = [
+        [uv_a[0][0].min(ca[0]), uv_a[0][1].max(ca[0])],
+        [uv_a[1][0].min(ca[1]), uv_a[1][1].max(ca[1])],
+    ];
+    let Some(hat_uv_a) = build_monge_hat_uv(
+        a,
+        span_a,
+        [cell_bounds[0], cell_bounds[1]],
+        base_a,
+        ca,
+        origin,
+        x_target,
+        e1,
+        e2,
+    )?
+    else {
+        return Ok(None);
+    };
+    let base_b = [
+        [uv_b[0][0].min(cb0[0]), uv_b[0][1].max(cb0[0])],
+        [uv_b[1][0].min(cb0[1]), uv_b[1][1].max(cb0[1])],
+    ];
+    let Some(hat_uv_b) = build_monge_hat_uv(
+        b,
+        span_b,
+        [cell_bounds[2], cell_bounds[3]],
+        base_b,
+        cb0,
+        origin,
+        x_full_b,
+        e1,
+        e2,
+    )?
+    else {
+        return Ok(None);
+    };
+
+    if verify_monge_preimage_and_slope(a, span_a, hat_uv_a, ca, origin, x_target, e1, e2, n0)?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let Some(slope_b) =
+        verify_monge_preimage_and_slope(b, span_b, hat_uv_b, cb0, origin, x_full_b, e1, e2, n0)?
+    else {
+        return Ok(None);
+    };
+
+    // Enclose the exact preimage `q_B* = x_B^{-1}(x0)` inside a tiny verified box `tiny_b \subset hat_uv_b`:
+    let jb_cb0 = eval_surface_box_jets(b, span_b, [[cb0[0], cb0[0]], [cb0[1], cb0[1]]], 1)?;
+    let db_cb0 = sub3(jb_cb0.point, orig)?;
+    let res_x = [
+        x0[0].sub(dot3(e1v, db_cb0)?)?,
+        x0[1].sub(dot3(e2v, db_cb0)?)?,
+    ];
+    let jb0_2x2 = [
+        [dot3(e1v, jb_cb0.du)?.mid(), dot3(e1v, jb_cb0.dv)?.mid()],
+        [dot3(e2v, jb_cb0.du)?.mid(), dot3(e2v, jb_cb0.dv)?.mid()],
+    ];
+    let Some(jb0_inv) = invert_2x2(jb0_2x2) else {
+        return Ok(None);
+    };
+    let est_du = (jb0_inv[0][0].abs() * res_x[0].abs_max()
+        + jb0_inv[0][1].abs() * res_x[1].abs_max())
+    .max(64.0 * f64::EPSILON * (hat_uv_b[0][1] - hat_uv_b[0][0]).max(1.0));
+    let est_dv = (jb0_inv[1][0].abs() * res_x[0].abs_max()
+        + jb0_inv[1][1].abs() * res_x[1].abs_max())
+    .max(64.0 * f64::EPSILON * (hat_uv_b[1][1] - hat_uv_b[1][0]).max(1.0));
+    let tiny_b = [
+        [
+            (cb0[0] - 4.0 * est_du).next_down(),
+            (cb0[0] + 4.0 * est_du).next_up(),
+        ],
+        [
+            (cb0[1] - 4.0 * est_dv).next_down(),
+            (cb0[1] + 4.0 * est_dv).next_up(),
+        ],
+    ];
+    if tiny_b[0][0] < hat_uv_b[0][0]
+        || tiny_b[0][1] > hat_uv_b[0][1]
+        || tiny_b[1][0] < hat_uv_b[1][0]
+        || tiny_b[1][1] > hat_uv_b[1][1]
+        || verify_monge_preimage_and_slope(b, span_b, tiny_b, cb0, origin, x0, e1, e2, n0)?
+            .is_none()
+    {
+        return Ok(None);
+    }
+
+    // Evaluate `h(x0)` and `\nabla_x h(x0)` in outward interval arithmetic using `ca` and `tiny_b`:
+    let jb_tiny = eval_surface_box_jets(b, span_b, tiny_b, 1)?;
+    let h0 = dot3(n0v, sub3(ja_ca.point, jb_tiny.point)?)?;
+    let ja_2x2 = [
+        [dot3(e1v, ja_ca.du)?, dot3(e1v, ja_ca.dv)?],
+        [dot3(e2v, ja_ca.du)?, dot3(e2v, ja_ca.dv)?],
+    ];
+    let jb_2x2 = [
+        [dot3(e1v, jb_tiny.du)?, dot3(e1v, jb_tiny.dv)?],
+        [dot3(e2v, jb_tiny.du)?, dot3(e2v, jb_tiny.dv)?],
+    ];
+    let (Ok(ja_inv), Ok(jb_inv)) = (interval_invert_2x2(ja_2x2), interval_invert_2x2(jb_2x2))
+    else {
+        return Ok(None);
+    };
+    let zau = dot3(n0v, ja_ca.du)?;
+    let zav = dot3(n0v, ja_ca.dv)?;
+    let zbu = dot3(n0v, jb_tiny.du)?;
+    let zbv = dot3(n0v, jb_tiny.dv)?;
+    let g1 = zau
+        .mul(ja_inv[0][0])?
+        .add(zav.mul(ja_inv[1][0])?)?
+        .sub(zbu.mul(jb_inv[0][0])?.add(zbv.mul(jb_inv[1][0])?)?)?;
+    let g2 = zau
+        .mul(ja_inv[0][1])?
+        .add(zav.mul(ja_inv[1][1])?)?
+        .sub(zbu.mul(jb_inv[0][1])?.add(zbv.mul(jb_inv[1][1])?)?)?;
+
+    let Some((ha_m, _)) = interval_monge_hessian(a, span_a, hat_uv_a, e1, e2, n0)? else {
+        return Ok(None);
+    };
+    let Some((hb_m, _)) = interval_monge_hessian(b, span_b, hat_uv_b, e1, e2, n0)? else {
+        return Ok(None);
+    };
+    let h11 = ha_m[0][0].sub(hb_m[0][0])?;
+    let h22 = ha_m[1][1].sub(hb_m[1][1])?;
+    let h12 = ha_m[0][1]
+        .sub(hb_m[0][1])?
+        .hull(ha_m[1][0].sub(hb_m[1][0])?);
+
+    let dx1 = x_int[0].sub(x0[0])?;
+    let dx2 = x_int[1].sub(x0[1])?;
+    let dx1_sq = dx1.square()?;
+    let dx2_sq = dx2.square()?;
+
+    let mut best_abs_h = 0.0_f64;
+
+    // 1. Direct nonnegative-square 2D Taylor enclosure:
+    let direct = h0
+        .add(g1.mul(dx1)?)?
+        .add(g2.mul(dx2)?)?
+        .add(h11.mul(dx1_sq)?.scale(0.5)?)?
+        .add(h22.mul(dx2_sq)?.scale(0.5)?)?
+        .add(h12.mul(dx1)?.mul(dx2)?)?;
+    if direct.lo > 0.0 {
+        best_abs_h = best_abs_h.max(direct.lo);
+    } else if direct.hi < 0.0 {
+        best_abs_h = best_abs_h.max(-direct.hi);
+    }
+
+    // 2. Constrained completing-the-square in `dx2 in [dx2.lo, dx2.hi]` when H22 is strictly definite:
+    let base1 = h0.add(g1.mul(dx1)?)?.add(h11.mul(dx1_sq)?.scale(0.5)?)?;
+    let b2 = g2.add(h12.mul(dx1)?)?;
+    if h22.lo > 0.0 {
+        let q_min = min_quad_on_interval(b2, h22.lo, dx2)?;
+        let lo = (base1.lo + q_min).next_down();
+        if lo.is_finite() && lo > 0.0 {
+            best_abs_h = best_abs_h.max(lo);
+        }
+    } else if h22.hi < 0.0 {
+        let neg_b2 = Iv {
+            lo: -b2.hi,
+            hi: -b2.lo,
+        };
+        let q_max = -min_quad_on_interval(neg_b2, -h22.hi, dx2)?;
+        let hi = (base1.hi + q_max).next_up();
+        if hi.is_finite() && hi < 0.0 {
+            best_abs_h = best_abs_h.max(-hi);
+        }
+    }
+
+    // 3. Constrained completing-the-square in `dx1 in [dx1.lo, dx1.hi]` when H11 is strictly definite:
+    let base2 = h0.add(g2.mul(dx2)?)?.add(h22.mul(dx2_sq)?.scale(0.5)?)?;
+    let b1 = g1.add(h12.mul(dx2)?)?;
+    if h11.lo > 0.0 {
+        let q_min = min_quad_on_interval(b1, h11.lo, dx1)?;
+        let lo = (base2.lo + q_min).next_down();
+        if lo.is_finite() && lo > 0.0 {
+            best_abs_h = best_abs_h.max(lo);
+        }
+    } else if h11.hi < 0.0 {
+        let neg_b1 = Iv {
+            lo: -b1.hi,
+            hi: -b1.lo,
+        };
+        let q_max = -min_quad_on_interval(neg_b1, -h11.hi, dx1)?;
+        let hi = (base2.hi + q_max).next_up();
+        if hi.is_finite() && hi < 0.0 {
+            best_abs_h = best_abs_h.max(-hi);
+        }
+    }
+
+    if best_abs_h > 0.0 {
+        let denom = (1.0_f64 + (slope_b * slope_b).next_up())
+            .next_up()
+            .sqrt()
+            .next_up();
+        let euclid_lower = (best_abs_h / denom).next_down();
+        if euclid_lower.is_finite() && euclid_lower > 0.0 {
+            return Ok(Some(euclid_lower));
+        }
+    }
+    Ok(None)
+}
+
 /// Certify a 4D box `box4` around a converged Morse stationary point `p_star`
-/// using the 4D Krawczyk contraction on `Phi(p) = 0` AND outward interval
-/// evaluation of the exact global Monge Hessian `\nabla_x^2 (z_A - z_B)`.
+/// using strict parameter-wise 4D Krawczyk inclusion on `Phi(p) = 0`, surjective
+/// 2D Monge chart verification, and outward interval evaluation of the global
+/// Monge Hessian `\nabla_x^2 (z_A - z_B)`.
+///
+/// NEVER certifies a near-zero stationary gap as `IsolatedTangency` or `BranchPoint`:
+/// singularity certificates require `S_A([p_star]) - S_B([p_star]) == [0, 0]^3` AND
+/// `Phi([p_star]) == [0, 0]^4` identically in outward interval arithmetic.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn certify_morse_stationary_box(
     a: &Surface,
@@ -454,9 +1100,7 @@ pub(super) fn certify_morse_stationary_box(
     p_star: [f64; 4],
     info: &RelativeHessianInfo,
     char_len: f64,
-    station_tol_mm: f64,
 ) -> IvR<Option<MorseBoxCertificate>> {
-    // `p_star` must lie strictly inside `box4`, and `box4` inside `cell_bounds`.
     for k in 0..4 {
         if !(cell_bounds[k][0] <= box4[k][0]
             && box4[k][0] < p_star[k]
@@ -479,7 +1123,20 @@ pub(super) fn certify_morse_stationary_box(
         return Ok(None);
     };
 
-    let (e1, e2, n0) = (info.e1, info.e2, info.normal_a);
+    // Rotate `(e1, e2)` to the principal curvature directions at `p_star` so diagonal
+    // dominance holds on both elliptic bowls and hyperbolic saddles!
+    let v0 = info.eigenvectors_2d[0];
+    let n0 = info.normal_a;
+    let Some(e1) = unit([
+        v0[0] * info.e1[0] + v0[1] * info.e2[0],
+        v0[0] * info.e1[1] + v0[1] * info.e2[1],
+        v0[0] * info.e1[2] + v0[1] * info.e2[2],
+    ]) else {
+        return Ok(None);
+    };
+    let Some(e2) = unit(cross(n0, e1)) else {
+        return Ok(None);
+    };
     let e1v = [Iv::point(e1[0])?, Iv::point(e1[1])?, Iv::point(e1[2])?];
     let e2v = [Iv::point(e2[0])?, Iv::point(e2[1])?, Iv::point(e2[2])?];
     let n0v = [Iv::point(n0[0])?, Iv::point(n0[1])?, Iv::point(n0[2])?];
@@ -513,12 +1170,27 @@ pub(super) fn certify_morse_stationary_box(
     let s2 = Iv::point(1.0 / (area_a0 * sbu0))?;
     let s3 = Iv::point(1.0 / (area_a0 * sbv0))?;
 
+    let t_jb_u = dot3(na_pt, jb_pt.du)?;
+    let t_jb_v = dot3(na_pt, jb_pt.dv)?;
     let phi_pt = [
         s0.mul(dot3(e1v, d_pt)?)?,
         s0.mul(dot3(e2v, d_pt)?)?,
-        s2.mul(dot3(na_pt, jb_pt.du)?)?,
-        s3.mul(dot3(na_pt, jb_pt.dv)?)?,
+        s2.mul(t_jb_u)?,
+        s3.mul(t_jb_v)?,
     ];
+    let exact_zero_root = d_pt.iter().all(|c| c.lo <= 0.0 && c.hi >= 0.0)
+        && t_jb_u.lo <= 0.0
+        && t_jb_u.hi >= 0.0
+        && t_jb_v.lo <= 0.0
+        && t_jb_v.hi >= 0.0
+        && super::exact_rat::exact_surface_tangential_contact_f64(
+            a,
+            span_a,
+            [p_star[0], p_star[1]],
+            b,
+            span_b,
+            [p_star[2], p_star[3]],
+        )?;
 
     let ja = eval_surface_box_jets(a, span_a, [box4[0], box4[1]], 2)?;
     let jb = eval_surface_box_jets(b, span_b, [box4[2], box4[3]], 2)?;
@@ -562,7 +1234,6 @@ pub(super) fn certify_morse_stationary_box(
         return Ok(None);
     };
 
-    // Form R = I_4 - Y * DPhi(box4) and K(box4) = p_star - Y*Phi(p_star) + R*(box4 - p_star).
     let dx: [Iv; 4] = std::array::from_fn(|k| {
         Iv::checked(box4[k][0], box4[k][1])
             .and_then(|iv| iv.sub(Iv::point(p_star[k])?))
@@ -597,7 +1268,7 @@ pub(super) fn certify_morse_stationary_box(
         }
         rho = rho.max(row_norm);
         let kr = Iv::point(p_star[r])?.sub(y_phi)?.add(r_dx)?;
-        if !(box4[r][0] < kr.lo && kr.hi < box4[r][1]) {
+        if !kr.lo.is_finite() || !kr.hi.is_finite() || !(box4[r][0] < kr.lo && kr.hi < box4[r][1]) {
             return Ok(None);
         }
         k_box[r] = [kr.lo, kr.hi];
@@ -606,48 +1277,183 @@ pub(super) fn certify_morse_stationary_box(
         return Ok(None);
     }
 
-    // 2. Evaluate signed normal height at the Krawczyk root enclosure `k_box`!
-    let ja_k = eval_surface_box_jets(a, span_a, [k_box[0], k_box[1]], 0)?;
-    let jb_k = eval_surface_box_jets(b, span_b, [k_box[2], k_box[3]], 0)?;
-    let h_star = dot3(n0v, sub3(ja_k.point, jb_k.point)?)?;
-    let exact_zero = d_pt.iter().all(|c| c.lo == 0.0 && c.hi == 0.0);
-
-    // 3. Evaluate Monge Hessian on a concentric padded box `hat_box` inside `cell_bounds`
-    //    so convexity of `h(x)` holds on the convex hull of `x(box4)`!
-    let Some((ha_box, cond_a)) = interval_monge_hessian(a, span_a, [box4[0], box4[1]], e1, e2, n0)?
-    else {
-        return Ok(None);
-    };
-    let Some((hb_box, cond_b)) = interval_monge_hessian(b, span_b, [box4[2], box4[3]], e1, e2, n0)?
-    else {
-        return Ok(None);
-    };
-
-    // Expand `box4` by `cond` inside `cell_bounds` so convexity / saddle sign
-    // holds on the entire 2D convex hull of `x(box4)`!
-    let _ = (ha_box, hb_box);
-    let factors = [
-        cond_a.max(1.25),
-        cond_a.max(1.25),
-        cond_b.max(1.25),
-        cond_b.max(1.25),
-    ];
-    let mut hat_box = box4;
-    let mut fits_hat = true;
-    for k in 0..4 {
-        let mid = 0.5 * (box4[k][0] + box4[k][1]);
-        let half = 0.5 * (box4[k][1] - box4[k][0]) * factors[k];
-        let lo = (mid - half).next_down();
-        let hi = (mid + half).next_up();
-        if lo < cell_bounds[k][0] || hi > cell_bounds[k][1] {
-            fits_hat = false;
+    // 2. Contract `k_box` onto the unique root `p_true* in k_box` via 4 nested 4D Krawczyk
+    //    intersections `k_box <- K(k_box) \cap k_box` (preserving `p_true* in k_box` by MVT),
+    //    then evaluate `h(p_true*)` via 1st-order Mean-Value centering around `mid(k_box)`!
+    let mut root_box = k_box;
+    for _ in 0..4 {
+        let c_r: [f64; 4] = std::array::from_fn(|k| {
+            (root_box[k][0] + 0.5 * (root_box[k][1] - root_box[k][0]))
+                .clamp(root_box[k][0], root_box[k][1])
+        });
+        let ja_c = eval_surface_box_jets(a, span_a, [[c_r[0], c_r[0]], [c_r[1], c_r[1]]], 1)?;
+        let jb_c = eval_surface_box_jets(b, span_b, [[c_r[2], c_r[2]], [c_r[3], c_r[3]]], 1)?;
+        let na_c = cross3(ja_c.du, ja_c.dv)?;
+        let d_c = sub3(ja_c.point, jb_c.point)?;
+        let phi_c = [
+            s0.mul(dot3(e1v, d_c)?)?,
+            s0.mul(dot3(e2v, d_c)?)?,
+            s2.mul(dot3(na_c, jb_c.du)?)?,
+            s3.mul(dot3(na_c, jb_c.dv)?)?,
+        ];
+        let ja_r = eval_surface_box_jets(a, span_a, [root_box[0], root_box[1]], 2)?;
+        let jb_r = eval_surface_box_jets(b, span_b, [root_box[2], root_box[3]], 2)?;
+        let na_r = cross3(ja_r.du, ja_r.dv)?;
+        let dna_du_r = add3(cross3(ja_r.duu, ja_r.dv)?, cross3(ja_r.du, ja_r.duv)?)?;
+        let dna_dv_r = add3(cross3(ja_r.duv, ja_r.dv)?, cross3(ja_r.du, ja_r.dvv)?)?;
+        let dphi_r = [
+            [
+                s0.mul(dot3(e1v, ja_r.du)?)?,
+                s0.mul(dot3(e1v, ja_r.dv)?)?,
+                neg(s0.mul(dot3(e1v, jb_r.du)?)?),
+                neg(s0.mul(dot3(e1v, jb_r.dv)?)?),
+            ],
+            [
+                s0.mul(dot3(e2v, ja_r.du)?)?,
+                s0.mul(dot3(e2v, ja_r.dv)?)?,
+                neg(s0.mul(dot3(e2v, jb_r.du)?)?),
+                neg(s0.mul(dot3(e2v, jb_r.dv)?)?),
+            ],
+            [
+                s2.mul(dot3(dna_du_r, jb_r.du)?)?,
+                s2.mul(dot3(dna_dv_r, jb_r.du)?)?,
+                s2.mul(dot3(na_r, jb_r.duu)?)?,
+                s2.mul(dot3(na_r, jb_r.duv)?)?,
+            ],
+            [
+                s3.mul(dot3(dna_du_r, jb_r.dv)?)?,
+                s3.mul(dot3(dna_dv_r, jb_r.dv)?)?,
+                s3.mul(dot3(na_r, jb_r.duv)?)?,
+                s3.mul(dot3(na_r, jb_r.dvv)?)?,
+            ],
+        ];
+        let mut next_box = root_box;
+        let mut ok_step = true;
+        for r in 0..4 {
+            let mut y_phi = Iv::ZERO;
+            let mut r_dx = Iv::ZERO;
+            for c in 0..4 {
+                y_phi = y_phi.add(Iv::point(y_inv[r][c])?.mul(phi_c[c])?)?;
+                let mut prod = Iv::ZERO;
+                for m in 0..4 {
+                    prod = prod.add(Iv::point(y_inv[r][m])?.mul(dphi_r[m][c])?)?;
+                }
+                let r_rc = if r == c {
+                    Iv::ONE.sub(prod)?
+                } else {
+                    Iv::ZERO.sub(prod)?
+                };
+                let dxc = Iv::checked(root_box[c][0], root_box[c][1])?.sub(Iv::point(c_r[c])?)?;
+                r_dx = r_dx.add(r_rc.mul(dxc)?)?;
+            }
+            let kr = Iv::point(c_r[r])?.sub(y_phi)?.add(r_dx)?;
+            if let Ok(inter) = Iv::checked(root_box[r][0], root_box[r][1])?.intersect(kr) {
+                next_box[r] = [inter.lo, inter.hi];
+            } else {
+                ok_step = false;
+                break;
+            }
+        }
+        if !ok_step {
             break;
         }
-        hat_box[k] = [lo, hi];
+        root_box = next_box;
     }
-    if !fits_hat {
+
+    let c_k: [f64; 4] = std::array::from_fn(|k| {
+        (root_box[k][0] + 0.5 * (root_box[k][1] - root_box[k][0]))
+            .clamp(root_box[k][0], root_box[k][1])
+    });
+    let ja_ck = eval_surface_box_jets(a, span_a, [[c_k[0], c_k[0]], [c_k[1], c_k[1]]], 0)?;
+    let jb_ck = eval_surface_box_jets(b, span_b, [[c_k[2], c_k[2]], [c_k[3], c_k[3]]], 0)?;
+    let ja_k = eval_surface_box_jets(a, span_a, [root_box[0], root_box[1]], 1)?;
+    let jb_k = eval_surface_box_jets(b, span_b, [root_box[2], root_box[3]], 1)?;
+    let h_direct = dot3(n0v, sub3(ja_k.point, jb_k.point)?)?;
+    let mut h_mvt = dot3(n0v, sub3(ja_ck.point, jb_ck.point)?)?;
+    let h_slopes = [
+        dot3(n0v, ja_k.du)?,
+        dot3(n0v, ja_k.dv)?,
+        neg(dot3(n0v, jb_k.du)?),
+        neg(dot3(n0v, jb_k.dv)?),
+    ];
+    for k in 0..4 {
+        let dk = Iv::checked(root_box[k][0], root_box[k][1])?.sub(Iv::point(c_k[k])?)?;
+        h_mvt = h_mvt.add(h_slopes[k].mul(dk)?)?;
+    }
+    let h_star = h_mvt.intersect(h_direct).unwrap_or(h_mvt);
+
+    // 3. Build Jacobian-sized `hat_box` inside `cell_bounds`, verify global 2D Monge
+    //    surjectivity covering `x(box4)`, and evaluate the global Monge Hessian!
+    let x_target = monge_xy_hull_of_box4(
+        a,
+        span_a,
+        [box4[0], box4[1]],
+        b,
+        span_b,
+        [box4[2], box4[3]],
+        info.xyz_a,
+        e1,
+        e2,
+    )?;
+    let Some(hat_a) = build_monge_hat_uv(
+        a,
+        span_a,
+        [cell_bounds[0], cell_bounds[1]],
+        [box4[0], box4[1]],
+        [p_star[0], p_star[1]],
+        info.xyz_a,
+        x_target,
+        e1,
+        e2,
+    )?
+    else {
+        return Ok(None);
+    };
+    let Some(hat_b) = build_monge_hat_uv(
+        b,
+        span_b,
+        [cell_bounds[2], cell_bounds[3]],
+        [box4[2], box4[3]],
+        [p_star[2], p_star[3]],
+        info.xyz_a,
+        x_target,
+        e1,
+        e2,
+    )?
+    else {
+        return Ok(None);
+    };
+    let hat_box = [hat_a[0], hat_a[1], hat_b[0], hat_b[1]];
+    if verify_monge_preimage_and_slope(
+        a,
+        span_a,
+        [hat_box[0], hat_box[1]],
+        [p_star[0], p_star[1]],
+        info.xyz_a,
+        x_target,
+        e1,
+        e2,
+        n0,
+    )?
+    .is_none()
+    {
         return Ok(None);
     }
+    let Some(slope_b) = verify_monge_preimage_and_slope(
+        b,
+        span_b,
+        [hat_box[2], hat_box[3]],
+        [p_star[2], p_star[3]],
+        info.xyz_a,
+        x_target,
+        e1,
+        e2,
+        n0,
+    )?
+    else {
+        return Ok(None);
+    };
+
     let Some((ha_hat, _)) =
         interval_monge_hessian(a, span_a, [hat_box[0], hat_box[1]], e1, e2, n0)?
     else {
@@ -665,10 +1471,13 @@ pub(super) fn certify_morse_stationary_box(
         .hull(ha_hat[1][0].sub(hb_hat[1][0])?);
     let det_hat = h11.mul(h22)?.sub(h12.square()?)?;
 
-    if det_hat.hi < 0.0 && info.gap_mm <= station_tol_mm {
-        return Ok(Some(MorseBoxCertificate::BranchPoint {
-            exact_zero_normal_gap: exact_zero,
-        }));
+    // Hyperbolic saddle (`det_hat < 0` with opposite-sign diagonal curvatures in principal frame):
+    // ONLY certified as `BranchPoint` when `exact_zero_root` proves `h(p*) == 0` identically!
+    if det_hat.hi < 0.0 && ((h11.lo > 0.0 && h22.hi < 0.0) || (h11.hi < 0.0 && h22.lo > 0.0)) {
+        if exact_zero_root {
+            return Ok(Some(MorseBoxCertificate::BranchPoint));
+        }
+        return Ok(None);
     }
     if det_hat.lo <= 0.0 {
         return Ok(None);
@@ -679,22 +1488,31 @@ pub(super) fn certify_morse_stationary_box(
         return Ok(None);
     }
 
-    // Near-miss separation proof: strictly convex with h(x*) > 0, or strictly concave with h(x*) < 0!
-    if pos_def && h_star.lo > 0.0 {
-        return Ok(Some(MorseBoxCertificate::NearMissSeparated {
-            gap_lower_mm: h_star.lo,
-        }));
+    // Elliptic bowl (`det_hat > 0`):
+    // 1. Strictly same-signed critical height -> rigorous 3D Euclidean near-miss separation!
+    if (pos_def && h_star.lo > 0.0) || (neg_def && h_star.hi < 0.0) {
+        let raw_h = if pos_def { h_star.lo } else { -h_star.hi };
+        let denom = (1.0_f64 + (slope_b * slope_b).next_up())
+            .next_up()
+            .sqrt()
+            .next_up();
+        let gap_lower_mm = (raw_h / denom).next_down();
+        if gap_lower_mm.is_finite() && gap_lower_mm > 0.0 {
+            return Ok(Some(MorseBoxCertificate::NearMissSeparated {
+                gap_lower_mm,
+            }));
+        }
+        return Ok(None);
     }
-    if neg_def && h_star.hi < 0.0 {
-        return Ok(Some(MorseBoxCertificate::NearMissSeparated {
-            gap_lower_mm: -h_star.hi,
-        }));
+    // 2. Strictly opposite-signed critical height -> genuine closed penetration micro-loop!
+    if (pos_def && h_star.hi < 0.0) || (neg_def && h_star.lo > 0.0) {
+        return Ok(Some(MorseBoxCertificate::PenetrationMicroLoop));
     }
-    if info.gap_mm <= station_tol_mm {
-        return Ok(Some(MorseBoxCertificate::IsolatedTangency {
-            exact_zero_normal_gap: exact_zero,
-        }));
+    // 3. Exact zero stationary root (`[0.0, 0.0]` in outward interval arithmetic) -> IsolatedTangency!
+    if exact_zero_root {
+        return Ok(Some(MorseBoxCertificate::IsolatedTangency));
     }
+    // 4. `0.0 in h_star` without exact zero root proof -> refuse core retirement!
     Ok(None)
 }
 
@@ -872,7 +1690,7 @@ fn transverse_tangent_norm4(
     let na = unit(cross(unit(cols[0])?, unit(cols[1])?))?;
     let nb = unit(cross(unit(cols[2])?, unit(cols[3])?))?;
     let angle = norm(cross(na, nb)).atan2(dot(na, nb).abs()).to_degrees();
-    if !angle.is_finite() || angle < 1e-5 {
+    if !angle.is_finite() || angle < 1e-8 {
         return None;
     }
     let t_xyz = unit(cross(na, nb))?;
@@ -1137,6 +1955,150 @@ fn build_certified_hermite_span(
         depth + 1,
         out,
     )
+}
+
+/// Construct a bit-exact closed, C1-continuous, whole-span Bernstein-certified
+/// cubic Bezier loop around a small elliptic penetration bowl `(p_star, info)`
+/// wholly contained inside a single knot-cell pair `(cell_pair, cell_bounds)`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn trace_certified_micro_ellipse(
+    a: &Surface,
+    b: &Surface,
+    cell_pair: [KnotCellId; 2],
+    cell_bounds: [[f64; 2]; 4],
+    p_star: [f64; 4],
+    info: &RelativeHessianInfo,
+    station_tol_mm: f64,
+    curve_tol_mm: f64,
+) -> Option<RawTracedSupportBranch> {
+    let [k1, k2] = info.eigenvalues;
+    let dn = info.signed_normal_gap_mm;
+    if k1 * k2 <= 0.0 || dn * k1 >= 0.0 {
+        return None;
+    }
+    let r1 = (-2.0 * dn / k1).sqrt();
+    let r2 = (-2.0 * dn / k2).sqrt();
+    if !r1.is_finite() || !r2.is_finite() || r1 <= 0.0 || r2 <= 0.0 {
+        return None;
+    }
+    let map_dx = |dx: [f64; 2]| -> [f64; 4] {
+        [
+            info.ja_inv[0][0] * dx[0] + info.ja_inv[0][1] * dx[1],
+            info.ja_inv[1][0] * dx[0] + info.ja_inv[1][1] * dx[1],
+            info.jb_inv[0][0] * dx[0] + info.jb_inv[0][1] * dx[1],
+            info.jb_inv[1][0] * dx[0] + info.jb_inv[1][1] * dx[1],
+        ]
+    };
+    let w1 = info.eigenvectors_2d[0];
+    let w2 = info.eigenvectors_2d[1];
+    let dq1 = map_dx([r1 * w1[0], r1 * w1[1]]);
+    let dq2 = map_dx([r2 * w2[0], r2 * w2[1]]);
+
+    // Only use local polar constructor when the entire 1.8x ellipse margin fits
+    // strictly inside `cell_bounds` (larger loops use the general multi-cell tracer).
+    for k in 0..4 {
+        let reach = 1.8 * (dq1[k].abs() + dq2[k].abs());
+        if reach <= 0.0
+            || p_star[k] - reach <= cell_bounds[k][0]
+            || p_star[k] + reach >= cell_bounds[k][1]
+        {
+            return None;
+        }
+    }
+
+    let domains = [
+        a.axes().0.domain(),
+        a.axes().1.domain(),
+        b.axes().0.domain(),
+        b.axes().1.domain(),
+    ];
+    let widths = domains.map(|r| r[1] - r[0]);
+    let to_norm =
+        |p: [f64; 4]| -> [f64; 4] { std::array::from_fn(|i| (p[i] - domains[i][0]) / widths[i]) };
+    let dot4 =
+        |u: [f64; 4], v: [f64; 4]| -> f64 { u[0] * v[0] + u[1] * v[1] + u[2] * v[2] + u[3] * v[3] };
+    let unit4 = |u: [f64; 4]| -> Option<[f64; 4]> {
+        let l = dot4(u, u).sqrt();
+        (l.is_finite() && l > 1e-15).then(|| u.map(|x| x / l))
+    };
+
+    let center_norm = to_norm(p_star);
+    let v1_norm: [f64; 4] = std::array::from_fn(|i| dq1[i] / widths[i]);
+    let v2_norm: [f64; 4] = std::array::from_fn(|i| dq2[i] / widths[i]);
+    let eu = unit4(v1_norm)?;
+    let proj = dot4(v2_norm, eu);
+    let ev = unit4(std::array::from_fn(|i| v2_norm[i] - proj * eu[i]))?;
+
+    let n_stations = 24usize;
+    let fine_tol = station_tol_mm.min(0.02 * info.gap_mm).clamp(1e-14, 1e-10);
+    let mut pts: Vec<[f64; 4]> = Vec::with_capacity(n_stations);
+    for m in 0..n_stations {
+        let theta = 2.0 * std::f64::consts::PI * (m as f64) / (n_stations as f64);
+        let (s, c) = theta.sin_cos();
+        let guess_native: [f64; 4] = std::array::from_fn(|i| p_star[i] + c * dq1[i] + s * dq2[i]);
+        let rad_norm = unit4(std::array::from_fn(|i| c * v1_norm[i] + s * v2_norm[i]))?;
+        // Hyperplane through `center_norm` orthogonal to tangential direction `(-s)*eu + c*ev`:
+        let normal_norm = unit4(std::array::from_fn(|i| -s * eu[i] + c * ev[i]))?;
+        let solved = correct_transverse_hyperplane(
+            a,
+            b,
+            domains,
+            cell_bounds,
+            guess_native,
+            center_norm,
+            normal_norm,
+            None,
+            fine_tol,
+        )?;
+        let solved_norm = to_norm(solved);
+        let delta: [f64; 4] = std::array::from_fn(|i| solved_norm[i] - center_norm[i]);
+        if dot4(delta, rad_norm) <= 0.0 {
+            return None;
+        }
+        pts.push(solved);
+    }
+
+    let mut tangents: Vec<[f64; 4]> = Vec::with_capacity(n_stations);
+    let mut min_ang = 90.0_f64;
+    for m in 0..n_stations {
+        let prev = to_norm(pts[(m + n_stations - 1) % n_stations]);
+        let next = to_norm(pts[(m + 1) % n_stations]);
+        let prefer = std::array::from_fn(|i| next[i] - prev[i]);
+        let (tm, _, ang) = transverse_tangent_norm4(a, b, domains, pts[m], prefer)?;
+        min_ang = min_ang.min(ang);
+        tangents.push(tm);
+    }
+
+    let mut segments = Vec::with_capacity(n_stations);
+    let mut cursor = 0.0_f64;
+    for m in 0..n_stations {
+        let next_m = (m + 1) % n_stations;
+        build_certified_hermite_span(
+            a,
+            b,
+            domains,
+            cell_bounds,
+            (pts[m], tangents[m]),
+            (pts[next_m], tangents[next_m]),
+            &mut cursor,
+            curve_tol_mm,
+            fine_tol,
+            0,
+            &mut segments,
+        )
+        .ok()?;
+    }
+    if segments.is_empty() || segments.len() > 256 {
+        return None;
+    }
+    Some(RawTracedSupportBranch {
+        segments,
+        closed: true,
+        knot_events: Vec::new(),
+        cells: vec![cell_pair],
+        min_crossing_angle_deg: min_ang,
+        branch_point_ends: [None, None],
+    })
 }
 
 /// Trace one outgoing ray from a saddle `BranchPoint` `p_star` along normalized
@@ -2193,16 +3155,14 @@ pub(super) fn trace_tangential_curve_branch(
 }
 
 /// Certify a 4D box `work` along a traced `TangentialCurve` `(segments, closed)`:
-/// 1. Both surfaces are certified Monge charts over `(e1, e2)` (where `e1` is the
-///    curve tangent and `e2` is the transverse normal-plane tangent) on an
-///    extended box `ext` inside `cell_bounds`,
-/// 2. The transverse Monge second derivative `(H_monge(ext))_{22}` is strictly
-///    bounded away from zero (`lo > 0` or `hi < 0`), so perpendicular to the
-///    curve the relative height `h(x1, x2)` is strictly convex/concave with at
-///    most ONE stationary ridge `x2*(x1)`,
-/// 3. The 3x3 Interval Implicit-Function Theorem on `\tilde{\Phi}_{0,1,2}` proves
-///    the traced tangential curve `segments` uniquely tracks that ridge across
-///    the entire gauge interval `I_g` of `work`!
+/// 1. Every in-cell segment near `work` is proven to have identically zero world gap
+///    and identically aligned surface normals (`h == 0` everywhere along the ridge),
+/// 2. Both surfaces are verified surjective Monge charts over `(e1, e2)` on `hat_ext`
+///    inside `cell_bounds`, with strict transverse Monge convexity `0 notin H_22`, AND
+/// 3. Parameterized 3D Interval Krawczyk with STRICT parameter-wise inclusion
+///    `Y_hat[r].lo < K_ridge[r].lo <= K_ridge[r].hi < Y_hat[r].hi` on the exact
+///    Monge-aligned ridge system `((S_A - S_B).e1, (S_A - S_B).e2, n_A . w_B) = 0`
+///    proves the zero-height curve is the unique stationary ridge across `I_g`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn certified_tangential_tube_explains_box(
     a: &Surface,
@@ -2234,21 +3194,31 @@ pub(super) fn certified_tangential_tube_explains_box(
         (2.5 * (ranges[k][1] - ranges[k][0])).max(0.08 * cell_w[k]) + pad[k]
     });
 
-    // Quick proximity filter: is any in-cell segment near `ranges`?
-    let any_near = segments.iter().any(|seg| {
+    let mut any_near = false;
+    for seg in segments {
         let h = super::interval::exact_pole_4d_box(seg);
-        let in_cell = (0..4).all(|k| {
-            cell_bounds[k][0] - pad[k] <= h[k][0] && h[k][1] <= cell_bounds[k][1] + pad[k]
-        });
-        in_cell
-            && (0..4)
-                .all(|k| h[k][1] + near[k] >= ranges[k][0] && ranges[k][1] + near[k] >= h[k][0])
-    });
+        let in_cell = (0..4).all(|k| cell_bounds[k][0] <= h[k][0] && h[k][1] <= cell_bounds[k][1]);
+        if !in_cell {
+            continue;
+        }
+        if (0..4).all(|k| h[k][1] + near[k] >= ranges[k][0] && ranges[k][1] + near[k] >= h[k][0]) {
+            if !super::exact_rat::segment_certified_exact_zero_tangential_q(
+                a,
+                span_a,
+                b,
+                span_b,
+                cell_bounds,
+                seg,
+            )? {
+                return Ok(false);
+            }
+            any_near = true;
+        }
+    }
     if !any_near {
         return Ok(false);
     }
 
-    // Check spanning sub-arc and 3x3 ridge IFT + transverse Monge convexity on `ext`:
     for g in 0..4 {
         let free_vec: Vec<usize> = (0..4).filter(|&i| i != g).collect();
         let free = [free_vec[0], free_vec[1], free_vec[2]];
@@ -2270,7 +3240,7 @@ pub(super) fn certified_tangential_tube_explains_box(
         let Some(info) = analyze_relative_hessian(a, b, sample_p) else {
             continue;
         };
-        let Some((_, t_xyz, beta_b, _)) =
+        let Some((_, t_xyz, _, _)) =
             tangential_curve_direction(&info, full_domains, None, char_len)
         else {
             continue;
@@ -2281,7 +3251,7 @@ pub(super) fn certified_tangential_tube_explains_box(
             continue;
         };
 
-        let mut ext = ranges;
+        let mut h_hull = [[0.0; 2]; 3];
         let mut inside = true;
         for (m, &idx) in free.iter().enumerate() {
             let lo = ranges[idx][0].min(yh[m][0]);
@@ -2290,100 +3260,328 @@ pub(super) fn certified_tangential_tube_explains_box(
                 inside = false;
                 break;
             }
-            ext[idx] = [lo, hi];
+            h_hull[m] = [lo, hi];
         }
         if !inside {
             continue;
         }
 
-        // Pad `ext` slightly inside `cell_bounds` to cover Monge image curvature bowing.
-        let hat_ext: [[f64; 2]; 4] = std::array::from_fn(|k| {
-            let mid = 0.5 * (ext[k][0] + ext[k][1]);
-            let half = 0.625 * (ext[k][1] - ext[k][0]);
-            [
-                (mid - half).max(cell_bounds[k][0]),
-                (mid + half).min(cell_bounds[k][1]),
-            ]
-        });
-
-        // Verify strict transverse Monge convexity `(H_monge(hat_ext))_{22}` != 0!
-        let Some((ha_m, _)) =
-            interval_monge_hessian(a, span_a, [hat_ext[0], hat_ext[1]], e1, e2, n0)?
-        else {
-            continue;
-        };
-        let Some((hb_m, _)) =
-            interval_monge_hessian(b, span_b, [hat_ext[2], hat_ext[3]], e1, e2, n0)?
-        else {
-            continue;
-        };
-        let h22 = ha_m[1][1].sub(hb_m[1][1])?;
-        if h22.lo <= 0.0 && h22.hi >= 0.0 {
+        let mut y0 = [0.0; 3];
+        let mut y0_ok = true;
+        for (m, &idx) in free.iter().enumerate() {
+            let eps_wall = (16.0 * f64::EPSILON * cell_w[idx].max(1.0)).next_up();
+            if cell_bounds[idx][0] + eps_wall >= cell_bounds[idx][1] - eps_wall {
+                y0_ok = false;
+                break;
+            }
+            y0[m] = (0.5 * (yh[m][0] + yh[m][1])).clamp(
+                cell_bounds[idx][0] + eps_wall,
+                cell_bounds[idx][1] - eps_wall,
+            );
+        }
+        if !y0_ok {
             continue;
         }
 
-        // Verify 3x3 Interval IFT on `\tilde{\Phi}_{0,1,2}` over `ext`!
-        let ja = eval_surface_box_jets(a, span_a, [ext[0], ext[1]], 2)?;
-        let jb = eval_surface_box_jets(b, span_b, [ext[2], ext[3]], 2)?;
         let e1v = [Iv::point(e1[0])?, Iv::point(e1[1])?, Iv::point(e1[2])?];
         let e2v = [Iv::point(e2[0])?, Iv::point(e2[1])?, Iv::point(e2[2])?];
-        let na = cross3(ja.du, ja.dv)?;
-        let dna_du = add3(cross3(ja.duu, ja.dv)?, cross3(ja.du, ja.duv)?)?;
-        let dna_dv = add3(cross3(ja.duv, ja.dv)?, cross3(ja.du, ja.dvv)?)?;
-        let b0 = Iv::point(beta_b[0])?;
-        let b1 = Iv::point(beta_b[1])?;
-        let sb_perp = add3(scale3(jb.du, b0)?, scale3(jb.dv, b1)?)?;
-        let sb_perp_u = add3(scale3(jb.duu, b0)?, scale3(jb.duv, b1)?)?;
-        let sb_perp_v = add3(scale3(jb.duv, b0)?, scale3(jb.dvv, b1)?)?;
         let neg = |v: Iv| Iv {
             lo: -v.hi,
             hi: -v.lo,
         };
-        let full_j: [[Iv; 4]; 3] = [
-            [
-                dot3(e1v, ja.du)?,
-                dot3(e1v, ja.dv)?,
-                neg(dot3(e1v, jb.du)?),
-                neg(dot3(e1v, jb.dv)?),
-            ],
-            [
-                dot3(e2v, ja.du)?,
-                dot3(e2v, ja.dv)?,
-                neg(dot3(e2v, jb.du)?),
-                neg(dot3(e2v, jb.dv)?),
-            ],
-            [
-                dot3(dna_du, sb_perp)?,
-                dot3(dna_dv, sb_perp)?,
-                dot3(na, sb_perp_u)?,
-                dot3(na, sb_perp_v)?,
-            ],
-        ];
-        let j_cols: [[Iv; 3]; 3] = free.map(|idx| [full_j[0][idx], full_j[1][idx], full_j[2][idx]]);
-        let j_mid: [[f64; 3]; 3] =
-            std::array::from_fn(|r| std::array::from_fn(|c| j_cols[c][r].mid()));
-        let Some(a_inv) = invert_3x3(j_mid) else {
-            continue;
-        };
-        let mut rho = 0.0_f64;
-        for (r, a_row) in a_inv.iter().enumerate() {
-            let mut row_sum = 0.0_f64;
-            for (c, j_col) in j_cols.iter().enumerate() {
-                let mut prod = Iv::ZERO;
-                for (&a_rk, &j_kc) in a_row.iter().zip(j_col) {
-                    prod = prod.add(Iv::point(a_rk)?.mul(j_kc)?)?;
-                }
-                let entry = if r == c {
-                    Iv::ONE.sub(prod)?
-                } else {
-                    Iv::ZERO.sub(prod)?
-                };
-                row_sum = (row_sum + entry.abs_max()).next_up();
-            }
-            rho = rho.max(row_sum);
+
+        let t_mid =
+            (ranges[g][0] + 0.5 * (ranges[g][1] - ranges[g][0])).clamp(ranges[g][0], ranges[g][1]);
+        let dt_iv = Iv::checked(ranges[g][0], ranges[g][1])?.sub(Iv::point(t_mid)?)?;
+        let mut pt_mid = ranges;
+        let mut pt_ext = ranges;
+        pt_mid[g] = [t_mid, t_mid];
+        for (m, &idx) in free.iter().enumerate() {
+            pt_mid[idx] = [y0[m], y0[m]];
+            pt_ext[idx] = [y0[m], y0[m]];
         }
-        if rho.is_finite() && rho < 0.90 {
-            return Ok(true);
+        let ja_mid0 = eval_surface_box_jets(a, span_a, [pt_mid[0], pt_mid[1]], 1)?;
+        let jb_mid0 = eval_surface_box_jets(b, span_b, [pt_mid[2], pt_mid[3]], 1)?;
+        let d_mid0 = sub3(ja_mid0.point, jb_mid0.point)?;
+        let na_mid0 = cross3(ja_mid0.du, ja_mid0.dv)?;
+        let wb_mid0 = sub3(
+            scale3(jb_mid0.du, dot3(e1v, jb_mid0.dv)?)?,
+            scale3(jb_mid0.dv, dot3(e1v, jb_mid0.du)?)?,
+        )?;
+        let phi_mid0 = [
+            dot3(e1v, d_mid0)?,
+            dot3(e2v, d_mid0)?,
+            dot3(na_mid0, wb_mid0)?,
+        ];
+
+        let ja_y0 = eval_surface_box_jets(a, span_a, [pt_ext[0], pt_ext[1]], 2)?;
+        let jb_y0 = eval_surface_box_jets(b, span_b, [pt_ext[2], pt_ext[3]], 2)?;
+        let d_y0 = sub3(ja_y0.point, jb_y0.point)?;
+        let na_y0 = cross3(ja_y0.du, ja_y0.dv)?;
+        let sbu_e1_0 = dot3(e1v, jb_y0.du)?;
+        let sbv_e1_0 = dot3(e1v, jb_y0.dv)?;
+        let wb_y0 = sub3(scale3(jb_y0.du, sbv_e1_0)?, scale3(jb_y0.dv, sbu_e1_0)?)?;
+        let phi_y0 = [dot3(e1v, d_y0)?, dot3(e2v, d_y0)?, dot3(na_y0, wb_y0)?];
+        let dg_phi_y0: [Iv; 3] = match g {
+            0 => {
+                let dna = add3(cross3(ja_y0.duu, ja_y0.dv)?, cross3(ja_y0.du, ja_y0.duv)?)?;
+                [
+                    dot3(e1v, ja_y0.du)?,
+                    dot3(e2v, ja_y0.du)?,
+                    dot3(dna, wb_y0)?,
+                ]
+            }
+            1 => {
+                let dna = add3(cross3(ja_y0.duv, ja_y0.dv)?, cross3(ja_y0.du, ja_y0.dvv)?)?;
+                [
+                    dot3(e1v, ja_y0.dv)?,
+                    dot3(e2v, ja_y0.dv)?,
+                    dot3(dna, wb_y0)?,
+                ]
+            }
+            2 => {
+                let dwb = sub3(
+                    add3(
+                        scale3(jb_y0.du, dot3(e1v, jb_y0.duv)?)?,
+                        scale3(jb_y0.duu, sbv_e1_0)?,
+                    )?,
+                    add3(
+                        scale3(jb_y0.dv, dot3(e1v, jb_y0.duu)?)?,
+                        scale3(jb_y0.duv, sbu_e1_0)?,
+                    )?,
+                )?;
+                [
+                    neg(dot3(e1v, jb_y0.du)?),
+                    neg(dot3(e2v, jb_y0.du)?),
+                    dot3(na_y0, dwb)?,
+                ]
+            }
+            _ => {
+                let dwb = sub3(
+                    add3(
+                        scale3(jb_y0.du, dot3(e1v, jb_y0.dvv)?)?,
+                        scale3(jb_y0.duv, sbv_e1_0)?,
+                    )?,
+                    add3(
+                        scale3(jb_y0.dv, dot3(e1v, jb_y0.duv)?)?,
+                        scale3(jb_y0.dvv, sbu_e1_0)?,
+                    )?,
+                )?;
+                [
+                    neg(dot3(e1v, jb_y0.dv)?),
+                    neg(dot3(e2v, jb_y0.dv)?),
+                    dot3(na_y0, dwb)?,
+                ]
+            }
+        };
+
+        for infl in [1.4_f64, 2.0_f64] {
+            let mut y_hat = [[0.0; 2]; 3];
+            let mut ext = ranges;
+            let mut box_ok = true;
+            for (m, &idx) in free.iter().enumerate() {
+                let min_margin = (128.0 * f64::EPSILON * cell_w[idx].max(1.0)).next_up();
+                let req_lo = (y0[m] - h_hull[m][0]).max(1e-8 * cell_w[idx]);
+                let req_hi = (h_hull[m][1] - y0[m]).max(1e-8 * cell_w[idx]);
+                let lo = (y0[m] - infl * req_lo - min_margin)
+                    .next_down()
+                    .max(cell_bounds[idx][0]);
+                let hi = (y0[m] + infl * req_hi + min_margin)
+                    .next_up()
+                    .min(cell_bounds[idx][1]);
+                if !(lo <= h_hull[m][0] && h_hull[m][1] <= hi && lo < y0[m] && y0[m] < hi) {
+                    box_ok = false;
+                    break;
+                }
+                y_hat[m] = [lo, hi];
+                ext[idx] = [lo, hi];
+            }
+            if !box_ok {
+                continue;
+            }
+
+            let x_target = monge_xy_hull_of_box4(
+                a,
+                span_a,
+                [ext[0], ext[1]],
+                b,
+                span_b,
+                [ext[2], ext[3]],
+                info.xyz_a,
+                e1,
+                e2,
+            )?;
+            let ca_mid = [0.5 * (ext[0][0] + ext[0][1]), 0.5 * (ext[1][0] + ext[1][1])];
+            let cb_mid = [0.5 * (ext[2][0] + ext[2][1]), 0.5 * (ext[3][0] + ext[3][1])];
+            let Some(hat_a) = build_monge_hat_uv(
+                a,
+                span_a,
+                [cell_bounds[0], cell_bounds[1]],
+                [ext[0], ext[1]],
+                ca_mid,
+                info.xyz_a,
+                x_target,
+                e1,
+                e2,
+            )?
+            else {
+                continue;
+            };
+            let Some(hat_b) = build_monge_hat_uv(
+                b,
+                span_b,
+                [cell_bounds[2], cell_bounds[3]],
+                [ext[2], ext[3]],
+                cb_mid,
+                info.xyz_a,
+                x_target,
+                e1,
+                e2,
+            )?
+            else {
+                continue;
+            };
+            let hat_ext = [hat_a[0], hat_a[1], hat_b[0], hat_b[1]];
+            if verify_monge_preimage_and_slope(
+                a,
+                span_a,
+                [hat_ext[0], hat_ext[1]],
+                ca_mid,
+                info.xyz_a,
+                x_target,
+                e1,
+                e2,
+                n0,
+            )?
+            .is_none()
+                || verify_monge_preimage_and_slope(
+                    b,
+                    span_b,
+                    [hat_ext[2], hat_ext[3]],
+                    cb_mid,
+                    info.xyz_a,
+                    x_target,
+                    e1,
+                    e2,
+                    n0,
+                )?
+                .is_none()
+            {
+                continue;
+            }
+
+            let Some((ha_m, _)) =
+                interval_monge_hessian(a, span_a, [hat_ext[0], hat_ext[1]], e1, e2, n0)?
+            else {
+                continue;
+            };
+            let Some((hb_m, _)) =
+                interval_monge_hessian(b, span_b, [hat_ext[2], hat_ext[3]], e1, e2, n0)?
+            else {
+                continue;
+            };
+            let h22 = ha_m[1][1].sub(hb_m[1][1])?;
+            if h22.lo <= 0.0 && h22.hi >= 0.0 {
+                continue;
+            }
+
+            let ja = eval_surface_box_jets(a, span_a, [ext[0], ext[1]], 2)?;
+            let jb = eval_surface_box_jets(b, span_b, [ext[2], ext[3]], 2)?;
+            let na = cross3(ja.du, ja.dv)?;
+            let dna_du = add3(cross3(ja.duu, ja.dv)?, cross3(ja.du, ja.duv)?)?;
+            let dna_dv = add3(cross3(ja.duv, ja.dv)?, cross3(ja.du, ja.dvv)?)?;
+
+            let sbu_e1 = dot3(e1v, jb.du)?;
+            let sbv_e1 = dot3(e1v, jb.dv)?;
+            let sbuu_e1 = dot3(e1v, jb.duu)?;
+            let sbuv_e1 = dot3(e1v, jb.duv)?;
+            let sbvv_e1 = dot3(e1v, jb.dvv)?;
+
+            let wb = sub3(scale3(jb.du, sbv_e1)?, scale3(jb.dv, sbu_e1)?)?;
+            let dwb_du = sub3(
+                add3(scale3(jb.du, sbuv_e1)?, scale3(jb.duu, sbv_e1)?)?,
+                add3(scale3(jb.dv, sbuu_e1)?, scale3(jb.duv, sbu_e1)?)?,
+            )?;
+            let dwb_dv = sub3(
+                add3(scale3(jb.du, sbvv_e1)?, scale3(jb.duv, sbv_e1)?)?,
+                add3(scale3(jb.dv, sbuv_e1)?, scale3(jb.dvv, sbu_e1)?)?,
+            )?;
+
+            let full_j: [[Iv; 4]; 3] = [
+                [
+                    dot3(e1v, ja.du)?,
+                    dot3(e1v, ja.dv)?,
+                    neg(dot3(e1v, jb.du)?),
+                    neg(dot3(e1v, jb.dv)?),
+                ],
+                [
+                    dot3(e2v, ja.du)?,
+                    dot3(e2v, ja.dv)?,
+                    neg(dot3(e2v, jb.du)?),
+                    neg(dot3(e2v, jb.dv)?),
+                ],
+                [
+                    dot3(dna_du, wb)?,
+                    dot3(dna_dv, wb)?,
+                    dot3(na, dwb_du)?,
+                    dot3(na, dwb_dv)?,
+                ],
+            ];
+            let j_cols: [[Iv; 3]; 3] =
+                free.map(|idx| [full_j[0][idx], full_j[1][idx], full_j[2][idx]]);
+            let j_mid: [[f64; 3]; 3] =
+                std::array::from_fn(|r| std::array::from_fn(|c| j_cols[c][r].mid()));
+            let Some(a_inv) = invert_3x3(j_mid) else {
+                continue;
+            };
+            let dy_iv: [Iv; 3] = [
+                Iv::checked(y_hat[0][0], y_hat[0][1])?.sub(Iv::point(y0[0])?)?,
+                Iv::checked(y_hat[1][0], y_hat[1][1])?.sub(Iv::point(y0[1])?)?,
+                Iv::checked(y_hat[2][0], y_hat[2][1])?.sub(Iv::point(y0[2])?)?,
+            ];
+
+            let mut rho = 0.0_f64;
+            let mut strict_included = true;
+            for (r, a_row) in a_inv.iter().enumerate() {
+                let mut row_sum = 0.0_f64;
+                let mut af_direct = Iv::ZERO;
+                let mut af_mid = Iv::ZERO;
+                let mut af_slope = Iv::ZERO;
+                for (k, &a_rk) in a_row.iter().enumerate() {
+                    let av = Iv::point(a_rk)?;
+                    af_direct = af_direct.add(av.mul(phi_y0[k])?)?;
+                    af_mid = af_mid.add(av.mul(phi_mid0[k])?)?;
+                    af_slope = af_slope.add(av.mul(dg_phi_y0[k])?)?;
+                }
+                let af_mvt = af_mid.add(af_slope.mul(dt_iv)?)?;
+                let af_r = af_mvt.intersect(af_direct).unwrap_or(af_mvt);
+                let mut r_dy = Iv::ZERO;
+                for (c, j_col) in j_cols.iter().enumerate() {
+                    let mut prod = Iv::ZERO;
+                    for (&a_rk, &j_kc) in a_row.iter().zip(j_col) {
+                        prod = prod.add(Iv::point(a_rk)?.mul(j_kc)?)?;
+                    }
+                    let entry = if r == c {
+                        Iv::ONE.sub(prod)?
+                    } else {
+                        Iv::ZERO.sub(prod)?
+                    };
+                    row_sum = (row_sum + entry.abs_max()).next_up();
+                    r_dy = r_dy.add(entry.mul(dy_iv[c])?)?;
+                }
+                let k_r = Iv::point(y0[r])?.sub(af_r)?.add(r_dy)?;
+                if !k_r.lo.is_finite()
+                    || !k_r.hi.is_finite()
+                    || !(y_hat[r][0] < k_r.lo && k_r.hi < y_hat[r][1])
+                {
+                    strict_included = false;
+                    break;
+                }
+                rho = rho.max(row_sum);
+            }
+            if strict_included && rho.is_finite() && rho < 0.90 {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
