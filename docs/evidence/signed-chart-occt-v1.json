@@ -1,0 +1,350 @@
+{
+  "occt": "7.8.1.1",
+  "cases": {
+    "identity-forward": {
+      "Union": {
+        "valid": true,
+        "volume_mm3": 12.566370614359169,
+        "area_mm2": 31.415926535897917,
+        "centroid_mm": [
+          2.0,
+          1.9999999999999998,
+          2.0000000000000004
+        ],
+        "topology": [
+          1,
+          1,
+          3,
+          3,
+          2
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "Difference": {
+        "valid": true,
+        "volume_mm3": 0.0,
+        "area_mm2": 0.0,
+        "centroid_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "topology": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "face_wire_counts": [],
+        "euler": 0,
+        "genus": 0
+      },
+      "Intersection": {
+        "valid": true,
+        "volume_mm3": 12.566370614359169,
+        "area_mm2": 31.415926535897917,
+        "centroid_mm": [
+          2.0,
+          1.9999999999999998,
+          2.0000000000000004
+        ],
+        "topology": [
+          1,
+          1,
+          3,
+          3,
+          2
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      }
+    },
+    "identity-reverse": {
+      "Union": {
+        "valid": true,
+        "volume_mm3": 12.56637061435917,
+        "area_mm2": 31.415926535897917,
+        "centroid_mm": [
+          2.0,
+          2.0,
+          2.0000000000000004
+        ],
+        "topology": [
+          1,
+          1,
+          3,
+          3,
+          2
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "Difference": {
+        "valid": true,
+        "volume_mm3": 0.0,
+        "area_mm2": 0.0,
+        "centroid_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "topology": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "face_wire_counts": [],
+        "euler": 0,
+        "genus": 0
+      },
+      "Intersection": {
+        "valid": true,
+        "volume_mm3": 12.56637061435917,
+        "area_mm2": 31.415926535897917,
+        "centroid_mm": [
+          2.0,
+          2.0,
+          2.0000000000000004
+        ],
+        "topology": [
+          1,
+          1,
+          3,
+          3,
+          2
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      }
+    },
+    "box-plug-forward": {
+      "Union": {
+        "valid": true,
+        "volume_mm3": 64.0,
+        "area_mm2": 96.00000000000001,
+        "centroid_mm": [
+          2.0,
+          2.0000000000000004,
+          2.0
+        ],
+        "topology": [
+          1,
+          1,
+          8,
+          14,
+          10
+        ],
+        "face_wire_counts": [
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          2,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "Intersection": {
+        "valid": true,
+        "volume_mm3": 0.0,
+        "area_mm2": 0.0,
+        "centroid_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "topology": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "face_wire_counts": [],
+        "euler": 0,
+        "genus": 0
+      }
+    },
+    "box-plug-reverse": {
+      "Union": {
+        "valid": true,
+        "volume_mm3": 64.0,
+        "area_mm2": 96.00000000000001,
+        "centroid_mm": [
+          2.0,
+          2.0000000000000004,
+          2.0
+        ],
+        "topology": [
+          1,
+          1,
+          8,
+          14,
+          10
+        ],
+        "face_wire_counts": [
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          2,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "Intersection": {
+        "valid": true,
+        "volume_mm3": 0.0,
+        "area_mm2": 0.0,
+        "centroid_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "topology": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "face_wire_counts": [],
+        "euler": 0,
+        "genus": 0
+      }
+    },
+    "app-bar-flush": {
+      "Difference": {
+        "valid": true,
+        "volume_mm3": 0.5026548245743669,
+        "area_mm2": 3.518583772020567,
+        "centroid_mm": [
+          -6.90224540248159e-18,
+          -2.5498167205731566e-17,
+          0.5
+        ],
+        "topology": [
+          1,
+          1,
+          3,
+          3,
+          2
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      }
+    },
+    "app-bar-regularized": {
+      "Union": {
+        "valid": true,
+        "volume_mm3": 3.141592653589794,
+        "area_mm2": 12.566370614359169,
+        "centroid_mm": [
+          8.1722585565382e-17,
+          4.0877349096071135e-17,
+          0.5
+        ],
+        "topology": [
+          1,
+          1,
+          5,
+          5,
+          4
+        ],
+        "face_wire_counts": [
+          1,
+          2,
+          2,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "Difference": {
+        "valid": true,
+        "volume_mm3": 0.5026548245743669,
+        "area_mm2": 3.518583772020567,
+        "centroid_mm": [
+          -6.90224540248159e-18,
+          -2.5498167205731566e-17,
+          0.5
+        ],
+        "topology": [
+          1,
+          1,
+          3,
+          3,
+          2
+        ],
+        "face_wire_counts": [
+          1,
+          1,
+          1
+        ],
+        "euler": 2,
+        "genus": 0
+      },
+      "Intersection": {
+        "valid": true,
+        "volume_mm3": 2.6389378290154264,
+        "area_mm2": 14.074335088082268,
+        "centroid_mm": [
+          -1.4461847509961427e-16,
+          5.783459259632096e-17,
+          0.5
+        ],
+        "topology": [
+          1,
+          1,
+          4,
+          6,
+          4
+        ],
+        "face_wire_counts": [
+          1,
+          2,
+          2,
+          1
+        ],
+        "euler": 0,
+        "genus": 1
+      }
+    }
+  }
+}
