@@ -369,8 +369,9 @@ pub(super) fn contains(
         }
         last = Some(w);
     }
-    Ok(None)
+    Ok(ray_profile::classify(shell, q, tolerance_mm))
 }
 
+mod ray_profile;
 #[cfg(test)]
 mod ray_profile_tests;
