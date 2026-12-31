@@ -1,0 +1,75 @@
+{
+  "scope": "additive C36 same physical inputs and outputs, scoped route-specific latency, not general kernel ranking or official score; specialized native solver is given axis and crossing cut while OCCT general operator discovers topology",
+  "source": {
+    "public_integration_commit": "51636f5b098104b521420ffc6b49c9048553fde9",
+    "public_registration_tree": "366eb22b617e1591dcffdfac4983b6c473bc0137",
+    "public_source_commit": "bcbb5dfdd59bbe885a3644ca9d62a9003cae082c",
+    "local_verified_source": "9a3c1ef5648f07f9de43433d892db7675d9a9385",
+    "local_verified_tree": "77b2c1903ff231dc13f4c16e2b9000f15178ed3b",
+    "local_verification_manifest_sha256": "73bb63be5959616ca304dd9cd68fb4614fb0a7bd943fe8a9e6c9a300619f4157",
+    "optimized_rlib_sha256": "c95ae486c2890dd61f4d6f4384ad955dbe70212f1f6262f4d62430afc5b099a4",
+    "frozen_native_producer_blob": "0f7331db91b3b27fcd02d3478ec831759e524431",
+    "frozen_occt_comparator_blob": "8ae5cd1a29aef344bcef42352767c3a231bbdf13",
+    "reference_helper_blob": "f5ab9267f47042b870f491b3c9ebb1d72cef78a3"
+  },
+  "environment": {
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "logical_cpu_affinity": 2,
+    "host_scope": "shared cloud Linux x86_64; initial allowed CPUs 0\u20138; one selected core per child; no isolation/governor lock",
+    "linux": "6.18.64",
+    "rustc": "1.101.0 (4fe83d837 2026-12-22)",
+    "native_link_opt_level": 3,
+    "c_launcher_compiler": "GCC Debian 14.2.0-19 14.2.0",
+    "python": "3.12.16",
+    "ocp": "7.8.1.1",
+    "ocp_distribution": "cadquery-ocp 7.8.1.1.post1",
+    "numpy": "2.3.5 (historical C36 documentation said 2.2.6; original scripts do not directly import it)",
+    "thread_environment": {
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "LANG": "C",
+      "LC_ALL": "C",
+      "PYTHONHASHSEED": "0"
+    }
+  },
+  "correctness": {
+    "existing_frozen_original_comparator_report_sha256": "c0a6d8722b9bbba69803f8dc4567ea332d797dcc6f74d9f62157ba5be3cb8418",
+    "fresh_full_baseline_report_sha256": "ffb50168a56f55de379f185cba371d621b8131879b5848264ac7f3c66d1d5bab",
+    "summary_per_case_operand_metrics_identical": true,
+    "raw_external_step_differences_only_timestamp_headers": true,
+    "fully_validated_native_files_per_trial": 12,
+    "actual_independent_baseline_operations_passed": 6,
+    "actual_OCCT_binary_identity_replay_operations_passed": 78,
+    "native_operation_replays_passed": 78,
+    "full_baseline_summary": {
+      "version": "7.8.1.1",
+      "cases": 6,
+      "accepted": 6,
+      "actual_independent_operations_passed": 6,
+      "source_stations": 2322,
+      "reverse_stations": 2150,
+      "analytic_classification_stations": 1656,
+      "max_forward_gap_mm": 9.930136612989092e-16,
+      "max_reverse_gap_mm": 9.42055475210265e-16,
+      "max_native_volume_error_mm3": 1.7763568394002505e-15,
+      "max_reference_volume_error_mm3": 2.0090595853616833e-12
+    },
+    "all_13_trials_passed": true,
+    "frozen_inputs_final_rehash_match": true
+  },
+  "artifact_sha256": {
+    "instrument_native.py": "d58d59a61710158079d2602468e23880caba562e0b076f61c38b637144eb2302",
+    "native.rs": "863ead49ef2c46858f5998816f08614b33a45f1e874a4c185ea9e0092b5262d6",
+    "native": "f90401bce4f1b3aa83633c5d2f99d1b95857af3e0c82ce1feabb79d3411dfcdf",
+    "occt_baseline.py": "8a060375aced36a39a893ad9f4670382ff38059eebc23d2a7c3a632f40e26e61",
+    "occt_trial.py": "5b56c06dd392bef77e08c3574bff3e313ebf02d9a886601fddd173e5e29b98be",
+    "measure_child.c": "b7e10ca9762a9fc7d4ca1ad77519fc791e6d8b56ffa7d94cbd621cb2765f206d",
+    "measure_child": "65a06e2c6e4ecdd9bc32aa75818f2fc739a3b106ede4db488f11ca80a3857ce0",
+    "run_trials.py": "0a3fbaa294a28e4f69dabf943480a7faa28a3489f8911204b491abd61fbae6c2",
+    "trials/timing-summary.json": "5256d01e54478ae5a4266434c3a070ad7617e5200ea3f30d6080ae6d21633e97",
+    "trials/completed-trials.json": "7caf3bbc46b0dc5bbce7ed7ae38038e08361d61c9f824fea0ad0eaee47cc4bf9"
+  },
+  "official_score": null,
+  "official_rank": null
+}

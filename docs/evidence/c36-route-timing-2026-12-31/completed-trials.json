@@ -1,0 +1,990 @@
+[
+  {
+    "trial": 1,
+    "phase": "warmup",
+    "order": [
+      "native",
+      "occt"
+    ],
+    "native": {
+      "process": {
+        "whole_process_ns": 572610136,
+        "peak_rss_kib": 3396,
+        "exit_code": 0,
+        "user_cpu_us": 451312,
+        "system_cpu_us": 57386
+      },
+      "timing": {
+        "setup": {
+          "axis0": 3962688,
+          "axis1": 1117787
+        },
+        "operand_export": {
+          "axis0": 35351152,
+          "axis1": 41586416
+        },
+        "operation": {
+          "axis0-union.stp": 10993765,
+          "axis0-intersection.stp": 8551411,
+          "axis0-difference.stp": 8359148,
+          "axis1-union.stp": 11191378,
+          "axis1-intersection.stp": 17390505,
+          "axis1-difference.stp": 17035152
+        },
+        "validation_export": {
+          "axis0-union.stp": 30009745,
+          "axis0-intersection.stp": 51522941,
+          "axis0-difference.stp": 32642269,
+          "axis1-union.stp": 72949369,
+          "axis1-intersection.stp": 138537723,
+          "axis1-difference.stp": 48465448
+        }
+      }
+    },
+    "occt": {
+      "process": {
+        "whole_process_ns": 15079422588,
+        "peak_rss_kib": 274064,
+        "exit_code": 0,
+        "user_cpu_us": 13586163,
+        "system_cpu_us": 1230792
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 71417947,
+          "axis0-b.stp": 54500406,
+          "axis1-a.stp": 59417711,
+          "axis1-b.stp": 45562357
+        },
+        "operation": {
+          "axis0-union.stp": 1948224082,
+          "axis0-intersection.stp": 1667723663,
+          "axis0-difference.stp": 1534969384,
+          "axis1-union.stp": 1626069061,
+          "axis1-intersection.stp": 1602633844,
+          "axis1-difference.stp": 1875889577
+        },
+        "validation_binary": {
+          "axis0-union.stp": 18979366,
+          "axis0-intersection.stp": 21132316,
+          "axis0-difference.stp": 7671339,
+          "axis1-union.stp": 40752373,
+          "axis1-intersection.stp": 13770666,
+          "axis1-difference.stp": 5743563
+        }
+      }
+    }
+  },
+  {
+    "trial": 2,
+    "phase": "warmup",
+    "order": [
+      "occt",
+      "native"
+    ],
+    "occt": {
+      "process": {
+        "whole_process_ns": 12600898808,
+        "peak_rss_kib": 274176,
+        "exit_code": 0,
+        "user_cpu_us": 11802042,
+        "system_cpu_us": 508295
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 69982001,
+          "axis0-b.stp": 42600555,
+          "axis1-a.stp": 43403937,
+          "axis1-b.stp": 49568152
+        },
+        "operation": {
+          "axis0-union.stp": 1390744469,
+          "axis0-intersection.stp": 1620690128,
+          "axis0-difference.stp": 1340902480,
+          "axis1-union.stp": 1553176409,
+          "axis1-intersection.stp": 1505952853,
+          "axis1-difference.stp": 1580856521
+        },
+        "validation_binary": {
+          "axis0-union.stp": 18176941,
+          "axis0-intersection.stp": 13801478,
+          "axis0-difference.stp": 5008358,
+          "axis1-union.stp": 14203688,
+          "axis1-intersection.stp": 11466115,
+          "axis1-difference.stp": 13253710
+        }
+      }
+    },
+    "native": {
+      "process": {
+        "whole_process_ns": 287299744,
+        "peak_rss_kib": 3372,
+        "exit_code": 0,
+        "user_cpu_us": 282814,
+        "system_cpu_us": 2973
+      },
+      "timing": {
+        "setup": {
+          "axis0": 2867756,
+          "axis1": 2113186
+        },
+        "operand_export": {
+          "axis0": 16233117,
+          "axis1": 17131254
+        },
+        "operation": {
+          "axis0-union.stp": 6749400,
+          "axis0-intersection.stp": 7644353,
+          "axis0-difference.stp": 35593353,
+          "axis1-union.stp": 7161995,
+          "axis1-intersection.stp": 6839499,
+          "axis1-difference.stp": 11044201
+        },
+        "validation_export": {
+          "axis0-union.stp": 25942172,
+          "axis0-intersection.stp": 31969995,
+          "axis0-difference.stp": 18053427,
+          "axis1-union.stp": 32638240,
+          "axis1-intersection.stp": 35167750,
+          "axis1-difference.stp": 23977004
+        }
+      }
+    }
+  },
+  {
+    "trial": 3,
+    "phase": "warmup",
+    "order": [
+      "native",
+      "occt"
+    ],
+    "native": {
+      "process": {
+        "whole_process_ns": 276906425,
+        "peak_rss_kib": 3396,
+        "exit_code": 0,
+        "user_cpu_us": 269093,
+        "system_cpu_us": 7521
+      },
+      "timing": {
+        "setup": {
+          "axis0": 1133764,
+          "axis1": 1080093
+        },
+        "operand_export": {
+          "axis0": 20039883,
+          "axis1": 30488680
+        },
+        "operation": {
+          "axis0-union.stp": 7491697,
+          "axis0-intersection.stp": 5805604,
+          "axis0-difference.stp": 8903906,
+          "axis1-union.stp": 7563381,
+          "axis1-intersection.stp": 8739386,
+          "axis1-difference.stp": 13223612
+        },
+        "validation_export": {
+          "axis0-union.stp": 29267162,
+          "axis0-intersection.stp": 29134131,
+          "axis0-difference.stp": 19655873,
+          "axis1-union.stp": 33731398,
+          "axis1-intersection.stp": 45668393,
+          "axis1-difference.stp": 11996953
+        }
+      }
+    },
+    "occt": {
+      "process": {
+        "whole_process_ns": 11939447635,
+        "peak_rss_kib": 274060,
+        "exit_code": 0,
+        "user_cpu_us": 11064611,
+        "system_cpu_us": 517399
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 40365139,
+          "axis0-b.stp": 40549125,
+          "axis1-a.stp": 33370371,
+          "axis1-b.stp": 34233706
+        },
+        "operation": {
+          "axis0-union.stp": 1335048056,
+          "axis0-intersection.stp": 1569587325,
+          "axis0-difference.stp": 1298536251,
+          "axis1-union.stp": 1636419907,
+          "axis1-intersection.stp": 1500058877,
+          "axis1-difference.stp": 1340933928
+        },
+        "validation_binary": {
+          "axis0-union.stp": 11449257,
+          "axis0-intersection.stp": 8701429,
+          "axis0-difference.stp": 6338284,
+          "axis1-union.stp": 22867165,
+          "axis1-intersection.stp": 9728052,
+          "axis1-difference.stp": 5686674
+        }
+      }
+    }
+  },
+  {
+    "trial": 4,
+    "phase": "measured",
+    "order": [
+      "occt",
+      "native"
+    ],
+    "occt": {
+      "process": {
+        "whole_process_ns": 11458295253,
+        "peak_rss_kib": 274168,
+        "exit_code": 0,
+        "user_cpu_us": 10596060,
+        "system_cpu_us": 522824
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 61973115,
+          "axis0-b.stp": 54453660,
+          "axis1-a.stp": 71732005,
+          "axis1-b.stp": 46161301
+        },
+        "operation": {
+          "axis0-union.stp": 1512411288,
+          "axis0-intersection.stp": 1375237339,
+          "axis0-difference.stp": 1297425805,
+          "axis1-union.stp": 1328512909,
+          "axis1-intersection.stp": 1314635679,
+          "axis1-difference.stp": 1887709018
+        },
+        "validation_binary": {
+          "axis0-union.stp": 19895574,
+          "axis0-intersection.stp": 6418943,
+          "axis0-difference.stp": 7431629,
+          "axis1-union.stp": 22270864,
+          "axis1-intersection.stp": 28856808,
+          "axis1-difference.stp": 13162968
+        }
+      }
+    },
+    "native": {
+      "process": {
+        "whole_process_ns": 317625643,
+        "peak_rss_kib": 3396,
+        "exit_code": 0,
+        "user_cpu_us": 306651,
+        "system_cpu_us": 10770
+      },
+      "timing": {
+        "setup": {
+          "axis0": 1668841,
+          "axis1": 3714432
+        },
+        "operand_export": {
+          "axis0": 16606479,
+          "axis1": 26750624
+        },
+        "operation": {
+          "axis0-union.stp": 11594875,
+          "axis0-intersection.stp": 20921621,
+          "axis0-difference.stp": 12471005,
+          "axis1-union.stp": 10713185,
+          "axis1-intersection.stp": 5597867,
+          "axis1-difference.stp": 8570803
+        },
+        "validation_export": {
+          "axis0-union.stp": 53979497,
+          "axis0-intersection.stp": 50443772,
+          "axis0-difference.stp": 15305259,
+          "axis1-union.stp": 34433821,
+          "axis1-intersection.stp": 25556957,
+          "axis1-difference.stp": 13369887
+        }
+      }
+    }
+  },
+  {
+    "trial": 5,
+    "phase": "measured",
+    "order": [
+      "native",
+      "occt"
+    ],
+    "native": {
+      "process": {
+        "whole_process_ns": 245004270,
+        "peak_rss_kib": 3372,
+        "exit_code": 0,
+        "user_cpu_us": 239566,
+        "system_cpu_us": 4956
+      },
+      "timing": {
+        "setup": {
+          "axis0": 2507950,
+          "axis1": 1524741
+        },
+        "operand_export": {
+          "axis0": 17763236,
+          "axis1": 22201822
+        },
+        "operation": {
+          "axis0-union.stp": 6571159,
+          "axis0-intersection.stp": 6083992,
+          "axis0-difference.stp": 10522678,
+          "axis1-union.stp": 8918928,
+          "axis1-intersection.stp": 4379504,
+          "axis1-difference.stp": 11180456
+        },
+        "validation_export": {
+          "axis0-union.stp": 27980689,
+          "axis0-intersection.stp": 30692160,
+          "axis0-difference.stp": 14557171,
+          "axis1-union.stp": 27548074,
+          "axis1-intersection.stp": 34403111,
+          "axis1-difference.stp": 15033767
+        }
+      }
+    },
+    "occt": {
+      "process": {
+        "whole_process_ns": 11655434821,
+        "peak_rss_kib": 274300,
+        "exit_code": 0,
+        "user_cpu_us": 10773896,
+        "system_cpu_us": 571212
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 65777194,
+          "axis0-b.stp": 43904814,
+          "axis1-a.stp": 45044729,
+          "axis1-b.stp": 46286626
+        },
+        "operation": {
+          "axis0-union.stp": 1358464121,
+          "axis0-intersection.stp": 1582048915,
+          "axis0-difference.stp": 1469676583,
+          "axis1-union.stp": 1272055944,
+          "axis1-intersection.stp": 1197848503,
+          "axis1-difference.stp": 1370511725
+        },
+        "validation_binary": {
+          "axis0-union.stp": 35798061,
+          "axis0-intersection.stp": 11303126,
+          "axis0-difference.stp": 6947898,
+          "axis1-union.stp": 25560493,
+          "axis1-intersection.stp": 6537355,
+          "axis1-difference.stp": 6616434
+        }
+      }
+    }
+  },
+  {
+    "trial": 6,
+    "phase": "measured",
+    "order": [
+      "occt",
+      "native"
+    ],
+    "occt": {
+      "process": {
+        "whole_process_ns": 11332972842,
+        "peak_rss_kib": 274240,
+        "exit_code": 0,
+        "user_cpu_us": 10306719,
+        "system_cpu_us": 737649
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 50827923,
+          "axis0-b.stp": 38018466,
+          "axis1-a.stp": 36765159,
+          "axis1-b.stp": 38911416
+        },
+        "operation": {
+          "axis0-union.stp": 1569130902,
+          "axis0-intersection.stp": 1405187162,
+          "axis0-difference.stp": 1285582714,
+          "axis1-union.stp": 1184407764,
+          "axis1-intersection.stp": 1335466666,
+          "axis1-difference.stp": 1256766080
+        },
+        "validation_binary": {
+          "axis0-union.stp": 14299119,
+          "axis0-intersection.stp": 10854457,
+          "axis0-difference.stp": 6828128,
+          "axis1-union.stp": 11062414,
+          "axis1-intersection.stp": 9276637,
+          "axis1-difference.stp": 5085159
+        }
+      }
+    },
+    "native": {
+      "process": {
+        "whole_process_ns": 217190211,
+        "peak_rss_kib": 3396,
+        "exit_code": 0,
+        "user_cpu_us": 216972,
+        "system_cpu_us": 0
+      },
+      "timing": {
+        "setup": {
+          "axis0": 1715278,
+          "axis1": 1322499
+        },
+        "operand_export": {
+          "axis0": 22480466,
+          "axis1": 19546262
+        },
+        "operation": {
+          "axis0-union.stp": 8369079,
+          "axis0-intersection.stp": 7880681,
+          "axis0-difference.stp": 6594029,
+          "axis1-union.stp": 5991345,
+          "axis1-intersection.stp": 5174838,
+          "axis1-difference.stp": 8025232
+        },
+        "validation_export": {
+          "axis0-union.stp": 33350816,
+          "axis0-intersection.stp": 24229166,
+          "axis0-difference.stp": 9151772,
+          "axis1-union.stp": 30675105,
+          "axis1-intersection.stp": 21500458,
+          "axis1-difference.stp": 8773510
+        }
+      }
+    }
+  },
+  {
+    "trial": 7,
+    "phase": "measured",
+    "order": [
+      "native",
+      "occt"
+    ],
+    "native": {
+      "process": {
+        "whole_process_ns": 235082020,
+        "peak_rss_kib": 3396,
+        "exit_code": 0,
+        "user_cpu_us": 229899,
+        "system_cpu_us": 4931
+      },
+      "timing": {
+        "setup": {
+          "axis0": 1481909,
+          "axis1": 1088458
+        },
+        "operand_export": {
+          "axis0": 14303297,
+          "axis1": 17261433
+        },
+        "operation": {
+          "axis0-union.stp": 6962391,
+          "axis0-intersection.stp": 8286123,
+          "axis0-difference.stp": 8522047,
+          "axis1-union.stp": 5890285,
+          "axis1-intersection.stp": 9938135,
+          "axis1-difference.stp": 7667941
+        },
+        "validation_export": {
+          "axis0-union.stp": 25963908,
+          "axis0-intersection.stp": 30390336,
+          "axis0-difference.stp": 9865495,
+          "axis1-union.stp": 28488241,
+          "axis1-intersection.stp": 33799938,
+          "axis1-difference.stp": 21955657
+        }
+      }
+    },
+    "occt": {
+      "process": {
+        "whole_process_ns": 10914864347,
+        "peak_rss_kib": 274484,
+        "exit_code": 0,
+        "user_cpu_us": 10178453,
+        "system_cpu_us": 571196
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 223474158,
+          "axis0-b.stp": 131148797,
+          "axis1-a.stp": 48697600,
+          "axis1-b.stp": 35883966
+        },
+        "operation": {
+          "axis0-union.stp": 1560166515,
+          "axis0-intersection.stp": 1509980833,
+          "axis0-difference.stp": 1397691302,
+          "axis1-union.stp": 1324484889,
+          "axis1-intersection.stp": 1216855119,
+          "axis1-difference.stp": 1266697237
+        },
+        "validation_binary": {
+          "axis0-union.stp": 14781673,
+          "axis0-intersection.stp": 8894690,
+          "axis0-difference.stp": 12518205,
+          "axis1-union.stp": 12042522,
+          "axis1-intersection.stp": 8056010,
+          "axis1-difference.stp": 5328910
+        }
+      }
+    }
+  },
+  {
+    "trial": 8,
+    "phase": "measured",
+    "order": [
+      "occt",
+      "native"
+    ],
+    "occt": {
+      "process": {
+        "whole_process_ns": 12964691736,
+        "peak_rss_kib": 274168,
+        "exit_code": 0,
+        "user_cpu_us": 12110429,
+        "system_cpu_us": 627961
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 71571266,
+          "axis0-b.stp": 113891258,
+          "axis1-a.stp": 163649408,
+          "axis1-b.stp": 143138888
+        },
+        "operation": {
+          "axis0-union.stp": 1429230900,
+          "axis0-intersection.stp": 1587929855,
+          "axis0-difference.stp": 1331445918,
+          "axis1-union.stp": 1631087395,
+          "axis1-intersection.stp": 1824722904,
+          "axis1-difference.stp": 1793108394
+        },
+        "validation_binary": {
+          "axis0-union.stp": 16818996,
+          "axis0-intersection.stp": 14583764,
+          "axis0-difference.stp": 6159282,
+          "axis1-union.stp": 17979139,
+          "axis1-intersection.stp": 20681398,
+          "axis1-difference.stp": 11354216
+        }
+      }
+    },
+    "native": {
+      "process": {
+        "whole_process_ns": 403171342,
+        "peak_rss_kib": 3396,
+        "exit_code": 0,
+        "user_cpu_us": 399281,
+        "system_cpu_us": 3474
+      },
+      "timing": {
+        "setup": {
+          "axis0": 2037423,
+          "axis1": 1250063
+        },
+        "operand_export": {
+          "axis0": 21028798,
+          "axis1": 33087062
+        },
+        "operation": {
+          "axis0-union.stp": 6613505,
+          "axis0-intersection.stp": 13270990,
+          "axis0-difference.stp": 11629514,
+          "axis1-union.stp": 8393425,
+          "axis1-intersection.stp": 8542995,
+          "axis1-difference.stp": 14948339
+        },
+        "validation_export": {
+          "axis0-union.stp": 37077599,
+          "axis0-intersection.stp": 48671979,
+          "axis0-difference.stp": 12127531,
+          "axis1-union.stp": 96690067,
+          "axis1-intersection.stp": 55926671,
+          "axis1-difference.stp": 23004959
+        }
+      }
+    }
+  },
+  {
+    "trial": 9,
+    "phase": "measured",
+    "order": [
+      "native",
+      "occt"
+    ],
+    "native": {
+      "process": {
+        "whole_process_ns": 296707709,
+        "peak_rss_kib": 3388,
+        "exit_code": 0,
+        "user_cpu_us": 285552,
+        "system_cpu_us": 10799
+      },
+      "timing": {
+        "setup": {
+          "axis0": 4997604,
+          "axis1": 1190790
+        },
+        "operand_export": {
+          "axis0": 36541740,
+          "axis1": 14660469
+        },
+        "operation": {
+          "axis0-union.stp": 10603994,
+          "axis0-intersection.stp": 9148175,
+          "axis0-difference.stp": 9211664,
+          "axis1-union.stp": 7537303,
+          "axis1-intersection.stp": 6651317,
+          "axis1-difference.stp": 10278151
+        },
+        "validation_export": {
+          "axis0-union.stp": 47566558,
+          "axis0-intersection.stp": 29637129,
+          "axis0-difference.stp": 9327381,
+          "axis1-union.stp": 37628357,
+          "axis1-intersection.stp": 38854946,
+          "axis1-difference.stp": 18337457
+        }
+      }
+    },
+    "occt": {
+      "process": {
+        "whole_process_ns": 13079485416,
+        "peak_rss_kib": 274244,
+        "exit_code": 0,
+        "user_cpu_us": 12129816,
+        "system_cpu_us": 648091
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 75234975,
+          "axis0-b.stp": 56613653,
+          "axis1-a.stp": 41493042,
+          "axis1-b.stp": 54245640
+        },
+        "operation": {
+          "axis0-union.stp": 1540458356,
+          "axis0-intersection.stp": 1366584337,
+          "axis0-difference.stp": 1517516748,
+          "axis1-union.stp": 1692882137,
+          "axis1-intersection.stp": 1532994688,
+          "axis1-difference.stp": 1625779953
+        },
+        "validation_binary": {
+          "axis0-union.stp": 24060493,
+          "axis0-intersection.stp": 16393189,
+          "axis0-difference.stp": 6711159,
+          "axis1-union.stp": 31211376,
+          "axis1-intersection.stp": 10669618,
+          "axis1-difference.stp": 7845464
+        }
+      }
+    }
+  },
+  {
+    "trial": 10,
+    "phase": "measured",
+    "order": [
+      "occt",
+      "native"
+    ],
+    "occt": {
+      "process": {
+        "whole_process_ns": 13783979256,
+        "peak_rss_kib": 274128,
+        "exit_code": 0,
+        "user_cpu_us": 12721630,
+        "system_cpu_us": 736227
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 61164339,
+          "axis0-b.stp": 71056126,
+          "axis1-a.stp": 63125467,
+          "axis1-b.stp": 59653135
+        },
+        "operation": {
+          "axis0-union.stp": 1780064421,
+          "axis0-intersection.stp": 1800398013,
+          "axis0-difference.stp": 1565616330,
+          "axis1-union.stp": 1501734707,
+          "axis1-intersection.stp": 1349258862,
+          "axis1-difference.stp": 1983378781
+        },
+        "validation_binary": {
+          "axis0-union.stp": 17081522,
+          "axis0-intersection.stp": 5873925,
+          "axis0-difference.stp": 13789643,
+          "axis1-union.stp": 19837288,
+          "axis1-intersection.stp": 10466956,
+          "axis1-difference.stp": 18430721
+        }
+      }
+    },
+    "native": {
+      "process": {
+        "whole_process_ns": 268820280,
+        "peak_rss_kib": 3376,
+        "exit_code": 0,
+        "user_cpu_us": 263530,
+        "system_cpu_us": 5052
+      },
+      "timing": {
+        "setup": {
+          "axis0": 3497531,
+          "axis1": 1268607
+        },
+        "operand_export": {
+          "axis0": 21057635,
+          "axis1": 21023740
+        },
+        "operation": {
+          "axis0-union.stp": 6531620,
+          "axis0-intersection.stp": 8887281,
+          "axis0-difference.stp": 9527959,
+          "axis1-union.stp": 8230968,
+          "axis1-intersection.stp": 9387986,
+          "axis1-difference.stp": 7216559
+        },
+        "validation_export": {
+          "axis0-union.stp": 38366877,
+          "axis0-intersection.stp": 40871969,
+          "axis0-difference.stp": 8878537,
+          "axis1-union.stp": 35487227,
+          "axis1-intersection.stp": 29464213,
+          "axis1-difference.stp": 13876252
+        }
+      }
+    }
+  },
+  {
+    "trial": 11,
+    "phase": "measured",
+    "order": [
+      "native",
+      "occt"
+    ],
+    "native": {
+      "process": {
+        "whole_process_ns": 314573343,
+        "peak_rss_kib": 3396,
+        "exit_code": 0,
+        "user_cpu_us": 314221,
+        "system_cpu_us": 0
+      },
+      "timing": {
+        "setup": {
+          "axis0": 1557430,
+          "axis1": 1211399
+        },
+        "operand_export": {
+          "axis0": 21115292,
+          "axis1": 21094494
+        },
+        "operation": {
+          "axis0-union.stp": 8377414,
+          "axis0-intersection.stp": 9600706,
+          "axis0-difference.stp": 11157485,
+          "axis1-union.stp": 10241271,
+          "axis1-intersection.stp": 4682902,
+          "axis1-difference.stp": 8963667
+        },
+        "validation_export": {
+          "axis0-union.stp": 77168241,
+          "axis0-intersection.stp": 33117698,
+          "axis0-difference.stp": 20374610,
+          "axis1-union.stp": 41863676,
+          "axis1-intersection.stp": 23551997,
+          "axis1-difference.stp": 17033941
+        }
+      }
+    },
+    "occt": {
+      "process": {
+        "whole_process_ns": 14214969054,
+        "peak_rss_kib": 274296,
+        "exit_code": 0,
+        "user_cpu_us": 13223213,
+        "system_cpu_us": 686194
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 58653748,
+          "axis0-b.stp": 50111567,
+          "axis1-a.stp": 46753365,
+          "axis1-b.stp": 39638757
+        },
+        "operation": {
+          "axis0-union.stp": 1745846357,
+          "axis0-intersection.stp": 1741633000,
+          "axis0-difference.stp": 1705522462,
+          "axis1-union.stp": 1428586274,
+          "axis1-intersection.stp": 1482036727,
+          "axis1-difference.stp": 1812466693
+        },
+        "validation_binary": {
+          "axis0-union.stp": 15363760,
+          "axis0-intersection.stp": 86446765,
+          "axis0-difference.stp": 8563475,
+          "axis1-union.stp": 11774830,
+          "axis1-intersection.stp": 9451207,
+          "axis1-difference.stp": 13450442
+        }
+      }
+    }
+  },
+  {
+    "trial": 12,
+    "phase": "measured",
+    "order": [
+      "occt",
+      "native"
+    ],
+    "occt": {
+      "process": {
+        "whole_process_ns": 12998145790,
+        "peak_rss_kib": 274396,
+        "exit_code": 0,
+        "user_cpu_us": 12091311,
+        "system_cpu_us": 690711
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 254640097,
+          "axis0-b.stp": 44991060,
+          "axis1-a.stp": 45186815,
+          "axis1-b.stp": 35793021
+        },
+        "operation": {
+          "axis0-union.stp": 1724382587,
+          "axis0-intersection.stp": 1929919667,
+          "axis0-difference.stp": 1598668166,
+          "axis1-union.stp": 1444109987,
+          "axis1-intersection.stp": 1273565249,
+          "axis1-difference.stp": 1464307919
+        },
+        "validation_binary": {
+          "axis0-union.stp": 18690230,
+          "axis0-intersection.stp": 9085456,
+          "axis0-difference.stp": 6622823,
+          "axis1-union.stp": 10614723,
+          "axis1-intersection.stp": 7699258,
+          "axis1-difference.stp": 9674665
+        }
+      }
+    },
+    "native": {
+      "process": {
+        "whole_process_ns": 571199240,
+        "peak_rss_kib": 3396,
+        "exit_code": 0,
+        "user_cpu_us": 415763,
+        "system_cpu_us": 62919
+      },
+      "timing": {
+        "setup": {
+          "axis0": 2481430,
+          "axis1": 1348928
+        },
+        "operand_export": {
+          "axis0": 74517379,
+          "axis1": 27442147
+        },
+        "operation": {
+          "axis0-union.stp": 25932966,
+          "axis0-intersection.stp": 5468089,
+          "axis0-difference.stp": 12329129,
+          "axis1-union.stp": 7296891,
+          "axis1-intersection.stp": 6017313,
+          "axis1-difference.stp": 21682349
+        },
+        "validation_export": {
+          "axis0-union.stp": 55507281,
+          "axis0-intersection.stp": 85468279,
+          "axis0-difference.stp": 27949935,
+          "axis1-union.stp": 87869815,
+          "axis1-intersection.stp": 90039861,
+          "axis1-difference.stp": 23386837
+        }
+      }
+    }
+  },
+  {
+    "trial": 13,
+    "phase": "measured",
+    "order": [
+      "native",
+      "occt"
+    ],
+    "native": {
+      "process": {
+        "whole_process_ns": 268431207,
+        "peak_rss_kib": 3380,
+        "exit_code": 0,
+        "user_cpu_us": 257072,
+        "system_cpu_us": 10890
+      },
+      "timing": {
+        "setup": {
+          "axis0": 2088550,
+          "axis1": 2598890
+        },
+        "operand_export": {
+          "axis0": 15969175,
+          "axis1": 19725638
+        },
+        "operation": {
+          "axis0-union.stp": 5289403,
+          "axis0-intersection.stp": 49687724,
+          "axis0-difference.stp": 8545099,
+          "axis1-union.stp": 7106743,
+          "axis1-intersection.stp": 6433176,
+          "axis1-difference.stp": 8083321
+        },
+        "validation_export": {
+          "axis0-union.stp": 20699601,
+          "axis0-intersection.stp": 21898447,
+          "axis0-difference.stp": 31475937,
+          "axis1-union.stp": 27222674,
+          "axis1-intersection.stp": 23954244,
+          "axis1-difference.stp": 11804653
+        }
+      }
+    },
+    "occt": {
+      "process": {
+        "whole_process_ns": 9786929776,
+        "peak_rss_kib": 274116,
+        "exit_code": 0,
+        "user_cpu_us": 8989833,
+        "system_cpu_us": 654620
+      },
+      "timing": {
+        "operand_setup": {
+          "axis0-a.stp": 48052069,
+          "axis0-b.stp": 38773623,
+          "axis1-a.stp": 29316525,
+          "axis1-b.stp": 29946340
+        },
+        "operation": {
+          "axis0-union.stp": 1400251569,
+          "axis0-intersection.stp": 1366900187,
+          "axis0-difference.stp": 1133397591,
+          "axis1-union.stp": 1210793109,
+          "axis1-intersection.stp": 1318607477,
+          "axis1-difference.stp": 1226623195
+        },
+        "validation_binary": {
+          "axis0-union.stp": 46467768,
+          "axis0-intersection.stp": 8146500,
+          "axis0-difference.stp": 4298018,
+          "axis1-union.stp": 14324705,
+          "axis1-intersection.stp": 7846036,
+          "axis1-difference.stp": 7586115
+        }
+      }
+    }
+  }
+]

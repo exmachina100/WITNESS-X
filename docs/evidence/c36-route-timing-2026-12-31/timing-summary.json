@@ -1,0 +1,178 @@
+{
+  "trials": 13,
+  "warmups": 3,
+  "measured": 10,
+  "all_native_exact_file_hashes_unchanged": true,
+  "all_actual_occt_brep_bytes_identical_validated_baseline": true,
+  "frozen_native_hashes": {
+    "axis0-a.stp": "cb44bf3c59452082abfebacb9478ab7dea58144f26bf45e07ea30110f67e8337",
+    "axis0-b.stp": "b5a390239cb16b3fa7b088ba11864c5c5a01ee735c50a30edabab59ea7723ac5",
+    "axis0-difference.stp": "b7a1c233c7b3ca9894f923cf6705d0761f046b22459b7fbd2ac69b896103989e",
+    "axis0-intersection.stp": "086a812beac4161ecc9cf52ebf8d47f057356d814ac28204fbb26c74eb9bfd9b",
+    "axis0-union.stp": "4949691ae4441bb4aa5b3ce4013c084c6c9a1ebb1747b8778c6d287eaf02859d",
+    "axis1-a.stp": "505aa13cc996962f648efa866178e9cc14e36cc99b1b013e5b7af20022990115",
+    "axis1-b.stp": "c11e802ed02aa5df2232fd95c9c26b3a469e94ea417211e713cf30db05392915",
+    "axis1-difference.stp": "5fd8a97dbf029881edb4751b4ddf4b135b327f7bda6298533565f03bde138904",
+    "axis1-intersection.stp": "b6a85dfd27c0eeba00326cb6959dc71147f4b1d28082ca09a6e9d3c7bc6d9420",
+    "axis1-union.stp": "bf1b2cee68634e92ce970b43348abc4bb555aa54ff78ec680172563ec8011899",
+    "manifest.csv": "8986d52859896f6578bf946d30bdf20aaa24690a58a1d55d03b94e643b998f41",
+    "native-samples.csv": "b0a30f61d70ba4c184724bf92269f426df339adc7801ecd5f71359727635372b"
+  },
+  "validated_brep_sha256": {
+    "axis0-difference.stp": "4a7ed4dbde7f5d52add65ce83582e94aea7d5812d210311039640bdac7cd43f3",
+    "axis0-intersection.stp": "90a1e9f771aa8d5800985ba3a42a13782a8df03a77bf2bba2b5ac1674aad3b66",
+    "axis0-union.stp": "9426383583e3342ddd531ef66a0cf2871d45693db0c93ad07ac125328530a9e5",
+    "axis1-difference.stp": "2969171ef4c532bf721231cffe2b1a749675ce4f00ad95cdb871265a9b259024",
+    "axis1-intersection.stp": "dde3d6cc78c328974d09c1728fe16073355a6e2b6827bfd5bfcda0b857e4714a",
+    "axis1-union.stp": "3a65bec69d40f8c689b1250dfe52874ac5f28dbe7c2f6c96c35ebb14cc088177"
+  },
+  "affinity_cpu": 2,
+  "summary": {
+    "native": {
+      "whole_process_ms": {
+        "median": 282.7639945,
+        "p95_nearest_rank": 571.19924,
+        "min": 217.190211,
+        "max": 571.19924
+      },
+      "whole_process_peak_rss_mib": {
+        "median": 3.31640625,
+        "p95_nearest_rank": 3.31640625,
+        "min": 3.29296875,
+        "max": 3.31640625
+      },
+      "operation_suite_ms": {
+        "median": 53.2270245,
+        "p95_nearest_rank": 85.145466,
+        "min": 42.035204,
+        "max": 85.145466
+      },
+      "operation_case_ms": {
+        "axis0-difference.stp": {
+          "median": 10.0253185,
+          "p95_nearest_rank": 12.471005,
+          "min": 6.594029,
+          "max": 12.471005
+        },
+        "axis0-intersection.stp": {
+          "median": 9.017728,
+          "p95_nearest_rank": 49.687724,
+          "min": 5.468089,
+          "max": 49.687724
+        },
+        "axis0-union.stp": {
+          "median": 7.665735,
+          "p95_nearest_rank": 25.932966,
+          "min": 5.289403,
+          "max": 25.932966
+        },
+        "axis1-difference.stp": {
+          "median": 8.767235,
+          "p95_nearest_rank": 21.682349,
+          "min": 7.216559,
+          "max": 21.682349
+        },
+        "axis1-intersection.stp": {
+          "median": 6.2252445,
+          "p95_nearest_rank": 9.938135,
+          "min": 4.379504,
+          "max": 9.938135
+        },
+        "axis1-union.stp": {
+          "median": 7.8841355,
+          "p95_nearest_rank": 10.713185,
+          "min": 5.890285,
+          "max": 10.713185
+        }
+      },
+      "setup_suite_ms": {
+        "median": 3.9315245,
+        "p95_nearest_rank": 6.188394,
+        "min": 2.570367,
+        "max": 6.188394
+      },
+      "operand_export_suite_ms": {
+        "median": 42.1455805,
+        "p95_nearest_rank": 101.959526,
+        "min": 31.56473,
+        "max": 101.959526
+      },
+      "validation_export_suite_ms": {
+        "median": 174.1484515,
+        "p95_nearest_rank": 370.222008,
+        "min": 127.680827,
+        "max": 370.222008
+      }
+    },
+    "occt": {
+      "whole_process_ms": {
+        "median": 12310.0632785,
+        "p95_nearest_rank": 14214.969054,
+        "min": 9786.929776,
+        "max": 14214.969054
+      },
+      "whole_process_peak_rss_mib": {
+        "median": 267.814453125,
+        "p95_nearest_rank": 268.05078125,
+        "min": 267.69140625,
+        "max": 268.05078125
+      },
+      "operation_suite_ms": {
+        "median": 8996.0741285,
+        "p95_nearest_rank": 9980.451114,
+        "min": 7656.573128,
+        "max": 9980.451114
+      },
+      "operation_case_ms": {
+        "axis0-difference.stp": {
+          "median": 1433.6839425,
+          "p95_nearest_rank": 1705.522462,
+          "min": 1133.397591,
+          "max": 1705.522462
+        },
+        "axis0-intersection.stp": {
+          "median": 1546.014874,
+          "p95_nearest_rank": 1929.919667,
+          "min": 1366.584337,
+          "max": 1929.919667
+        },
+        "axis0-union.stp": {
+          "median": 1550.3124355,
+          "p95_nearest_rank": 1780.064421,
+          "min": 1358.464121,
+          "max": 1780.064421
+        },
+        "axis1-difference.stp": {
+          "median": 1545.043936,
+          "p95_nearest_rank": 1983.378781,
+          "min": 1226.623195,
+          "max": 1983.378781
+        },
+        "axis1-intersection.stp": {
+          "median": 1327.0370715,
+          "p95_nearest_rank": 1824.722904,
+          "min": 1197.848503,
+          "max": 1824.722904
+        },
+        "axis1-union.stp": {
+          "median": 1378.5495915,
+          "p95_nearest_rank": 1692.882137,
+          "min": 1184.407764,
+          "max": 1692.882137
+        }
+      },
+      "operand_setup_suite_ms": {
+        "median": 230.9536955,
+        "p95_nearest_rank": 492.25082,
+        "min": 146.088557,
+        "max": 492.25082
+      },
+      "validation_binary_suite_ms": {
+        "median": 88.1229685,
+        "p95_nearest_rank": 145.050479,
+        "min": 57.405914,
+        "max": 145.050479
+      }
+    }
+  }
+}
