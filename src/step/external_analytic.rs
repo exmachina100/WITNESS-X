@@ -345,6 +345,7 @@ struct ParsedEdge {
     same_sense: bool,
     is_seam: bool,
     pcurves: Vec<ParsedPcurve>,
+    max_gap: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -413,13 +414,13 @@ impl StepFile {
                 let a = e.simple("PLANE", 2)?;
                 name(&a[0], id)?;
                 Ok(ExternalAnalyticFaceSupport::Plane(
-                    self.placement(reference(&a[1], id)?)?,
+                    self.placement_profile(reference(&a[1], id)?, Some(scale))?,
                 ))
             }
             "CYLINDRICAL_SURFACE" => {
                 let a = e.simple("CYLINDRICAL_SURFACE", 3)?;
                 name(&a[0], id)?;
-                let placement = self.placement(reference(&a[1], id)?)?;
+                let placement = self.placement_profile(reference(&a[1], id)?, Some(scale))?;
                 let r = number(&a[2], id)? * scale;
                 if !r.is_finite() || r <= MAX_GAP_MM {
                     return Err(invalid(id));
@@ -433,7 +434,7 @@ impl StepFile {
                 self.require_radians_ext()?;
                 let a = e.simple("CONICAL_SURFACE", 4)?;
                 name(&a[0], id)?;
-                let placement = self.placement(reference(&a[1], id)?)?;
+                let placement = self.placement_profile(reference(&a[1], id)?, Some(scale))?;
                 let r = number(&a[2], id)? * scale;
                 let alpha = number(&a[3], id)?;
                 if !r.is_finite()
@@ -583,7 +584,7 @@ impl StepFile {
         } else if e.component("CIRCLE").is_some() {
             let a = e.simple("CIRCLE", 3)?;
             name(&a[0], cid)?;
-            let placement = self.placement(reference(&a[1], cid)?)?;
+            let placement = self.placement_profile(reference(&a[1], cid)?, Some(scale))?;
             let radius_mm = number(&a[2], cid)? * scale;
             if !radius_mm.is_finite() || radius_mm <= MAX_GAP_MM {
                 return Err(invalid(cid));
@@ -631,7 +632,9 @@ impl StepFile {
             }
             let c3_id = reference(&sc[1], geom_ref)?;
             let pc_refs = list(&sc[2], geom_ref)?;
-            if !(1..=2).contains(&pc_refs.len()) {
+            if !(1..=2).contains(&pc_refs.len())
+                || (enumeration(&sc[3], geom_ref)? == "PCURVE_S2" && pc_refs.len() != 2)
+            {
                 return Err(invalid(geom_ref));
             }
             let mut pcs = Vec::with_capacity(pc_refs.len());
@@ -646,7 +649,7 @@ impl StepFile {
             (geom_ref, Vec::new(), false)
         };
         let curve = self.parse_ext_curve3d(curve_id, scale)?;
-        match &curve {
+        let max_gap = match &curve {
             Curve3d::Line { origin, dir } => {
                 if start_id == end_id {
                     return Err(invalid(eid));
@@ -655,13 +658,15 @@ impl StepFile {
                 let t1 = dot(sub(end_pt, *origin), *dir);
                 let q0 = std::array::from_fn(|k| origin[k] + t0 * dir[k]);
                 let q1 = std::array::from_fn(|k| origin[k] + t1 * dir[k]);
-                if distance(q0, start_pt) > MAX_GAP_MM
-                    || distance(q1, end_pt) > MAX_GAP_MM
+                let gap = distance(q0, start_pt).max(distance(q1, end_pt));
+                if !gap.is_finite()
+                    || gap > MAX_GAP_MM
                     || (t1 - t0).abs() <= VERTEX_GUARD
                     || (t1 > t0) != same_sense
                 {
                     return Err(invalid(eid));
                 }
+                gap
             }
             Curve3d::Circle {
                 placement,
@@ -671,13 +676,13 @@ impl StepFile {
                     return Err(StepError::UnsupportedEntity(eid));
                 }
                 let local = to_local(placement, start_pt);
-                if local[2].abs() > MAX_GAP_MM
-                    || (local[0].hypot(local[1]) - *radius_mm).abs() > MAX_GAP_MM
-                {
+                let gap = local[2].hypot(local[0].hypot(local[1]) - *radius_mm);
+                if !gap.is_finite() || gap > MAX_GAP_MM {
                     return Err(invalid(eid));
                 }
+                gap
             }
-        }
+        };
         Ok(ParsedEdge {
             id: eid,
             start_id,
@@ -688,6 +693,7 @@ impl StepFile {
             same_sense,
             is_seam,
             pcurves,
+            max_gap,
         })
     }
 
@@ -779,6 +785,47 @@ impl StepFile {
         })
     }
 
+    /// The external solid may be an isolated geometry record, but any
+    /// explicit B-rep representation that names it must supply its own
+    /// 3D unit context. Do not borrow an unrelated global unit record.
+    fn validate_external_solid_context(&self, solid_id: u64, scale: f64) -> Result<(), StepError> {
+        for e in self.entities.values() {
+            if e.component("ADVANCED_BREP_SHAPE_REPRESENTATION").is_none() {
+                continue;
+            }
+            let a = e.simple("ADVANCED_BREP_SHAPE_REPRESENTATION", 3)?;
+            let items = list(&a[1], e.id)?;
+            if !items.contains(&Value::Ref(solid_id)) {
+                continue;
+            }
+            let cid = reference(&a[2], e.id)?;
+            let ctx = self.entity(cid)?;
+            if ctx.component("GEOMETRIC_REPRESENTATION_CONTEXT") != Some(&[Value::Integer(3)][..]) {
+                return Err(invalid(cid));
+            }
+            let [units] = ctx
+                .component("GLOBAL_UNIT_ASSIGNED_CONTEXT")
+                .ok_or(invalid(cid))?
+            else {
+                return Err(invalid(cid));
+            };
+            let mut local = None;
+            for u in list(units, cid)? {
+                let uid = reference(u, cid)?;
+                if self.entity(uid)?.component("LENGTH_UNIT").is_some() {
+                    let unit_scale = self.unit_scale_profile(uid, &mut BTreeSet::new(), true)?;
+                    if local.replace(unit_scale).is_some() {
+                        return Err(StepError::AmbiguousUnits);
+                    }
+                }
+            }
+            if local != Some(scale) {
+                return Err(StepError::AmbiguousUnits);
+            }
+        }
+        Ok(())
+    }
+
     /// Admit an independently generated external CAD (OCCT / AP214 / AP242 /
     /// AP203) analytic B-rep solid: placed convex planar polyhedra, right
     /// circular cylinders, cone frustums, and pointed apex cones.
@@ -787,7 +834,8 @@ impl StepFile {
         solid_id: u64,
     ) -> Result<ExternalAnalyticSolid, StepError> {
         self.validate_dependencies(solid_id)?;
-        let scale = self.length_scale_mm()?;
+        let scale = self.length_scale_mm_profile(true)?;
+        self.validate_external_solid_context(solid_id, scale)?;
         let solid = self.entity(solid_id)?.simple("MANIFOLD_SOLID_BREP", 2)?;
         name(&solid[0], solid_id)?;
         let shell_id = reference(&solid[1], solid_id)?;
@@ -825,7 +873,28 @@ impl StepFile {
             .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Plane(_)))
             .count();
 
-        if cyl_count == 0 && cone_count == 0 && torus_count == 0 && plane_count == faces.len() {
+        // Every associated pcurve must name an actual incident support;
+        // a duplicate support is legal only when the edge is used twice
+        // on that support (periodic seam). No ignored pcurve may earn admission.
+        for edge in edges.values() {
+            let mut uses = BTreeMap::<u64, usize>::new();
+            for face in &faces {
+                for u in &face.uses {
+                    if u.edge_id == edge.id {
+                        *uses.entry(face.surface_id).or_default() += 1;
+                    }
+                }
+            }
+            let mut pcs = BTreeMap::<u64, usize>::new();
+            for pc in &edge.pcurves {
+                let count = pcs.entry(pc.surface_id).or_default();
+                *count += 1;
+                if *count > *uses.get(&pc.surface_id).unwrap_or(&0) {
+                    return Err(invalid(edge.id));
+                }
+            }
+        }
+        let mut result = if cyl_count == 0 && cone_count == 0 && torus_count == 0 && plane_count == faces.len() {
             admit_convex_planar(solid_id, shell_id, scale, &faces, &edges)
         } else if cyl_count == 1
             && cone_count == 0
@@ -849,8 +918,25 @@ impl StepFile {
             admit_ring_torus(solid_id, shell_id, scale, &faces[0], &edges)
         } else {
             Err(StepError::UnsupportedEntity(solid_id))
+        }?;
+        if result.report.validated_pcurve_count
+            != edges.values().map(|e| e.pcurves.len()).sum::<usize>()
+        {
+            return Err(invalid(shell_id));
         }
+        for e in edges.values() {
+            result.report.max_boundary_gap_mm = result.report.max_boundary_gap_mm.max(e.max_gap);
+        }
+        Ok(result)
     }
+}
+
+// Whole-circle tilt bound: align normals up to sign, then the shortest
+// rotation between the two circle planes moves every point on a circle
+// by at most radius times the distance between the unit normals.
+fn aligned_normal_gap(a: Point, b: Point, radius: f64) -> f64 {
+    let sign = if dot(a, b) < 0. { -1. } else { 1. };
+    radius * distance(a, b.map(|x| sign * x))
 }
 
 fn verify_planar_pcurve(
@@ -889,7 +975,9 @@ fn verify_planar_pcurve(
             let center_2d = plane.transform([origin[0] * scale, origin[1] * scale, 0.0])?;
             let g_c = distance(center_2d, placement.origin);
             let g_r = (radius * scale - *radius_mm).abs();
-            let g = g_c.max(g_r);
+            let g = g_c
+                + g_r
+                + aligned_normal_gap(plane.z, placement.z, (radius * scale).max(*radius_mm));
             if !g.is_finite() || g > MAX_GAP_MM {
                 return Err(invalid(edge.id));
             }
@@ -1205,7 +1293,13 @@ fn circle_cap_info(
     let expected_r = expected_radius_fn(z);
     let plane_z_gap = dot(sub(c_place.origin, plane.origin), plane.z).abs();
     let r_gap = (radius_mm - expected_r).abs();
-    let mut max_gap = r_off.max(plane_z_gap).max(r_gap);
+    // Circle centre, radius and both plane orientations must be within
+    // the existing physical tolerance over the entire circumference.
+    let mut max_gap = r_off
+        + plane_z_gap
+        + r_gap
+        + aligned_normal_gap(c_place.z, axis_frame.z, radius_mm)
+        + aligned_normal_gap(c_place.z, plane.z, radius_mm);
     if !max_gap.is_finite() || max_gap > MAX_GAP_MM || expected_r <= MAX_GAP_MM {
         return Err(invalid(cap.id));
     }
@@ -1250,6 +1344,91 @@ fn axial_bounds(placement: &Placement, z0: f64, r0: f64, z1: f64, r1: f64) -> [[
         }
     }
     bounds
+}
+
+/// Whole horizontal UV ring over one complete period. In the admitted
+/// OCCT external cone chart, v is axial distance, not slant distance.
+/// A small angular slope in the pcurve cannot silently create a helix.
+fn cap_periodic_pcurves(
+    edge: &ParsedEdge,
+    surface_id: u64,
+    z: f64,
+    scale: f64,
+    slope: f64,
+) -> Result<(usize, f64), StepError> {
+    let mut n = 0;
+    let mut gap = 0.0_f64;
+    for pc in &edge.pcurves {
+        if pc.surface_id != surface_id {
+            continue;
+        }
+        let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+            return Err(StepError::UnsupportedEntity(edge.id));
+        };
+        if dir[1].abs() > ANGLE_TOL || dir[0] == 0. {
+            return Err(invalid(edge.id));
+        }
+        let g = ((origin[1] * scale - z).abs() + TAU * (dir[1] / dir[0]).abs() * scale)
+            * 1.0_f64.hypot(slope);
+        if !g.is_finite() || g > MAX_GAP_MM {
+            return Err(invalid(edge.id));
+        }
+        gap = gap.max(g);
+        n += 1;
+    }
+    Ok((n, gap))
+}
+
+/// Whole axial seam using the original line on each periodic chart. Its
+/// angular error is bounded over both ends plus total linear drift;
+/// multiply by the largest physical radius, including a pointed apex.
+fn periodic_seam_pcurves(
+    edge: &ParsedEdge,
+    surface_id: u64,
+    theta: f64,
+    z0: f64,
+    z1: f64,
+    scale: f64,
+    radius: f64,
+) -> Result<(usize, f64), StepError> {
+    let mut u_values = Vec::new();
+    let mut gap = 0.0_f64;
+    for pc in &edge.pcurves {
+        if pc.surface_id != surface_id {
+            continue;
+        }
+        let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+            return Err(StepError::UnsupportedEntity(edge.id));
+        };
+        if dir[0].abs() > ANGLE_TOL || dir[1] == 0. {
+            return Err(invalid(edge.id));
+        }
+        let u0 = origin[0] + (z0 / scale - origin[1]) * dir[0] / dir[1];
+        let u1 = origin[0] + (z1 / scale - origin[1]) * dir[0] / dir[1];
+        if !u0.is_finite() || !u1.is_finite() {
+            return Err(invalid(edge.id));
+        }
+        let angle = check_angle_mod_tau(u0, theta);
+        let drift = ((z1 - z0) / scale * dir[0] / dir[1]).abs();
+        let g = radius * (angle + drift);
+        if !g.is_finite() || angle > ANGLE_TOL || g > MAX_GAP_MM {
+            return Err(invalid(edge.id));
+        }
+        gap = gap.max(g);
+        u_values.push([u0, u1]);
+    }
+    if edge.is_seam {
+        if u_values.len() != 2 {
+            return Err(invalid(edge.id));
+        }
+        for k in 0..2 {
+            let d = ((u_values[1][k] - u_values[0][k]).abs() - TAU).abs();
+            if d > 1e-6 || radius * d > MAX_GAP_MM {
+                return Err(invalid(edge.id));
+            }
+        }
+    }
+    Ok((u_values.len(), gap))
 }
 
 fn admit_cylinder(
@@ -1365,39 +1544,22 @@ fn admit_cylinder(
     let mut max_gap = g_bot.max(g_top);
     let mut validated_pcurves = pc_bot + pc_top;
 
-    // Validate cylindrical pcurves on circle edges & seam edge.
-    for (ce_id, z_expected) in [(e_bot_id, z0), (e_top_id, z1)] {
-        for pc in &edges[&ce_id].pcurves {
-            if pc.surface_id == cyl_face.surface_id {
-                let Pcurve2dGeom::Line { origin, dir, .. } = pc.geom else {
-                    return Err(StepError::UnsupportedEntity(ce_id));
-                };
-                if dir[1].abs() > ANGLE_TOL || (origin[1] * scale - z_expected).abs() > MAX_GAP_MM {
-                    return Err(invalid(ce_id));
-                }
-                max_gap = max_gap.max((origin[1] * scale - z_expected).abs());
-                validated_pcurves += 1;
-            }
-        }
+    for (ce_id, z) in [(e_bot_id, z0), (e_top_id, z1)] {
+        let (n, g) = cap_periodic_pcurves(&edges[&ce_id], cyl_face.surface_id, z, scale, 0.)?;
+        validated_pcurves += n;
+        max_gap = max_gap.max(g);
     }
-    let mut seam_u_vals = Vec::new();
-    for pc in &seam_edge.pcurves {
-        if pc.surface_id == cyl_face.surface_id {
-            let Pcurve2dGeom::Line { origin, dir, .. } = pc.geom else {
-                return Err(StepError::UnsupportedEntity(seam_edge.id));
-            };
-            if dir[0].abs() > ANGLE_TOL || check_angle_mod_tau(origin[0], theta_b) > ANGLE_TOL {
-                return Err(invalid(seam_edge.id));
-            }
-            seam_u_vals.push(origin[0]);
-            validated_pcurves += 1;
-        }
-    }
-    if seam_edge.is_seam
-        && (seam_u_vals.len() != 2 || ((seam_u_vals[1] - seam_u_vals[0]).abs() - TAU).abs() > 1e-6)
-    {
-        return Err(invalid(seam_edge.id));
-    }
+    let (n, g) = periodic_seam_pcurves(
+        seam_edge,
+        cyl_face.surface_id,
+        theta_b,
+        z0,
+        z1,
+        scale,
+        radius_mm,
+    )?;
+    validated_pcurves += n;
+    max_gap = max_gap.max(g);
 
     let volume_mm3 = PI * radius_mm * radius_mm * height;
     let cap_area = PI * radius_mm * radius_mm;
@@ -1566,25 +1728,24 @@ fn admit_cone(
             return Err(invalid(seam_edge.id));
         }
         let mut validated_pcurves = pc_bot + pc_top;
-        let mut seam_u_vals = Vec::new();
-        for pc in &seam_edge.pcurves {
-            if pc.surface_id == cone_face.surface_id {
-                let Pcurve2dGeom::Line { origin, dir, .. } = pc.geom else {
-                    return Err(StepError::UnsupportedEntity(seam_edge.id));
-                };
-                if dir[0].abs() > ANGLE_TOL || check_angle_mod_tau(origin[0], theta_b) > ANGLE_TOL {
-                    return Err(invalid(seam_edge.id));
-                }
-                seam_u_vals.push(origin[0]);
-                validated_pcurves += 1;
-            }
+        let mut max_gap = g_bot.max(g_top);
+        for (ce_id, z) in [(e_bot_id, z0), (e_top_id, z1)] {
+            let (n, g) =
+                cap_periodic_pcurves(&edges[&ce_id], cone_face.surface_id, z, scale, slope)?;
+            validated_pcurves += n;
+            max_gap = max_gap.max(g);
         }
-        if seam_edge.is_seam
-            && (seam_u_vals.len() != 2
-                || ((seam_u_vals[1] - seam_u_vals[0]).abs() - TAU).abs() > 1e-6)
-        {
-            return Err(invalid(seam_edge.id));
-        }
+        let (n, g) = periodic_seam_pcurves(
+            seam_edge,
+            cone_face.surface_id,
+            theta_b,
+            z0,
+            z1,
+            scale,
+            r1.max(r2),
+        )?;
+        validated_pcurves += n;
+        max_gap = max_gap.max(g);
 
         let slant = height.hypot(r2 - r1);
         let denom = r1 * r1 + r1 * r2 + r2 * r2;
@@ -1625,7 +1786,7 @@ fn admit_cone(
                 area_mm2: a_bot + a_top + a_lat,
                 centroid_mm,
                 bounds_mm,
-                max_boundary_gap_mm: g_bot.max(g_top),
+                max_boundary_gap_mm: max_gap,
                 validated_pcurve_count: validated_pcurves,
             },
             faces: out_faces,
@@ -1705,6 +1866,26 @@ fn admit_cone(
             return Err(invalid(seam_edge.id));
         };
 
+        let base_local = to_local(&placement, p_base);
+        let theta = base_local[1].atan2(base_local[0]);
+        let (nc, gc) = cap_periodic_pcurves(
+            &edges[&e_base_id],
+            cone_face.surface_id,
+            z_base,
+            scale,
+            slope,
+        )?;
+        let (ns, gs) = periodic_seam_pcurves(
+            seam_edge,
+            cone_face.surface_id,
+            theta,
+            z_apex,
+            z_base,
+            scale,
+            r_base,
+        )?;
+        let validated_pcurves = pc_base + nc + ns;
+        let max_gap = g_base.max(apex_gap).max(gc).max(gs);
         let slant = height.hypot(r_base);
         let volume_mm3 = (PI / 3.0) * r_base * r_base * height;
         let a_base = PI * r_base * r_base;
@@ -1736,8 +1917,8 @@ fn admit_cone(
                 area_mm2: a_base + a_lat,
                 centroid_mm,
                 bounds_mm,
-                max_boundary_gap_mm: g_base.max(apex_gap),
-                validated_pcurve_count: pc_base,
+                max_boundary_gap_mm: max_gap,
+                validated_pcurve_count: validated_pcurves,
             },
             faces: out_faces,
             geometry: SolidGeometry::PointedCone {
@@ -2020,9 +2201,21 @@ impl StepOut {
     }
 
     fn finish(mut self, solid_id: u64) -> String {
-        let _ = self.add(format!(
+        let rep = self.add(format!(
             "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{solid_id}),#4)"
         ));
+        let ac = self.add("APPLICATION_CONTEXT('managed model based 3d engineering')".into());
+        let pc = self.add(format!("PRODUCT_CONTEXT('',#{ac},'mechanical')"));
+        let pr = self.add(format!(
+            "PRODUCT('WX-ANALYTIC','Witness X external analytic solid','',(#{pc}))"
+        ));
+        let pf = self.add(format!("PRODUCT_DEFINITION_FORMATION('1','',#{pr})"));
+        let dc = self.add(format!(
+            "PRODUCT_DEFINITION_CONTEXT('part definition',#{ac},'design')"
+        ));
+        let pd = self.add(format!("PRODUCT_DEFINITION('design','',#{pf},#{dc})"));
+        let pds = self.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{pd})"));
+        self.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{pds},#{rep})"));
         self.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
         self.text
     }

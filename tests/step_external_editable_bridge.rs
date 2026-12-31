@@ -725,3 +725,442 @@ fn pointed_cone_returns_typed_refusal() {
         ExternalEditableBridgeError::UnsupportedSolidKind(ExternalAnalyticSolidKind::PointedCone)
     );
 }
+
+#[test]
+fn cylinder_generated_ids_near_u64_limit_refuse_without_wrap_or_panic() {
+    let text = load_fixture("occt_cylinder_ap214_mm.stp");
+    // Replace the actual seam EDGE_CURVE entity and its references, without
+    // touching #700 or unrelated numeric literals.
+    let mut mutated = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        mutated.push(c);
+        if c == '#' {
+            let mut digits = String::new();
+            while chars.peek().is_some_and(|x| x.is_ascii_digit()) {
+                digits.push(chars.next().unwrap());
+            }
+            if digits == "70" {
+                mutated.push_str(&u64::MAX.to_string());
+            } else {
+                mutated.push_str(&digits);
+            }
+        }
+    }
+    let file = StepFile::parse(&mutated).unwrap();
+    let analytic = file.external_analytic_solid(87).unwrap();
+    let result = analytic.to_editable_native_shell();
+    assert_eq!(
+        result.unwrap_err(),
+        ExternalEditableBridgeError::Geometry(witness_x::Error::InvalidInput),
+        "identity exhaustion must refuse before sewing or wrapping"
+    );
+}
+
+#[test]
+fn frustum_generated_ids_refuse_before_arithmetic_exhaustion() {
+    let source = load_fixture("occt_cone_frustum_ap242_mm.stp");
+    // Seam edge #47, not a surface or arbitrary representation entity.
+    let mut mutated = String::new();
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        mutated.push(c);
+        if c == '#' {
+            let mut digits = String::new();
+            while chars.peek().is_some_and(|x| x.is_ascii_digit()) {
+                digits.push(chars.next().unwrap())
+            }
+            if digits == "47" {
+                mutated.push_str(&u64::MAX.to_string())
+            } else {
+                mutated.push_str(&digits)
+            }
+        }
+    }
+    let f = StepFile::parse(&mutated).unwrap();
+    let a = f.external_analytic_solid(64).unwrap();
+    assert_eq!(
+        a.to_editable_native_shell().unwrap_err(),
+        ExternalEditableBridgeError::Geometry(witness_x::Error::InvalidInput)
+    );
+}
+
+fn actual_solid_id(text: &str) -> u64 {
+    text.lines()
+        .find_map(|line| {
+            let (id, entity) = line.trim().split_once('=')?;
+            entity
+                .trim_start()
+                .starts_with("MANIFOLD_SOLID_BREP")
+                .then(|| id.trim().trim_start_matches('#').parse().unwrap())
+        })
+        .unwrap()
+}
+
+fn validate_actual_identity(
+    file: &StepFile,
+    analytic: &witness_x::step::ExternalAnalyticSolid,
+    b: &witness_x::step::ExternalEditableSolid,
+) {
+    use std::collections::BTreeSet;
+    use witness_x::step::Value;
+    let p = &b.provenance;
+    assert_eq!(
+        p.face_sources.keys().copied().collect::<BTreeSet<_>>(),
+        b.shell.faces().iter().map(|f| f.id).collect()
+    );
+    assert_eq!(
+        p.edge_sources.keys().copied().collect::<BTreeSet<_>>(),
+        b.shell.edges().iter().map(|e| e.id).collect()
+    );
+    let verts = b
+        .shell
+        .faces()
+        .iter()
+        .flat_map(|f| f.arcs.iter().flat_map(|a| a.vertices))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        p.vertex_sources.keys().copied().collect::<BTreeSet<_>>(),
+        verts
+    );
+    let source_face_ids = analytic
+        .faces()
+        .iter()
+        .map(|f| f.id)
+        .collect::<BTreeSet<_>>();
+    for id in &source_face_ids {
+        let mapped = p.native_faces_for_source_face(*id);
+        assert!(!mapped.is_empty());
+        if mapped.len() > 1 {
+            let indices = mapped
+                .iter()
+                .map(|f| match p.face_sources[f] {
+                    ExternalFaceProvenance::ChartSplit {
+                        source_face_id,
+                        chart_index,
+                        chart_count,
+                    } => {
+                        assert_eq!(source_face_id, *id);
+                        assert_eq!(chart_count as usize, mapped.len());
+                        chart_index
+                    }
+                    _ => panic!("missing chart provenance"),
+                })
+                .collect::<BTreeSet<_>>();
+            assert_eq!(indices, (0..mapped.len() as u8).collect());
+        } else {
+            assert_eq!(
+                p.face_sources[&mapped[0]],
+                ExternalFaceProvenance::Exact(*id)
+            );
+        }
+    }
+    let mut source_edge_ids = BTreeSet::new();
+    let mut source_vertex_ids = BTreeSet::new();
+    for faceid in &source_face_ids {
+        let args = file
+            .entity(*faceid)
+            .unwrap()
+            .component("ADVANCED_FACE")
+            .unwrap()
+            .to_vec();
+        let Value::List(bounds) = &args[1] else {
+            panic!("bounds")
+        };
+        for bound in bounds {
+            let Value::Ref(bound_id) = bound else {
+                panic!("bound id")
+            };
+            let bound = file.entity(*bound_id).unwrap();
+            let args = bound
+                .component("FACE_OUTER_BOUND")
+                .or_else(|| bound.component("FACE_BOUND"))
+                .unwrap();
+            let Value::Ref(loopid) = args[1] else {
+                panic!("loop id")
+            };
+            let args = file.entity(loopid).unwrap().component("EDGE_LOOP").unwrap();
+            let Value::List(uses) = &args[1] else {
+                panic!("edge uses")
+            };
+            for u in uses {
+                let Value::Ref(id) = u else { panic!("use id") };
+                let args = file
+                    .entity(*id)
+                    .unwrap()
+                    .component("ORIENTED_EDGE")
+                    .unwrap();
+                let Value::Ref(eid) = args[3] else {
+                    panic!("edge id")
+                };
+                source_edge_ids.insert(eid);
+                let args = file.entity(eid).unwrap().component("EDGE_CURVE").unwrap();
+                for v in &args[1..3] {
+                    let Value::Ref(id) = v else {
+                        panic!("vertex id")
+                    };
+                    source_vertex_ids.insert(*id);
+                }
+            }
+        }
+    }
+    assert_eq!(source_edge_ids.len(), analytic.report().edge_count);
+    assert_eq!(source_vertex_ids.len(), analytic.report().vertex_count);
+    for e in p.edge_sources.values() {
+        match *e {
+            ExternalEdgeProvenance::Exact(id)
+            | ExternalEdgeProvenance::SplitFromEdge {
+                source_edge_id: id, ..
+            } => assert!(source_edge_ids.contains(&id)),
+            ExternalEdgeProvenance::ChartSplitOnFace { source_face_id, .. } => {
+                assert!(source_face_ids.contains(&source_face_id))
+            }
+        }
+    }
+    for v in p.vertex_sources.values() {
+        match *v {
+            ExternalVertexProvenance::Exact(id) => assert!(source_vertex_ids.contains(&id)),
+            ExternalVertexProvenance::ChartSplitOnEdge { source_edge_id, .. } => {
+                assert!(source_edge_ids.contains(&source_edge_id))
+            }
+        }
+    }
+    for id in &source_edge_ids {
+        let mapped = p.native_edges_for_source_edge(*id);
+        assert!(!mapped.is_empty());
+        if mapped.len() > 1 {
+            let segments = mapped
+                .iter()
+                .map(|id| match p.edge_sources[id] {
+                    ExternalEdgeProvenance::SplitFromEdge {
+                        segment_index,
+                        segment_count,
+                        ..
+                    } => {
+                        assert_eq!(segment_count as usize, mapped.len());
+                        segment_index
+                    }
+                    _ => panic!("split missing source"),
+                })
+                .collect::<BTreeSet<_>>();
+            assert_eq!(segments, (0..mapped.len() as u8).collect());
+        }
+    }
+    // Exact source vertex identity must also map to its original geometric
+    // location, converted using the admitted physical unit scale.
+    for (&nid, prov) in &p.vertex_sources {
+        let ExternalVertexProvenance::Exact(source) = *prov else {
+            continue;
+        };
+        let args = file
+            .entity(source)
+            .unwrap()
+            .component("VERTEX_POINT")
+            .unwrap();
+        let Value::Ref(pid) = args[1] else {
+            panic!("point id")
+        };
+        let args = file
+            .entity(pid)
+            .unwrap()
+            .component("CARTESIAN_POINT")
+            .unwrap();
+        let Value::List(coords) = &args[1] else {
+            panic!("coordinates")
+        };
+        let world: [f64; 3] = std::array::from_fn(|k| match coords[k] {
+            Value::Real(x) => x * analytic.report().length_scale_mm,
+            Value::Integer(x) => x as f64 * analytic.report().length_scale_mm,
+            _ => panic!("point number"),
+        });
+        for face in b.shell.faces() {
+            for (i, arc) in face.arcs.iter().enumerate() {
+                for (side, id) in arc.vertices.iter().enumerate() {
+                    if *id != nid {
+                        continue;
+                    }
+                    let (r, j) = b.shell.ring_arc(face.id, i).unwrap();
+                    let pcurve = &face.region.loops()[r][j];
+                    let q = pcurve
+                        .lifted_jet(face.region.surface(), pcurve.axis().domain()[side])
+                        .unwrap()[0];
+                    close_pt(q, world, 1e-6);
+                }
+            }
+        }
+    }
+    let mut max_seam: f64 = 0.;
+    for edge in b.shell.edges() {
+        assert!(edge.evidence.lift_gap_bound_mm <= 1e-6);
+        let lift = |u: &witness_x::sewing::NativeSewUse, t: f64| {
+            let f = b.shell.faces().iter().find(|f| f.id == u.face_id).unwrap();
+            let (ring, arc) = b.shell.ring_arc(u.face_id, u.arc_index).unwrap();
+            let arc = &f.region.loops()[ring][arc];
+            let [lo, hi] = arc.axis().domain();
+            arc.lifted_jet(f.region.surface(), lo + (hi - lo) * t)
+                .unwrap()[0]
+        };
+        let a = &edge.uses[0];
+        let q = &edge.uses[1];
+        let aligned = |u: &witness_x::sewing::NativeSewUse| {
+            let f = b.shell.faces().iter().find(|f| f.id == u.face_id).unwrap();
+            f.arcs[u.arc_index].vertices[0] == a.vertices[0]
+        };
+        for i in 0..=256 {
+            let t = i as f64 / 256.;
+            let p = lift(a, if aligned(a) { t } else { 1. - t });
+            let r = lift(q, if aligned(q) { t } else { 1. - t });
+            let gap = (0..3).map(|k| (p[k] - r[k]).powi(2)).sum::<f64>().sqrt();
+            max_seam = max_seam.max(gap);
+            assert!(gap <= edge.evidence.lift_gap_bound_mm + 1e-12)
+        }
+    }
+    println!(
+        "actual identity and whole seam: edges={} max_sample={max_seam:.17e}",
+        b.shell.edges().len()
+    );
+}
+
+#[test]
+fn actual_occt_editable_bridge_corpus() {
+    // The independent Python oracle writes genuinely generated STEP files;
+    // source-only fixtures are never silently used as actual OCCT evidence.
+    let Ok(dir) = std::env::var("WX_EDITABLE_OCCT_INPUT") else {
+        eprintln!("actual OCCT corpus not requested");
+        return;
+    };
+    let out = std::env::var("WX_EDITABLE_OCCT_OUTPUT").unwrap();
+    fs::create_dir_all(&out).unwrap();
+    for name in [
+        "box_ap214_mm",
+        "box_ap242_inch",
+        "cylinder_ap214_mm",
+        "cylinder_ap242_inch",
+        "frustum_ap214_mm",
+        "frustum_ap242_inch",
+        "frustum_decreasing_ap214_mm",
+        "cone_frustum_ap242_mm",
+    ] {
+        let text = fs::read_to_string(format!("{dir}/{name}.step")).unwrap();
+        let file = StepFile::parse(&text).unwrap();
+        let id = actual_solid_id(&text);
+        let analytic = file.external_analytic_solid(id).unwrap();
+        let b = file.external_analytic_editable_shell(id).unwrap();
+        validate_actual_identity(&file, &analytic, &b);
+        if name == "cylinder_ap214_mm" || name == "frustum_ap214_mm" {
+            let corrupted = text.replace(
+                "#68 = DIRECTION('',(0.,1.));",
+                "#68 = DIRECTION('',(5.E-10,1.));",
+            );
+            assert_ne!(text, corrupted);
+            assert!(StepFile::parse(&corrupted)
+                .unwrap()
+                .external_analytic_editable_shell(id)
+                .is_err());
+        }
+        let native = export_edited_shell(&b.shell).unwrap();
+        fs::write(format!("{out}/{name}-bridge.step"), &native.text).unwrap();
+        let reread = StepFile::parse(&native.text)
+            .unwrap()
+            .edited_native_shell(native.solid_id)
+            .unwrap();
+        assert_eq!(reread.genus(), 0);
+        let (frame, x, y, z) = if name.starts_with("cylinder") {
+            let ExternalAnalyticFaceSupport::Cylinder { placement, .. } = analytic
+                .faces()
+                .iter()
+                .find(|f| matches!(f.support, ExternalAnalyticFaceSupport::Cylinder { .. }))
+                .unwrap()
+                .support
+            else {
+                panic!()
+            };
+            (placement, [-10., 10.], [-10., 10.], [-10., 110.])
+        } else if name.contains("frustum") {
+            let ExternalAnalyticFaceSupport::Cone { placement, .. } = analytic
+                .faces()
+                .iter()
+                .find(|f| matches!(f.support, ExternalAnalyticFaceSupport::Cone { .. }))
+                .unwrap()
+                .support
+            else {
+                panic!()
+            };
+            let c = analytic.report().centroid_mm;
+            let w = (0..3)
+                .map(|k| (c[k] - placement.origin[k]) * placement.z[k])
+                .sum::<f64>();
+            (placement, [-5., 5.], [-5., 5.], [w - 150., w + 150.])
+        } else {
+            // Choose the outward reversed bottom plane of the generated
+            // box and cut through its full height, using interior UV range.
+            let face = analytic
+                .faces()
+                .iter()
+                .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Plane(_)))
+                .max_by(|a, b| a.area_mm2.total_cmp(&b.area_mm2))
+                .unwrap();
+            let ExternalAnalyticFaceSupport::Plane(frame) = face.support else {
+                panic!()
+            };
+            let c = analytic.report().centroid_mm;
+            let d: [f64; 3] = std::array::from_fn(|k| c[k] - frame.origin[k]);
+            let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| a[k] * b[k]).sum::<f64>();
+            let u = dot(d, frame.x);
+            let v = dot(d, frame.y);
+            let w = dot(d, frame.z);
+            (
+                frame,
+                [u - 10., u + 10.],
+                [v - 10., v + 10.],
+                [w - 150., w + 150.],
+            )
+        };
+        let tool = oriented_tool_box(&frame, x, y, z);
+        let tool_export = export_edited_shell(&tool).unwrap();
+        fs::write(format!("{out}/{name}-tool.step"), &tool_export.text).unwrap();
+        let mut doc = SolidShellDocument::new(b.shell.clone()).unwrap();
+        let proposal = doc
+            .preview(
+                &tool,
+                NativeBooleanOperation::Difference,
+                ShellBooleanOptions::default(),
+            )
+            .unwrap();
+        doc.commit(proposal).unwrap();
+        assert_eq!(doc.solid().shells().len(), 1);
+        let edited = &doc.solid().shells()[0];
+        assert_eq!(edited.genus(), 1);
+        let exported = export_edited_shell(edited).unwrap();
+        fs::write(format!("{out}/{name}-cut.step"), &exported.text).unwrap();
+        let again = StepFile::parse(&exported.text)
+            .unwrap()
+            .edited_native_shell(exported.solid_id)
+            .unwrap();
+        assert_eq!(again.genus(), 1);
+        let m = measure_shell(edited).unwrap();
+        let q = measure_shell(&again).unwrap();
+        close_rel(m.volume_mm3, q.volume_mm3, 1e-9);
+        close_rel(m.area_mm2, q.area_mm2, 1e-9);
+        close_pt(m.centroid_mm, q.centroid_mm, 1e-7);
+        println!(
+            "actual {name} native bridge/cut volume: {:.17e} {:.17e}",
+            b.volume_mm3, m.volume_mm3
+        );
+    }
+    for (name, kind) in [
+        ("cone_apex_ap242_mm", ExternalAnalyticSolidKind::PointedCone),
+        (
+            "cone_apex_decreasing_ap214_mm",
+            ExternalAnalyticSolidKind::PointedCone,
+        ),
+    ] {
+        let text = fs::read_to_string(format!("{dir}/{name}.step")).unwrap();
+        let file = StepFile::parse(&text).unwrap();
+        let id = actual_solid_id(&text);
+        assert_eq!(
+            file.external_analytic_editable_shell(id).unwrap_err(),
+            ExternalEditableBridgeError::UnsupportedSolidKind(kind)
+        );
+    }
+}
