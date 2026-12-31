@@ -33,6 +33,7 @@ on:
       - experiment/x04-near-bore-containment-capability-candidate
       - experiment/x04-oblique-containment-capability-candidate
       - experiment/x04-complete-oblique-conic-capability-candidate
+      - experiment/x04-partial-oblique-conic-capability-candidate
     paths:
       - STATUS.md
       - src/display_mesh.rs

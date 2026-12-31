@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/x04-complete-oblique-conic-capability-candidate
+      - experiment/x04-partial-oblique-conic-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
