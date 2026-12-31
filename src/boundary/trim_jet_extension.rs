@@ -296,9 +296,19 @@ pub(super) fn prepare(
     if span[1] < hi {
         curve = curve.split_bezier(span[1])?.0;
     }
-    let retained = retained_knot_slab(neighbor.surface(), &curve, offset)?;
+    prepare_curve(neighbor.surface(), &curve, offset, order)
+}
+
+/// Same construction for an already restricted single-span pcurve.
+pub(super) fn prepare_curve(
+    support: &Surface,
+    curve: &UvCurve,
+    offset: [f64; 2],
+    order: usize,
+) -> Result<(Surface, Surface), TrimMatchError> {
+    let retained = retained_knot_slab(support, curve, offset)?;
     let source = &retained;
-    let cuts = all_cuts(source, &curve, order)?;
+    let cuts = all_cuts(source, curve, order)?;
     let mut pieces = vec![];
     let mut remaining = curve.clone();
     for &t in &cuts {
@@ -318,7 +328,7 @@ pub(super) fn prepare(
     // can limit the Taylor fields' along smoothness. Reject instead
     // of weakening the existing homogeneous knot continuity gate.
     trim_multicell::require_continuity(&strip, order)?;
-    verify_boundary(source, &curve, offset, &strip, &cuts, order)?;
+    verify_boundary(source, curve, offset, &strip, &cuts, order)?;
     Ok((strip, source.clone()))
 }
 

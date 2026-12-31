@@ -69,7 +69,27 @@ jobs:
         if: hashFiles('tests/native_orthogonal_saddle_node.rs') != ''
         run: |
           set -o pipefail
-          cargo +1.101.0 test --release --test native_orthogonal_saddle_node -- --nocapture 2>&1 | tee /tmp/wx-orthogonal-saddle/native-node.log
+          cargo +1.101.0 test --release --test native_orthogonal_saddle_node -- --nocapture --test-threads=1 2>&1 | tee /tmp/wx-orthogonal-saddle/native-node.raw.log
+          python - <<'PY'
+          import pathlib
+          import re
+          root = pathlib.Path("/tmp/wx-orthogonal-saddle")
+          prefix = re.compile(r"^test (?:eight_exact_triangular_node_sectors_have_regular_apices_and_original_g1_contacts|invalid_node_sector_quadrant_and_cap_interference_refuse) \.\.\. (?:ok)?(?=NODE_P )")
+          number = r"[+-]?[0-9]+\.[0-9]{17}"
+          record = re.compile(rf"NODE_P {number} {number} {number}")
+          lines = []
+          count = 0
+          for line in (root / "native-node.raw.log").read_text().splitlines():
+              if "NODE_P" in line:
+                  line = prefix.sub("", line, count=1)
+                  if record.fullmatch(line) is None:
+                      raise SystemExit(f"Malformed or unknown-prefix native node record: {line!r}")
+                  count += 1
+              lines.append(line)
+          if count != 200:
+              raise SystemExit(f"Expected 200 original native node records, got {count}")
+          (root / "native-node.log").write_text("\n".join(lines) + "\n")
+          PY
           test "$(grep -c '^NODE_P ' /tmp/wx-orthogonal-saddle/native-node.log)" = 200
       - name: Independent complete provider fillet, local node diagnostic only
         if: hashFiles('tests/native_orthogonal_saddle_node.rs') != ''

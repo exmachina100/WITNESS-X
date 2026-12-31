@@ -17,6 +17,20 @@ use crate::{
     Error, Point,
 };
 
+#[path = "certified_trim.rs"]
+mod certified_trim;
+pub use certified_trim::{
+    certify_trimmed_continuity, match_certified_trimmed_neighbors, CertifiedTrimError,
+    CertifiedTrimmedBoundary,
+};
+#[path = "segmented_trim.rs"]
+mod segmented_trim;
+pub use segmented_trim::{
+    certify_segmented_continuity, certify_trim_side, match_segmented_neighbors, CertifiedTrimSide,
+    SegmentContinuityBound, SegmentMatchReport, SegmentParameterMap, SegmentedMatchError,
+    SegmentedMatchedBoundary, SegmentedSideIssue, SegmentedSideReport, SegmentedTrimMatch,
+    TrimSideSegment,
+};
 #[path = "trim_jet_extension.rs"]
 mod trim_jet_extension;
 #[path = "trim_multicell.rs"]
@@ -201,11 +215,20 @@ fn prepare_strip(
         .get(ring)
         .and_then(|r| r.get(arc))
         .ok_or(TrimMatchError::Unsupported(InvalidArcOrInterval))?;
-    let [lo, hi] = original.axis().domain();
-    if !(lo <= span[0] && span[0] < span[1] && span[1] <= hi)
-        || !uv_offset.iter().all(|x| x.is_finite())
-    {
+    if !uv_offset.iter().all(|x| x.is_finite()) {
         return Err(TrimMatchError::Unsupported(InvalidArcOrInterval));
+    }
+    let curve = restrict_arc(original, span)?;
+    prepare_strip_curve(neighbor.surface(), &curve, uv_offset)
+}
+
+/// Exact restriction of one original arc to a closed native interval.
+fn restrict_arc(original: &UvCurve, span: [f64; 2]) -> Result<UvCurve, TrimMatchError> {
+    let [lo, hi] = original.axis().domain();
+    if !(lo <= span[0] && span[0] < span[1] && span[1] <= hi) {
+        return Err(TrimMatchError::Unsupported(
+            TrimStripIssue::InvalidArcOrInterval,
+        ));
     }
     let mut curve = original.clone();
     if span[0] > lo {
@@ -214,8 +237,14 @@ fn prepare_strip(
     if span[1] < hi {
         curve = curve.split_bezier(span[1])?.0;
     }
+    Ok(curve)
+}
 
-    let source = neighbor.surface();
+fn prepare_strip_curve(
+    source: &Surface,
+    curve: &UvCurve,
+    uv_offset: [f64; 2],
+) -> Result<(Surface, Surface), TrimMatchError> {
     let axes = [source.axes().0, source.axes().1];
     // The whole strip control hull must fit independently in one span
     // per source axis. Deterministically choose the first containing span.
@@ -232,11 +261,11 @@ fn prepare_strip(
             .windows(2)
             .find(|w| w[0] < w[1] && w[0] <= min && max <= w[1])
         else {
-            return trim_multicell::prepare_multicell(source, &curve, uv_offset);
+            return trim_multicell::prepare_multicell(source, curve, uv_offset);
         };
         bounds[k] = [w[0], w[1]];
     }
-    compose_cell(source, &curve, bounds, uv_offset)
+    compose_cell(source, curve, bounds, uv_offset)
 }
 
 // Shared exact single-cell composition. Multi-cell admission independently
@@ -375,23 +404,38 @@ fn compose_cell(
 pub(super) fn prepare_match_strip(
     m: TrimEdgeMatch<'_>,
 ) -> Result<(Surface, Surface, bool), TrimMatchError> {
-    let (strip, cell, used_auxiliary) =
-        match prepare_strip(m.neighbor, m.ring, m.arc, m.span, m.uv_offset) {
-            Ok((strip, cell)) => (strip, cell, false),
-            Err(TrimMatchError::Unsupported(TrimStripIssue::OutsideSingleKnotCell)) => {
-                let (strip, cell) = trim_jet_extension::prepare(
-                    m.neighbor,
-                    m.ring,
-                    m.arc,
-                    m.span,
-                    m.uv_offset,
-                    m.order.max(1),
-                )?;
-                (strip, cell, true)
-            }
-            Err(e) => return Err(e),
-        };
-    trim_multicell::require_continuity(&strip, m.order)?;
+    let invalid = TrimMatchError::Unsupported(TrimStripIssue::InvalidArcOrInterval);
+    let original = m
+        .neighbor
+        .loops()
+        .get(m.ring)
+        .and_then(|r| r.get(m.arc))
+        .ok_or(invalid)?;
+    let curve = restrict_arc(original, m.span)?;
+    prepare_curve_strip(m.neighbor.surface(), &curve, m.uv_offset, m.order)
+}
+
+fn prepare_curve_strip(
+    source: &Surface,
+    curve: &UvCurve,
+    uv_offset: [f64; 2],
+    order: usize,
+) -> Result<(Surface, Surface, bool), TrimMatchError> {
+    if !uv_offset.iter().all(|x| x.is_finite()) {
+        return Err(TrimMatchError::Unsupported(
+            TrimStripIssue::InvalidArcOrInterval,
+        ));
+    }
+    let (strip, cell, used_auxiliary) = match prepare_strip_curve(source, curve, uv_offset) {
+        Ok((strip, cell)) => (strip, cell, false),
+        Err(TrimMatchError::Unsupported(TrimStripIssue::OutsideSingleKnotCell)) => {
+            let (strip, cell) =
+                trim_jet_extension::prepare_curve(source, curve, uv_offset, order.max(1))?;
+            (strip, cell, true)
+        }
+        Err(e) => return Err(e),
+    };
+    trim_multicell::require_continuity(&strip, order)?;
     Ok((strip, cell, used_auxiliary))
 }
 
@@ -524,7 +568,7 @@ pub fn match_mixed_neighbors(
     trimmed: &[TrimEdgeMatch<'_>],
     normal_direction: Point,
 ) -> Result<TrimMatchedBoundary, TrimMatchError> {
-    match_mixed_neighbors_impl(candidate, native, trimmed, normal_direction, &[])
+    match_mixed_impl(candidate, native, trimmed, &[], normal_direction, &[])
 }
 
 /// Match continuity across the two original opposing V-boundaries of a
@@ -546,26 +590,119 @@ pub fn match_ruled_bridge_neighbors(
     {
         return Err(NetworkError::InvalidInput.into());
     }
-    match_mixed_neighbors_impl(
+    match_mixed_impl(
         candidate,
         native,
         trimmed,
+        &[],
         normal_direction,
         &[Edge::UMin, Edge::UMax],
     )
 }
 
-fn match_mixed_neighbors_impl(
+/// Prevent unchecked singular normals, including between source stations,
+/// on an admitted exact support strip.
+fn certify_strip_normal(
+    strip: &Surface,
+    t: f64,
+    normal_direction: Point,
+    ruled_bridge: bool,
+) -> Result<(), TrimMatchError> {
+    let j = strip.jet_ordered(t, 0., 1)?;
+    let n = crate::cross(j[1][0], j[0][1]);
+    let sign = if n
+        .into_iter()
+        .zip(normal_direction)
+        .map(|(a, b)| a * b)
+        .sum::<f64>()
+        < 0.
+    {
+        -1.
+    } else {
+        1.
+    };
+    let strict = certify_composed_trim_normal(strip, normal_direction.map(|x| sign * x));
+    if let Err(e) = strict {
+        if ruled_bridge {
+            // Independently prove original source strip regular in
+            // its own actual local normal direction for vertical
+            // neighbors; candidate still uses dedicated bridge proof.
+            certify_composed_trim_normal(strip, n).map_err(|_| e)?;
+        } else {
+            return Err(e.into());
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct Residuals {
+    gap: f64,
+    angle: f64,
+    curvature: f64,
+}
+impl Residuals {
+    fn gate(self, ring: usize, arc: usize, order: usize) -> Result<(), TrimMatchError> {
+        if self.gap > 1e-8 || self.angle > 0.1 || self.curvature > 1e-7 {
+            return Err(TrimMatchError::Residual {
+                ring,
+                arc,
+                gap_mm: self.gap,
+                normal_angle_deg: (order > 0).then_some(self.angle),
+                shape_operator_gap: (order > 1).then_some(self.curvature),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Compare a solved edge with original source UV points at given side
+/// fractions, using the source's one-sided native cell.
+fn measure(
+    surface: &Surface,
+    edge: Edge,
+    cell: &Surface,
+    order: usize,
+    points: &[(f64, [f64; 2])],
+) -> Result<Residuals, TrimMatchError> {
+    let mut r = Residuals {
+        gap: 0.,
+        angle: 0.,
+        curvature: 0.,
+    };
+    for &(f, [u, v]) in points {
+        let [a, b] = uv(surface, edge, f);
+        let x = surface.jet_ordered(a, b, order)?;
+        let y = cell.jet_ordered(u, v, order)?;
+        let alignment = if order == 0 {
+            NormalAlignment::Same
+        } else {
+            let p = crate::cross(x[1][0], x[0][1]);
+            let q = crate::cross(y[1][0], y[0][1]);
+            if p.into_iter().zip(q).map(|(a, b)| a * b).sum::<f64>() >= 0. {
+                NormalAlignment::Same
+            } else {
+                NormalAlignment::Opposite
+            }
+        };
+        let q = compare_ordered(&x, &y, alignment, order)?;
+        r.gap = r.gap.max(q.position_gap_mm);
+        r.angle = r.angle.max(q.normal_angle_deg.unwrap_or(0.));
+        r.curvature = r.curvature.max(q.shape_operator_gap.unwrap_or(0.));
+    }
+    Ok(r)
+}
+
+fn match_mixed_impl(
     candidate: &Surface,
     native: &[EdgeMatch<'_>],
     trimmed: &[TrimEdgeMatch<'_>],
+    sides: &[segmented_trim::PreparedSide<'_>],
     normal_direction: Point,
     free_generated_sides: &[Edge],
 ) -> Result<TrimMatchedBoundary, TrimMatchError> {
-    if native.len() + trimmed.len() == 0
-        || native.len() + trimmed.len() > 4
-        || trimmed.iter().any(|m| m.order > 2)
-    {
+    let count = native.len() + trimmed.len() + sides.len();
+    if count == 0 || count > 4 || trimmed.iter().any(|m| m.order > 2) {
         return Err(NetworkError::InvalidInput.into());
     }
     const STATIONS: usize = 33;
@@ -602,33 +739,12 @@ fn match_mixed_neighbors_impl(
             });
         }
         if m.order > 0 {
-            // Prevent unchecked singular normals, including between source
-            // stations, on this admitted exact support strip.
-            let t = m.span[0] + (m.span[1] - m.span[0]) * 0.5;
-            let j = strip.jet_ordered(t, 0., 1)?;
-            let n = crate::cross(j[1][0], j[0][1]);
-            let sign = if n
-                .into_iter()
-                .zip(normal_direction)
-                .map(|(a, b)| a * b)
-                .sum::<f64>()
-                < 0.
-            {
-                -1.
-            } else {
-                1.
-            };
-            let strict = certify_composed_trim_normal(&strip, normal_direction.map(|x| sign * x));
-            if let Err(e) = strict {
-                if free_generated_sides == [Edge::UMin, Edge::UMax] {
-                    // Independently prove original source strip regular in
-                    // its own actual local normal direction for vertical
-                    // neighbors; candidate still uses dedicated bridge proof.
-                    certify_composed_trim_normal(&strip, n).map_err(|_| e)?;
-                } else {
-                    return Err(e.into());
-                }
-            }
+            certify_strip_normal(
+                &strip,
+                m.span[0] + (m.span[1] - m.span[0]) * 0.5,
+                normal_direction,
+                free_generated_sides == [Edge::UMin, Edge::UMax],
+            )?;
         }
         strips.push(strip);
         cells.push(cell);
@@ -649,6 +765,22 @@ fn match_mixed_neighbors_impl(
         edge.shear = m.shear;
         matches.push(edge);
     }
+    for p in sides {
+        let m = &p.source;
+        // The strip already runs in the candidate edge's direction.
+        let mut edge = EdgeMatch::new(
+            m.candidate_edge,
+            &p.strip,
+            Edge::VMin,
+            [0., 1.],
+            false,
+            p.order,
+        );
+        edge.widths = m.widths;
+        edge.map = m.map;
+        edge.shear = m.shear;
+        matches.push(edge);
+    }
     check_corners(candidate, &matches)?;
     let solved = match_boundary_neighbors_impl(
         candidate,
@@ -657,61 +789,48 @@ fn match_mixed_neighbors_impl(
         true,
         free_generated_sides,
     )?;
+    // Other aligned seams may introduce additional knots. Do not claim
+    // the requested boundary order if the resulting candidate's along
+    // basis has weaker continuity.
+    let require_along = |edge: Edge, order: usize| {
+        let (u, v) = solved.patch.surface.axes();
+        let along = match edge {
+            Edge::UMin | Edge::UMax => v,
+            Edge::VMin | Edge::VMax => u,
+        };
+        trim_multicell::require_axis_continuity(along, order)
+    };
     let mut reports = vec![];
     for (((m, cell), strip), used_auxiliary) in
         trimmed.iter().zip(&cells).zip(&strips).zip(auxiliary)
     {
         if used_auxiliary {
-            // Other aligned seams may introduce additional knots. Do
-            // not claim the requested boundary order if the resulting
-            // candidate's along basis has weaker continuity.
-            let (u, v) = solved.patch.surface.axes();
-            let along = match m.candidate_edge {
-                Edge::UMin | Edge::UMax => v,
-                Edge::VMin | Edge::VMax => u,
-            };
-            trim_multicell::require_axis_continuity(along, m.order)?;
+            require_along(m.candidate_edge, m.order)?;
         }
         let fractions = trim_multicell::validation_fractions(strip, m.reverse);
-        let mut gap = 0.0_f64;
-        let mut angle = 0.0_f64;
-        let mut curvature = 0.0_f64;
+        let mut points = vec![];
         for &f in &fractions {
-            let [a, b] = uv(&solved.patch.surface, m.candidate_edge, f);
             let k = if m.reverse { 1. - f } else { f };
             let t = if k == 1. {
                 m.span[1]
             } else {
                 m.span[0] + (m.span[1] - m.span[0]) * k
             };
-            let [u, v] = m.neighbor.loops()[m.ring][m.arc].jet(t)?[0];
-            let x = solved.patch.surface.jet_ordered(a, b, m.order)?;
-            let y = cell.jet_ordered(u, v, m.order)?;
-            let alignment = if m.order == 0 {
-                NormalAlignment::Same
-            } else {
-                let p = crate::cross(x[1][0], x[0][1]);
-                let q = crate::cross(y[1][0], y[0][1]);
-                if p.into_iter().zip(q).map(|(a, b)| a * b).sum::<f64>() >= 0. {
-                    NormalAlignment::Same
-                } else {
-                    NormalAlignment::Opposite
-                }
-            };
-            let q = compare_ordered(&x, &y, alignment, m.order)?;
-            gap = gap.max(q.position_gap_mm);
-            angle = angle.max(q.normal_angle_deg.unwrap_or(0.));
-            curvature = curvature.max(q.shape_operator_gap.unwrap_or(0.));
+            points.push((f, m.neighbor.loops()[m.ring][m.arc].jet(t)?[0]));
         }
-        if gap > 1e-8 || angle > 0.1 || curvature > 1e-7 {
-            return Err(TrimMatchError::Residual {
-                ring: m.ring,
-                arc: m.arc,
-                gap_mm: gap,
-                normal_angle_deg: (m.order > 0).then_some(angle),
-                shape_operator_gap: (m.order > 1).then_some(curvature),
-            });
-        }
+        let r = measure(
+            &solved.patch.surface,
+            m.candidate_edge,
+            cell,
+            m.order,
+            &points,
+        )?;
+        r.gate(m.ring, m.arc, m.order)?;
+        let Residuals {
+            gap,
+            angle,
+            curvature,
+        } = r;
         reports.push(TrimMatchReport {
             candidate_edge: m.candidate_edge,
             ring: m.ring,
@@ -725,6 +844,11 @@ fn match_mixed_neighbors_impl(
             stations: fractions.len(),
             used_auxiliary_jet_strip: used_auxiliary,
         });
+    }
+    for p in sides {
+        if p.used_auxiliary {
+            require_along(p.source.candidate_edge, p.order)?;
+        }
     }
     Ok(TrimMatchedBoundary {
         patch: solved.patch,
