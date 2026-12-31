@@ -27,6 +27,7 @@ pub enum ExternalAnalyticSolidKind {
     ConvexPlanar,
     GeneralPlanar,
     PlanarCylHoledPrism,
+    PlanarSteppedPocketPrism,
     Cylinder,
     ConeFrustum,
     PointedCone,
@@ -165,6 +166,7 @@ pub(super) enum SolidGeometry {
         faces: Vec<PlanarFaceLoops>,
     },
     PlanarCylHoledPrism(Box<PlanarCylHoledPrismData>),
+    PlanarSteppedPocketPrism(Box<PlanarSteppedPocketPrismData>),
 }
 
 #[derive(Clone, Debug)]
@@ -199,6 +201,72 @@ pub(super) struct CylThroughHole {
     pub bot_vertex_id: u64,
     pub top_vertex_id: u64,
     pub seam_azimuth_rad: f64,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct BlindCylPocket {
+    pub cyl_face_id: u64,
+    pub floor_face_id: u64,
+    pub floor_plane: Placement,
+    pub floor_same_sense: bool,
+    pub from_top: bool,
+    pub center_2d: [f64; 2],
+    pub radius_mm: f64,
+    pub depth_mm: f64,
+    pub bot_circle_edge_id: u64,
+    pub top_circle_edge_id: u64,
+    pub seam_edge_id: u64,
+    pub bot_vertex_id: u64,
+    pub top_vertex_id: u64,
+    pub seam_azimuth_rad: f64,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct CounterboreThroughHole {
+    pub bore_cyl_face_id: u64,
+    pub pilot_cyl_face_id: u64,
+    pub shoulder_face_id: u64,
+    pub shoulder_plane: Placement,
+    pub shoulder_same_sense: bool,
+    pub from_top: bool,
+    pub center_2d: [f64; 2],
+    pub r_bore_mm: f64,
+    pub r_pilot_mm: f64,
+    pub bore_depth_mm: f64,
+    pub bore_bot_circle_edge_id: u64,
+    pub bore_top_circle_edge_id: u64,
+    pub bore_seam_edge_id: u64,
+    pub bore_bot_vertex_id: u64,
+    pub bore_top_vertex_id: u64,
+    pub bore_seam_azimuth_rad: f64,
+    pub pilot_bot_circle_edge_id: u64,
+    pub pilot_top_circle_edge_id: u64,
+    pub pilot_seam_edge_id: u64,
+    pub pilot_bot_vertex_id: u64,
+    pub pilot_top_vertex_id: u64,
+    pub pilot_seam_azimuth_rad: f64,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct PlanarSteppedPocketPrismData {
+    pub frame: Placement,
+    pub height_mm: f64,
+    pub bot_face_id: u64,
+    pub bot_plane: Placement,
+    pub bot_same_sense: bool,
+    pub top_face_id: u64,
+    pub top_plane: Placement,
+    pub top_same_sense: bool,
+    pub vertex_ids: Vec<u64>,
+    pub vertices: Vec<Point>,
+    pub outer_2d: Vec<[f64; 2]>,
+    pub bot_outer_v: Vec<usize>,
+    pub bot_outer_e: Vec<u64>,
+    pub top_outer_v: Vec<usize>,
+    pub top_outer_e: Vec<u64>,
+    pub side_walls: Vec<PlanarFaceLoops>,
+    pub pockets: Vec<BlindCylPocket>,
+    pub counterbores: Vec<CounterboreThroughHole>,
 }
 
 #[derive(Clone, Debug)]
@@ -371,6 +439,14 @@ impl ExternalAnalyticSolid {
             SolidGeometry::PlanarCylHoledPrism(d) => {
                 classify_planar_cyl_holed_prism(&d.frame, d.height_mm, &d.outer_2d, &d.holes, p)
             }
+            SolidGeometry::PlanarSteppedPocketPrism(d) => classify_planar_stepped_pocket_prism(
+                &d.frame,
+                d.height_mm,
+                &d.outer_2d,
+                &d.pockets,
+                &d.counterbores,
+                p,
+            ),
         }
     }
 }
@@ -993,14 +1069,21 @@ impl StepFile {
             && faces.len() == 3
         {
             admit_cylinder(solid_id, shell_id, scale, &faces, &edges)
-        } else if (1..=16).contains(&cyl_count)
+        } else if (1..=32).contains(&cyl_count)
             && cone_count == 0
             && torus_count == 0
             && sphere_count == 0
             && plane_count >= 5
             && cyl_count + plane_count == faces.len()
         {
-            admit_planar_cyl_holed_prism(solid_id, shell_id, scale, &faces, &edges)
+            if cyl_count <= 16 {
+                if let Ok(holed) =
+                    admit_planar_cyl_holed_prism(solid_id, shell_id, scale, &faces, &edges)
+                {
+                    return Ok(holed);
+                }
+            }
+            admit_planar_stepped_pocket_prism(solid_id, shell_id, scale, &faces, &edges)
         } else if cone_count == 1
             && cyl_count == 0
             && torus_count == 0
@@ -3555,6 +3638,1174 @@ fn admit_planar_cyl_holed_prism(
     })
 }
 
+fn classify_planar_stepped_pocket_prism(
+    frame: &Placement,
+    height_mm: f64,
+    outer_2d: &[[f64; 2]],
+    pockets: &[BlindCylPocket],
+    counterbores: &[CounterboreThroughHole],
+    p: Point,
+) -> Result<ExternalSolidLocation, StepError> {
+    let l = to_local(frame, p);
+    if !l.iter().all(|x| x.is_finite()) {
+        return Err(Error::Singular.into());
+    }
+    if l[2] < -MAX_GAP_MM || l[2] > height_mm + MAX_GAP_MM {
+        return Ok(ExternalSolidLocation::Outside);
+    }
+    let q = [l[0], l[1]];
+    let on_outer_edge = point_on_ring_boundary_2d(q, outer_2d, MAX_GAP_MM);
+    let in_outer = on_outer_edge || point_in_ring_strict_2d(q, outer_2d);
+    if !in_outer {
+        return Ok(ExternalSolidLocation::Outside);
+    }
+    let mut on_cavity = false;
+    for pk in pockets {
+        let r = (q[0] - pk.center_2d[0]).hypot(q[1] - pk.center_2d[1]);
+        let (z_lo, z_hi, z_floor) = if pk.from_top {
+            (height_mm - pk.depth_mm, height_mm, height_mm - pk.depth_mm)
+        } else {
+            (0.0, pk.depth_mm, pk.depth_mm)
+        };
+        let in_void = if pk.from_top {
+            r < pk.radius_mm - MAX_GAP_MM && l[2] > z_floor + MAX_GAP_MM
+        } else {
+            r < pk.radius_mm - MAX_GAP_MM && l[2] < z_floor - MAX_GAP_MM
+        };
+        if in_void {
+            return Ok(ExternalSolidLocation::Outside);
+        }
+        if (r - pk.radius_mm).abs() <= MAX_GAP_MM
+            && l[2] >= z_lo - MAX_GAP_MM
+            && l[2] <= z_hi + MAX_GAP_MM
+        {
+            on_cavity = true;
+        }
+        if r <= pk.radius_mm + MAX_GAP_MM && (l[2] - z_floor).abs() <= MAX_GAP_MM {
+            on_cavity = true;
+        }
+    }
+    for cb in counterbores {
+        let r = (q[0] - cb.center_2d[0]).hypot(q[1] - cb.center_2d[1]);
+        if r < cb.r_pilot_mm - MAX_GAP_MM {
+            return Ok(ExternalSolidLocation::Outside);
+        }
+        let z_step = if cb.from_top {
+            height_mm - cb.bore_depth_mm
+        } else {
+            cb.bore_depth_mm
+        };
+        let in_bore_void = if cb.from_top {
+            r < cb.r_bore_mm - MAX_GAP_MM && l[2] > z_step + MAX_GAP_MM
+        } else {
+            r < cb.r_bore_mm - MAX_GAP_MM && l[2] < z_step - MAX_GAP_MM
+        };
+        if in_bore_void {
+            return Ok(ExternalSolidLocation::Outside);
+        }
+        let (zb0, zb1, zp0, zp1) = if cb.from_top {
+            (z_step, height_mm, 0.0, z_step)
+        } else {
+            (0.0, z_step, z_step, height_mm)
+        };
+        if (r - cb.r_bore_mm).abs() <= MAX_GAP_MM
+            && l[2] >= zb0 - MAX_GAP_MM
+            && l[2] <= zb1 + MAX_GAP_MM
+        {
+            on_cavity = true;
+        }
+        if (r - cb.r_pilot_mm).abs() <= MAX_GAP_MM
+            && l[2] >= zp0 - MAX_GAP_MM
+            && l[2] <= zp1 + MAX_GAP_MM
+        {
+            on_cavity = true;
+        }
+        if r >= cb.r_pilot_mm - MAX_GAP_MM
+            && r <= cb.r_bore_mm + MAX_GAP_MM
+            && (l[2] - z_step).abs() <= MAX_GAP_MM
+        {
+            on_cavity = true;
+        }
+    }
+    let on_cap = l[2].abs() <= MAX_GAP_MM || (l[2] - height_mm).abs() <= MAX_GAP_MM;
+    if on_cap || on_outer_edge || on_cavity {
+        Ok(ExternalSolidLocation::Boundary)
+    } else {
+        Ok(ExternalSolidLocation::Inside)
+    }
+}
+
+fn admit_planar_stepped_pocket_prism(
+    solid_id: u64,
+    shell_id: u64,
+    scale: f64,
+    faces: &[ParsedFace],
+    edges: &BTreeMap<u64, ParsedEdge>,
+) -> Result<ExternalAnalyticSolid, StepError> {
+    let cyl_faces: Vec<&ParsedFace> = faces
+        .iter()
+        .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Cylinder { .. }))
+        .collect();
+    let plane_faces: Vec<&ParsedFace> = faces
+        .iter()
+        .filter(|f| matches!(f.support, ExternalAnalyticFaceSupport::Plane(_)))
+        .collect();
+    if cyl_faces.is_empty() || cyl_faces.len() > 32 || plane_faces.len() < 6 {
+        return Err(StepError::UnsupportedEntity(solid_id));
+    }
+
+    // All cylindrical walls must be internal (same_sense == false) and parallel to one axis.
+    let ExternalAnalyticFaceSupport::Cylinder {
+        placement: ref_cyl_pl,
+        ..
+    } = cyl_faces[0].support
+    else {
+        return Err(invalid(cyl_faces[0].id));
+    };
+    let axis_ref = ref_cyl_pl.z;
+    for &cf in &cyl_faces {
+        let ExternalAnalyticFaceSupport::Cylinder { placement, .. } = cf.support else {
+            return Err(invalid(cf.id));
+        };
+        if cf.same_sense || dot(placement.z, axis_ref).abs() < 1.0 - ANGLE_TOL {
+            return Err(invalid(cf.id));
+        }
+    }
+
+    let plane_info = |f: &ParsedFace| -> Result<(Placement, Point), StepError> {
+        let ExternalAnalyticFaceSupport::Plane(p) = f.support else {
+            return Err(invalid(f.id));
+        };
+        let n = p.z.map(|c| if f.same_sense { c } else { -c });
+        Ok((p, n))
+    };
+
+    let is_single_circle_loop = |l_uses: &[OrientedUse]| -> bool {
+        l_uses.len() == 1 && matches!(edges[&l_uses[0].edge_id].curve, Curve3d::Circle { .. })
+    };
+
+    let mut cap_faces = Vec::new();
+    let mut wall_faces = Vec::new();
+    let mut disk_faces = Vec::new();
+    let mut shoulder_faces = Vec::new();
+    for &pf in &plane_faces {
+        if pf.loops.len() == 1 && is_single_circle_loop(&pf.loops[0].1) {
+            disk_faces.push(pf);
+        } else if pf.loops.len() == 2
+            && is_single_circle_loop(&pf.loops[0].1)
+            && is_single_circle_loop(&pf.loops[1].1)
+        {
+            shoulder_faces.push(pf);
+        } else {
+            let (_, n) = plane_info(pf)?;
+            let ad = dot(n, axis_ref).abs();
+            if ad >= 1.0 - ANGLE_TOL {
+                cap_faces.push(pf);
+            } else if ad <= ANGLE_TOL && pf.loops.len() == 1 {
+                wall_faces.push(pf);
+            } else {
+                return Err(invalid(pf.id));
+            }
+        }
+    }
+    if cap_faces.len() != 2
+        || wall_faces.len() < 3
+        || (disk_faces.is_empty() && shoulder_faces.is_empty())
+    {
+        return Err(invalid(shell_id));
+    }
+
+    let (pa, na) = plane_info(cap_faces[0])?;
+    let (pb, nb) = plane_info(cap_faces[1])?;
+    if dot(na, nb) > -1.0 + ANGLE_TOL {
+        return Err(invalid(shell_id));
+    }
+    let sep = dot(sub(pa.origin, pb.origin), na);
+    let ((bot_face, bot_plane, _bot_n), (top_face, top_plane, top_n), height_mm) =
+        if sep > MAX_GAP_MM {
+            ((cap_faces[1], pb, nb), (cap_faces[0], pa, na), sep)
+        } else if -sep > MAX_GAP_MM {
+            ((cap_faces[0], pa, na), (cap_faces[1], pb, nb), -sep)
+        } else {
+            return Err(invalid(shell_id));
+        };
+
+    // Canonical right-handed prism frame: origin on bottom cap, z = outward normal of top cap.
+    let frame = Placement {
+        origin: bot_plane.origin,
+        x: bot_plane.x,
+        y: cross(top_n, bot_plane.x),
+        z: top_n,
+    };
+
+    let mut max_gap = 0.0_f64;
+    let mut validated_pcurves = 0usize;
+    let mut vertices: BTreeMap<u64, Point> = BTreeMap::new();
+    let mut outer_edge_uses: BTreeMap<u64, Vec<(usize, [u64; 2])>> = BTreeMap::new();
+    let mut outer_links: BTreeMap<u64, Vec<(u64, u64)>> = BTreeMap::new();
+
+    #[derive(Clone, Copy)]
+    struct CircleUseInfo {
+        edge_id: u64,
+        forward: bool,
+        ccw_plus_z: bool,
+        center_2d: [f64; 2],
+        z_frame: f64,
+        radius_mm: f64,
+    }
+
+    let parse_circle_use = |face: &ParsedFace,
+                            face_plane: &Placement,
+                            u: &OrientedUse,
+                            expected_z: Option<f64>,
+                            max_gap: &mut f64,
+                            validated_pcurves: &mut usize|
+     -> Result<CircleUseInfo, StepError> {
+        let e = &edges[&u.edge_id];
+        let Curve3d::Circle {
+            placement: cp,
+            radius_mm,
+        } = e.curve
+        else {
+            return Err(StepError::UnsupportedEntity(e.id));
+        };
+        if e.start_id != e.end_id || e.is_seam {
+            return Err(invalid(e.id));
+        }
+        let axis_dot = dot(cp.z, frame.z);
+        if axis_dot.abs() < 1.0 - ANGLE_TOL {
+            return Err(invalid(e.id));
+        }
+        let cl = to_local(&frame, cp.origin);
+        let vl = to_local(&frame, e.start_pt);
+        let zv_err = (vl[2] - cl[2]).abs();
+        if !zv_err.is_finite() || zv_err > MAX_GAP_MM {
+            return Err(invalid(e.id));
+        }
+        *max_gap = (*max_gap).max(zv_err);
+        if let Some(ez) = expected_z {
+            let z_err = (cl[2] - ez).abs();
+            let v_err = (vl[2] - ez).abs();
+            if !z_err.is_finite() || !v_err.is_finite() || z_err > MAX_GAP_MM || v_err > MAX_GAP_MM
+            {
+                return Err(invalid(e.id));
+            }
+            *max_gap = (*max_gap).max(z_err).max(v_err);
+        }
+        for pc in &e.pcurves {
+            if pc.surface_id == face.surface_id {
+                let g = verify_planar_pcurve(pc, face_plane, e, scale)?;
+                *max_gap = (*max_gap).max(g);
+                *validated_pcurves += 1;
+            }
+        }
+        let eff_sign = axis_dot.signum()
+            * if e.same_sense { 1.0 } else { -1.0 }
+            * if u.forward { 1.0 } else { -1.0 };
+        Ok(CircleUseInfo {
+            edge_id: u.edge_id,
+            forward: u.forward,
+            ccw_plus_z: eff_sign > 0.0,
+            center_2d: [cl[0], cl[1]],
+            z_frame: cl[2],
+            radius_mm,
+        })
+    };
+
+    struct CapParsed {
+        outer_v_ids: Vec<u64>,
+        outer_e_ids: Vec<u64>,
+        outer_2d_ccw_plus_z: Vec<[f64; 2]>,
+        outer_area: f64,
+        hole_edges: BTreeMap<u64, CircleUseInfo>,
+    }
+
+    let mut parse_cap = |cap: &ParsedFace,
+                         cap_plane: &Placement,
+                         cap_idx: usize,
+                         expected_z: f64,
+                         is_top: bool|
+     -> Result<CapParsed, StepError> {
+        let mut outer_loop: Option<&Vec<OrientedUse>> = None;
+        let mut hole_edges = BTreeMap::new();
+        let mut seen_e = BTreeSet::new();
+        let mut seen_v = BTreeSet::new();
+
+        for (is_outer_tag, l_uses) in &cap.loops {
+            if l_uses.len() == 1 && !*is_outer_tag {
+                let u = &l_uses[0];
+                if !seen_e.insert(u.edge_id) {
+                    return Err(invalid(cap.id));
+                }
+                let info = parse_circle_use(
+                    cap,
+                    cap_plane,
+                    u,
+                    Some(expected_z),
+                    &mut max_gap,
+                    &mut validated_pcurves,
+                )?;
+                if is_top && info.ccw_plus_z || !is_top && !info.ccw_plus_z {
+                    return Err(invalid(cap.id));
+                }
+                hole_edges.insert(u.edge_id, info);
+            } else if l_uses.len() >= 3 {
+                if outer_loop.is_some() {
+                    return Err(invalid(cap.id));
+                }
+                outer_loop = Some(l_uses);
+            } else {
+                return Err(invalid(cap.id));
+            }
+        }
+        let Some(o_uses) = outer_loop else {
+            return Err(invalid(cap.id));
+        };
+
+        let mut outer_v_ids = Vec::with_capacity(o_uses.len());
+        let mut outer_e_ids = Vec::with_capacity(o_uses.len());
+        let mut pts_frame = Vec::with_capacity(o_uses.len());
+        for u in o_uses {
+            if !seen_e.insert(u.edge_id) || !seen_v.insert(u.start_id) {
+                return Err(invalid(cap.id));
+            }
+            let e = &edges[&u.edge_id];
+            if !matches!(e.curve, Curve3d::Line { .. }) || e.is_seam {
+                return Err(StepError::UnsupportedEntity(e.id));
+            }
+            for pc in &e.pcurves {
+                if pc.surface_id == cap.surface_id {
+                    let g = verify_planar_pcurve(pc, cap_plane, e, scale)?;
+                    max_gap = max_gap.max(g);
+                    validated_pcurves += 1;
+                }
+            }
+            let pt = if u.forward { e.start_pt } else { e.end_pt };
+            let lf = to_local(&frame, pt);
+            let z_err = (lf[2] - expected_z).abs();
+            if !z_err.is_finite() || z_err > MAX_GAP_MM {
+                return Err(invalid(cap.id));
+            }
+            max_gap = max_gap.max(z_err);
+            vertices.insert(u.start_id, pt);
+            outer_v_ids.push(u.start_id);
+            outer_e_ids.push(u.edge_id);
+            pts_frame.push([lf[0], lf[1]]);
+
+            let slot = outer_edge_uses.entry(u.edge_id).or_default();
+            if slot.len() >= 2 {
+                return Err(invalid(shell_id));
+            }
+            slot.push((cap_idx, [u.start_id, u.end_id]));
+        }
+        if !validate_simple_ring_2d(&pts_frame) {
+            return Err(invalid(cap.id));
+        }
+        let signed = ring_area_2d(&pts_frame);
+        if is_top && signed <= MAX_GAP_MM * MAX_GAP_MM
+            || !is_top && signed >= -MAX_GAP_MM * MAX_GAP_MM
+        {
+            return Err(invalid(cap.id));
+        }
+        let count = outer_v_ids.len();
+        for i in 0..count {
+            outer_links.entry(outer_v_ids[i]).or_default().push((
+                outer_v_ids[(i + 1) % count],
+                outer_v_ids[(i + count - 1) % count],
+            ));
+        }
+        let mut ccw_pts = pts_frame;
+        if !is_top {
+            ccw_pts.reverse();
+        }
+        Ok(CapParsed {
+            outer_v_ids,
+            outer_e_ids,
+            outer_2d_ccw_plus_z: ccw_pts,
+            outer_area: signed.abs(),
+            hole_edges,
+        })
+    };
+
+    let bot_parsed = parse_cap(bot_face, &bot_plane, 0, 0.0, false)?;
+    let top_parsed = parse_cap(top_face, &top_plane, 1, height_mm, true)?;
+    if bot_parsed.outer_v_ids.len() != top_parsed.outer_v_ids.len()
+        || bot_parsed.outer_v_ids.len() != wall_faces.len()
+    {
+        return Err(invalid(shell_id));
+    }
+    if (bot_parsed.outer_area - top_parsed.outer_area).abs() > 1e-4 * bot_parsed.outer_area.max(1.0)
+    {
+        return Err(invalid(shell_id));
+    }
+    let outer_2d = top_parsed.outer_2d_ccw_plus_z.clone();
+
+    // Validate all M planar side walls (4-edge straight quads perpendicular to frame.z).
+    struct CheckedWall<'a> {
+        f: &'a ParsedFace,
+        plane: Placement,
+        v_ids: Vec<u64>,
+        e_ids: Vec<u64>,
+        area_mm2: f64,
+    }
+    let mut checked_walls = Vec::with_capacity(wall_faces.len());
+    for (wi, &wf) in wall_faces.iter().enumerate() {
+        let ExternalAnalyticFaceSupport::Plane(wplane) = wf.support else {
+            return Err(invalid(wf.id));
+        };
+        let wn = wplane.z.map(|c| if wf.same_sense { c } else { -c });
+        if dot(wn, frame.z).abs() > ANGLE_TOL || wf.uses.len() != 4 {
+            return Err(invalid(wf.id));
+        }
+        let u_ax = wplane.x;
+        let v_ax = cross(wn, u_ax);
+        let mut seen_e = BTreeSet::new();
+        let mut seen_v = BTreeSet::new();
+        let mut v_ids = Vec::with_capacity(4);
+        let mut e_ids = Vec::with_capacity(4);
+        let mut pts_2d = Vec::with_capacity(4);
+        for u in &wf.uses {
+            if !seen_e.insert(u.edge_id) || !seen_v.insert(u.start_id) {
+                return Err(invalid(wf.id));
+            }
+            let e = &edges[&u.edge_id];
+            if !matches!(e.curve, Curve3d::Line { .. }) || e.is_seam {
+                return Err(StepError::UnsupportedEntity(e.id));
+            }
+            for pc in &e.pcurves {
+                if pc.surface_id == wf.surface_id {
+                    let g = verify_planar_pcurve(pc, &wplane, e, scale)?;
+                    max_gap = max_gap.max(g);
+                    validated_pcurves += 1;
+                }
+            }
+            let pt = if u.forward { e.start_pt } else { e.end_pt };
+            let pd = dot(sub(pt, wplane.origin), wplane.z).abs();
+            if !pd.is_finite() || pd > MAX_GAP_MM {
+                return Err(invalid(wf.id));
+            }
+            max_gap = max_gap.max(pd);
+            vertices.insert(u.start_id, pt);
+            v_ids.push(u.start_id);
+            e_ids.push(u.edge_id);
+            let rel = sub(pt, wplane.origin);
+            pts_2d.push([dot(rel, u_ax), dot(rel, v_ax)]);
+
+            let slot = outer_edge_uses.entry(u.edge_id).or_default();
+            if slot.len() >= 2 {
+                return Err(invalid(shell_id));
+            }
+            slot.push((2 + wi, [u.start_id, u.end_id]));
+        }
+        if !validate_simple_ring_2d(&pts_2d) {
+            return Err(invalid(wf.id));
+        }
+        let area = ring_area_2d(&pts_2d);
+        if !area.is_finite() || area <= MAX_GAP_MM * MAX_GAP_MM {
+            return Err(invalid(wf.id));
+        }
+        for i in 0..4 {
+            outer_links
+                .entry(v_ids[i])
+                .or_default()
+                .push((v_ids[(i + 1) % 4], v_ids[(i + 3) % 4]));
+        }
+        checked_walls.push(CheckedWall {
+            f: wf,
+            plane: wplane,
+            v_ids,
+            e_ids,
+            area_mm2: area,
+        });
+    }
+
+    // Verify closed oriented manifold incidence on the outer prism shell.
+    let mut adj: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for uses in outer_edge_uses.values() {
+        match uses.as_slice() {
+            [(fa, [a0, a1]), (fb, [b0, b1])] if fa != fb && a0 == b1 && a1 == b0 => {
+                adj.entry(*fa).or_default().push(*fb);
+                adj.entry(*fb).or_default().push(*fa);
+            }
+            _ => return Err(invalid(shell_id)),
+        }
+    }
+    let mut seen_f = BTreeSet::new();
+    let mut stack = vec![0usize];
+    while let Some(fi) = stack.pop() {
+        if seen_f.insert(fi) {
+            if let Some(nbrs) = adj.get(&fi) {
+                stack.extend(nbrs.iter().copied());
+            }
+        }
+    }
+    if seen_f.len() != 2 + wall_faces.len() {
+        return Err(invalid(shell_id));
+    }
+    validate_vertex_links(&outer_links, shell_id)?;
+
+    // Validate every internal cylindrical face (SEAM_CURVE + 2 periodic PCURVEs + 2 circle edges).
+    struct CheckedCyl {
+        face_id: u64,
+        center_2d: [f64; 2],
+        radius_mm: f64,
+        z_lo: f64,
+        z_hi: f64,
+        bot_edge_id: u64,
+        bot_use_fwd: bool,
+        top_edge_id: u64,
+        top_use_fwd: bool,
+        seam_edge_id: u64,
+        bot_vertex_id: u64,
+        top_vertex_id: u64,
+        seam_azimuth_rad: f64,
+        lat_area: f64,
+    }
+    let mut checked_cyls = Vec::with_capacity(cyl_faces.len());
+    for &cf in &cyl_faces {
+        let ExternalAnalyticFaceSupport::Cylinder {
+            placement: cyl_pl,
+            radius_mm: cyl_r,
+        } = cf.support
+        else {
+            return Err(invalid(cf.id));
+        };
+        if cf.uses.len() != 4 {
+            return Err(StepError::UnsupportedEntity(cf.id));
+        }
+        let mut circle_uses = Vec::new();
+        let mut seam_uses = Vec::new();
+        for u in &cf.uses {
+            let e = &edges[&u.edge_id];
+            match e.curve {
+                Curve3d::Circle { .. } if !e.is_seam && e.start_id == e.end_id => {
+                    circle_uses.push(u);
+                }
+                Curve3d::Line { .. } if e.is_seam => {
+                    seam_uses.push((u.edge_id, u.forward));
+                }
+                _ => return Err(invalid(cf.id)),
+            }
+        }
+        if circle_uses.len() != 2
+            || circle_uses[0].edge_id == circle_uses[1].edge_id
+            || seam_uses.len() != 2
+            || seam_uses[0].0 != seam_uses[1].0
+            || seam_uses[0].1 == seam_uses[1].1
+        {
+            return Err(invalid(cf.id));
+        }
+        let cyl_c_local = to_local(&frame, cyl_pl.origin);
+        let cyl_center_2d = [cyl_c_local[0], cyl_c_local[1]];
+
+        let mut c_ends = Vec::with_capacity(2);
+        for u in circle_uses {
+            let e = &edges[&u.edge_id];
+            let Curve3d::Circle {
+                placement: cp,
+                radius_mm,
+            } = e.curve
+            else {
+                return Err(invalid(e.id));
+            };
+            if dot(cp.z, frame.z).abs() < 1.0 - ANGLE_TOL {
+                return Err(invalid(e.id));
+            }
+            let cl = to_local(&frame, cp.origin);
+            let c_err = (cl[0] - cyl_center_2d[0]).hypot(cl[1] - cyl_center_2d[1]);
+            let r_err = (radius_mm - cyl_r).abs();
+            if !c_err.is_finite() || !r_err.is_finite() || c_err > MAX_GAP_MM || r_err > MAX_GAP_MM
+            {
+                return Err(invalid(cf.id));
+            }
+            max_gap = max_gap.max(c_err).max(r_err);
+            c_ends.push((cl[2], u.edge_id, u.forward, e.start_id, e.start_pt));
+        }
+        if c_ends[0].0 > c_ends[1].0 {
+            c_ends.swap(0, 1);
+        }
+        let (z_lo, eb_id, eb_fwd, vb_id, b_pt) = c_ends[0];
+        let (z_hi, et_id, et_fwd, vt_id, t_pt) = c_ends[1];
+        if z_hi - z_lo <= MAX_GAP_MM || z_lo < -MAX_GAP_MM || z_hi > height_mm + MAX_GAP_MM {
+            return Err(invalid(cf.id));
+        }
+
+        let seam_edge = &edges[&seam_uses[0].0];
+        let seam_connects = (seam_edge.start_id == vb_id && seam_edge.end_id == vt_id)
+            || (seam_edge.start_id == vt_id && seam_edge.end_id == vb_id);
+        if !seam_connects {
+            return Err(invalid(seam_edge.id));
+        }
+        let lb_cyl = to_local(&cyl_pl, b_pt);
+        let lt_cyl = to_local(&cyl_pl, t_pt);
+        let th_b_cyl = lb_cyl[1].atan2(lb_cyl[0]);
+        let th_t_cyl = lt_cyl[1].atan2(lt_cyl[0]);
+        if check_angle_mod_tau(th_b_cyl, th_t_cyl) > ANGLE_TOL {
+            return Err(invalid(seam_edge.id));
+        }
+        for (ce_id, z_cyl_expected) in [(eb_id, lb_cyl[2]), (et_id, lt_cyl[2])] {
+            for pc in &edges[&ce_id].pcurves {
+                if pc.surface_id == cf.surface_id {
+                    let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+                        return Err(StepError::UnsupportedEntity(ce_id));
+                    };
+                    if dir[1].abs() > ANGLE_TOL
+                        || (origin[1] * scale - z_cyl_expected).abs() > MAX_GAP_MM
+                    {
+                        return Err(invalid(ce_id));
+                    }
+                    max_gap = max_gap.max((origin[1] * scale - z_cyl_expected).abs());
+                    validated_pcurves += 1;
+                }
+            }
+        }
+        let mut seam_u_vals = Vec::new();
+        for pc in &seam_edge.pcurves {
+            if pc.surface_id == cf.surface_id {
+                let Pcurve2dGeom::Line { origin, dir } = pc.geom else {
+                    return Err(StepError::UnsupportedEntity(seam_edge.id));
+                };
+                if dir[0].abs() > ANGLE_TOL || check_angle_mod_tau(origin[0], th_b_cyl) > ANGLE_TOL
+                {
+                    return Err(invalid(seam_edge.id));
+                }
+                seam_u_vals.push(origin[0]);
+                validated_pcurves += 1;
+            }
+        }
+        if seam_u_vals.len() != 2 || ((seam_u_vals[1] - seam_u_vals[0]).abs() - TAU).abs() > 1e-6 {
+            return Err(invalid(seam_edge.id));
+        }
+        let lb_frame = to_local(&frame, b_pt);
+        let seam_az_frame = (lb_frame[1] - cyl_center_2d[1]).atan2(lb_frame[0] - cyl_center_2d[0]);
+        checked_cyls.push(CheckedCyl {
+            face_id: cf.id,
+            center_2d: cyl_center_2d,
+            radius_mm: cyl_r,
+            z_lo,
+            z_hi,
+            bot_edge_id: eb_id,
+            bot_use_fwd: eb_fwd,
+            top_edge_id: et_id,
+            top_use_fwd: et_fwd,
+            seam_edge_id: seam_edge.id,
+            bot_vertex_id: vb_id,
+            top_vertex_id: vt_id,
+            seam_azimuth_rad: seam_az_frame,
+            lat_area: TAU * cyl_r * (z_hi - z_lo),
+        });
+    }
+
+    let mut used_cyl = vec![false; checked_cyls.len()];
+    let mut matched_bot_cap = BTreeSet::new();
+    let mut matched_top_cap = BTreeSet::new();
+    let mut face_areas: BTreeMap<u64, f64> = BTreeMap::new();
+
+    // Match every blind cylindrical pocket floor disk face.
+    let mut pockets = Vec::with_capacity(disk_faces.len());
+    for &df in &disk_faces {
+        let (fl_plane, fl_n) = plane_info(df)?;
+        let nd = dot(fl_n, frame.z);
+        let from_top = if nd >= 1.0 - ANGLE_TOL {
+            true
+        } else if nd <= -1.0 + ANGLE_TOL {
+            false
+        } else {
+            return Err(invalid(df.id));
+        };
+        let fl_info = parse_circle_use(
+            df,
+            &fl_plane,
+            &df.loops[0].1[0],
+            None,
+            &mut max_gap,
+            &mut validated_pcurves,
+        )?;
+        // Floor outward normal +Z => circle must be CCW around +Z; -Z => CW around +Z.
+        if from_top != fl_info.ccw_plus_z {
+            return Err(invalid(df.id));
+        }
+        let z_fl = fl_info.z_frame;
+        if z_fl <= MAX_GAP_MM || z_fl >= height_mm - MAX_GAP_MM {
+            return Err(invalid(df.id));
+        }
+        let ci = if from_top {
+            let mut found = None;
+            for (i, c) in checked_cyls.iter().enumerate() {
+                if !used_cyl[i] && c.bot_edge_id == fl_info.edge_id {
+                    if found.is_some() {
+                        return Err(invalid(df.id));
+                    }
+                    found = Some(i);
+                }
+            }
+            let Some(i) = found else {
+                return Err(invalid(df.id));
+            };
+            let c = &checked_cyls[i];
+            let Some(top_h) = top_parsed.hole_edges.get(&c.top_edge_id) else {
+                return Err(invalid(c.face_id));
+            };
+            if !matched_top_cap.insert(c.top_edge_id)
+                || (c.z_lo - z_fl).abs() > MAX_GAP_MM
+                || (c.z_hi - height_mm).abs() > MAX_GAP_MM
+                || c.bot_use_fwd != !fl_info.forward
+                || c.top_use_fwd != !top_h.forward
+            {
+                return Err(invalid(c.face_id));
+            }
+            i
+        } else {
+            let mut found = None;
+            for (i, c) in checked_cyls.iter().enumerate() {
+                if !used_cyl[i] && c.top_edge_id == fl_info.edge_id {
+                    if found.is_some() {
+                        return Err(invalid(df.id));
+                    }
+                    found = Some(i);
+                }
+            }
+            let Some(i) = found else {
+                return Err(invalid(df.id));
+            };
+            let c = &checked_cyls[i];
+            let Some(bot_h) = bot_parsed.hole_edges.get(&c.bot_edge_id) else {
+                return Err(invalid(c.face_id));
+            };
+            if !matched_bot_cap.insert(c.bot_edge_id)
+                || (c.z_hi - z_fl).abs() > MAX_GAP_MM
+                || c.z_lo.abs() > MAX_GAP_MM
+                || c.top_use_fwd != !fl_info.forward
+                || c.bot_use_fwd != !bot_h.forward
+            {
+                return Err(invalid(c.face_id));
+            }
+            i
+        };
+        used_cyl[ci] = true;
+        let c = &checked_cyls[ci];
+        let depth_mm = if from_top { height_mm - z_fl } else { z_fl };
+        face_areas.insert(c.face_id, c.lat_area);
+        face_areas.insert(df.id, PI * c.radius_mm * c.radius_mm);
+        pockets.push(BlindCylPocket {
+            cyl_face_id: c.face_id,
+            floor_face_id: df.id,
+            floor_plane: fl_plane,
+            floor_same_sense: df.same_sense,
+            from_top,
+            center_2d: c.center_2d,
+            radius_mm: c.radius_mm,
+            depth_mm,
+            bot_circle_edge_id: c.bot_edge_id,
+            top_circle_edge_id: c.top_edge_id,
+            seam_edge_id: c.seam_edge_id,
+            bot_vertex_id: c.bot_vertex_id,
+            top_vertex_id: c.top_vertex_id,
+            seam_azimuth_rad: c.seam_azimuth_rad,
+        });
+    }
+
+    // Match every counterbore annular shoulder face + bore/pilot coaxial cylinders.
+    let mut counterbores = Vec::with_capacity(shoulder_faces.len());
+    for &sf in &shoulder_faces {
+        let (sh_plane, sh_n) = plane_info(sf)?;
+        let nd = dot(sh_n, frame.z);
+        let from_top = if nd >= 1.0 - ANGLE_TOL {
+            true
+        } else if nd <= -1.0 + ANGLE_TOL {
+            false
+        } else {
+            return Err(invalid(sf.id));
+        };
+        let c0 = parse_circle_use(
+            sf,
+            &sh_plane,
+            &sf.loops[0].1[0],
+            None,
+            &mut max_gap,
+            &mut validated_pcurves,
+        )?;
+        let c1 = parse_circle_use(
+            sf,
+            &sh_plane,
+            &sf.loops[1].1[0],
+            Some(c0.z_frame),
+            &mut max_gap,
+            &mut validated_pcurves,
+        )?;
+        if c0.edge_id == c1.edge_id {
+            return Err(invalid(sf.id));
+        }
+        let sh_c_err = (c0.center_2d[0] - c1.center_2d[0]).hypot(c0.center_2d[1] - c1.center_2d[1]);
+        if !sh_c_err.is_finite() || sh_c_err > MAX_GAP_MM {
+            return Err(invalid(sf.id));
+        }
+        max_gap = max_gap.max(sh_c_err);
+        let (outer_c, outer_tag, inner_c, inner_tag) = if c0.radius_mm > c1.radius_mm + MAX_GAP_MM {
+            (c0, sf.loops[0].0, c1, sf.loops[1].0)
+        } else if c1.radius_mm > c0.radius_mm + MAX_GAP_MM {
+            (c1, sf.loops[1].0, c0, sf.loops[0].0)
+        } else {
+            return Err(invalid(sf.id));
+        };
+        if inner_tag && !outer_tag {
+            return Err(invalid(sf.id));
+        }
+        // Shoulder outward normal +Z => outer CCW (+Z), inner CW (+Z).
+        // Shoulder outward normal -Z => outer CW (+Z), inner CCW (+Z).
+        if from_top != outer_c.ccw_plus_z || from_top == inner_c.ccw_plus_z {
+            return Err(invalid(sf.id));
+        }
+        let z_sh = outer_c.z_frame;
+        if z_sh <= MAX_GAP_MM || z_sh >= height_mm - MAX_GAP_MM {
+            return Err(invalid(sf.id));
+        }
+
+        let (bi, pi) = if from_top {
+            let mut b_idx = None;
+            let mut p_idx = None;
+            for (i, c) in checked_cyls.iter().enumerate() {
+                if !used_cyl[i] && c.bot_edge_id == outer_c.edge_id {
+                    if b_idx.is_some() {
+                        return Err(invalid(sf.id));
+                    }
+                    b_idx = Some(i);
+                }
+                if !used_cyl[i] && c.top_edge_id == inner_c.edge_id {
+                    if p_idx.is_some() {
+                        return Err(invalid(sf.id));
+                    }
+                    p_idx = Some(i);
+                }
+            }
+            let (Some(bi), Some(pi)) = (b_idx, p_idx) else {
+                return Err(invalid(sf.id));
+            };
+            if bi == pi {
+                return Err(invalid(sf.id));
+            }
+            let bc = &checked_cyls[bi];
+            let pc = &checked_cyls[pi];
+            let Some(top_h) = top_parsed.hole_edges.get(&bc.top_edge_id) else {
+                return Err(invalid(bc.face_id));
+            };
+            let Some(bot_h) = bot_parsed.hole_edges.get(&pc.bot_edge_id) else {
+                return Err(invalid(pc.face_id));
+            };
+            if !matched_top_cap.insert(bc.top_edge_id)
+                || !matched_bot_cap.insert(pc.bot_edge_id)
+                || (bc.z_lo - z_sh).abs() > MAX_GAP_MM
+                || (bc.z_hi - height_mm).abs() > MAX_GAP_MM
+                || pc.z_lo.abs() > MAX_GAP_MM
+                || (pc.z_hi - z_sh).abs() > MAX_GAP_MM
+                || bc.bot_use_fwd != !outer_c.forward
+                || bc.top_use_fwd != !top_h.forward
+                || pc.top_use_fwd != !inner_c.forward
+                || pc.bot_use_fwd != !bot_h.forward
+            {
+                return Err(invalid(sf.id));
+            }
+            (bi, pi)
+        } else {
+            let mut b_idx = None;
+            let mut p_idx = None;
+            for (i, c) in checked_cyls.iter().enumerate() {
+                if !used_cyl[i] && c.top_edge_id == outer_c.edge_id {
+                    if b_idx.is_some() {
+                        return Err(invalid(sf.id));
+                    }
+                    b_idx = Some(i);
+                }
+                if !used_cyl[i] && c.bot_edge_id == inner_c.edge_id {
+                    if p_idx.is_some() {
+                        return Err(invalid(sf.id));
+                    }
+                    p_idx = Some(i);
+                }
+            }
+            let (Some(bi), Some(pi)) = (b_idx, p_idx) else {
+                return Err(invalid(sf.id));
+            };
+            if bi == pi {
+                return Err(invalid(sf.id));
+            }
+            let bc = &checked_cyls[bi];
+            let pc = &checked_cyls[pi];
+            let Some(bot_h) = bot_parsed.hole_edges.get(&bc.bot_edge_id) else {
+                return Err(invalid(bc.face_id));
+            };
+            let Some(top_h) = top_parsed.hole_edges.get(&pc.top_edge_id) else {
+                return Err(invalid(pc.face_id));
+            };
+            if !matched_bot_cap.insert(bc.bot_edge_id)
+                || !matched_top_cap.insert(pc.top_edge_id)
+                || bc.z_lo.abs() > MAX_GAP_MM
+                || (bc.z_hi - z_sh).abs() > MAX_GAP_MM
+                || (pc.z_lo - z_sh).abs() > MAX_GAP_MM
+                || (pc.z_hi - height_mm).abs() > MAX_GAP_MM
+                || bc.top_use_fwd != !outer_c.forward
+                || bc.bot_use_fwd != !bot_h.forward
+                || pc.bot_use_fwd != !inner_c.forward
+                || pc.top_use_fwd != !top_h.forward
+            {
+                return Err(invalid(sf.id));
+            }
+            (bi, pi)
+        };
+        used_cyl[bi] = true;
+        used_cyl[pi] = true;
+        let bc = &checked_cyls[bi];
+        let pc = &checked_cyls[pi];
+        let coaxial_err =
+            (bc.center_2d[0] - pc.center_2d[0]).hypot(bc.center_2d[1] - pc.center_2d[1]);
+        if !coaxial_err.is_finite()
+            || coaxial_err > MAX_GAP_MM
+            || bc.radius_mm <= pc.radius_mm + MAX_GAP_MM
+        {
+            return Err(invalid(sf.id));
+        }
+        max_gap = max_gap.max(coaxial_err);
+        let bore_depth_mm = if from_top { height_mm - z_sh } else { z_sh };
+        face_areas.insert(bc.face_id, bc.lat_area);
+        face_areas.insert(pc.face_id, pc.lat_area);
+        face_areas.insert(
+            sf.id,
+            PI * (bc.radius_mm * bc.radius_mm - pc.radius_mm * pc.radius_mm),
+        );
+        counterbores.push(CounterboreThroughHole {
+            bore_cyl_face_id: bc.face_id,
+            pilot_cyl_face_id: pc.face_id,
+            shoulder_face_id: sf.id,
+            shoulder_plane: sh_plane,
+            shoulder_same_sense: sf.same_sense,
+            from_top,
+            center_2d: bc.center_2d,
+            r_bore_mm: bc.radius_mm,
+            r_pilot_mm: pc.radius_mm,
+            bore_depth_mm,
+            bore_bot_circle_edge_id: bc.bot_edge_id,
+            bore_top_circle_edge_id: bc.top_edge_id,
+            bore_seam_edge_id: bc.seam_edge_id,
+            bore_bot_vertex_id: bc.bot_vertex_id,
+            bore_top_vertex_id: bc.top_vertex_id,
+            bore_seam_azimuth_rad: bc.seam_azimuth_rad,
+            pilot_bot_circle_edge_id: pc.bot_edge_id,
+            pilot_top_circle_edge_id: pc.top_edge_id,
+            pilot_seam_edge_id: pc.seam_edge_id,
+            pilot_bot_vertex_id: pc.bot_vertex_id,
+            pilot_top_vertex_id: pc.top_vertex_id,
+            pilot_seam_azimuth_rad: pc.seam_azimuth_rad,
+        });
+    }
+
+    // Every cylinder face and every cap hole edge must be matched 1-to-1 with zero leftovers.
+    if used_cyl.iter().any(|&u| !u)
+        || matched_bot_cap.len() != bot_parsed.hole_edges.len()
+        || matched_top_cap.len() != top_parsed.hole_edges.len()
+        || (pockets.is_empty() && counterbores.is_empty())
+    {
+        return Err(invalid(shell_id));
+    }
+    if pockets.len() + counterbores.len() > 16 {
+        return Err(StepError::Limit);
+    }
+
+    // Strict 2D containment inside outer_2d & strict pairwise disjointness across all cavities.
+    let mut envelopes: Vec<([f64; 2], f64, u64)> =
+        Vec::with_capacity(pockets.len() + counterbores.len());
+    for pk in &pockets {
+        envelopes.push((pk.center_2d, pk.radius_mm, pk.cyl_face_id));
+    }
+    for cb in &counterbores {
+        envelopes.push((cb.center_2d, cb.r_bore_mm, cb.bore_cyl_face_id));
+    }
+    for &(c, r, fid) in &envelopes {
+        if !point_in_ring_strict_2d(c, &outer_2d) {
+            return Err(invalid(fid));
+        }
+        for i in 0..outer_2d.len() {
+            let d = pt_seg_dist_2d(c, outer_2d[i], outer_2d[(i + 1) % outer_2d.len()]);
+            if !d.is_finite() || d <= r + MAX_GAP_MM {
+                return Err(invalid(fid));
+            }
+        }
+    }
+    for i in 0..envelopes.len() {
+        for j in (i + 1)..envelopes.len() {
+            let d = (envelopes[i].0[0] - envelopes[j].0[0])
+                .hypot(envelopes[i].0[1] - envelopes[j].0[1]);
+            if !d.is_finite() || d <= envelopes[i].1 + envelopes[j].1 + MAX_GAP_MM {
+                return Err(invalid(shell_id));
+            }
+        }
+    }
+
+    // Exact volume, surface area, and asymmetric 3D centroid.
+    let [m1, mu, mv, _, _, _] = green_moments_2d(&outer_2d);
+    let mut vol = m1 * height_mm;
+    let mut mx = mu * height_mm;
+    let mut my = mv * height_mm;
+    let mut mz = vol * 0.5 * height_mm;
+    let mut bot_cap_removed = 0.0_f64;
+    let mut top_cap_removed = 0.0_f64;
+    let mut total_internal_area = 0.0_f64;
+
+    for pk in &pockets {
+        let a_disk = PI * pk.radius_mm * pk.radius_mm;
+        let vp = a_disk * pk.depth_mm;
+        let zc = if pk.from_top {
+            top_cap_removed += a_disk;
+            height_mm - 0.5 * pk.depth_mm
+        } else {
+            bot_cap_removed += a_disk;
+            0.5 * pk.depth_mm
+        };
+        vol -= vp;
+        mx -= vp * pk.center_2d[0];
+        my -= vp * pk.center_2d[1];
+        mz -= vp * zc;
+        total_internal_area += a_disk + TAU * pk.radius_mm * pk.depth_mm;
+    }
+    for cb in &counterbores {
+        let a_b = PI * cb.r_bore_mm * cb.r_bore_mm;
+        let a_p = PI * cb.r_pilot_mm * cb.r_pilot_mm;
+        let d_b = cb.bore_depth_mm;
+        let d_p = height_mm - d_b;
+        let vb = a_b * d_b;
+        let vp = a_p * d_p;
+        let (zb, zp) = if cb.from_top {
+            top_cap_removed += a_b;
+            bot_cap_removed += a_p;
+            (height_mm - 0.5 * d_b, 0.5 * d_p)
+        } else {
+            bot_cap_removed += a_b;
+            top_cap_removed += a_p;
+            (0.5 * d_b, height_mm - 0.5 * d_p)
+        };
+        vol -= vb + vp;
+        mx -= (vb + vp) * cb.center_2d[0];
+        my -= (vb + vp) * cb.center_2d[1];
+        mz -= vb * zb + vp * zp;
+        total_internal_area += (a_b - a_p) + TAU * cb.r_bore_mm * d_b + TAU * cb.r_pilot_mm * d_p;
+    }
+
+    let bot_cap_area = bot_parsed.outer_area - bot_cap_removed;
+    let top_cap_area = top_parsed.outer_area - top_cap_removed;
+    if !vol.is_finite()
+        || vol <= MAX_GAP_MM * MAX_GAP_MM * MAX_GAP_MM
+        || bot_cap_area <= MAX_GAP_MM * MAX_GAP_MM
+        || top_cap_area <= MAX_GAP_MM * MAX_GAP_MM
+    {
+        return Err(invalid(shell_id));
+    }
+    let wall_area_sum: f64 = checked_walls.iter().map(|w| w.area_mm2).sum();
+    let area_mm2 = bot_cap_area + top_cap_area + wall_area_sum + total_internal_area;
+    let centroid_mm = frame.transform([mx / vol, my / vol, mz / vol])?;
+
+    let vert_list: Vec<(u64, Point)> = vertices.iter().map(|(&k, &p)| (k, p)).collect();
+    let vert_index: BTreeMap<u64, usize> = vert_list
+        .iter()
+        .enumerate()
+        .map(|(i, &(id, _))| (id, i))
+        .collect();
+    let mut bounds_mm = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+    for &(_, p) in &vert_list {
+        for k in 0..3 {
+            bounds_mm[k][0] = bounds_mm[k][0].min(p[k]);
+            bounds_mm[k][1] = bounds_mm[k][1].max(p[k]);
+        }
+    }
+
+    let out_faces: Vec<ExternalAnalyticFace> = faces
+        .iter()
+        .map(|f| {
+            let area = if f.id == bot_face.id {
+                bot_cap_area
+            } else if f.id == top_face.id {
+                top_cap_area
+            } else if let Some(&a) = face_areas.get(&f.id) {
+                a
+            } else {
+                checked_walls
+                    .iter()
+                    .find(|w| w.f.id == f.id)
+                    .map_or(0.0, |w| w.area_mm2)
+            };
+            ExternalAnalyticFace {
+                id: f.id,
+                surface_id: f.surface_id,
+                same_sense: f.same_sense,
+                support: f.support,
+                area_mm2: area,
+            }
+        })
+        .collect();
+
+    let side_walls = checked_walls
+        .iter()
+        .map(|w| PlanarFaceLoops {
+            face_id: w.f.id,
+            plane: w.plane,
+            same_sense: w.f.same_sense,
+            vertex_loops: vec![w.v_ids.iter().map(|id| vert_index[id]).collect()],
+            edge_loops: vec![w.e_ids.clone()],
+        })
+        .collect();
+
+    let vertex_count = vertices.len() + 2 * cyl_faces.len();
+    let edge_count = outer_edge_uses.len() + 3 * cyl_faces.len();
+    let face_count = faces.len();
+    let euler_characteristic = 2 - 2 * counterbores.len() as i64;
+
+    Ok(ExternalAnalyticSolid {
+        report: ExternalAnalyticReport {
+            kind: ExternalAnalyticSolidKind::PlanarSteppedPocketPrism,
+            solid_id,
+            shell_id,
+            length_scale_mm: scale,
+            vertex_count,
+            edge_count,
+            face_count,
+            euler_characteristic,
+            volume_mm3: vol,
+            area_mm2,
+            centroid_mm,
+            bounds_mm,
+            max_boundary_gap_mm: max_gap,
+            validated_pcurve_count: validated_pcurves,
+        },
+        faces: out_faces,
+        geometry: SolidGeometry::PlanarSteppedPocketPrism(Box::new(PlanarSteppedPocketPrismData {
+            frame,
+            height_mm,
+            bot_face_id: bot_face.id,
+            bot_plane,
+            bot_same_sense: bot_face.same_sense,
+            top_face_id: top_face.id,
+            top_plane,
+            top_same_sense: top_face.same_sense,
+            vertex_ids: vert_list.iter().map(|&(id, _)| id).collect(),
+            vertices: vert_list.iter().map(|&(_, p)| p).collect(),
+            outer_2d,
+            bot_outer_v: bot_parsed
+                .outer_v_ids
+                .iter()
+                .map(|id| vert_index[id])
+                .collect(),
+            bot_outer_e: bot_parsed.outer_e_ids,
+            top_outer_v: top_parsed
+                .outer_v_ids
+                .iter()
+                .map(|id| vert_index[id])
+                .collect(),
+            top_outer_e: top_parsed.outer_e_ids,
+            side_walls,
+            pockets,
+            counterbores,
+        })),
+    })
+}
+
 struct StepOut {
     text: String,
     next: u64,
@@ -4292,6 +5543,288 @@ pub fn export_external_analytic_solid(solid: &ExternalAnalyticSolid) -> Result<S
                 .join(",");
             let sh = w.add(format!("CLOSED_SHELL('',({flist}))"));
             let sid = w.add(format!("MANIFOLD_SOLID_BREP('PlanarCylHoledPrism',#{sh})"));
+            w.finish(sid)
+        }
+        SolidGeometry::PlanarSteppedPocketPrism(data) => {
+            let PlanarSteppedPocketPrismData {
+                frame,
+                height_mm,
+                bot_plane,
+                bot_same_sense,
+                top_plane,
+                top_same_sense,
+                vertices,
+                bot_outer_v,
+                top_outer_v,
+                side_walls,
+                pockets,
+                counterbores,
+                ..
+            } = &**data;
+            let mut w = StepOut::new("planar-stepped-pocket-prism");
+            let ctx2 = w.add(
+                "(GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D SPACE',''))"
+                    .to_string(),
+            );
+            let vp: Vec<u64> = vertices
+                .iter()
+                .map(|&p| {
+                    let pid = w.pt3(p);
+                    w.add(format!("VERTEX_POINT('',#{pid})"))
+                })
+                .collect();
+            let mut edge_ids: BTreeMap<(usize, usize), u64> = BTreeMap::new();
+            let mut face_ids = Vec::with_capacity(
+                2 + side_walls.len() + 2 * pockets.len() + 3 * counterbores.len(),
+            );
+            let mut bot_hole_e = Vec::new();
+            let mut top_hole_e = Vec::new();
+
+            let emit_internal_cyl = |w: &mut StepOut,
+                                     c2d: [f64; 2],
+                                     r: f64,
+                                     z_lo: f64,
+                                     z_hi: f64,
+                                     az: f64|
+             -> Result<(u64, u64, u64), StepError> {
+                let c_lo = frame.transform([c2d[0], c2d[1], z_lo])?;
+                let c_hi = frame.transform([c2d[0], c2d[1], z_hi])?;
+                let cyl_pl = Placement {
+                    origin: c_lo,
+                    ..*frame
+                };
+                let cyl_ax = w.axis2(&cyl_pl);
+                let cyl_s = w.add(format!("CYLINDRICAL_SURFACE('',#{cyl_ax},{})", real(r)));
+                let (sth, cth) = az.sin_cos();
+                let e_r: Point = std::array::from_fn(|k| cth * frame.x[k] + sth * frame.y[k]);
+                let p_lo = frame.transform([c2d[0] + r * cth, c2d[1] + r * sth, z_lo])?;
+                let p_hi = frame.transform([c2d[0] + r * cth, c2d[1] + r * sth, z_hi])?;
+                let plid = w.pt3(p_lo);
+                let vb = w.add(format!("VERTEX_POINT('',#{plid})"));
+                let phid = w.pt3(p_hi);
+                let vt = w.add(format!("VERTEX_POINT('',#{phid})"));
+
+                let cb_pl = Placement {
+                    origin: c_lo,
+                    x: e_r,
+                    y: cross(frame.z, e_r),
+                    z: frame.z,
+                };
+                let ct_pl = Placement {
+                    origin: c_hi,
+                    x: e_r,
+                    y: cross(frame.z, e_r),
+                    z: frame.z,
+                };
+                let cb_ax = w.axis2(&cb_pl);
+                let ct_ax = w.axis2(&ct_pl);
+                let c_b = w.add(format!("CIRCLE('',#{cb_ax},{})", real(r)));
+                let c_t = w.add(format!("CIRCLE('',#{ct_ax},{})", real(r)));
+
+                let mut add_pc = |u0: f64, v0: f64, du: f64, dv: f64| -> u64 {
+                    let p2 = w.add(format!("CARTESIAN_POINT('',({},{}))", real(u0), real(v0)));
+                    let d2 = w.add(format!("DIRECTION('',({},{}))", real(du), real(dv)));
+                    let vec2 = w.add(format!("VECTOR('',#{d2},1.)"));
+                    let l2 = w.add(format!("LINE('',#{p2},#{vec2})"));
+                    let dr = w.add(format!("DEFINITIONAL_REPRESENTATION('',(#{l2}),#{ctx2})"));
+                    w.add(format!("PCURVE('',#{cyl_s},#{dr})"))
+                };
+                let dz = z_hi - z_lo;
+                let pc_b = add_pc(az, 0.0, 1.0, 0.0);
+                let pc_t = add_pc(az, dz, 1.0, 0.0);
+                let pc_s0 = add_pc(az, 0.0, 0.0, 1.0);
+                let pc_s1 = add_pc(az + TAU, 0.0, 0.0, 1.0);
+
+                let sc_b = w.add(format!("SURFACE_CURVE('',#{c_b},(#{pc_b}),.CURVE_3D.)"));
+                let eb = w.add(format!("EDGE_CURVE('',#{vb},#{vb},#{sc_b},.T.)"));
+                let sc_t = w.add(format!("SURFACE_CURVE('',#{c_t},(#{pc_t}),.CURVE_3D.)"));
+                let et = w.add(format!("EDGE_CURVE('',#{vt},#{vt},#{sc_t},.T.)"));
+                let l_seam = w.line3(p_lo, p_hi);
+                let sc_s = w.add(format!(
+                    "SEAM_CURVE('',#{l_seam},(#{pc_s0},#{pc_s1}),.CURVE_3D.)"
+                ));
+                let es = w.add(format!("EDGE_CURVE('',#{vb},#{vt},#{sc_s},.T.)"));
+
+                let o1 = w.add(format!("ORIENTED_EDGE('',*,*,#{eb},.F.)"));
+                let o2 = w.add(format!("ORIENTED_EDGE('',*,*,#{es},.T.)"));
+                let o3 = w.add(format!("ORIENTED_EDGE('',*,*,#{et},.T.)"));
+                let o4 = w.add(format!("ORIENTED_EDGE('',*,*,#{es},.F.)"));
+                let el = w.add(format!("EDGE_LOOP('',(#{o1},#{o2},#{o3},#{o4}))"));
+                let fb = w.add(format!("FACE_OUTER_BOUND('',#{el},.T.)"));
+                let fid = w.add(format!("ADVANCED_FACE('',(#{fb}),#{cyl_s},.F.)"));
+                Ok((fid, eb, et))
+            };
+
+            for pk in pockets {
+                let (z_lo, z_hi) = if pk.from_top {
+                    (*height_mm - pk.depth_mm, *height_mm)
+                } else {
+                    (0.0, pk.depth_mm)
+                };
+                let (cfid, eb, et) = emit_internal_cyl(
+                    &mut w,
+                    pk.center_2d,
+                    pk.radius_mm,
+                    z_lo,
+                    z_hi,
+                    pk.seam_azimuth_rad,
+                )?;
+                face_ids.push(cfid);
+                let ax = w.axis2(&pk.floor_plane);
+                let pl = w.add(format!("PLANE('',#{ax})"));
+                let (fl_e, fl_ori) = if pk.from_top {
+                    top_hole_e.push(et);
+                    (eb, ".T.")
+                } else {
+                    bot_hole_e.push(eb);
+                    (et, ".F.")
+                };
+                let oe = w.add(format!("ORIENTED_EDGE('',*,*,#{fl_e},{fl_ori})"));
+                let el = w.add(format!("EDGE_LOOP('',(#{oe}))"));
+                let fb = w.add(format!("FACE_OUTER_BOUND('',#{el},.T.)"));
+                let ss = if pk.floor_same_sense { ".T." } else { ".F." };
+                face_ids.push(w.add(format!("ADVANCED_FACE('',(#{fb}),#{pl},{ss})")));
+            }
+
+            for cb in counterbores {
+                let z_step = if cb.from_top {
+                    *height_mm - cb.bore_depth_mm
+                } else {
+                    cb.bore_depth_mm
+                };
+                let (zb0, zb1, zp0, zp1) = if cb.from_top {
+                    (z_step, *height_mm, 0.0, z_step)
+                } else {
+                    (0.0, z_step, z_step, *height_mm)
+                };
+                let (bfid, ebb, ebt) = emit_internal_cyl(
+                    &mut w,
+                    cb.center_2d,
+                    cb.r_bore_mm,
+                    zb0,
+                    zb1,
+                    cb.bore_seam_azimuth_rad,
+                )?;
+                let (pfid, epb, ept) = emit_internal_cyl(
+                    &mut w,
+                    cb.center_2d,
+                    cb.r_pilot_mm,
+                    zp0,
+                    zp1,
+                    cb.pilot_seam_azimuth_rad,
+                )?;
+                face_ids.push(bfid);
+                face_ids.push(pfid);
+                let ax = w.axis2(&cb.shoulder_plane);
+                let pl = w.add(format!("PLANE('',#{ax})"));
+                let (sh_outer_e, sh_outer_ori, sh_inner_e, sh_inner_ori) = if cb.from_top {
+                    top_hole_e.push(ebt);
+                    bot_hole_e.push(epb);
+                    (ebb, ".T.", ept, ".F.")
+                } else {
+                    bot_hole_e.push(ebb);
+                    top_hole_e.push(ept);
+                    (ebt, ".F.", epb, ".T.")
+                };
+                let oe_o = w.add(format!(
+                    "ORIENTED_EDGE('',*,*,#{sh_outer_e},{sh_outer_ori})"
+                ));
+                let el_o = w.add(format!("EDGE_LOOP('',(#{oe_o}))"));
+                let fb_o = w.add(format!("FACE_OUTER_BOUND('',#{el_o},.T.)"));
+                let oe_i = w.add(format!(
+                    "ORIENTED_EDGE('',*,*,#{sh_inner_e},{sh_inner_ori})"
+                ));
+                let el_i = w.add(format!("EDGE_LOOP('',(#{oe_i}))"));
+                let fb_i = w.add(format!("FACE_BOUND('',#{el_i},.T.)"));
+                let ss = if cb.shoulder_same_sense { ".T." } else { ".F." };
+                face_ids.push(w.add(format!("ADVANCED_FACE('',(#{fb_o},#{fb_i}),#{pl},{ss})")));
+            }
+
+            let mut emit_line_loop = |w: &mut StepOut, vloop: &[usize]| -> u64 {
+                let mut oes = Vec::with_capacity(vloop.len());
+                for i in 0..vloop.len() {
+                    let a = vloop[i];
+                    let b = vloop[(i + 1) % vloop.len()];
+                    let key = (a.min(b), a.max(b));
+                    let eid = if let Some(&id) = edge_ids.get(&key) {
+                        id
+                    } else {
+                        let ln = w.line3(vertices[key.0], vertices[key.1]);
+                        let id = w.add(format!(
+                            "EDGE_CURVE('',#{},#{},#{ln},.T.)",
+                            vp[key.0], vp[key.1]
+                        ));
+                        edge_ids.insert(key, id);
+                        id
+                    };
+                    let fwd = if a < b { ".T." } else { ".F." };
+                    oes.push(w.add(format!("ORIENTED_EDGE('',*,*,#{eid},{fwd})")));
+                }
+                let s = oes
+                    .iter()
+                    .map(|id| format!("#{id}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                w.add(format!("EDGE_LOOP('',({s}))"))
+            };
+
+            // Bottom cap
+            {
+                let ax = w.axis2(bot_plane);
+                let pl = w.add(format!("PLANE('',#{ax})"));
+                let oel = emit_line_loop(&mut w, bot_outer_v);
+                let mut bounds = vec![w.add(format!("FACE_OUTER_BOUND('',#{oel},.T.)"))];
+                for &eb in &bot_hole_e {
+                    let oe = w.add(format!("ORIENTED_EDGE('',*,*,#{eb},.T.)"));
+                    let hel = w.add(format!("EDGE_LOOP('',(#{oe}))"));
+                    bounds.push(w.add(format!("FACE_BOUND('',#{hel},.T.)")));
+                }
+                let blist = bounds
+                    .iter()
+                    .map(|id| format!("#{id}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let ss = if *bot_same_sense { ".T." } else { ".F." };
+                face_ids.push(w.add(format!("ADVANCED_FACE('',({blist}),#{pl},{ss})")));
+            }
+            // Top cap
+            {
+                let ax = w.axis2(top_plane);
+                let pl = w.add(format!("PLANE('',#{ax})"));
+                let oel = emit_line_loop(&mut w, top_outer_v);
+                let mut bounds = vec![w.add(format!("FACE_OUTER_BOUND('',#{oel},.T.)"))];
+                for &et in &top_hole_e {
+                    let oe = w.add(format!("ORIENTED_EDGE('',*,*,#{et},.F.)"));
+                    let hel = w.add(format!("EDGE_LOOP('',(#{oe}))"));
+                    bounds.push(w.add(format!("FACE_BOUND('',#{hel},.T.)")));
+                }
+                let blist = bounds
+                    .iter()
+                    .map(|id| format!("#{id}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let ss = if *top_same_sense { ".T." } else { ".F." };
+                face_ids.push(w.add(format!("ADVANCED_FACE('',({blist}),#{pl},{ss})")));
+            }
+            // Side walls
+            for sw in side_walls {
+                let ax = w.axis2(&sw.plane);
+                let pl = w.add(format!("PLANE('',#{ax})"));
+                let oel = emit_line_loop(&mut w, &sw.vertex_loops[0]);
+                let fb = w.add(format!("FACE_OUTER_BOUND('',#{oel},.T.)"));
+                let ss = if sw.same_sense { ".T." } else { ".F." };
+                face_ids.push(w.add(format!("ADVANCED_FACE('',(#{fb}),#{pl},{ss})")));
+            }
+
+            let flist = face_ids
+                .iter()
+                .map(|id| format!("#{id}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            let sh = w.add(format!("CLOSED_SHELL('',({flist}))"));
+            let sid = w.add(format!(
+                "MANIFOLD_SOLID_BREP('PlanarSteppedPocketPrism',#{sh})"
+            ));
             w.finish(sid)
         }
     };
