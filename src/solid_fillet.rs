@@ -465,3 +465,8 @@ pub use blind_mouth::{fillet_blind_box_pocket_mouth, BlindMouthFillet};
 
 mod disjoint_box;
 pub use disjoint_box::{fillet_disjoint_blind_box_chains, DisjointBlindBoxFillet};
+
+mod saddle;
+pub use saddle::{
+    build_orthogonal_equal_cylinder_saddle_patch, OrthogonalSaddleError, OrthogonalSaddlePatch,
+};
