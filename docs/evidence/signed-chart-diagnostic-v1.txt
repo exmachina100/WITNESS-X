@@ -1,0 +1,20 @@
+Original exact f15095a scoped rational source red, independent standalone synthetic profiles:
+- reversed duplicate cylinder regularized Union: typed Unresolved at side pair [1,1].
+- reversed round plug box Union: typed Unresolved at original matching curved chart.
+- public app reversed full bar minus bored original: typed Unresolved faces [1,4], depth40 box.
+- tiny actual 1e-15 shifted public reversed bar: both original APIs retain typed refusal.
+- tiny 2^-48 shifted synthetic cylinder: original regularized Difference typed Unresolved.
+
+Corrected exact signed-chart production scope (source e4ad737, same production code in subsequent proof commits):
+Original full bar: V=3.1415926535905716 mm³, A=12.5663706143615 mm².
+Unmodified prior bore source: V=2.638937842117484 mm³, A=14.074335166693857 mm².
+Analytic bored: V=2.6389378290154264 mm³, A=14.074335088082268 mm².
+Prior cap hole loops have many nonrational degree-three pcurves, original source surfaces retained.
+Reversed Difference: V=0.5026548114730981 mm³, A=3.518583693413133 mm², centroid [8.145158991723633e-9,-8.145158103545214e-9,0.5000000065161315] mm, whole seam 4.714601900395248e-8 mm.
+Exact stored-source volume complement residual 1.05471187339389871e-14 mm³.
+Area complement (bored+plug-full-4π×0.4) residual ≈1.8e-12 mm².
+Both regularized and flush actual app U/D/I yield identical measured records. Source regularized and flush bore construction likewise identical.
+Explicit stronger exploratory absolute 1e-8 analytic test is RED:
+EXPLORATORY absolute 1e-8 analytic precision: volume_gap=1.310126884757068e-8 area_gap=7.860743478360632e-8 centroid_gap=1.3234318477370871e-8
+Exit 101; preserved separately runnable in examples/signed_chart_absolute_precision_exploratory.rs.
+The existing actual physical comparison tolerance profile and additional exact stored-source volume/area/moment gate pass. No stronger precision claim.

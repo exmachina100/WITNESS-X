@@ -20,6 +20,7 @@ on:
       - experiment/x04-app-geometry-capability-candidate
       - experiment/x04-true-scale-pcurve-capability-candidate
       - experiment/x04-rational-round-section-capability-candidate
+      - experiment/x04-signed-chart-contact-capability-candidate
   workflow_dispatch:
 jobs:
   independent-edited-shell-step:

@@ -4,6 +4,7 @@ on:
     branches:
       - recovery/post43-rational-round-section
       - experiment/x04-rational-round-section-capability-candidate
+      - experiment/x04-signed-chart-contact-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
