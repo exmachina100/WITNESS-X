@@ -1,13 +1,43 @@
 //! Restricted planar STEP boundary representation, with exact straight
 //! edge supports and explicit affine pcurve validation. No sewing or healing.
-use super::super::real;
+use super::super::{real, Entity, Schema, MAX_BYTES, MAX_ENTITIES};
 use super::*;
-use crate::orthogonal::OrthogonalSolid;
+use crate::orthogonal::{OrthogonalSolid, MAX_CUTS};
 use crate::trim::{TrimDomain, TrimLocation};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 type Uv = [f64; 2];
+
+const PLANAR_SHELL_FACES: usize = 128;
+const PLANAR_SHELL_EDGES: usize = 4096;
+// A closed conforming quadrilateral shell has exactly 4F edge uses,
+// two reciprocal uses per distinct edge: 4F = 2E. The original distinct
+// edge budget therefore bounds F by E/2, without enlarging that budget.
+const LARGE_ORTHOGONAL_FACES: usize = PLANAR_SHELL_EDGES / 2;
+// Existing analytic point/unit lookups scan the entity map. The new
+// profile has exactly four raw straight edges per face and one bounded
+// unit context. A scan visits actual entity components, not just records
+// (a legal complex entity may have up to 64 components). Bound face *
+// component visits by the prior 128-face profile at the global parser
+// entity ceiling; no unbounded new nested traversal.
+const ORTHOGONAL_FACE_COMPONENT_WORK: usize = PLANAR_SHELL_FACES * MAX_ENTITIES;
+
+fn large_orthogonal_budget(
+    faces: usize,
+    entities: usize,
+    components: usize,
+) -> Result<(), StepError> {
+    if !(PLANAR_SHELL_FACES + 1..=LARGE_ORTHOGONAL_FACES).contains(&faces)
+        || entities > MAX_ENTITIES
+        || faces
+            .checked_mul(components)
+            .is_none_or(|work| work > ORTHOGONAL_FACE_COMPONENT_WORK)
+    {
+        return Err(StepError::Limit);
+    }
+    Ok(())
+}
 
 fn sub3(a: Point, b: Point) -> Point {
     std::array::from_fn(|k| a[k] - b[k])
@@ -482,12 +512,18 @@ impl StepFile {
     /// Combinatorial manifold validation, not a general embedded shell
     /// self-intersection or enclosure proof. Solid admission is separate.
     pub fn shell(&self, id: u64) -> Result<PlanarStepShell, StepError> {
+        self.shell_bounded(id, PLANAR_SHELL_FACES)
+    }
+
+    // Only the closed, exact rectangle preflight below can request the
+    // derived larger budget. All existing generic calls retain 128 faces.
+    fn shell_bounded(&self, id: u64, face_limit: usize) -> Result<PlanarStepShell, StepError> {
         let e = self.entity(id)?;
         let closed = e.component("CLOSED_SHELL").is_some();
         let a = e.simple(if closed { "CLOSED_SHELL" } else { "OPEN_SHELL" }, 2)?;
         name(&a[0], id)?;
         let refs = list(&a[1], id)?;
-        if !(1..=128).contains(&refs.len()) {
+        if !(1..=face_limit).contains(&refs.len()) {
             return Err(invalid(id));
         }
         let mut ids = BTreeSet::new();
@@ -514,7 +550,7 @@ impl StepFile {
                     }
                 }
             }
-            if uses.len() > 4096 {
+            if uses.len() > PLANAR_SHELL_EDGES {
                 return Err(StepError::Limit);
             }
             faces.push(f);
@@ -550,6 +586,238 @@ impl StepFile {
         })
     }
 
+    // Additive closed single-shell rectangle profile. Do not route generic
+    // planar/mixed shells, OPEN_SHELL or BREP_WITH_VOIDS through this path.
+    // Cheap structural/grid/edge-use checks precede the original expensive
+    // face parser. The actual source still undergoes every original support,
+    // trim, reciprocal orientation, manifold and native cell-inventory check.
+    fn large_orthogonal_shell(&self, id: u64) -> Result<PlanarStepShell, StepError> {
+        let shell = self.entity(id)?.simple("CLOSED_SHELL", 2)?;
+        name(&shell[0], id)?;
+        let refs = list(&shell[1], id)?;
+        let components = self
+            .entities
+            .values()
+            .try_fold(0usize, |n, e| n.checked_add(e.components.len()))
+            .ok_or(StepError::Limit)?;
+        large_orthogonal_budget(refs.len(), self.entities.len(), components)?;
+
+        // Only one short unit assignment and direct SI millimetres for this
+        // larger, raw native-style profile. No conversion recursion or many
+        // unit assignments hiding repeated expensive lookups. Other profiles
+        // retain the existing unit admissibility unchanged.
+        let mut context = None;
+        for e in self.entities.values() {
+            if let Some(a) = e.component("GLOBAL_UNIT_ASSIGNED_CONTEXT") {
+                let [units] = a else {
+                    return Err(invalid(e.id));
+                };
+                let units = list(units, e.id)?;
+                if units.len() != 3
+                    || context.replace(e.id).is_some()
+                    || e.components.len() != 3
+                    || e.component("GEOMETRIC_REPRESENTATION_CONTEXT")
+                        != Some(&[Value::Integer(3)][..])
+                    || e.component("REPRESENTATION_CONTEXT").is_none()
+                {
+                    return Err(StepError::UnsupportedEntity(e.id));
+                }
+                let expected = [
+                    (
+                        "LENGTH_UNIT",
+                        [Value::Enum("MILLI".into()), Value::Enum("METRE".into())],
+                    ),
+                    (
+                        "PLANE_ANGLE_UNIT",
+                        [Value::Omitted, Value::Enum("RADIAN".into())],
+                    ),
+                    (
+                        "SOLID_ANGLE_UNIT",
+                        [Value::Omitted, Value::Enum("STERADIAN".into())],
+                    ),
+                ];
+                let mut seen = BTreeSet::new();
+                for u in units {
+                    let uid = reference(u, e.id)?;
+                    let unit = self.entity(uid)?;
+                    let (kind, si) = expected
+                        .iter()
+                        .find(|(kind, _)| unit.component(kind).is_some())
+                        .ok_or(StepError::UnsupportedEntity(uid))?;
+                    if !seen.insert(*kind)
+                        || unit.components.len() != 3
+                        || unit.component(kind) != Some(&[][..])
+                        || unit.component("NAMED_UNIT") != Some(&[Value::Derived][..])
+                        || unit.component("SI_UNIT") != Some(&si[..])
+                    {
+                        return Err(StepError::UnsupportedEntity(uid));
+                    }
+                }
+                if seen.len() != 3 {
+                    return Err(StepError::AmbiguousUnits);
+                }
+            }
+        }
+        if context.is_none() || self.length_scale_mm()? != 1.0 {
+            return Err(StepError::AmbiguousUnits);
+        }
+
+        let mut face_ids = BTreeSet::new();
+        let mut edge_uses = BTreeMap::<u64, usize>::new();
+        let mut coordinates: [BTreeSet<u64>; 3] = std::array::from_fn(|_| BTreeSet::new());
+        for r in refs {
+            let fid = reference(r, id)?;
+            if !face_ids.insert(fid) {
+                return Err(invalid(fid));
+            }
+            let f = self.entity(fid)?.simple("ADVANCED_FACE", 4)?;
+            let bounds = list(&f[1], fid)?;
+            if bounds.len() != 1 {
+                return Err(StepError::UnsupportedEntity(fid));
+            }
+            let sid = reference(&f[2], fid)?;
+            self.entity(sid)?.simple("PLANE", 2)?;
+            let bid = reference(&bounds[0], fid)?;
+            let b = self.entity(bid)?.simple("FACE_OUTER_BOUND", 3)?;
+            let lid = reference(&b[1], bid)?;
+            let l = self.entity(lid)?.simple("EDGE_LOOP", 2)?;
+            let edges = list(&l[1], lid)?;
+            if edges.len() != 4 {
+                return Err(StepError::UnsupportedEntity(lid));
+            }
+            for r in edges {
+                let oid = reference(r, lid)?;
+                let o = self.entity(oid)?.simple("ORIENTED_EDGE", 5)?;
+                let eid = reference(&o[3], oid)?;
+                let uses = edge_uses.entry(eid).or_default();
+                *uses += 1;
+                if *uses > 2 {
+                    return Err(invalid(eid));
+                }
+                let edge = self.entity(eid)?.simple("EDGE_CURVE", 5)?;
+                let cid = reference(&edge[3], eid)?;
+                // No spline, SURFACE_CURVE/pcurve, periodic or curved
+                // fallback in the enlarged admission profile.
+                self.entity(cid)?.simple("LINE", 3)?;
+                let mut ends = [[0.0; 3]; 2];
+                for (i, end) in ends.iter_mut().enumerate() {
+                    let vid = reference(&edge[i + 1], eid)?;
+                    let v = self.entity(vid)?.simple("VERTEX_POINT", 2)?;
+                    let pid = reference(&v[1], vid)?;
+                    *end = self.point_scaled(pid, 1.0)?;
+                    for (k, set) in coordinates.iter_mut().enumerate() {
+                        let x = if end[k] == 0.0 { 0.0 } else { end[k] };
+                        set.insert(x.to_bits());
+                        if set.len() > MAX_CUTS {
+                            return Err(StepError::Limit);
+                        }
+                    }
+                }
+                if (0..3).filter(|&k| ends[0][k] != ends[1][k]).count() != 1 {
+                    return Err(invalid(eid));
+                }
+            }
+            if edge_uses.len() > PLANAR_SHELL_EDGES {
+                return Err(StepError::Limit);
+            }
+        }
+        if edge_uses.len() != refs.len() * 2 || edge_uses.values().any(|&uses| uses != 2) {
+            return Err(invalid(id));
+        }
+        self.shell_bounded(id, LARGE_ORTHOGONAL_FACES)
+    }
+
+    fn single_large_entity(&self, kind: &str) -> Result<&Entity, StepError> {
+        let mut found = self
+            .entities
+            .values()
+            .filter(|e| e.component(kind).is_some());
+        let first = found.next().ok_or(Error::ConstraintViolation)?;
+        if found.next().is_some() {
+            return Err(invalid(first.id));
+        }
+        Ok(first)
+    }
+
+    // The extended output is a directly rooted AP242 *single* product,
+    // not an unrooted entity bag or transformed/mapped occurrence. Validate
+    // the complete raw source hierarchy, including the matching context
+    // and selected original solid; retain legacy unrooted small profiles.
+    fn large_orthogonal_product(&self, solid: u64) -> Result<(), StepError> {
+        if self.schema() != Schema::Ap242 || self.solid_ids() != [solid] {
+            return Err(invalid(solid));
+        }
+        let rep = self.single_large_entity("ADVANCED_BREP_SHAPE_REPRESENTATION")?;
+        let a = rep.simple("ADVANCED_BREP_SHAPE_REPRESENTATION", 3)?;
+        name(&a[0], rep.id)?;
+        let [item] = list(&a[1], rep.id)? else {
+            return Err(invalid(rep.id));
+        };
+        if reference(item, rep.id)? != solid {
+            return Err(invalid(rep.id));
+        }
+        let ctx = self.single_large_entity("GLOBAL_UNIT_ASSIGNED_CONTEXT")?;
+        if reference(&a[2], rep.id)? != ctx.id
+            || ctx.component("GEOMETRIC_REPRESENTATION_CONTEXT") != Some(&[Value::Integer(3)][..])
+        {
+            return Err(invalid(ctx.id));
+        }
+        self.require_radians()?;
+        let root = self.single_large_entity("SHAPE_DEFINITION_REPRESENTATION")?;
+        let link = root.simple("SHAPE_DEFINITION_REPRESENTATION", 2)?;
+        if reference(&link[1], root.id)? != rep.id {
+            return Err(invalid(root.id));
+        }
+        let ds_id = reference(&link[0], root.id)?;
+        let ds = self.entity(ds_id)?.simple("PRODUCT_DEFINITION_SHAPE", 3)?;
+        let pd_id = reference(&ds[2], ds_id)?;
+        let pd = self.entity(pd_id)?.simple("PRODUCT_DEFINITION", 4)?;
+        let pf_id = reference(&pd[2], pd_id)?;
+        let pf = self
+            .entity(pf_id)?
+            .simple("PRODUCT_DEFINITION_FORMATION", 3)?;
+        let pid = reference(&pf[2], pf_id)?;
+        let product = self.entity(pid)?.simple("PRODUCT", 4)?;
+        for (label, id) in [
+            (&pd[0], pd_id),
+            (&pf[0], pf_id),
+            (&product[0], pid),
+            (&product[1], pid),
+        ] {
+            if !matches!(label, Value::Text(s) if !s.is_empty() && s.len() <= 256) {
+                return Err(invalid(id));
+            }
+        }
+        let dc_id = reference(&pd[3], pd_id)?;
+        let dc = self
+            .entity(dc_id)?
+            .simple("PRODUCT_DEFINITION_CONTEXT", 3)?;
+        let app_id = reference(&dc[1], dc_id)?;
+        self.entity(app_id)?.simple("APPLICATION_CONTEXT", 1)?;
+        let [pc] = list(&product[3], pid)? else {
+            return Err(invalid(pid));
+        };
+        let pc_id = reference(pc, pid)?;
+        let pc = self.entity(pc_id)?.simple("PRODUCT_CONTEXT", 3)?;
+        if reference(&pc[1], pc_id)? != app_id
+            || pc[2] != Value::Text("mechanical".into())
+            || dc[2] != Value::Text("design".into())
+        {
+            return Err(invalid(pc_id));
+        }
+        let protocol = self.single_large_entity("APPLICATION_PROTOCOL_DEFINITION")?;
+        let ap = protocol.simple("APPLICATION_PROTOCOL_DEFINITION", 4)?;
+        if reference(&ap[3], protocol.id)? != app_id
+            || ap[0] != Value::Text("international standard".into())
+            || ap[1] != Value::Text("ap242_managed_model_based_3d_engineering".into())
+            || ap[2] != Value::Integer(2014)
+        {
+            return Err(invalid(protocol.id));
+        }
+        self.validate_dependencies(root.id)?;
+        Ok(())
+    }
+
     /// Reconstruct the admitted axis-aligned rectangular boundary
     /// profile, including through holes and explicitly oriented voids.
     pub fn solid(&self, id: u64) -> Result<OrthogonalSolid, StepError> {
@@ -566,7 +834,24 @@ impl StepFile {
         name(&a[0], id)?;
         let outer_id = reference(&a[1], id)?;
         let mut shell_ids = BTreeSet::from([outer_id]);
-        let outer = self.shell(outer_id)?;
+        let large_closed = !has_voids
+            && self
+                .entity(outer_id)?
+                .component("CLOSED_SHELL")
+                .map(|a| {
+                    a.get(1)
+                        .ok_or(invalid(outer_id))
+                        .and_then(|v| list(v, outer_id))
+                })
+                .transpose()?
+                .is_some_and(|refs| refs.len() > PLANAR_SHELL_FACES);
+        let outer = if large_closed {
+            let shell = self.large_orthogonal_shell(outer_id)?;
+            self.large_orthogonal_product(id)?;
+            shell
+        } else {
+            self.shell(outer_id)?
+        };
         let mut all_points = BTreeSet::new();
         let mut rectangles = self.shell_rectangles(&outer, &mut all_points)?;
         let outside = OrthogonalSolid::from_oriented_rectangles(&rectangles)?;
@@ -817,8 +1102,48 @@ pub fn export_orthogonal(solid: &OrthogonalSolid) -> Result<String, StepError> {
         return Err(Error::InvalidInput.into());
     }
     let topology = candidate.topology()?;
-    if topology.shells.len() > 17 || topology.shells.iter().any(|s| s.faces.len() > 128) {
+    let large_closed =
+        topology.shells.len() == 1 && topology.shells[0].faces.len() > PLANAR_SHELL_FACES;
+    if topology.shells.len() > 17
+        || (!large_closed
+            && topology
+                .shells
+                .iter()
+                .any(|s| s.faces.len() > PLANAR_SHELL_FACES))
+    {
         return Err(StepError::Limit);
+    }
+    if large_closed {
+        let (f, e, v) = (
+            topology.faces.len(),
+            topology.edges.len(),
+            topology.vertices.len(),
+        );
+        if e > PLANAR_SHELL_EDGES || f.checked_mul(2) != Some(e) || candidate.shell_count() != 1 {
+            return Err(StepError::Limit);
+        }
+        // Exact native record count: 4 unit/context, 2 per vertex,
+        // 4 per edge, 11 per face, then shell/solid/representation,
+        // plus nine direct AP242 root/product records for this profile.
+        let records = 16usize
+            .checked_add(v.checked_mul(2).ok_or(StepError::Limit)?)
+            .and_then(|n| n.checked_add(e.checked_mul(4)?))
+            .and_then(|n| n.checked_add(f.checked_mul(11)?))
+            .ok_or(StepError::Limit)?;
+        // The four canonical complex unit/context records each have
+        // three components; every other record is simple: +8 components.
+        large_orthogonal_budget(f, records, records.checked_add(8).ok_or(StepError::Limit)?)?;
+        // All native emitted records are <256 bytes (bounded numeric
+        // representation and entity IDs); the shell list is the exception.
+        // Include its bounded references and header/footer separately.
+        let bytes = records
+            .checked_mul(256)
+            .and_then(|n| n.checked_add(f.checked_mul(8)?))
+            .and_then(|n| n.checked_add(1024))
+            .ok_or(StepError::Limit)?;
+        if bytes > MAX_BYTES {
+            return Err(StepError::Limit);
+        }
     }
     let mut w=Writer{data:String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Witness X orthogonal topology'),'2;1');\nFILE_NAME('orthogonal.stp','1970-01-01T00:00:00',(''),(''),'WX','WX','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#2=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#3=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3)) REPRESENTATION_CONTEXT('',''));\n"),next:4};
     let point_ids: Vec<_> = topology.vertices.iter().map(|&p| w.point(p)).collect();
@@ -892,7 +1217,25 @@ pub fn export_orthogonal(solid: &OrthogonalSolid) -> Result<String, StepError> {
     } else {
         w.add(format!("BREP_WITH_VOIDS('',#{sid},({}))", voids.join(",")))
     };
-    w.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{id}),#4)"));
+    let rep = w.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{id}),#4)"));
+    if large_closed {
+        // Standard directly rooted AP242 product metadata, following the
+        // existing native edited-shell/product emitters. No geometry change,
+        // wrapper, mapped axis, or legacy output byte drift.
+        let app = w.add("APPLICATION_CONTEXT('managed model based 3d engineering')".into());
+        w.add(format!("APPLICATION_PROTOCOL_DEFINITION('international standard','ap242_managed_model_based_3d_engineering',2014,#{app})"));
+        let pc = w.add(format!("PRODUCT_CONTEXT('',#{app},'mechanical')"));
+        let p = w.add(format!(
+            "PRODUCT('WX-ORTHOGONAL','Witness X orthogonal solid','',(#{pc}))"
+        ));
+        let pf = w.add(format!("PRODUCT_DEFINITION_FORMATION('1','',#{p})"));
+        let dc = w.add(format!(
+            "PRODUCT_DEFINITION_CONTEXT('part definition',#{app},'design')"
+        ));
+        let pd = w.add(format!("PRODUCT_DEFINITION('design','',#{pf},#{dc})"));
+        let pds = w.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{pd})"));
+        w.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{pds},#{rep})"));
+    }
     w.data.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     let f = StepFile::parse(&w.data)?;
     if f.solid(id)? != candidate {

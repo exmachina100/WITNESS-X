@@ -31,6 +31,7 @@ on:
       - experiment/x04-perf-rolling-capability-candidate
       - experiment/x04-photon-saddle-shoulder-capability-candidate
       - experiment/x04-near-bore-containment-capability-candidate
+      - research/gemini-neon-c39-eight-bore-step-closure-candidate
     paths:
       - STATUS.md
       - src/mass_properties.rs

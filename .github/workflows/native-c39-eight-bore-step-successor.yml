@@ -1,0 +1,52 @@
+name: Native C39 eight-bore STEP successor and independent OCCT
+on:
+  push:
+    branches:
+      - research/gemini-neon-c39-eight-bore-step-closure-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: cargo +1.101.0 fmt --check
+      - run: cargo +1.101.0 clippy --test step_orthogonal_eight_bore --test step_orthogonal_boundary --example wx_k100_scaling -- -D warnings
+      - name: Original native source, retained orthogonal path, oversized refusals
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/wx-eight-bore-successor
+          WITNESS_X_EIGHT_BORE_EVIDENCE_DIR=/tmp/wx-eight-bore-successor cargo +1.101.0 test --release --test step_orthogonal_eight_bore --test step_orthogonal_boundary --example wx_k100_scaling -- --nocapture 2>&1 | tee /tmp/wx-eight-bore-successor/native.log
+      - name: Genuine original AP242 transfer and exact whole planar source quad correspondence
+        run: |
+          set -o pipefail
+          python tools/occt_orthogonal_eight_bore_successor.py --evidence-dir /tmp/wx-eight-bore-successor | tee /tmp/wx-eight-bore-successor/occt.log
+      - name: Original C39 exact 8-bore measured positive (historical evidence unchanged)
+        run: |
+          set -o pipefail
+          cargo +1.101.0 run --release --example wx_k100_scaling -- --case step_roundtrip 8 | tee /tmp/wx-eight-bore-successor/c39-current-measurement.jsonl
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          rows=[json.loads(s) for s in Path('/tmp/wx-eight-bore-successor/c39-current-measurement.jsonl').read_text().splitlines()]
+          assert len(rows)==1
+          r=rows[0]
+          assert r['status']=='pass' and r['operation']=='step_roundtrip' and r['size']==8 and r['comparison']=='untested'
+          assert (r['faces'],r['edges'],r['vertices'],r['genus'])==(158,316,144,8)
+          assert r['warmups']==3 and r['trials']==10
+          assert r['max_volume_error_mm3']<=1e-8 and r['max_area_error_mm2']<=1e-8
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c39-eight-bore-source-successor
+          path: /tmp/wx-eight-bore-successor/
+          if-no-files-found: error
