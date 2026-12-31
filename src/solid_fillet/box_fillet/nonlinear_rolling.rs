@@ -9,6 +9,8 @@ use crate::{
     solid_fillet::{axis, line, Result, SolidFilletError, SEAM, W},
     trim::UvCurve,
 };
+mod contact;
+pub use contact::{NonlinearContactError, NonlinearContactEvidence};
 const N: usize = 9;
 type Poly = [f64; N + 1];
 fn poly(c: &[f64]) -> Poly {
@@ -85,6 +87,14 @@ impl NonlinearRollingEnvelope {
     }
     pub fn analytic_area_mm2(&self) -> f64 {
         self.analytic_area_mm2
+    }
+    /// Source-specific outward whole-seam proof on the four actual
+    /// high-degree blend boundaries only. The generic sewer degree
+    /// admission remains unchanged; this certificate is not a shell.
+    pub fn certify_high_degree_contacts(
+        &self,
+    ) -> std::result::Result<Vec<NonlinearContactEvidence>, NonlinearContactError> {
+        contact::certify(&self.faces, self.original.shell.faces())
     }
     /// Expose the actual existing native seam refusal with original edge ID.
     pub fn verify_sewing(&self) -> std::result::Result<(), NativeSewError> {
