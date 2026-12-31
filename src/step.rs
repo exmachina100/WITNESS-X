@@ -54,6 +54,14 @@ pub use sweep_sheet::{
 };
 mod legacy_product;
 pub use legacy_product::{LegacyFormationSource, LegacyProductBrep, LegacyProductIdentity};
+mod semantic_pmi;
+pub use semantic_pmi::{
+    export_ap242_with_semantic_pmi, BilateralToleranceSpec, DimensionSpec, DimensionTargetSpec,
+    GeometricToleranceSpec, SemanticPmiExport, SemanticPmiExportSpec, ShapeAspectSpec,
+    StepBilateralTolerance, StepDimensionKind, StepGeometricTolerance, StepGeometricToleranceKind,
+    StepPmiMeasureKind, StepPmiTarget, StepPmiTargetKind, StepSemanticDimension, StepSemanticPmi,
+    StepShapeAspect,
+};
 mod selection;
 mod unified;
 pub use analytic_edges::{
@@ -638,9 +646,10 @@ impl StepFile {
         self.entities
             .values()
             .filter(|e| {
-                e.components
-                    .iter()
-                    .any(|c| !KNOWN.contains(&c.name.as_str()))
+                e.components.iter().any(|c| {
+                    !KNOWN.contains(&c.name.as_str())
+                        && !semantic_pmi::SEMANTIC_PMI_KNOWN.contains(&c.name.as_str())
+                })
             })
             .map(|e| e.id)
             .collect()
