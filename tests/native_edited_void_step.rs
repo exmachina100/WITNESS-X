@@ -1,6 +1,6 @@
 //! Independently invented true-scale oblique cylinder / planar stock fixture.
 use witness_x::{
-    brep_boolean::NativeBooleanOperation::{Difference, Intersection, Union},
+    brep_boolean::NativeBooleanOperation::Difference,
     nurbs::Surface,
     orthogonal::{Box3, OrthogonalSolid},
     sewing::NativeHoledTrimShell,

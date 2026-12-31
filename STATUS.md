@@ -1409,3 +1409,16 @@ Full local retained/native/adapter/frozen gates required; no promotion.
   tamper, invalid budgets and prior high-order checks remain mandatory.
   No standalone inward shell or multi-shell writer claim. No private
   app data or score change. See strict rational STEP proof documentation.
+
+### X0.4 strict native edited whole-material AP242 voids
+- Additive one-outer / 1–16 signed inward closed cavity STEP exchange. Existing
+  strict native positive-shell geometry writer/readback is reused unchanged;
+  copy only original validated CLOSED_SHELL dependencies, wrap inward use with
+  ORIENTED_CLOSED_SHELL(.F.) and one BREP_WITH_VOIDS. Native signed forest
+  validates preflight/readback; exact reindexed source and Boolean maps retained.
+- Public one/two oblique cylindrical cavity fixture native 2/2, predecessor
+  single-shell export refusal retained. Actual OCCT valid one material solids,
+  signed 2/3 shell boundaries, analytic numerical checks, 686 grid and eight
+  explicit occupancy witnesses agree, strict max seam ≤2.556e−8 mm. Old
+  standalone inward API still refuses; no disconnected/island/general STEP
+  parity or private input/score claim. See docs/x04-native-edited-material-void-step.md.

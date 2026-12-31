@@ -22,7 +22,7 @@ const EDGE_MM: f64 = 1e-6;
 /// Preserve the original STEP surface-deviation target for explicit
 /// 3D edge approximation and sewing, not a blanket tolerance increase.
 const MAX_EDGE_MM: f64 = 0.001;
-fn edge_tolerance(value: f64) -> Result<f64, StepError> {
+pub(super) fn edge_tolerance(value: f64) -> Result<f64, StepError> {
     if value.is_finite() && value > 0. && value <= MAX_EDGE_MM {
         Ok(value)
     } else {
@@ -619,6 +619,17 @@ impl StepFile {
         self.validate_dependencies(id)?;
         let solid = self.entity(id)?.simple("MANIFOLD_SOLID_BREP", 2)?;
         let sh = reference(&solid[1], id)?;
+        self.read_edited_closed_shell(sh, edge_mm)
+    }
+
+    /// The exact positive native geometry of a CLOSED_SHELL. Existing
+    /// single-solid reader and bounded oriented-void composition share
+    /// this unchanged strict geometry and sewing proof.
+    pub(super) fn read_edited_closed_shell(
+        &self,
+        sh: u64,
+        edge_mm: f64,
+    ) -> Result<NativeHoledTrimShell, StepError> {
         let shell = self.entity(sh)?.simple("CLOSED_SHELL", 2)?;
         let mut faces = vec![];
         // Authenticate direct rational edges from their original

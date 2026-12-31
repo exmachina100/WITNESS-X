@@ -1,0 +1,30 @@
+name: Independent OCCT native edited material void STEP
+on:
+  push:
+    branches:
+      - experiment/x04-integration
+      - experiment/x04-native-edited-material-void-step-capability-candidate
+  workflow_dispatch:
+jobs:
+  independent-native-edited-void-step:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: mkdir -p /tmp/wx-native-void-step/step
+      - run: WX_NATIVE_VOID_STEP_EMIT=/tmp/wx-native-void-step/step cargo +stable test --release --test native_edited_void_step -- --nocapture 2>&1 | tee /tmp/wx-native-void-step/native.log
+        shell: bash
+      - run: cargo +stable test --release --lib step::graph_lens::edited_voids::malformed -- --nocapture
+      - run: python tools/occt_native_edited_void_step_reference.py /tmp/wx-native-void-step/step /tmp/wx-native-void-step/native.log | tee /tmp/wx-native-void-step/occt.json
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-native-edited-whole-material-voids-step
+          path: /tmp/wx-native-void-step/
+          if-no-files-found: ignore
