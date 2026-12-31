@@ -34,6 +34,7 @@ on:
       - experiment/x04-oblique-containment-capability-candidate
       - experiment/x04-complete-oblique-conic-capability-candidate
       - experiment/x04-partial-oblique-conic-capability-candidate
+      - experiment/x04-root-free-oblique-conic-capability-candidate
   workflow_dispatch:
 jobs:
   matched-rim-fillet:
