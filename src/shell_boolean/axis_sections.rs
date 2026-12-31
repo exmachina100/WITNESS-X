@@ -10,6 +10,7 @@ use crate::{
 };
 type Uv = [f64; 2];
 mod interval;
+mod oblique;
 #[derive(Clone, Copy)]
 struct Plane {
     const_axis: usize,
@@ -411,16 +412,21 @@ pub(super) fn complete(
 ) -> Option<Vec<PairedPcurveSegment>> {
     match (plane(a), plane(b)) {
         (Some(pa), Some(pb)) => planes(a, b, pa, pb, tol, separation),
-        (Some(pa), None) => section(a, b, pa, extrusion(b)?, tol, separation),
-        (None, Some(pb)) => section(b, a, pb, extrusion(a)?, tol, separation).map(|v| {
-            v.into_iter()
-                .map(|s| PairedPcurveSegment {
-                    a: s.b,
-                    b: s.a,
-                    evidence: s.evidence,
-                })
-                .collect()
-        }),
+        (Some(pa), None) => extrusion(b)
+            .and_then(|k| section(a, b, pa, k, tol, separation))
+            .or_else(|| oblique::complete(a, b, pa, tol)),
+        (None, Some(pb)) => extrusion(a)
+            .and_then(|k| section(b, a, pb, k, tol, separation))
+            .or_else(|| oblique::complete(b, a, pb, tol))
+            .map(|v| {
+                v.into_iter()
+                    .map(|s| PairedPcurveSegment {
+                        a: s.b,
+                        b: s.a,
+                        evidence: s.evidence,
+                    })
+                    .collect()
+            }),
         _ => None,
     }
 }

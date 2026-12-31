@@ -1,4 +1,4 @@
-//! Regression for exact WITNESS-3DX curved-solid refusal dimensions.
+//! Independently invented true-scale oblique cylinder / planar stock fixture.
 use witness_x::{
     brep_boolean::NativeBooleanOperation::{Difference, Intersection, Union},
     nurbs::Surface,
@@ -134,6 +134,17 @@ fn compact_true_scale_oblique_cylinder_cut() {
                 assert_eq!(s.shells().len(), 1);
                 let shell = &s.shells()[0];
                 assert_eq!(shell.genus(), genus);
+                let originals = [&a, &b];
+                for f in shell.faces() {
+                    let origin = s.face_source(0, f.id).unwrap();
+                    let source = originals[origin.operand]
+                        .faces()
+                        .iter()
+                        .find(|x| x.id == origin.face_id)
+                        .unwrap();
+                    assert_eq!(source.region.surface(), f.region.surface());
+                }
+                assert!(shell.faces().iter().all(|f| f.arcs.len() < 32));
                 let v = s.measure().volume_mm3;
                 assert!((v - want).abs() < 1e-8 * want, "{op:?} {v} {want}");
                 let max = shell
@@ -142,7 +153,7 @@ fn compact_true_scale_oblique_cylinder_cut() {
                     .map(|e| e.evidence.lift_gap_bound_mm)
                     .fold(0., f64::max);
                 assert!(max <= ShellBooleanOptions::default().tolerance_mm);
-                println!("RAW_CONIC {op:?} volume={v:.12} target={want:.12} F/E/V={}/{}/{} genus={genus} max_gap={max:.12e}",shell.faces().len(),shell.edges().len(),shell.vertex_count());
+                println!("RAW_CONIC {op:?} volume={v:.12} area={:.12} target={want:.12} F/E/V={}/{}/{} genus={genus} max_gap={max:.12e}",s.measure().area_mm2,shell.faces().len(),shell.edges().len(),shell.vertex_count());
             }
             Err(e) => {
                 let d = format!("{e:?}");
@@ -164,7 +175,13 @@ fn cap_clipped_profile_remains_outside_complete_section_scope() {
     let b = round([100., 150., -40.], [3., 0., 4.], [80.; 2], 340., 1.);
     let first = boolean_shells_flush(&a, &b, Difference, ShellBooleanOptions::default());
     assert!(
-        first.is_err(),
+        matches!(
+            first,
+            Err(
+                witness_x::shell_boolean::ShellBooleanError::Unresolved { .. }
+                    | witness_x::shell_boolean::ShellBooleanError::Arrangement { .. }
+            )
+        ),
         "partial-cap case is not part of the full-section acceptance"
     );
     println!("PARTIAL_CAP_LIMIT retained raw typed refusal");

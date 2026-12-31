@@ -1336,3 +1336,19 @@ transposed chart orientation; actual independent OCCT valid one solid and
 exact Fraction radial margin compare. Raw app body87 not reproduced; no
 generic oblique Boolean or competitive score claim. Final source verification
 and remote promotion pending. See [scope and proof](docs/c48-oblique-directed-ray-containment.md).
+
+## Local compact complete oblique plane/ruled section (public synthetic only)
+
+Baseline independently invented cap-clipped and full-through true-scale
+fixtures raw Unresolved (test red9acd88d). Bounded complete branch on
+original affine plane and single quadratic×linear positive rational
+ruled chart proves original rational V=N/E, full support-domain hull,
+strict monotone projected section, degree2/3 output pcurves and actual
+degree4 source-root discrepancy plus outward paired tensor pullback
+within unchanged tolerance. Actual original raw Union/Difference/
+Intersection now one valid result each, source supports exact, each face
+<32 arcs, whole seam2.233e−7mm≤1e−6. Independent OCCT valid3/3,
+V gap1.573e−6mm³, A6.729e−8mm². Original cap-clipped case still refuses;
+private body87 not closed, no generic SSI/Boolean or score claim.
+Full local retained/native/adapter/frozen gates required; no promotion.
+[Proof](docs/x04-complete-oblique-plane-ruled-section.md).
