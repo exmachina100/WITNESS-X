@@ -127,6 +127,8 @@ struct SteppedAdversaryHooks {
     bad_pcurve_s2_count: bool,
     wrong_surface_pcurve: bool,
     malformed_unit_context: bool,
+    per_pocket_cyl_dx: Vec<f64>,
+    per_pocket_hi_dx: Vec<f64>,
 }
 
 fn build_stepped_plate_step(o: &SteppedPlateOpts) -> (String, u64) {
@@ -456,7 +458,14 @@ fn build_stepped_plate_step_with_hooks(
     let mut top_cap_holes = Vec::new();
 
     // Blind cylindrical flat-bottom pockets.
-    for p in &o.pockets {
+    for (pi, p) in o.pockets.iter().enumerate() {
+        let mut p_hk = hk.clone();
+        if let Some(&dx) = hk.per_pocket_cyl_dx.get(pi) {
+            p_hk.cyl_center_dx = dx;
+        }
+        if let Some(&dx) = hk.per_pocket_hi_dx.get(pi) {
+            p_hk.hi_center_dx = dx;
+        }
         let (z_lo, z_hi, z_floor) = if p.from_top {
             (o.height - p.depth, o.height, o.height - p.depth)
         } else {
@@ -483,7 +492,7 @@ fn build_stepped_plate_step_with_hooks(
             true,
             lo_pl,
             hi_pl,
-            hk,
+            &p_hk,
             wall_surfs[0],
         );
         face_ids.push(cyl_f);
@@ -1531,5 +1540,125 @@ fn hardened_physical_proof_compounded_and_pcurve_adversaries_are_rejected() {
             err,
             ExternalEditableBridgeError::Geometry(Error::InvalidInput)
         ));
+    }
+}
+
+#[test]
+fn original_source_pairwise_disjointness_adversaries_are_rejected() {
+    let frame = tilted_frame([15.0, -8.0, 5.0], [0.2, -0.3, 0.93], [0.95, 0.1, -0.1]);
+    let outer_2d = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 60.0], [0.0, 60.0]];
+
+    let two_pockets = || SteppedPlateOpts {
+        schema: "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+        inches: false,
+        frame,
+        height: 20.0,
+        outer_2d: outer_2d.clone(),
+        pockets: vec![
+            BlindPocketSpec {
+                center_2d: [30.0, 30.0],
+                radius: 12.0,
+                depth: 10.0,
+                from_top: true,
+                seam_azimuth: 0.0,
+                flip_floor_normal: false,
+                tilt_axis_x: 0.0,
+            },
+            BlindPocketSpec {
+                center_2d: [54.0000012, 30.0],
+                radius: 12.0,
+                depth: 10.0,
+                from_top: true,
+                seam_azimuth: 0.0,
+                flip_floor_normal: false,
+                tilt_axis_x: 0.0,
+            },
+        ],
+        counterbores: vec![],
+    };
+
+    // Positive control: exact parallel R=12 mm blind pockets separated by 24.0000012 mm
+    // (1.2e-6 mm actual clearance > 1e-6 mm) MUST remain admitted.
+    {
+        let (s, id) = build_stepped_plate_step(&two_pockets());
+        assert!(
+            StepFile::parse(&s)
+                .unwrap()
+                .external_analytic_solid(id)
+                .is_ok(),
+            "exact parallel pockets with 1.2e-6 mm actual separation MUST remain admitted"
+        );
+    }
+
+    // Adversary A (order-invariant original cylinder-cylinder overlap):
+    //   Opposite cylinder shifts +0.8e-6 and -0.8e-6 mm -> 0.4e-6 mm wall overlap.
+    {
+        let (s, id) = build_stepped_plate_step_with_hooks(
+            &two_pockets(),
+            &SteppedAdversaryHooks {
+                per_pocket_cyl_dx: vec![0.8e-6, -0.8e-6],
+                ..Default::default()
+            },
+        );
+        let res = StepFile::parse(&s).unwrap().external_analytic_solid(id);
+        assert!(
+            res.is_err(),
+            "Adversary A: overlapping original pocket cylinder walls (0.4e-6 mm overlap) MUST be rejected, got: {:?}",
+            res.map(|x| *x.report())
+        );
+    }
+
+    // Adversary B (original top opening circle overlap):
+    //   Opposite top circle shifts +0.8e-6 and -0.8e-6 mm -> 0.4e-6 mm ring overlap.
+    {
+        let (s, id) = build_stepped_plate_step_with_hooks(
+            &two_pockets(),
+            &SteppedAdversaryHooks {
+                per_pocket_hi_dx: vec![0.8e-6, -0.8e-6],
+                ..Default::default()
+            },
+        );
+        let res = StepFile::parse(&s).unwrap().external_analytic_solid(id);
+        assert!(
+            res.is_err(),
+            "Adversary B: overlapping original pocket top cap circles (0.4e-6 mm overlap) MUST be rejected, got: {:?}",
+            res.map(|x| *x.report())
+        );
+    }
+
+    // Adversary C (original pocket cylinder encroaching outer boundary):
+    //   Canonical center [12.0000012, 30.0] (1.2e-6 mm clearance from x=0),
+    //   original cylinder shifted -0.8e-6 mm toward x=0 -> 0.4e-6 mm clearance <= 1e-6 mm.
+    {
+        let opts = SteppedPlateOpts {
+            schema: "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+            inches: false,
+            frame,
+            height: 20.0,
+            outer_2d,
+            pockets: vec![BlindPocketSpec {
+                center_2d: [12.0000012, 30.0],
+                radius: 12.0,
+                depth: 10.0,
+                from_top: true,
+                seam_azimuth: 0.0,
+                flip_floor_normal: false,
+                tilt_axis_x: 0.0,
+            }],
+            counterbores: vec![],
+        };
+        let (s, id) = build_stepped_plate_step_with_hooks(
+            &opts,
+            &SteppedAdversaryHooks {
+                cyl_center_dx: -0.8e-6,
+                ..Default::default()
+            },
+        );
+        let res = StepFile::parse(&s).unwrap().external_analytic_solid(id);
+        assert!(
+            res.is_err(),
+            "Adversary C: original pocket cylinder encroaching outer boundary (0.4e-6 mm clearance) MUST be rejected, got: {:?}",
+            res.map(|x| *x.report())
+        );
     }
 }

@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - research/gemini-neon-occt-stepped-pocket-plate-candidate
+      - research/gemini-neon-occt-stepped-pocket-plate-disjointness
   workflow_dispatch:
 permissions:
   contents: read

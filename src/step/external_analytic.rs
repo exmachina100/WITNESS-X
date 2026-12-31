@@ -2105,6 +2105,16 @@ fn segments_intersect_or_touch_2d(
     (o1 * o2 < 0.0) && (o3 * o4 < 0.0)
 }
 
+fn seg_seg_dist_2d(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> f64 {
+    if segments_intersect_or_touch_2d(a, b, c, d, 0.0) {
+        return 0.0;
+    }
+    pt_seg_dist_2d(a, c, d)
+        .min(pt_seg_dist_2d(b, c, d))
+        .min(pt_seg_dist_2d(c, a, b))
+        .min(pt_seg_dist_2d(d, a, b))
+}
+
 fn validate_simple_ring_2d(ring: &[[f64; 2]]) -> bool {
     let n = ring.len();
     if n < 3 {
@@ -2626,7 +2636,7 @@ fn admit_planar_stepped_pocket_prism(
             return Err(invalid(shell_id));
         }
     }
-    let Some((_, outer_vert_gap)) = matched_shift else {
+    let Some((outer_shift, outer_vert_gap)) = matched_shift else {
         return Err(invalid(shell_id));
     };
     max_gap = max_gap.max(outer_vert_gap);
@@ -3267,7 +3277,8 @@ fn admit_planar_stepped_pocket_prism(
     }
 
     // Strict 2D containment inside outer_2d & pairwise disjointness across all
-    // pockets and counterbores (using maximum outer radius of each cavity).
+    // pockets and counterbores for BOTH the canonical replacement AND the actual
+    // original source circular rings and finite-height cylinders.
     let mut cavity_disks: Vec<([f64; 2], f64, u64)> =
         Vec::with_capacity(pockets.len() + counterbores.len());
     for pk in &pockets {
@@ -3276,14 +3287,105 @@ fn admit_planar_stepped_pocket_prism(
     for cb in &counterbores {
         cavity_disks.push((cb.center_2d, cb.r_bore_mm, cb.bore_cyl_face_id));
     }
-    for &(c, r, fid) in &cavity_disks {
-        if !point_in_ring_strict_2d(c, &outer_2d) {
-            return Err(invalid(fid));
-        }
-        for i in 0..outer_2d.len() {
-            let d = pt_seg_dist_2d(c, outer_2d[i], outer_2d[(i + 1) % outer_2d.len()]);
-            if !d.is_finite() || d <= r + MAX_GAP_MM {
+
+    let check_circle_inside_ring =
+        |c: [f64; 2], r: f64, ring: &[[f64; 2]], fid: u64| -> Result<(), StepError> {
+            if !point_in_ring_strict_2d(c, ring) {
                 return Err(invalid(fid));
+            }
+            for i in 0..ring.len() {
+                let d = pt_seg_dist_2d(c, ring[i], ring[(i + 1) % ring.len()]);
+                if !d.is_finite() || d <= r + MAX_GAP_MM {
+                    return Err(invalid(fid));
+                }
+            }
+            Ok(())
+        };
+
+    struct OrigSectionSpan {
+        face_id: u64,
+        lo_c: [f64; 2],
+        lo_r: f64,
+        hi_c: [f64; 2],
+        hi_r: f64,
+        cyl_lo_2d: [f64; 2],
+        cyl_hi_2d: [f64; 2],
+        cyl_r_eff: f64,
+    }
+    let build_orig_span = |cc: &CheckedCyl| -> Result<OrigSectionSpan, StepError> {
+        let lo_l = to_local(&frame, cc.bot_circle_pl.origin);
+        let hi_l = to_local(&frame, cc.top_circle_pl.origin);
+        let cyl_o_l = to_local(&frame, cc.cyl_pl.origin);
+        let cyl_a_l = [
+            dot(cc.cyl_pl.z, frame.x),
+            dot(cc.cyl_pl.z, frame.y),
+            dot(cc.cyl_pl.z, frame.z),
+        ];
+        if !cyl_a_l[2].is_finite() || cyl_a_l[2].abs() < 1.0 - ANGLE_TOL {
+            return Err(invalid(cc.face_id));
+        }
+        let t_lo = (cc.z_lo - cyl_o_l[2]) / cyl_a_l[2];
+        let t_hi = (cc.z_hi - cyl_o_l[2]) / cyl_a_l[2];
+        let cyl_lo_2d = [
+            cyl_o_l[0] + t_lo * cyl_a_l[0],
+            cyl_o_l[1] + t_lo * cyl_a_l[1],
+        ];
+        let cyl_hi_2d = [
+            cyl_o_l[0] + t_hi * cyl_a_l[0],
+            cyl_o_l[1] + t_hi * cyl_a_l[1],
+        ];
+        let cyl_r_eff = cc.radius_mm / cyl_a_l[2].abs();
+        if !cyl_r_eff.is_finite() {
+            return Err(invalid(cc.face_id));
+        }
+        Ok(OrigSectionSpan {
+            face_id: cc.face_id,
+            lo_c: [lo_l[0], lo_l[1]],
+            lo_r: cc.bot_circle_r,
+            hi_c: [hi_l[0], hi_l[1]],
+            hi_r: cc.top_circle_r,
+            cyl_lo_2d,
+            cyl_hi_2d,
+            cyl_r_eff,
+        })
+    };
+
+    let cyl_by_face: BTreeMap<u64, &CheckedCyl> =
+        checked_cyls.iter().map(|cc| (cc.face_id, cc)).collect();
+    let mut cavity_orig_sections: Vec<Vec<OrigSectionSpan>> =
+        Vec::with_capacity(pockets.len() + counterbores.len());
+    for pk in &pockets {
+        cavity_orig_sections.push(vec![build_orig_span(cyl_by_face[&pk.cyl_face_id])?]);
+    }
+    for cb in &counterbores {
+        cavity_orig_sections.push(vec![
+            build_orig_span(cyl_by_face[&cb.bore_cyl_face_id])?,
+            build_orig_span(cyl_by_face[&cb.pilot_cyl_face_id])?,
+        ]);
+    }
+
+    for (&(c, r, fid), sections) in cavity_disks.iter().zip(&cavity_orig_sections) {
+        check_circle_inside_ring(c, r, &outer_2d, fid)?;
+        for s in sections {
+            check_circle_inside_ring(s.lo_c, s.lo_r, bot_2d_ccw, s.face_id)?;
+            check_circle_inside_ring(s.hi_c, s.hi_r, &outer_2d, s.face_id)?;
+            check_circle_inside_ring(s.cyl_lo_2d, s.cyl_r_eff, bot_2d_ccw, s.face_id)?;
+            check_circle_inside_ring(s.cyl_hi_2d, s.cyl_r_eff, &outer_2d, s.face_id)?;
+            for i in 0..n_outer {
+                let i_next = (i + 1) % n_outer;
+                let j = (i + outer_shift) % n_outer;
+                let j_next = (i + 1 + outer_shift) % n_outer;
+                let b0 = bot_2d_ccw[i];
+                let b1 = bot_2d_ccw[i_next];
+                let t0 = outer_2d[j];
+                let t1 = outer_2d[j_next];
+                let wall_drift = (b0[0] - t0[0])
+                    .hypot(b0[1] - t0[1])
+                    .max((b1[0] - t1[0]).hypot(b1[1] - t1[1]));
+                let d_wall = seg_seg_dist_2d(s.cyl_lo_2d, s.cyl_hi_2d, b0, b1) - wall_drift;
+                if !d_wall.is_finite() || d_wall <= s.cyl_r_eff + MAX_GAP_MM {
+                    return Err(invalid(s.face_id));
+                }
             }
         }
     }
@@ -3293,6 +3395,23 @@ fn admit_planar_stepped_pocket_prism(
                 .hypot(cavity_disks[i].0[1] - cavity_disks[j].0[1]);
             if !d.is_finite() || d <= cavity_disks[i].1 + cavity_disks[j].1 + MAX_GAP_MM {
                 return Err(invalid(shell_id));
+            }
+            for si in &cavity_orig_sections[i] {
+                for sj in &cavity_orig_sections[j] {
+                    for (ci, ri) in [(si.lo_c, si.lo_r), (si.hi_c, si.hi_r)] {
+                        for (cj, rj) in [(sj.lo_c, sj.lo_r), (sj.hi_c, sj.hi_r)] {
+                            let dc = (ci[0] - cj[0]).hypot(ci[1] - cj[1]);
+                            if !dc.is_finite() || dc <= ri + rj + MAX_GAP_MM {
+                                return Err(invalid(shell_id));
+                            }
+                        }
+                    }
+                    let d_cyl =
+                        seg_seg_dist_2d(si.cyl_lo_2d, si.cyl_hi_2d, sj.cyl_lo_2d, sj.cyl_hi_2d);
+                    if !d_cyl.is_finite() || d_cyl <= si.cyl_r_eff + sj.cyl_r_eff + MAX_GAP_MM {
+                        return Err(invalid(shell_id));
+                    }
+                }
             }
         }
     }
