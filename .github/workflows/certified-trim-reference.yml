@@ -1,0 +1,36 @@
+name: Certified trim reference audit
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/x52-composed-normal-budget
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit the retained exact dumps and printed upper bounds
+        run: python -m unittest discover -s tests -p "test_curved_trim_reference.py" -v
+  regenerate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Regenerate native dumps, compare bytes and audit them
+        run: |
+          mkdir "$RUNNER_TEMP/dump"
+          export WITNESS_CORRESPONDENCE_DUMP_DIR="$RUNNER_TEMP/dump"
+          export WITNESS_CURVED_TRIM_DUMP="$RUNNER_TEMP/dump/transition.json"
+          cargo +1.101.0 test --test boundary_correspondence_adversary --test boundary_curved_cylinder_transition
+          diff -r "$RUNNER_TEMP/dump" docs/evidence/curved-trim-correspondence-dump-v3
+          python3 tools/curved_trim_transition_reference.py --points 64 "$RUNNER_TEMP"/dump/*.json > "$RUNNER_TEMP/report.json"
+          diff "$RUNNER_TEMP/report.json" docs/evidence/curved-trim-correspondence-reference-v3.json

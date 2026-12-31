@@ -549,3 +549,46 @@ fn planar_cases_for_the_independent_reference() {
     }
     trim_dump::write("plane.json", &cases);
 }
+
+#[test]
+fn a_twist_that_keeps_the_trim_position_breaks_only_g1() {
+    // z = 100 (v - 1/4) g(u): zero on the trim, so G0 holds exactly. The
+    // cross slope g rises from 0 to tan(angle) within a narrow U band.
+    let twisted = |k: f64, e: f64, angle: f64| {
+        let g = angle.to_radians().tan();
+        let u = [0., k - e, k + e, 1.];
+        let mut q = vec![];
+        for v in [0., 1.] {
+            for (i, x) in u.iter().enumerate() {
+                let h = if i > 1 { g } else { 0. };
+                q.push([100. * x, 100. * v, 100. * (v - 0.25) * h]);
+            }
+        }
+        let knots = [vec![0.], u.to_vec(), vec![1.]].concat();
+        Surface::new(
+            Axis::new(1, knots).unwrap(),
+            axis(1, [0., 1.]),
+            q,
+            vec![1.; 8],
+        )
+        .unwrap()
+    };
+    let phi = map(&[0., 0.375, 1.], &[1., 2., 1.]);
+    let flat = edge(&phi, [0., 1.], [0., 1.], 20.);
+    for (k, e) in [(FIVE_TWELFTHS, 2_f64.powi(-12)), (0.9995, 2_f64.powi(-14))] {
+        let run = |angle: f64, order: usize| {
+            let face = below(twisted(k, e, angle), [0., 1.]);
+            prove(&flat, side(&face, true, [0., 1.], order), &phi)
+        };
+        assert!(run(0.2, 0).unwrap().position_mm < 1e-9);
+        let r = run(0.2, 1);
+        assert!(
+            matches!(r, Err(CertifiedTrimError::ContinuityNotProved { bound, .. })
+                if bound.position_mm < 1e-9 && bound.normal_angle_deg.unwrap() > 0.1),
+            "{r:?}"
+        );
+        // The same twist inside the gate is proved, and the bound sees it.
+        let b = run(0.099, 1).unwrap();
+        assert!((0.099..=0.1).contains(&b.normal_angle_deg.unwrap()));
+    }
+}

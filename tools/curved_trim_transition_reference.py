@@ -21,7 +21,7 @@ import struct
 import sys
 from fractions import Fraction as F
 from functools import lru_cache
-from math import comb, isqrt
+from math import comb, inf, isfinite, isqrt, nextafter
 
 # pi > PI_LOWER, so dividing by it rounds an angle in degrees upward.
 PI_LOWER = F(314159265358979323846264338327950288, 10**35)
@@ -183,16 +183,25 @@ def unit_knots(n):
 
 
 def up(x):
-    """Decimal string that is not below the Fraction x."""
+    """Decimal string whose exact decimal value is not below x >= 0.
+
+    The printed decimal itself is compared: repr() of a double can lie below
+    that double, as "0.1" does.
+    """
+    if x < 0:
+        raise ValueError("report bounds are nonnegative")
     if x == 0:
         return "0"
-    f = float(x)
-    while F(f) < x:
-        f = f * (1 + 2**-52) + 5e-324
+    f = float(x)  # OverflowError beyond the binary64 range
+    while isfinite(f) and F(repr(f)) < x:
+        f = nextafter(f, inf)
+    if not isfinite(f):
+        raise OverflowError("unrepresentable report bound")
     return repr(f)
 
 
-def audit(case, e, count):
+def residuals(case, e, count):
+    """Exact rational upper bounds of the three residuals over the points."""
     s = case["surface"]
     arc, aw = vec(e["arc_poles"]), vec(e["arc_weights"])
     ak = vec(e["arc_knots"]) if "arc_knots" in e else unit_knots(len(aw))
@@ -211,6 +220,11 @@ def audit(case, e, count):
         sx, sg = shape(x), shape(g)
         point = [root(dot(d, d))[1], angle_upper_deg(sx[1], sg[1]), shape_gap_upper(sx, sg)]
         worst = [max(a, b) for a, b in zip(worst, point)]
+    return worst
+
+
+def audit(case, e, count):
+    worst = residuals(case, e, count)
     proved = [F(p) for p in e["proved"]]
     gates = [F(1, 10**8), F(1, 10), F(1, 10**7)]
     good = all(worst[k] <= proved[k] <= gates[k] for k in range(e["order"] + 1))
@@ -242,7 +256,7 @@ def main():
                 load(s)
             report += [audit(case, e, a.points) for e in case["edges"]]
     ok = bool(report) and all(r["bounds_dominate"] for r in report)
-    json.dump({"schema": 2, "ok": ok, "edges": report}, sys.stdout, indent=1)
+    json.dump({"schema": 3, "ok": ok, "edges": report}, sys.stdout, indent=1)
     print()
     return 0 if ok else 1
 

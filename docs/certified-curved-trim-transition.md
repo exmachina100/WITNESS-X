@@ -48,17 +48,23 @@ separately by the proof.
 original support in exact rational arithmetic, from B-spline definitions and
 with no kernel code. Square roots are enclosed, so its values are upper
 bounds at each point. The exact binary64 inputs are retained in
-[curved-trim-correspondence-dump-v2](evidence/curved-trim-correspondence-dump-v2),
+[curved-trim-correspondence-dump-v3](evidence/curved-trim-correspondence-dump-v3),
 and `tests/test_curved_trim_reference.py` reproduces the audit from them.
-Results: [reference v2](evidence/curved-trim-correspondence-reference-v2.json),
-22 edges at 65 points each. These are finite points. The whole-edge statement
+Results: [reference v3](evidence/curved-trim-correspondence-reference-v3.json),
+40 edges at 65 points each. These are finite points. The whole-edge statement
 is the native proof.
 
 The earlier [reference v1](evidence/curved-trim-transition-reference-v1.json)
 is kept as published. Its `actual_angle_deg` is the sine times 180/pi, which
-is slightly below the angle and is not an upper bound. Version 2 uses
+is slightly below the angle and is not an upper bound. Later versions use
 |a x b| / |a . b| with a lower bound of pi. It is the acute angle between
 unoriented normals.
+[Reference v2](evidence/curved-trim-correspondence-reference-v2.json) is also
+kept. Its comparisons were exact, but 7 of its 66 printed decimals lie below
+the exact bound by at most 4.7e-29, because the shortest decimal of a double
+can be smaller than the double. Version 3 compares the printed decimal itself.
+The workflow `certified-trim-reference.yml` runs the audit on Windows and
+Linux and regenerates the dumps and report byte for byte on Linux.
 
 ## Hardening after independent review
 
@@ -80,6 +86,24 @@ and the mapped arc's denominator must be positive as enclosed. The solve
 refuses a composition beyond the normal guard's budget before composing. All
 limits, budgets and gates have their previous values.
 
+## Degree 12 within the unchanged pair budget
+
+A quadratic map on a quadratic trim of a (2,1) support composes to degree 12,
+which cannot be lowered: the curve itself has that degree. The solve used to
+be refused by the projected-normal guard, whose two derivative nets cost
+2p(2q+1) x (2p+1)2q = 66,000 pairs for p = 12, q = 5 against a budget of
+65,536.
+
+Those nets carried one superfluous degree. With a homogeneous direction
+h = (1-t)a + tb, the numerator satisfies W Q' - Q W' = n(a_w b_q - a_q b_w),
+of degree 2n-2 instead of 2n-1. The minimal nets cost
+(2p-1)(2q+1) x (2p+1)(2q-1) = 56,925 pairs. They represent the same
+polynomials exactly. Their control hull is no tighter, so the test is not
+weaker and can only refuse more. They are used only for composed trim
+surfaces, and only if the previous nets do not fit; everything that fitted
+before is computed exactly as before. Fans and bridges use the same
+composed-trim guard and gain the same admission.
+
 ## What a proof covers
 
 Each bound is a one-sided statement along one selected edge, ends included.
@@ -99,9 +123,8 @@ side or folded chart; maps that are not proved monotone.
 ## Limits
 
 - The map is supplied by the caller. It is not discovered.
-- A quadratic map on a quadratic trim of a (2,1) support composes to degree
-  12 by 5. That exceeds the existing normal guard's per-cell pair budget by
-  under one percent, so the solve refuses it. The certifier alone proves it.
+- Composition is limited to degree 12 along the edge. At that degree the
+  patch may be of degree 5 across. Degree 6 across still exceeds the budget.
 - The candidate must carry a denominator proportional to the composed
   strip's. A redundant common weight factor is refused as `Unsupported`.
 - The conservative projected-normal guard can refuse regular candidates when

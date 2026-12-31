@@ -661,10 +661,10 @@ fn correspondences_that_are_not_proved_monotone_are_refused() {
 }
 
 #[test]
-fn degree_twelve_composition_is_provable_but_beyond_the_solve_budget() {
+fn degree_twelve_composition_is_provable_and_within_the_solve_budget() {
     // Quadratic map on a quadratic trim of a (2,1) support: degree 12 by 5.
-    // The existing normal guard's per-cell pair budget stops the solve. The
-    // proof needs no such budget and closes on the exact transition.
+    // Refused through b492a575 by the normal guard's per-cell pair budget.
+    // The budget is unchanged; the guard now has a smaller exact net.
     let maps = [bent(0.4), bent(-0.3)];
     let exact = surface(&exact_rows(CURVED, maps), along(CURVED, maps));
     let (a, b) = (lower(CURVED), upper(CURVED));
@@ -678,12 +678,8 @@ fn degree_twelve_composition_is_provable_but_beyond_the_solve_budget() {
         let bound = certify_corresponded_continuity(&exact, &m[k]).unwrap();
         assert_edge(&bound, audit(&exact, CURVED, k == 1, maps[k]), 2 - k);
     }
-    assert_eq!(
-        match_certified_corresponded_trims(&exact, &m, UP).unwrap_err(),
-        CertifiedTrimError::Match(TrimMatchError::Network(NetworkError::Geometry(
-            witness_x::Error::InvalidInput
-        )))
-    );
+    let r = match_certified_corresponded_trims(&exact, &m, UP).unwrap();
+    assert!(r.proved.iter().all(|b| b.within_gates()));
 }
 
 /// Exact binary64 dump for `tools/curved_trim_transition_reference.py`.
@@ -883,7 +879,7 @@ fn weighted_quadratic_maps_on_rational_cylinders() {
             if bound.shape_operator_gap.unwrap() > 0.01
     ));
 
-    // Curved trims compose to degree 12: provable, over the solve budget.
+    // Curved trims compose to degree 12.
     let (a, b) = (lower(CURVED), upper(CURVED));
     let exact = surface(&exact_rows(CURVED, maps), along(CURVED, maps));
     let e = ends(&a, &b, [2, 1]);
@@ -907,7 +903,7 @@ fn weighted_quadratic_maps_on_rational_cylinders() {
         &m,
         &proved,
     ));
-    assert!(match_certified_corresponded_trims(&exact, &m, UP).is_err());
+    assert!(match_certified_corresponded_trims(&exact, &m, UP).is_ok());
     trim_dump::write("cylinder.json", &cases);
 }
 
@@ -1000,5 +996,96 @@ fn partial_curved_arcs_with_offset_charts_and_both_traversals() {
             &m,
             &r.proved,
         )],
+    );
+}
+
+#[test]
+fn degree_twelve_maps_on_curved_trims_solve_within_the_unchanged_budget() {
+    // Red on b492a575: every one of these was refused by the pair budget.
+    let (a, b) = (lower(CURVED), upper(CURVED));
+    let mut cases = vec![];
+    for (name, maps) in [
+        ("polynomial quadratic", [bent(0.4), bent(-0.3)]),
+        ("weighted quadratic", [weighted(0.375), weighted(0.5)]),
+        ("mixed", [weighted(0.375), affine()]),
+    ] {
+        assert_eq!(along(CURVED, maps), 12);
+        let phi = maps.map(|m| m.kernel());
+        let start = candidate(CURVED, maps, 0.5);
+        for (map, top) in maps.into_iter().zip([false, true]) {
+            assert!(audit(&start, CURVED, top, map)[2] > 0.01);
+        }
+        for orders in [[1, 1], [2, 1], [0, 1]] {
+            let e = ends(&a, &b, orders);
+            let m = [0, 1].map(|i| CorrespondedTrimMatch {
+                edge: e[i],
+                correspondence: &phi[i],
+            });
+            let r = match_certified_corresponded_trims(&start, &m, UP)
+                .unwrap_or_else(|e| panic!("{name} {orders:?}: {e:?}"));
+            let out = &r.boundary.patch.surface;
+            assert_eq!([out.axes().0.degree(), out.axes().1.degree()], [12, 5]);
+            for k in 0..2 {
+                let x = audit(out, CURVED, k == 1, maps[k]);
+                println!(
+                    "degree 12 {name} {orders:?} edge {k}: actual={x:?} proved={:?}",
+                    r.proved[k]
+                );
+                assert!(r.proved[k].within_gates() && x[0].max(x[1]) < 1e-10);
+                assert!(r.proved[k].position_mm + 1e-12 > x[1]);
+                assert!(orders[k] == 0 || x[2] < 1e-10);
+                assert!(orders[k] < 2 || x[3] < 1e-10);
+            }
+            cases.push(trim_dump::case(
+                &format!("solved degree 12 {name} G{}/G{}", orders[0], orders[1]),
+                out,
+                &m,
+                &r.proved,
+            ));
+        }
+        // More room does not mean weaker acceptance.
+        let e = ends(&a, &b, [2, 2]);
+        let m = [0, 1].map(|i| CorrespondedTrimMatch {
+            edge: e[i],
+            correspondence: &phi[i],
+        });
+        assert!(match_certified_corresponded_trims(&start, &m, UP).is_err());
+        let e = ends(&a, &b, [1, 1]);
+        let swapped = [0, 1].map(|i| CorrespondedTrimMatch {
+            edge: e[i],
+            correspondence: &phi[1 - i],
+        });
+        assert!(match_certified_corresponded_trims(&start, &swapped, UP).is_err());
+        // A folded candidate keeps its boundaries but not its normal.
+        assert!(match_certified_corresponded_trims(&folded(&start), &m, UP).is_err());
+    }
+    trim_dump::write("degree12.json", &cases);
+}
+/// Row 3 pushed far past the end row.
+fn folded(s: &Surface) -> Surface {
+    let nu = s.axes().0.pole_count();
+    let mut q = s.poles().to_vec();
+    for p in &mut q[3 * nu + 1..4 * nu - 1] {
+        p[1] += 400.;
+    }
+    rebuilt(s, q)
+}
+
+#[test]
+fn degree_twelve_by_six_still_exceeds_the_budget() {
+    let maps = [weighted(0.375), weighted(0.5)];
+    let (a, b) = (lower(CURVED), upper(CURVED));
+    let phi = maps.map(|m| m.kernel());
+    let e = ends(&a, &b, [1, 1]);
+    let m = [0, 1].map(|i| CorrespondedTrimMatch {
+        edge: e[i],
+        correspondence: &phi[i],
+    });
+    let high = witness_x::refine::elevate_degree(&candidate(CURVED, maps, 0.5), Direction::V);
+    assert_eq!(
+        match_certified_corresponded_trims(&high.unwrap(), &m, UP).unwrap_err(),
+        CertifiedTrimError::Match(TrimMatchError::Network(NetworkError::Geometry(
+            witness_x::Error::InvalidInput
+        )))
     );
 }

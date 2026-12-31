@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "curved_trim_transition_reference.py"
-DUMPS = ROOT / "docs" / "evidence" / "curved-trim-correspondence-dump-v2"
+DUMPS = ROOT / "docs" / "evidence" / "curved-trim-correspondence-dump-v3"
 spec = importlib.util.spec_from_file_location("trim_reference", TOOL)
 ref = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ref)
@@ -62,16 +62,58 @@ class Arithmetic(unittest.TestCase):
         for x in [F(1, 3), F(2, 3), F(1, 10), F(10**20 + 1, 3)]:
             self.assertGreaterEqual(F(ref.up(x)), x)
 
+    def test_printed_decimal_is_an_upper_bound_even_if_the_double_is_exact(self):
+        # The double nearest 0.1 exceeds the decimal 0.1 that repr prints.
+        x = F(0.1)
+        self.assertLess(F(repr(0.1)), x)
+        self.assertGreaterEqual(F(ref.up(x)), x)
+        values = [F(1.2781666885546517e-12), F(5e-324), F(1, 10**330), F(math.nextafter(1, 0))]
+        values += [F(k, 997) * F(10) ** e for k in range(1, 60) for e in (-300, -29, -8, 0, 17)]
+        values += [F(float(v)) for v in values if float(v)]
+        for v in values:
+            shown = ref.up(v)
+            self.assertGreaterEqual(F(shown), v)
+            # Useful, not merely safe: within a few units in the last place.
+            self.assertLessEqual(F(shown), v * (1 + F(1, 10**15)) + F(1, 10**323))
+        self.assertEqual(ref.up(F(0)), "0")
+
+    def test_unrepresentable_bounds_are_refused(self):
+        for x in [F(10) ** 400, F(sys.float_info.max) * (1 + F(1, 2**60))]:
+            with self.assertRaises(OverflowError):
+                ref.up(x)
+        with self.assertRaises(ValueError):
+            ref.up(F(-1, 3))
+
 
 class Retained(unittest.TestCase):
     def test_retained_dumps_reproduce_the_report(self):
         dumps = sorted(str(p) for p in DUMPS.glob("*.json"))
-        self.assertGreaterEqual(len(dumps), 4)
+        self.assertGreaterEqual(len(dumps), 5)
         r = subprocess.run(
             [sys.executable, str(TOOL), "--points", "16", *dumps], capture_output=True, text=True
         )
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(json.loads(r.stdout)["ok"])
+
+    def test_retained_report_prints_only_upper_bounds(self):
+        # Recompute every metric exactly and compare the stored decimals.
+        report = json.loads((DUMPS.parent / "curved-trim-correspondence-reference-v3.json").read_text())
+        self.assertEqual(report["schema"], 3)
+        stored = {(e["case"], e["end"]): e for e in report["edges"]}
+        keys = ["position_upper_mm", "angle_upper_deg", "shape_gap_upper_per_mm"]
+        seen = 0
+        for path in sorted(DUMPS.glob("*.json")):
+            for case in json.loads(path.read_text()):
+                for s in [case["surface"]] + [e["support"] for e in case["edges"]]:
+                    ref.load(s)
+                for e in case["edges"]:
+                    row = stored.pop((case["name"], e["end"]))
+                    exact = ref.residuals(case, e, row["points"] - 1)
+                    for key, x in zip(keys, exact):
+                        self.assertGreaterEqual(F(row[key]), x)
+                        seen += 1
+        self.assertFalse(stored)
+        self.assertGreaterEqual(seen, 120)
 
     def test_a_wrong_map_in_a_dump_is_detected(self):
         case = json.loads((DUMPS / "plane.json").read_text())[0]
