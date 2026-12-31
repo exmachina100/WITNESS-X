@@ -76,6 +76,11 @@ pub use external_analytic::{
     ExternalAnalyticReport, ExternalAnalyticSolid, ExternalAnalyticSolidKind,
     ExternalSolidLocation,
 };
+mod external_editable_bridge;
+pub use external_editable_bridge::{
+    ExternalEdgeProvenance, ExternalEditableBridgeError, ExternalEditableProvenance,
+    ExternalEditableSolid, ExternalFaceProvenance, ExternalVertexProvenance,
+};
 mod semantic_pmi;
 pub use semantic_pmi::{
     export_ap242_with_semantic_pmi, BilateralToleranceSpec, DimensionSpec, DimensionTargetSpec,
