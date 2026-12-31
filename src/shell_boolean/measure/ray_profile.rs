@@ -491,3 +491,8 @@ mod tests {
         .is_none());
     }
 }
+
+mod oblique;
+pub(super) fn classify_oblique(shell: &NativeHoledTrimShell, q: Point, tol: f64) -> Option<bool> {
+    oblique::classify(shell, q, tol)
+}

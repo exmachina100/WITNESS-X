@@ -1320,3 +1320,19 @@ integration. No remote change.
 ## Source-only cumulative rehearsal: Photon + bounded orthogonal saddle + rotational shoulders (LOCAL)
 
 Exact actual isolated first-parent C48 performance/general rolling candidate 9122b336304b5f9dd1fb5d07fd9ced51290c7142 (tree d589356e9db7b700154f5883815c8bb60ad07892). Actual public isolated sources PHOTON-020 388e92b1824f3add6e71c9c13f47e19c9b2c2ec5, AT02 7d0b2fe33bf0a9228c68a7a35f65b8d9adf12972 and C52 b605f84f2cdab49bcb05873f10bd98427ca24989, all independently source-gated. C52 contains C50/C51 but NOT C49 (separate overlapping sibling). Every unique substantive source path preserved byte-for-byte (8 Photon, 15 saddle, 10 shoulder). Only shared source code is the solid_fillet module registry: first-parent nonlinear rolling exports retained exactly, distinct append-only saddle and shoulder registration bytes appended in order from their original source files. All prior proof/refusal and external raw comparison dispositions unchanged. New job registrations only: branch-filter unions plus existing exact source-specific Photon/saddle/three-shoulder jobs. No benchmark tolerance or frozen criteria changes, no claim of parity or new combined test pass. The actual first-parent corrected native general rolling gate captures NATIVE_STEP lines despite test-harness prefix and addresses the real analytic_retry_preflight_tests module. Preserve that exact workload. Fresh exact combined verification after all49 source/rolling gates, prior C48 all89 and reviewed first-parent promotion required. All four parents are exact actual public commits; no unpublished/private ancestry or premature remote mutation. Separate signed and C49 work remains held for hunk-level reconciliation; failed torus/C53 not included.
+
+## Local bounded oblique directed-ray containment successor (synthetic; no promotion)
+
+On exact local verified group+near-bore140693b, test-only5451612 actual
+near-bore material query None vs expected true (Rust release exit101).
+The successor exhaustively isolates original degree≤2×linear homogeneous
+ray resultant roots with outward Bernstein intervals, strict denominator,
+complete support/trim clearance, directed original trim winding and original
+face reversal; fixed dyadic non-axis directions handle seam ambiguities.
+Early accepted results, caller tolerance and all original Boolean/sewing/SSI
+APIs retained. Synthetic true-scale rotated through-bore stock only: near
+wall material/void, center void, deep material, direct refusal and
+transposed chart orientation; actual independent OCCT valid one solid and
+exact Fraction radial margin compare. Raw app body87 not reproduced; no
+generic oblique Boolean or competitive score claim. Final source verification
+and remote promotion pending. See [scope and proof](docs/c48-oblique-directed-ray-containment.md).

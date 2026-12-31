@@ -127,3 +127,111 @@ fn true_scale_oblique_bore_points_resolve_on_both_sides_without_scaling() {
     }
     assert_eq!(stock, before);
 }
+
+#[test]
+fn oblique_direct_certificate_refuses_original_boundary_and_unsupported_support() {
+    let stock = oblique_stock();
+    let tol = ShellBooleanOptions::default().tolerance_mm;
+    let before = stock.clone();
+    let d = 1. / 1024.;
+    for (p, answer) in [
+        ([60. + d, 40. + d, 12.5], true),
+        ([60. - d, 40. + d, 12.5], false),
+        ([50., 40., 12.5], false),
+        ([10., 10., 12.5], true),
+    ] {
+        assert_eq!(
+            ray_profile::classify_oblique(&stock, oblique(p), tol),
+            Some(answer),
+            "{p:?}"
+        );
+    }
+    for p in [
+        [60., 40., 12.5],
+        [60. + tol * 0.25, 40., 12.5],
+        [10., 10., tol * 0.25],
+        [10., 10., 25.],
+        [0., 0., 12.5],
+    ] {
+        assert_eq!(
+            ray_profile::classify_oblique(&stock, oblique(p), tol),
+            None,
+            "{p:?}"
+        );
+    }
+    let rounded = CylinderRimSolid::new([0., 0.], 0., 10., 20., 0.)
+        .unwrap()
+        .fillet_top(2.)
+        .unwrap();
+    assert_eq!(
+        ray_profile::classify_oblique(rounded.shell(), [0., 0., 10.], tol),
+        None
+    );
+    assert_eq!(stock, before);
+}
+
+#[test]
+fn oblique_certificate_preserves_transposed_original_wall_chart_orientation() {
+    use crate::{
+        nurbs::Surface,
+        sewing::sew_closed_native_region_shell,
+        trim::{FreeTrimRegion, UvCurve},
+    };
+    let stock = oblique_stock();
+    let faces = stock
+        .faces()
+        .iter()
+        .cloned()
+        .map(|mut f| {
+            let s = f.region.surface();
+            let (u, v) = s.axes();
+            if u.degree() != 2 || v.degree() != 1 {
+                return f;
+            }
+            let (nu, nv) = (u.pole_count(), v.pole_count());
+            let indexes = (0..nu)
+                .flat_map(|i| (0..nv).map(move |j| j * nu + i))
+                .collect::<Vec<_>>();
+            let t = Surface::new(
+                v.clone(),
+                u.clone(),
+                indexes.iter().map(|&i| s.poles()[i]).collect(),
+                indexes.iter().map(|&i| s.weights()[i]).collect(),
+            )
+            .unwrap();
+            let loops = f
+                .region
+                .loops()
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(|c| {
+                            UvCurve::new(
+                                c.axis().clone(),
+                                c.poles().iter().map(|p| [p[1], p[0]]).collect(),
+                                c.weights().to_vec(),
+                            )
+                            .unwrap()
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            f.region = FreeTrimRegion::new(t, loops[0].clone(), loops[1..].to_vec()).unwrap();
+            f
+        })
+        .collect::<Vec<_>>();
+    let tol = ShellBooleanOptions::default().tolerance_mm;
+    let t = sew_closed_native_region_shell(&faces, tol).unwrap();
+    let d = 1. / 1024.;
+    for (p, expected) in [
+        ([60. + d, 40. + d, 12.5], true),
+        ([60. - d, 40. + d, 12.5], false),
+        ([50., 40., 12.5], false),
+    ] {
+        assert_eq!(
+            ray_profile::classify_oblique(&t, oblique(p), tol),
+            Some(expected),
+            "{p:?}"
+        );
+    }
+}

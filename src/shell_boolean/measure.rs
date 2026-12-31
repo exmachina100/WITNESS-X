@@ -369,7 +369,8 @@ pub(super) fn contains(
         }
         last = Some(w);
     }
-    Ok(ray_profile::classify(shell, q, tolerance_mm))
+    Ok(ray_profile::classify(shell, q, tolerance_mm)
+        .or_else(|| ray_profile::classify_oblique(shell, q, tolerance_mm)))
 }
 
 mod ray_profile;
