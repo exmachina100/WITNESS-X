@@ -436,6 +436,11 @@ pub use guides::{
 
 mod trim_matching;
 pub use trim_matching::{
+    certify_trim_side, match_segmented_neighbors, CertifiedTrimSide, SegmentMatchReport,
+    SegmentParameterMap, SegmentedMatchError, SegmentedMatchedBoundary, SegmentedSideIssue,
+    SegmentedSideReport, SegmentedTrimMatch, TrimSideSegment,
+};
+pub use trim_matching::{
     match_mixed_neighbors, match_ruled_bridge_neighbors, match_trimmed_neighbors,
     trim_edge_jet_strip, trim_edge_strip, TrimEdgeMatch, TrimMatchError, TrimMatchReport,
     TrimMatchedBoundary, TrimStripIssue,
