@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/x04-oblique-containment-capability-candidate
+      - experiment/x04-c36-auto-crossing-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
