@@ -1,0 +1,84 @@
+Extracted diagnostic lines from temporary exact-C43 instrumentation. Instrumentation removed before source correction.
+DIAG paired bound=1.0155772381860835e-7 hull=4.580401842615386e-8 margin=5.575370539245448e-8 sample=3.9863052521296774e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.1267813809531206e-7 hull=5.69280536228429e-8 margin=5.575008447246915e-8 sample=4.954294775773058e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.262399446333666e-7 hull=7.049387316991334e-8 margin=5.5746071463453225e-8 sample=6.134600931929736e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.420831252064096e-7 hull=8.634149802574824e-8 margin=5.574162718066133e-8 sample=7.514106672397168e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.1995732402203096e-7 hull=6.432330898504912e-8 margin=5.563401503698181e-8 sample=5.598609072212823e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.2578014668183622e-7 hull=7.015044315124392e-8 margin=5.562970353059227e-8 sample=6.105864128383141e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.3140344780297591e-7 hull=7.577829919134268e-8 margin=5.562514861163319e-8 sample=6.59576007422918e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.3633777005123506e-7 hull=8.071742092880681e-8 margin=5.562034912242822e-8 sample=7.019490233678987e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.4117310141395404e-7 hull=8.555778056630716e-8 margin=5.561532084764687e-8 sample=7.439213800662264e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.4566800213316108e-7 hull=9.005795226313311e-8 margin=5.561004987002793e-8 sample=7.839090649191185e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.4909592509350804e-7 hull=9.349136825204074e-8 margin=5.5604556841467284e-8 sample=8.138083520542582e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.516648901553956e-7 hull=9.606603803014912e-8 margin=5.559885212524645e-8 sample=8.362356916269304e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.5333618888579147e-7 hull=9.774321232291148e-8 margin=5.5592976562879955e-8 sample=8.508503649026171e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.539597995003037e-7 hull=9.837290525836309e-8 margin=5.558689424194059e-8 sample=8.56347308240706e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.535579295716534e-7 hull=9.797727856649155e-8 margin=5.558065100516181e-8 sample=8.52918596864546e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.5194290938497644e-7 hull=9.636864190050582e-8 margin=5.557426748447059e-8 sample=8.384086353271647e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.4954049097966775e-7 hull=9.39727284571434e-8 margin=5.556776252252432e-8 sample=8.175738993683681e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.4647048045418426e-7 hull=9.090931489190309e-8 margin=5.556116556228115e-8 sample=7.913527361272158e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.4239457972332202e-7 hull=8.684008357282829e-8 margin=5.555449615049371e-8 sample=7.559212077436302e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG paired bound=1.3765097774176048e-7 hull=8.21031985684521e-8 margin=5.554777917330835e-8 sample=7.146764046955254e-8 target=9e-8 degree=6+9 scale=2.3784123778073993e2
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+factor=1 op=Union error=Arrangement { operand: 0, face_id: 5, source: InvalidFace { face: 1, source: InvalidInput } }
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+strict=Err("Arrangement { operand: 0, face_id: 5, source: InvalidFace { face: 1, source: InvalidInput } }")
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+factor=1 op=Difference error=Arrangement { operand: 0, face_id: 5, source: InvalidFace { face: 1, source: InvalidInput } }
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+strict=Err("Arrangement { operand: 0, face_id: 5, source: InvalidFace { face: 1, source: InvalidInput } }")
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+factor=1 op=Intersection error=Arrangement { operand: 0, face_id: 5, source: InvalidFace { face: 1, source: InvalidInput } }
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+DIAG outer/hole guard outer=260 holes=[]
+strict=Err("Arrangement { operand: 0, face_id: 5, source: InvalidFace { face: 1, source: InvalidInput } }")
+factor=0.00390625 op=Union V=2908302.255391085 A=136163.00952563016 topology=[(13, 126, 117, 0)]
+factor=0.00390625 op=Difference V=2818706.9960765033 A=142916.60535091892 topology=[(12, 128, 118, 1)]
+factor=0.00390625 op=Intersection V=80579.4842972333 A=11196.249386032683 topology=[(8, 116, 110, 0)]

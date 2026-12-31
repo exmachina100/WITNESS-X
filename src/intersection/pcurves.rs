@@ -3,6 +3,7 @@
 //! compares the two source lifts, not a proof of global intersection
 //! topology or a Hausdorff bound to every true intersection component.
 use super::{LoopTraceReport, LoopTraceStatus};
+mod interval;
 use crate::{
     bernstein_pullback::{choose, compose_bezier_homogeneous},
     distance, norm,
@@ -235,6 +236,16 @@ pub fn validate_paired_pcurves(
         sample = sample.max(distance(lift(a, ca, f)?, lift(b, cb, f)?));
     }
     if sample > bound || bound > tolerance_mm {
+        // The legacy absolute-coordinate margin can consume most of a
+        // true-mm tolerance at ordinary part scale. On original single
+        // Bezier cells retry with outward arithmetic on the stored
+        // homogeneous controls. Both paths use the same physical bound;
+        // no sampled-only acceptance, changed support or relaxed budget.
+        if sample <= tolerance_mm {
+            if let Some(evidence) = interval::bound(a, b, ca, cb, origin, sample, tolerance_mm) {
+                return Ok(evidence);
+            }
+        }
         return Err(PcurveError::Tolerance {
             lift_gap_bound_mm: bound,
             max_sample_gap_mm: sample,

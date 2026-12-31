@@ -1,0 +1,31 @@
+name: Independent actual raw scale Boolean evidence
+on:
+  push:
+    branches:
+      - recovery/post43-raw-scale-pcurve
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-raw-scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: mkdir -p /tmp/wx-raw-scale
+      - run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --test c43_raw_scale -- --nocapture | tee /tmp/wx-raw-scale/native.txt
+      - run: python tools/occt_raw_scale_reference.py --check docs/evidence/c43-raw-scale-occt-v1.json --native-log /tmp/wx-raw-scale/native.txt > /tmp/wx-raw-scale/occt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-raw-scale-boolean
+          path: /tmp/wx-raw-scale
+          if-no-files-found: ignore
