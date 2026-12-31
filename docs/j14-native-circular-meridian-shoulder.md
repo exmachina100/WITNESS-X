@@ -78,3 +78,12 @@ all64 landmarks max3.98787531909e-10 mm, V/A gaps4.06771505368e-10 mm³/
 this does not close ordinary provider parity. Existing C50 or frozen
 comparison criteria not changed. Retained C50 tests and full strict
 all-target lint remain pending on this exact source checkpoint.
+
+## Final local retained and strict checkpoint
+Actual eight retained targets (original C50, G37 capped and rational
+revolves, cylinder/frustum, circular rim, solid fillet, box corner, linear
+rolling) all18/18 passed on pinned1.101. Focused4 + retained18 =22/22;
+cargo fmt --check and cargo clippy --all-targets -- -D warnings passed.
+Evidence logs: focused, retained, strict, raw default, explicit tight.
+The dedicated source gate extends the original C50 workflow with a separate
+nonlinear job and retains the old C50 job unchanged. No new scoring rule.

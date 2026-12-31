@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/x04-rotational-shoulder-fillet-capability-candidate
+      - experiment/x04-circular-meridian-shoulder-fillet-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
@@ -53,4 +54,58 @@ jobs:
         with:
           name: native-rotational-shoulder
           path: /tmp/wx-rotational-shoulder/
+          if-no-files-found: error
+
+  original-circular-meridian-shoulder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require complete original curved meridian fixture and independent reference
+        if: github.ref_name == 'experiment/x04-circular-meridian-shoulder-fillet-capability-candidate' || hashFiles('tests/native_curved_rotational_shoulder.rs') != ''
+        run: |
+          set -eu
+          for path in src/solid_fillet/rotational_shoulder.rs tests/native_curved_rotational_shoulder.rs tools/occt_circular_meridian_shoulder_reference.py; do
+            test -s "$path"
+          done
+      - uses: actions/setup-python@v5
+        if: hashFiles('tests/native_curved_rotational_shoulder.rs') != ''
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
+        if: hashFiles('tests/native_curved_rotational_shoulder.rs') != ''
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1
+        if: hashFiles('tests/native_curved_rotational_shoulder.rs') != ''
+      - name: Actual native original spherical support shoulder
+        if: hashFiles('tests/native_curved_rotational_shoulder.rs') != ''
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/wx-circular-meridian-shoulder
+          cargo +1.101.0 fmt --check
+          cargo +1.101.0 clippy --test native_curved_rotational_shoulder -- -D warnings
+          cargo +1.101.0 test --release --test native_curved_rotational_shoulder -- --nocapture --test-threads=1 2>&1 | tee /tmp/wx-circular-meridian-shoulder/native.log
+          test "$(grep -c 'CURVED_SHOULDER_RESULT ' /tmp/wx-circular-meridian-shoulder/native.log)" = 1
+          test "$(grep -c 'CURVED_SHOULDER_P ' /tmp/wx-circular-meridian-shoulder/native.log)" = 64
+      - name: Preserve raw provider comparison and explicit tight same-input evidence separately
+        if: hashFiles('tests/native_curved_rotational_shoulder.rs') != ''
+        run: |
+          set -o pipefail
+          # Raw numerical status may improve on another provider platform.
+          # Preserve the entire report and actual exit status, not a waived
+          # strict comparison; the explicit tight validation must succeed.
+          set +e
+          python tools/occt_circular_meridian_shoulder_reference.py /tmp/wx-circular-meridian-shoulder/native.log > /tmp/wx-circular-meridian-shoulder/raw.log 2>&1
+          raw_status=$?
+          set -e
+          cat /tmp/wx-circular-meridian-shoulder/raw.log
+          test "$raw_status" = 0 || test "$raw_status" = 1
+          grep -E '^method=default .*landmarks=64 .*result=(RED|PASS)$' /tmp/wx-circular-meridian-shoulder/raw.log
+          echo "raw_exit_status=$raw_status"
+          python tools/occt_circular_meridian_shoulder_reference.py /tmp/wx-circular-meridian-shoulder/native.log --tight | tee /tmp/wx-circular-meridian-shoulder/tight.log
+          grep -E '^method=tight .*landmarks=64 .*result=PASS$' /tmp/wx-circular-meridian-shoulder/tight.log
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('tests/native_curved_rotational_shoulder.rs') != ''
+        with:
+          name: native-circular-meridian-shoulder
+          path: /tmp/wx-circular-meridian-shoulder/
           if-no-files-found: error

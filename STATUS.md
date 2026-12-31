@@ -1192,3 +1192,20 @@ Pinned Rust1.101 rustfmt and all-target Clippy -D warnings passed on
 actual full integrated crate source. Separate local source candidate,
 all original dedicated/source/combined exact CI gates mandatory before
 integration. No remote change.
+
+### J14 follow-on circular-meridian shoulder (isolated capability source)
+- Native additive original line/actual axial-circle meridian shoulder,
+  positive rational quadratic sphere support and exact inward-offset
+  rolling law; two actual closed original cylinder/cone-sphere solids
+  14F28E16V genus0. Original supports/caps and protected IDs remain; original
+  paired lift/G1 and analytic mass guards retained. Separate API; prior
+  C50 linear profile contract unchanged. Noncircular, collapsed, concave,
+  wrong-selected/ambiguous profiles refuse.
+- Pinned actual focused4/4 + retained18/18, format and all-target strict
+  Clippy green. Canonical native V190.570790687514318 mm³,
+  A185.198128050151581 mm². Genuine original OCCT valid one solid same
+  input64 landmarks: raw default **RED** max1.72951518964e-5 mm at
+  unchanged prospective1e-6; separate explicit tight PASS
+  max3.98787531909e-10 mm, V/A gaps4.06771505368e-10 mm³/
+  1.24657617562e-10 mm². Raw default exit1 preserved; no default parity
+  or frozen score change. Dedicated exact source workflow pending.
