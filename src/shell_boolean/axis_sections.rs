@@ -401,34 +401,43 @@ fn section(
     let cb = line([t, a], [t, b])?;
     Some(vec![segment(plane_s, curved, ca, cb, tol)?])
 }
-/// Some contains the complete regular intersection on the native support
-/// rectangles for this structural class; None means the original solver
-/// must decide. No trim/classification/sewing acceptance is bypassed.
+/// Some contains all complete regular branches on the original support
+/// rectangles. The existing one-segment analytic lanes remain one branch
+/// per segment; a root-free source graph may need multiple certified
+/// degree-2/3 spans, kept together as a single original branch.
+/// None leaves the existing solver responsible for the pair.
 pub(super) fn complete(
     a: &Surface,
     b: &Surface,
     tol: f64,
     separation: f64,
-) -> Option<Vec<PairedPcurveSegment>> {
+) -> Option<Vec<Vec<PairedPcurveSegment>>> {
+    let singletons = |v: Vec<PairedPcurveSegment>| v.into_iter().map(|s| vec![s]).collect();
+    let one_plane = |flat: &Surface, ruled: &Surface, p: Plane| {
+        extrusion(ruled)
+            .and_then(|k| section(flat, ruled, p, k, tol, separation))
+            .or_else(|| oblique::complete(flat, ruled, p, tol))
+            .or_else(|| oblique::clipped(flat, ruled, p, tol))
+            .map(singletons)
+            .or_else(|| oblique::root_free(flat, ruled, p, tol).map(|v| vec![v]))
+    };
     match (plane(a), plane(b)) {
-        (Some(pa), Some(pb)) => planes(a, b, pa, pb, tol, separation),
-        (Some(pa), None) => extrusion(b)
-            .and_then(|k| section(a, b, pa, k, tol, separation))
-            .or_else(|| oblique::complete(a, b, pa, tol))
-            .or_else(|| oblique::clipped(a, b, pa, tol)),
-        (None, Some(pb)) => extrusion(a)
-            .and_then(|k| section(b, a, pb, k, tol, separation))
-            .or_else(|| oblique::complete(b, a, pb, tol))
-            .or_else(|| oblique::clipped(b, a, pb, tol))
-            .map(|v| {
-                v.into_iter()
-                    .map(|s| PairedPcurveSegment {
-                        a: s.b,
-                        b: s.a,
-                        evidence: s.evidence,
-                    })
-                    .collect()
-            }),
+        (Some(pa), Some(pb)) => planes(a, b, pa, pb, tol, separation).map(singletons),
+        (Some(pa), None) => one_plane(a, b, pa),
+        (None, Some(pb)) => one_plane(b, a, pb).map(|v| {
+            v.into_iter()
+                .map(|branch| {
+                    branch
+                        .into_iter()
+                        .map(|s| PairedPcurveSegment {
+                            a: s.b,
+                            b: s.a,
+                            evidence: s.evidence,
+                        })
+                        .collect()
+                })
+                .collect()
+        }),
         _ => None,
     }
 }

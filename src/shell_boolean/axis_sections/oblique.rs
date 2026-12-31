@@ -19,6 +19,14 @@ pub(super) fn clipped(
 ) -> Option<Vec<PairedPcurveSegment>> {
     partial::clipped(plane_s, s, p, tol)
 }
+pub(super) fn root_free(
+    plane_s: &Surface,
+    s: &Surface,
+    p: Plane,
+    tol: f64,
+) -> Option<Vec<PairedPcurveSegment>> {
+    partial::root_free(plane_s, s, p, tol)
+}
 #[derive(Clone, Copy)]
 struct I {
     lo: f64,
@@ -545,6 +553,74 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn root_free_original_branch_subdivides_only_stored_pcurves() {
+        let lin = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let quad = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+        let plane_for = |y: f64| {
+            Surface::new(
+                lin.clone(),
+                lin.clone(),
+                vec![[-1., 0., 0.], [4., 0., 0.], [-1., y, 0.], [4., y, 0.]],
+                vec![1.; 4],
+            )
+            .unwrap()
+        };
+        let w = std::f64::consts::FRAC_1_SQRT_2;
+        let a = plane_for(1.);
+        let p = plane(&a).unwrap();
+        let low = [[0., 0.6, -1.], [0.8, 1.3, -1.], [1.6, 0.6, -1.]];
+        let high = low.map(|q| [q[0] + 1., q[1], q[2] + 2.]);
+        let b = Surface::new(
+            quad.clone(),
+            lin.clone(),
+            low.into_iter().chain(high).collect(),
+            vec![1., w, 1., 1., w, 1.],
+        )
+        .unwrap();
+        assert!(complete(&a, &b, p, 1e-7).is_none());
+        assert!(clipped(&a, &b, p, 1e-7).is_none());
+        let found = root_free(&a, &b, p, 1e-7).unwrap();
+        assert!((2..=16).contains(&found.len()));
+        for q in found.windows(2) {
+            assert_eq!(q[0].a.poles().last(), q[1].a.poles().first());
+            assert_eq!(q[0].b.poles().last(), q[1].b.poles().first());
+        }
+        for q in &found {
+            assert_eq!((q.a.axis().degree(), q.b.axis().degree()), (2, 3));
+            assert!(q.evidence.lift_gap_bound_mm <= 1e-7);
+            for i in 0..=32 {
+                let f = i as f64 / 32.;
+                let at = |c: &UvCurve| {
+                    let [l, r] = c.axis().domain();
+                    c.jet(if i == 32 { r } else { l + f * (r - l) }).unwrap()[0]
+                };
+                let u = at(&q.a);
+                let v = at(&q.b);
+                assert!(
+                    distance(
+                        a.jet_ordered(u[0], u[1], 0).unwrap()[0][0],
+                        b.jet_ordered(v[0], v[1], 0).unwrap()[0][0]
+                    ) < 1e-7
+                );
+                assert!((v[1] - 0.5).abs() < 1e-12);
+            }
+        }
+        // Root-free but outside is not a certified empty branch; tangency
+        // also remains a refusal (exact double root on the top boundary).
+        let out = plane_for(0.5);
+        assert!(root_free(&out, &b, plane(&out).unwrap(), 1e-7).is_none());
+        let low = [[0., 0.5, -1.], [0.8, 1.5, -1.], [1.6, 0.5, -1.]];
+        let high = low.map(|q| [q[0] + 1., q[1], q[2] + 2.]);
+        let tangent = Surface::new(
+            quad,
+            lin,
+            low.into_iter().chain(high).collect(),
+            vec![1.; 6],
+        )
+        .unwrap();
+        assert!(root_free(&a, &tangent, p, 1e-7).is_none());
     }
     #[test]
     fn complete_original_section_is_compact_and_partial_or_perturbed_pair_refuses() {

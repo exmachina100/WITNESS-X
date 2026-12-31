@@ -530,7 +530,7 @@ enum Side {
 /// and pair admission as the analytic trace. Missing entries mean the
 /// constructor returned None; an empty Vec retains its Some(empty)
 /// separation semantics.
-type AnalyticPlan = BTreeMap<[usize; 2], Vec<PairedPcurveSegment>>;
+type AnalyticPlan = BTreeMap<[usize; 2], Vec<Vec<PairedPcurveSegment>>>;
 
 struct Fuse<'a, 'b> {
     ops: &'b [Operand<'a>; 2],
@@ -972,7 +972,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
                     if let Some(sections) = sections {
                         self.used_analytic |= !sections.is_empty();
                         for section in sections {
-                            found.push(([i, j], vec![section], false));
+                            found.push(([i, j], section, false));
                         }
                         continue;
                     }

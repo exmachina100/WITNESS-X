@@ -365,6 +365,80 @@ fn endpoint_error(p: Plane, ca: &UvCurve, g: &Graph, r: Root, last: bool) -> Opt
     }
     Some(e)
 }
+/// Root-free original graph entirely in both finite supports, even
+/// when one of its coarse control hulls extends outside. Prove absence
+/// of every simple or ambiguous boundary root and strict positive sign
+/// of all six inequalities before considering any emitted section.
+/// The entire original graph is one injective branch. Subdivide only
+/// its stored pcurves, never the source chart; a grouped branch preserves
+/// internal junctions and degree <=3 for existing sewing validators.
+pub(super) fn root_free(
+    plane_s: &Surface,
+    s: &Surface,
+    p: Plane,
+    tol: f64,
+) -> Option<Vec<PairedPcurveSegment>> {
+    if !tol.is_finite() || tol <= 0. {
+        return None;
+    }
+    let g = graph(s, p)?;
+    for c in &g.inequalities {
+        if !brackets(c)?.is_empty() || signed(&[at(c, 0.5)?]) != Some(true) {
+            return None;
+        }
+    }
+    let (den, num) = actual_controls(&g, 0., 1.)?;
+    source_regular(&den, &num)?;
+    const MAX_SPANS: usize = 16;
+    let bounds = [s.axes().0.domain(), s.axes().1.domain()];
+    let mut work = vec![(0., 1., g.ca.clone(), g.cb.clone())];
+    let mut out = Vec::new();
+    while let Some((lo, hi, ca, cb)) = work.pop() {
+        if !in_domain(&ca, p.uv) || !in_domain(&cb, bounds) {
+            if work.len() + out.len() + 2 > MAX_SPANS {
+                return None;
+            }
+            let mid = lo + 0.5 * (hi - lo);
+            if !(lo < mid && mid < hi) {
+                return None;
+            }
+            let (al, ar) = ca.split_bezier(mid).ok()?;
+            let (bl, br) = cb.split_bezier(mid).ok()?;
+            // The common original parameter point is stored identically
+            // on adjacent child controls, on both original supports.
+            if al.poles().last() != ar.poles().first() || bl.poles().last() != br.poles().first() {
+                return None;
+            }
+            work.push((mid, hi, ar, br));
+            work.push((lo, mid, al, bl));
+            continue;
+        }
+        let (den, num) = actual_controls(&g, lo, hi)?;
+        let error = original_error(p, &ca, &den, &num)?;
+        let pair = segment(plane_s, s, ca.clone(), cb.clone(), tol).or_else(|| {
+            let evidence = directed_pair(plane_s, s, &ca, &cb, tol)?;
+            Some(PairedPcurveSegment {
+                a: ca,
+                b: cb,
+                evidence,
+            })
+        })?;
+        if (error + pair.evidence.lift_gap_bound_mm).next_up() > tol {
+            return None;
+        }
+        out.push(pair);
+    }
+    if out.is_empty()
+        || out.windows(2).any(|w| {
+            w[0].a.poles().last() != w[1].a.poles().first()
+                || w[0].b.poles().last() != w[1].b.poles().first()
+        })
+    {
+        return None;
+    }
+    Some(out)
+}
+
 pub(super) fn clipped(
     plane_s: &Surface,
     s: &Surface,
