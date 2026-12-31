@@ -118,3 +118,8 @@ gate. No score, frozen criteria, public previous API or app change.
 This plan is a separate implementation/review gate, not a statement
 that nonlinear closed solids already pass, nor a blanket degree
 relaxation for other pcurve or support profiles.
+
+The separate verified source-specific profile described above is now
+implemented for this exact family in
+[j14-nonlinear-source-specific-sewing.md](j14-nonlinear-source-specific-sewing.md).
+It does not modify the generic paired-pcurve composition degree gate.

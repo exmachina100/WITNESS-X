@@ -736,11 +736,37 @@ pub fn sew_closed_native_region_shell(
     .map(NativeHoledTrimShell)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SewBoundaryProfile {
+/// Private source-bound nonlinear rolling sewing. The certificate is
+/// recomputed from the actual immutable nonlinear law preview, never
+/// supplied by an arbitrary caller. Existing generic profiles and
+/// validators remain unchanged.
+pub(crate) fn sew_closed_native_nonlinear_rolling_shell(
+    preview: &crate::solid_fillet::NonlinearRollingEnvelope,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    let evidence = preview.validated_contact_evidence()?;
+    if evidence.len() != 4
+        || evidence.iter().map(|e| e.edge_id).collect::<BTreeSet<_>>()
+            != [100101, 100200, 101201, 200201].into_iter().collect()
+    {
+        return Err(NativeSewError::InvalidInput);
+    }
+    sew_impl(
+        preview.faces(),
+        1e-7,
+        false,
+        false,
+        0,
+        false,
+        SewBoundaryProfile::NonlinearRolling(&evidence),
+    )
+    .map(NativeHoledTrimShell)
+}
+#[derive(Clone, Copy)]
+enum SewBoundaryProfile<'a> {
     Disk,
     Region,
     MulticellRectangle,
+    NonlinearRolling(&'a [crate::solid_fillet::NonlinearContactEvidence]),
 }
 
 /// Same closed manifold contract with opt-in multi-cell validation for
@@ -843,9 +869,10 @@ fn sew_impl(
     allow_circle: bool,
     offset_hole_ring_limit: usize,
     allow_rectangular_hole: bool,
-    boundary_profile: SewBoundaryProfile,
+    boundary_profile: SewBoundaryProfile<'_>,
 ) -> Result<NativeTrimShell, NativeSewError> {
-    let allow_any_holes = boundary_profile == SewBoundaryProfile::Region;
+    let allow_any_holes = matches!(boundary_profile, SewBoundaryProfile::Region);
+    let mut used_nonlinear = 0;
     if !tolerance_mm.is_finite()
         || !(0. < tolerance_mm && tolerance_mm <= 0.01)
         || !(2..=256).contains(&faces.len())
@@ -1007,22 +1034,59 @@ fn sew_impl(
                 })?;
             &reversed
         };
-        let validator = if boundary_profile == SewBoundaryProfile::MulticellRectangle {
-            validate_rectangular_multicell
+        let special = if let SewBoundaryProfile::NonlinearRolling(proofs) = boundary_profile {
+            let p = proofs.iter().find(|p| p.edge_id == id);
+            if (fa.id == 7 || fb.id == 7) != p.is_some() {
+                return Err(NativeSewError::InvalidInput);
+            }
+            p
         } else {
-            validate_paired_pcurves
+            None
         };
-        let evidence = validator(
-            fa.region.surface(),
-            fb.region.surface(),
-            ca,
-            cb,
-            tolerance_mm,
-        )
-        .map_err(|source| NativeSewError::Seam {
-            edge_id: id,
-            source,
-        })?;
+        let evidence = if let Some(p) = special {
+            let (band, source) = if a.face_id == 7 { (a, b) } else { (b, a) };
+            if band.face_id != 7
+                || source.face_id != p.source_face_id
+                || band.arc_index != p.band_arc_index
+                || source.arc_index != p.source_arc_index
+                || !p.lift_gap_bound_mm.is_finite()
+                || p.lift_gap_bound_mm > tolerance_mm
+                || !p.max_sample_gap_mm.is_finite()
+                || p.max_sample_gap_mm > p.lift_gap_bound_mm
+                || !p.denominator_lower_bound.is_finite()
+                || p.denominator_lower_bound <= 0.
+                || !p.floating_margin_mm.is_finite()
+                || p.floating_margin_mm < 0.
+                || p.stations != 17
+            {
+                return Err(NativeSewError::InvalidInput);
+            }
+            used_nonlinear += 1;
+            PcurveEvidence {
+                lift_gap_bound_mm: p.lift_gap_bound_mm,
+                max_sample_gap_mm: p.max_sample_gap_mm,
+                denominator_lower_bound: p.denominator_lower_bound,
+                floating_margin_mm: p.floating_margin_mm,
+                stations: p.stations,
+            }
+        } else {
+            let validator = if matches!(boundary_profile, SewBoundaryProfile::MulticellRectangle) {
+                validate_rectangular_multicell
+            } else {
+                validate_paired_pcurves
+            };
+            validator(
+                fa.region.surface(),
+                fb.region.surface(),
+                ca,
+                cb,
+                tolerance_mm,
+            )
+            .map_err(|source| NativeSewError::Seam {
+                edge_id: id,
+                source,
+            })?
+        };
         neighbors.entry(a.face_id).or_default().push(b.face_id);
         neighbors.entry(b.face_id).or_default().push(a.face_id);
         edges.push(NativeSewEdge {
@@ -1030,6 +1094,11 @@ fn sew_impl(
             uses: [*a, *b],
             evidence,
         });
+    }
+    if let SewBoundaryProfile::NonlinearRolling(proofs) = boundary_profile {
+        if used_nonlinear != proofs.len() {
+            return Err(NativeSewError::InvalidInput);
+        }
     }
     for (id, corners) in links {
         if !valid_link(&corners) {

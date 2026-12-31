@@ -4,7 +4,10 @@ use super::{keyed_face, rect, BoxFillet, OrthogonalBoxSolid};
 use crate::{
     bernstein_pullback::choose,
     nurbs::Surface,
-    sewing::{sew_closed_native_region_shell, NativeSewError, NativeSewFace},
+    sewing::{
+        sew_closed_native_nonlinear_rolling_shell, sew_closed_native_region_shell, NativeSewError,
+        NativeSewFace,
+    },
     shell_boolean::measure_shell,
     solid_fillet::{axis, line, Result, SolidFilletError, SEAM, W},
     trim::UvCurve,
@@ -58,12 +61,16 @@ fn simpson(n: usize, f: impl Fn(f64) -> f64) -> f64 {
         / (3. * n as f64)
 }
 /// Native mathematical candidate faces, not a sewn or admitted solid.
-/// The original body remains immutable. Existing strict sewing rejects
-/// the high-degree paired seam until a separately verified admission
-/// exists; no generic enclosure flag is changed.
+/// The original body remains immutable. The generic strict sewer still
+/// rejects its high-degree seam; only the private source-bound profile
+/// can admit it after rederiving the law and every actual contact proof.
+/// No generic enclosure flag is changed.
 #[derive(Debug, Clone)]
 pub struct NonlinearRollingEnvelope {
     original: OrthogonalBoxSolid,
+    edge_id: u64,
+    radius_start_mm: f64,
+    lambda: f64,
     faces: Vec<NativeSewFace>,
     world_x_derivative_lower_bound_mm: f64,
     analytic_volume_mm3: f64,
@@ -100,8 +107,37 @@ impl NonlinearRollingEnvelope {
     pub fn verify_sewing(&self) -> std::result::Result<(), NativeSewError> {
         sew_closed_native_region_shell(&self.faces, SEAM).map(|_| ())
     }
+    /// Recreate all exact source law geometry privately and compare the
+    /// actual full immutable candidate snapshot before providing the
+    /// source-specific sewer with any per-edge certificate. No public
+    /// caller-supplied certificates or arbitrary face override.
+    pub(crate) fn validated_contact_evidence(
+        &self,
+    ) -> std::result::Result<Vec<NonlinearContactEvidence>, NativeSewError> {
+        let regenerated = self
+            .original
+            .build_nonlinear_rational_rolling_south_top_envelope(
+                self.edge_id,
+                self.radius_start_mm,
+                self.lambda,
+            )
+            .map_err(|_| NativeSewError::InvalidInput)?;
+        if regenerated.faces != self.faces
+            || regenerated.analytic_volume_mm3 != self.analytic_volume_mm3
+            || regenerated.analytic_area_mm2 != self.analytic_area_mm2
+            || regenerated.world_x_derivative_lower_bound_mm
+                != self.world_x_derivative_lower_bound_mm
+        {
+            return Err(NativeSewError::InvalidInput);
+        }
+        // Rich per-edge tolerance diagnostics remain available through
+        // certify_high_degree_contacts; no fabricated sample is supplied
+        // if certification failed before sample evaluation.
+        self.certify_high_degree_contacts()
+            .map_err(|_| NativeSewError::InvalidInput)
+    }
     pub fn into_closed(self) -> Result<BoxFillet> {
-        let shell = sew_closed_native_region_shell(&self.faces, SEAM)
+        let shell = sew_closed_native_nonlinear_rolling_shell(&self)
             .map_err(|_| SolidFilletError::Sewing)?;
         let measure = measure_shell(&shell).map_err(|_| SolidFilletError::Measurement)?;
         if shell.genus() != 0
@@ -341,15 +377,18 @@ impl OrthogonalBoxSolid {
         }
         Ok(NonlinearRollingEnvelope {
             original: self.clone(),
+            edge_id,
+            radius_start_mm: r0,
+            lambda,
             faces,
             world_x_derivative_lower_bound_mm: (monotone - margin).next_down(),
             analytic_volume_mm3: volume,
             analytic_area_mm2: area,
         })
     }
-    /// Request a strictly sewn solid. The current high-degree paired
-    /// pcurve profile refuses this exact nonlinear family, rather than
-    /// silently using the prior sectional or linear rolling method.
+    /// Request a strictly sewn solid via the dedicated immutable source
+    /// law certificate. Unsupported or perturbed candidates refuse;
+    /// the generic high-degree paired seam admission is unchanged.
     pub fn fillet_nonlinear_rational_rolling_south_top_edge(
         &self,
         edge_id: u64,
@@ -358,5 +397,41 @@ impl OrthogonalBoxSolid {
     ) -> Result<BoxFillet> {
         self.build_nonlinear_rational_rolling_south_top_envelope(edge_id, r0, lambda)?
             .into_closed()
+    }
+}
+
+#[cfg(test)]
+mod closed_profile_tests {
+    use super::*;
+    #[test]
+    fn interior_tamper_keeps_boundary_proof_but_refuses_source_law() {
+        let source = OrthogonalBoxSolid::new([0.; 3], [40., 30., 20.]).unwrap();
+        let edge = source.shell().faces()[5].arcs[0].edge_id;
+        let mut preview = source
+            .build_nonlinear_rational_rolling_south_top_envelope(edge, 1., 0.25)
+            .unwrap();
+        let band = preview.faces.iter_mut().find(|f| f.id == 7).unwrap();
+        let s = band.region.surface();
+        let mut p = s.poles().to_vec();
+        p[15][2] += 0.001; // interior row/column, all four boundaries untouched
+        let malformed = Surface::new(
+            s.axes().0.clone(),
+            s.axes().1.clone(),
+            p,
+            s.weights().to_vec(),
+        )
+        .unwrap();
+        band.region =
+            crate::trim::FreeTrimRegion::new(malformed, band.region.loops()[0].clone(), vec![])
+                .unwrap();
+        assert!(preview.certify_high_degree_contacts().is_ok());
+        assert!(matches!(
+            preview.validated_contact_evidence(),
+            Err(NativeSewError::InvalidInput)
+        ));
+        assert!(matches!(
+            preview.into_closed(),
+            Err(SolidFilletError::Sewing)
+        ));
     }
 }

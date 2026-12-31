@@ -96,3 +96,9 @@ the bounded envelope is an actual native surface/trim preview, not
 a production closed solid. General nonlinear 1→4→2 and arbitrary
 interacting or corner laws remain outside this profile. Previous
 linear/section APIs and all frozen criteria remain unchanged.
+
+The subsequent source-specific whole-seam proof and reviewed private
+sewing profile now admit this precise original-law family, see
+[j14-nonlinear-source-specific-sewing.md](j14-nonlinear-source-specific-sewing.md).
+The generic public sewing degree guard still refuses the same
+preview; no arbitrary high-degree admission was added.

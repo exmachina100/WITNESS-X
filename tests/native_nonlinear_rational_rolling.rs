@@ -17,7 +17,7 @@ fn norm(v: [f64; 3]) -> f64 {
     dot(v, v).sqrt()
 }
 #[test]
-fn exact_nonlinear_true_rolling_envelope_matches_original_contacts_but_refuses_sewing() {
+fn exact_nonlinear_true_rolling_envelope_matches_original_contacts_and_generic_sewing_refuses() {
     let s = OrthogonalBoxSolid::new([0.; 3], [40., 30., 20.]).unwrap();
     let before = s.shell().clone();
     let top = &s.shell().faces()[5];
@@ -38,10 +38,10 @@ fn exact_nonlinear_true_rolling_envelope_matches_original_contacts_but_refuses_s
             source: PcurveError::UnsupportedDegree
         })
     ));
-    assert!(matches!(
-        s.fillet_nonlinear_rational_rolling_south_top_edge(selected, 1., lambda),
-        Err(SolidFilletError::Sewing)
-    ));
+    let closed = s
+        .fillet_nonlinear_rational_rolling_south_top_edge(selected, 1., lambda)
+        .unwrap();
+    assert_eq!(closed.shell().genus(), 0);
     let planned_ids: std::collections::BTreeSet<_> = faces
         .iter()
         .flat_map(|f| f.arcs.iter().map(|a| a.edge_id))

@@ -19,6 +19,14 @@ pub struct NonlinearContactEvidence {
     /// on the full common native normalized parameter interval.
     pub lift_gap_bound_mm: f64,
     pub denominator_lower_bound: f64,
+    pub source_face_id: u64,
+    pub source_arc_index: usize,
+    pub band_arc_index: usize,
+    pub max_sample_gap_mm: f64,
+    /// Outward interval-width allowance, including any observed
+    /// evaluation-rounding extension of the mathematical bound.
+    pub floating_margin_mm: f64,
+    pub stations: usize,
 }
 #[derive(Copy, Clone, Debug)]
 struct Interval {
@@ -205,16 +213,28 @@ fn whole_bound(a: &[H], b: &[H], edge_id: u64) -> Result<NonlinearContactEvidenc
     }
     let mut bound = 0_f64;
     let mut lower = f64::INFINITY;
+    let mut margin = 0_f64;
     for (p, w) in num.iter().zip(den) {
         if w.lo <= 0. {
             return Err(NonlinearContactError::InvalidProfile);
         }
         lower = lower.min(w.lo);
         let mut l1 = zero;
+        let mut width = zero;
         for x in p {
             l1 = l1.add(Interval::exact(x.abs_upper())?)?;
+            width = width.add(Interval::exact(x.hi)?.sub(Interval::exact(x.lo)?)?)?;
         }
         bound = bound.max(l1.div_positive(w)?.hi);
+        let wl = Interval::exact(w.lo)?;
+        let dw = Interval::exact(w.hi)?.sub(wl)?;
+        // Conservative full enclosure width of N/W due to the
+        // outward coefficient widths; denominator variation uses
+        // the positive lower endpoint squared.
+        let allowance = width
+            .div_positive(wl)?
+            .add(l1.mul(dw)?.div_positive(wl.mul(wl)?)?)?;
+        margin = margin.max(allowance.hi);
     }
     if bound > SEAM {
         return Err(NonlinearContactError::Tolerance {
@@ -226,6 +246,12 @@ fn whole_bound(a: &[H], b: &[H], edge_id: u64) -> Result<NonlinearContactEvidenc
         edge_id,
         lift_gap_bound_mm: bound,
         denominator_lower_bound: lower,
+        source_face_id: 0,
+        source_arc_index: 0,
+        band_arc_index: 0,
+        max_sample_gap_mm: 0.,
+        floating_margin_mm: margin,
+        stations: 0,
     })
 }
 pub(super) fn certify(
@@ -275,12 +301,62 @@ pub(super) fn certify(
         let origin = face.region.surface().poles()[0];
         let h = tensor_boundary(band.region.surface(), bc, origin)?;
         let mut g = affine_plane(face.region.surface(), pc, origin)?;
-        if a.vertices == [b.vertices[1], b.vertices[0]] {
+        let reversed = a.vertices == [b.vertices[1], b.vertices[0]];
+        if reversed {
             g.reverse();
         } else if a.vertices != b.vertices {
             return Err(NonlinearContactError::InvalidProfile);
         }
-        output.push(whole_bound(&h, &g, a.edge_id)?);
+        let mut evidence = whole_bound(&h, &g, a.edge_id)?;
+        // Diagnostic actual native surface evaluations, corresponding
+        // analytic interval proof remains the source of the whole bound.
+        const STATIONS: usize = 17;
+        let mut sample = 0_f64;
+        for k in 0..STATIONS {
+            let t = k as f64 / (STATIONS - 1) as f64;
+            let u = bc
+                .jet(t)
+                .map_err(|_| NonlinearContactError::InvalidProfile)?[0];
+            let v = pc
+                .jet(if reversed { 1. - t } else { t })
+                .map_err(|_| NonlinearContactError::InvalidProfile)?[0];
+            let p = band
+                .region
+                .surface()
+                .jet_ordered(u[0], u[1], 0)
+                .map_err(|_| NonlinearContactError::InvalidProfile)?[0][0];
+            let q = face
+                .region
+                .surface()
+                .jet_ordered(v[0], v[1], 0)
+                .map_err(|_| NonlinearContactError::InvalidProfile)?[0][0];
+            let gap = crate::distance(p, q);
+            if !gap.is_finite() {
+                return Err(NonlinearContactError::NonFinite);
+            }
+            sample = sample.max(gap);
+        }
+        if sample > evidence.lift_gap_bound_mm {
+            // The existing interval already bounds the mathematical
+            // stored curves. Enlarge only to additionally contain the
+            // observed finite-evaluator roundoff, at the same tolerance.
+            let bound = sample.next_up();
+            evidence.floating_margin_mm =
+                (evidence.floating_margin_mm + (bound - evidence.lift_gap_bound_mm)).next_up();
+            evidence.lift_gap_bound_mm = bound;
+        }
+        if evidence.lift_gap_bound_mm > SEAM {
+            return Err(NonlinearContactError::Tolerance {
+                edge_id: a.edge_id,
+                bound_mm: evidence.lift_gap_bound_mm,
+            });
+        }
+        evidence.source_face_id = face.id;
+        evidence.source_arc_index = *j;
+        evidence.band_arc_index = i;
+        evidence.max_sample_gap_mm = sample;
+        evidence.stations = STATIONS;
+        output.push(evidence);
     }
     Ok(output)
 }
