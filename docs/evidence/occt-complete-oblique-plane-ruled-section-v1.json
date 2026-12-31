@@ -1,0 +1,53 @@
+{
+  "scope": "independent public true-scale whole-section only",
+  "cases": [
+    {
+      "operation": "Union",
+      "actual_occt_valid_one_solid": true,
+      "native_faces": 16,
+      "native_edges": 36,
+      "native_vertices": 24,
+      "native_genus": 0,
+      "native_volume_mm3": 32026548.245744962,
+      "occt_volume_mm3": 32026548.24574339,
+      "analytic_volume_mm3": 32026548.24574367,
+      "native_area_mm2": 685610.6096521512,
+      "occt_area_mm2": 685610.609652084,
+      "volume_gap_mm3": 1.5720725059509277e-06,
+      "area_gap_mm2": 6.728805601596832e-08,
+      "native_whole_seam_mm": 2.232818255675e-07
+    },
+    {
+      "operation": "Difference",
+      "actual_occt_valid_one_solid": true,
+      "native_faces": 10,
+      "native_edges": 24,
+      "native_vertices": 16,
+      "native_genus": 1,
+      "native_volume_mm3": 21973451.754255127,
+      "occt_volume_mm3": 21973451.754255988,
+      "analytic_volume_mm3": 21973451.75425633,
+      "native_area_mm2": 645398.223686202,
+      "occt_area_mm2": 645398.2236861757,
+      "volume_gap_mm3": 8.605420589447021e-07,
+      "area_gap_mm2": 2.6309862732887268e-08,
+      "native_whole_seam_mm": 2.232818255675e-07
+    },
+    {
+      "operation": "Intersection",
+      "actual_occt_valid_one_solid": true,
+      "native_faces": 6,
+      "native_edges": 12,
+      "native_vertices": 8,
+      "native_genus": 0,
+      "native_volume_mm3": 5026548.245744912,
+      "occt_volume_mm3": 5026548.245743643,
+      "analytic_volume_mm3": 5026548.24574367,
+      "native_area_mm2": 175929.188601075,
+      "occt_area_mm2": 175929.18860104895,
+      "volume_gap_mm3": 1.2693926692008972e-06,
+      "area_gap_mm2": 2.6047928258776665e-08,
+      "native_whole_seam_mm": 2.232818273581e-07
+    }
+  ]
+}

@@ -305,3 +305,153 @@ pub fn graph_slab_crossing_boolean(
         upper_partitions,
     })
 }
+
+/// Closed certified result of the automatically discovered one-section
+/// crossing operation. The existing typed result/provenance is retained.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AutoCrossingGraphSlabResult {
+    Fused(Box<CrossingGraphSlabBoolean>),
+    Difference(Box<super::CrossingGraphSlabDifference>),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct AutoCrossingGraphSlabBoolean {
+    pub projection_axis: usize,
+    pub world_cut: f64,
+    pub result: AutoCrossingGraphSlabResult,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum GraphSlabAutoCrossingError {
+    InvalidInput,
+    IncompatibleSources,
+    UnprovedCrossing,
+    Crossing(GraphSlabCrossingError),
+    Difference(super::GraphWedgeError),
+}
+impl std::fmt::Display for GraphSlabAutoCrossingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "automatic exact crossing graph slab Boolean: {self:?}")
+    }
+}
+impl std::error::Error for GraphSlabAutoCrossingError {}
+
+/// Infer an exact unique crossing on admitted certified graph slabs.
+/// No caller-supplied axis, cut, or seed; other profiles refuse.
+pub fn graph_slab_crossing_auto(
+    a: &EmbeddedGraphSlab,
+    b: &EmbeddedGraphSlab,
+    op: GraphLensBooleanOp,
+    tolerance_mm: f64,
+) -> Result<AutoCrossingGraphSlabBoolean, GraphSlabAutoCrossingError> {
+    use GraphSlabAutoCrossingError::*;
+    if !tolerance_mm.is_finite() || !(0. < tolerance_mm && tolerance_mm <= 0.01) {
+        return Err(InvalidInput);
+    }
+    let (projection_axis, world_cut) = discover_crossing(a, b)?;
+    let result = if op == GraphLensBooleanOp::Difference {
+        AutoCrossingGraphSlabResult::Difference(Box::new(
+            super::graph_slab_crossing_difference(a, b, projection_axis, world_cut, tolerance_mm)
+                .map_err(Difference)?,
+        ))
+    } else {
+        AutoCrossingGraphSlabResult::Fused(Box::new(
+            graph_slab_crossing_boolean(a, b, op, projection_axis, world_cut, tolerance_mm)
+                .map_err(Crossing)?,
+        ))
+    };
+    Ok(AutoCrossingGraphSlabBoolean {
+        projection_axis,
+        world_cut,
+        result,
+    })
+}
+
+/// Exact common affine projection, then the complete stored Bernstein
+/// height-difference net. No numerical trace or point sample determines
+/// which section to cut. The established restriction/sewing/trace gates
+/// are still mandatory after this single algebraic inference.
+fn discover_crossing(
+    a: &EmbeddedGraphSlab,
+    b: &EmbeddedGraphSlab,
+) -> Result<(usize, f64), GraphSlabAutoCrossingError> {
+    use super::slab_partial::{exact_add, exact_mul, exact_sub};
+    use GraphSlabAutoCrossingError::*;
+    let lower = graph(a, false).map_err(Crossing)?;
+    let at = graph(a, true).map_err(Crossing)?;
+    let bt = graph(b, true).map_err(Crossing)?;
+    if a.projection_axes() != b.projection_axes()
+        || lower != graph(b, false).map_err(Crossing)?
+        || at.axes() != lower.axes()
+        || bt.axes() != lower.axes()
+        || [lower, at, bt]
+            .iter()
+            .any(|s| s.weights().iter().any(|&w| w != 1.))
+    {
+        return Err(IncompatibleSources);
+    }
+    let [x, y, z] = a.projection_axes();
+    if lower
+        .poles()
+        .iter()
+        .zip(at.poles())
+        .zip(bt.poles())
+        .any(|((l, p), q)| [x, y].iter().any(|&k| l[k] != p[k] || p[k] != q[k]))
+    {
+        return Err(IncompatibleSources);
+    }
+    let rect = exact_slab_footprint(a).map_err(|_| IncompatibleSources)?;
+    if exact_slab_footprint(b).map_err(|_| IncompatibleSources)? != rect {
+        return Err(IncompatibleSources);
+    }
+    let nu = at.axes().0.pole_count();
+    let nv = at.axes().1.pole_count();
+    if [at.axes().0, at.axes().1]
+        .iter()
+        .any(|axis| axis.pole_count() != axis.degree() + 1)
+    {
+        return Err(IncompatibleSources);
+    }
+    let diff = at
+        .poles()
+        .iter()
+        .zip(bt.poles())
+        .map(|(p, q)| exact_sub(p[z], q[z]))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(UnprovedCrossing)?;
+    let mut found = None;
+    for axis in 0..2 {
+        let (n, m) = if axis == 0 { (nu, nv) } else { (nv, nu) };
+        let idx = |i, j| if axis == 0 { j * nu + i } else { i * nu + j };
+        let d0 = diff[idx(0, 0)];
+        let dn = diff[idx(n - 1, 0)];
+        if !((d0 < 0. && dn > 0.) || (d0 > 0. && dn < 0.)) {
+            continue;
+        }
+        let step = exact_sub(diff[idx(1, 0)], d0).ok_or(UnprovedCrossing)?;
+        let extent = exact_sub(dn, d0).ok_or(UnprovedCrossing)?;
+        if step == 0.
+            || exact_mul(step, (n - 1) as f64) != Some(extent)
+            || (0..m).any(|j| (0..n).any(|i| diff[idx(i, j)] != diff[idx(i, 0)]))
+            || (0..n - 1).any(|i| exact_sub(diff[idx(i + 1, 0)], diff[idx(i, 0)]) != Some(step))
+        {
+            continue;
+        }
+        // An affine Bernstein sequence is d0 + (dn-d0) t. Verify its
+        // unique root by exact multiplication-back and the same dyadic
+        // gate used by the existing native slab restriction.
+        let t = -d0 / extent;
+        if !(0. < t && t < 1.) || exact_mul(t, extent) != Some(-d0) || (t * 65536.).fract() != 0. {
+            continue;
+        }
+        let k = [x, y][axis];
+        let start = at.poles()[idx(0, 0)][k];
+        let end = at.poles()[idx(n - 1, 0)][k];
+        let world_extent = exact_sub(end, start).ok_or(UnprovedCrossing)?;
+        let cut = exact_add(start, exact_mul(t, world_extent).ok_or(UnprovedCrossing)?)
+            .ok_or(UnprovedCrossing)?;
+        if !(rect[axis][0] < cut && cut < rect[axis][1]) || found.is_some() {
+            return Err(UnprovedCrossing);
+        }
+        found = Some((axis, cut));
+    }
+    found.ok_or(UnprovedCrossing)
+}

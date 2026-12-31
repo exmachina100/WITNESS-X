@@ -1383,3 +1383,70 @@ Direct successor of `aa6fd1f9ec6a9c8ed61419c0324b3d372f2bf67d` on `claude/x49-si
 
 - Exact first-parent integration15d483e. Original C39 eight-bore source red `Limit` at 158F316E144V, genus8, V400/A752; no smaller geometry used. Private bounded closed single-shell rectangular source path derives F from unchanged edge cap, retains generic shell128, mixed/void paths and exact native cut budget. Native AP242 direct product root only in enlarged scope (bare initial native source actual OCCT TransferRoots=0 retained as red); exact rooted native original whole shape OCCT proof now green 158/158 quad correspondence, source face/edge/normal/area exact, V/A/centroid differences 9.663e-13/0/8.183e-14, all33 classifications. Valid raw 35-cut provider negative native Limit. New legacy bytes frozen for 1/2/4 bores, cube, void, exact baseline identity.
 - Actual component-scan adversary red on record-only intermediate; final checked component work budget, exact unit/direct root hierarchy and invalid source controls. Separate successor evidence `docs/x04-c39-eight-bore-step-successor.md`, no frozen C39 report/benchmark criteria or score changed, no direct integration merge. Exact final source focused release 51/51, actual final source/report byte-identical to separate successor evidence; original C39 runner now measured positive (3 warmups/10 trials, zero V/A error, comparison untested), frozen reference reports byte-identical. Full exact native release 2167/2167 (413 suites), core strict Clippy/fmt green; locked/offline Photon 5/5 and strict adapter Clippy/fmt green. Independent remote CI remains pending; no integration or score claim.
+
+## Local C36 automatic exact graph-slab crossing discovery
+
+Additive typed no-hint entry only on certified original slabs; common
+lower/bases and exact affine projection, full exact Bernstein difference
+inventory, unique strict opposite-sign affine crossing and exact dyadic
+multiplication-back; original hinted native restriction/section/fusion/
+wedge and all existing APIs unchanged. Test-first local red tree17817b82
+six actual refusals; six original physical no-hint calls now match full
+hinted output at original1e-8mm, 9/7/1mm3 both axes. Separate off-midpoint,
+reversed projection/swapped, and refusal tests. New separate emitter's
+12 native files byte-identical to immutable hinted producer; actual OCCT
+6/6,2322+2150 trim stations,1656 membership; max gap9.931e-16mm,
+volume error2.010e-12mm3. Strict and full retained source verification
+pending exact local candidate; no generic raw shell/flush or score claim.
+See [proof and scope](docs/c36-automatic-graph-slab-crossing.md).
+
+## Local compact complete oblique plane/ruled section (public synthetic only)
+
+Baseline independently invented cap-clipped and full-through true-scale
+fixtures raw Unresolved (test red9acd88d). Bounded complete branch on
+original affine plane and single quadratic×linear positive rational
+ruled chart proves original rational V=N/E, full support-domain hull,
+strict monotone projected section, degree2/3 output pcurves and actual
+degree4 source-root discrepancy plus outward paired tensor pullback
+within unchanged tolerance. Actual original raw Union/Difference/
+Intersection now one valid result each, source supports exact, each face
+<32 arcs, whole seam2.233e−7mm≤1e−6. Independent OCCT valid3/3,
+V gap1.573e−6mm³, A6.729e−8mm². Original cap-clipped case still refuses;
+private body87 not closed, no generic SSI/Boolean or score claim.
+Full local retained/native/adapter/frozen gates required; no promotion.
+[Proof](docs/x04-complete-oblique-plane-ruled-section.md).
+
+### X0.4 bounded partial oblique plane/ruled sections
+- Original complete-only raw cap-clipped public fixture refused all three
+  operations at 93ab63e (actual 4788ff2 source); actual independent OCCT
+  accepted them. The additive bounded clipping selector exhausts simple
+  roots of six original chart/support inequalities, proves strict sign
+  regions and unique endpoint ownership, and certifies the stored
+  restricted curves, root-bracket endpoint and unchanged whole-lift budget.
+- Same raw public original Union/Difference/Intersection now pass, all
+  output face source geometry preserved, <32 arcs/face, physical seam
+  <=2.233e-7 mm; actual OCCT 3/3 valid single solids, volume difference
+  <=6.149e-6 mm³, area difference <=2.296e-7 mm². Original complete
+  3/3 and separate bounded direct endpoint/refusal tests also pass.
+- Exact scope: single-span positive rational quadratic x linear transverse
+  ruled sections; no private app case or broader parity claim. See
+  docs/x04-cap-clipped-oblique-plane-ruled-section.md and associated
+  actual independent evidence. Frozen criteria and physical tolerance
+  remain unchanged; no formal score inference.
+
+### X0.4 root-free oblique source branch compaction
+- Exhaustive absence of all six original support-boundary roots and
+  strict in-domain signs now certify root-free graphs even when a
+  coarse pcurve hull extends beyond the stock rectangle. Bounded
+  degree-preserving homogeneous subdivisions with identical shared
+  controls remain one source branch through existing trace and sewing.
+- Independent public predecessor red: scale1 raw accepted but peak
+  174/174/170 arcs; scale4 all3 Unresolved. Actual native source3e14609
+  now all6 raw operations pass and all source faces preserved, peak
+  ≤10 arcs, max whole seam ≤4.962e−7 mm. Independent actual OCCT6/6
+  valid single solids, volume difference ≤2.188e−5 mm³ and area
+  difference ≤3.395e−7 mm². Prior complete/partial six operations
+  independently retain their results. Directed direct tests5/5.
+- No physical, degree, arrangement or frozen criterion changes and no
+  private app body or broader parity claim. See
+  docs/x04-root-free-oblique-section-branch.md and exact OCCT evidence.

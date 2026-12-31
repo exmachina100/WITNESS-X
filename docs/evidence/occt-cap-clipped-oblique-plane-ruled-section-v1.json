@@ -1,0 +1,50 @@
+{
+  "scope": "independent public true-scale partial cap section only",
+  "cases": [
+    {
+      "operation": "Union",
+      "actual_occt_valid_one_solid": true,
+      "native_faces": 16,
+      "native_edges": 51,
+      "native_vertices": 39,
+      "native_genus": 0,
+      "native_volume_mm3": 28830682.52968429,
+      "occt_volume_mm3": 28830682.529688697,
+      "native_area_mm2": 608330.2636927532,
+      "occt_area_mm2": 608330.2636929138,
+      "volume_gap_mm3": 4.407018423080444e-06,
+      "area_gap_mm2": 1.6065314412117004e-07,
+      "native_whole_seam_mm": 2.23281815011e-07
+    },
+    {
+      "operation": "Difference",
+      "actual_occt_valid_one_solid": true,
+      "native_faces": 12,
+      "native_edges": 45,
+      "native_vertices": 35,
+      "native_genus": 1,
+      "native_volume_mm3": 21994576.915471196,
+      "occt_volume_mm3": 21994576.915477306,
+      "native_area_mm2": 649761.1239061777,
+      "occt_area_mm2": 649761.1239059481,
+      "volume_gap_mm3": 6.109476089477539e-06,
+      "area_gap_mm2": 2.2957101464271545e-07,
+      "native_whole_seam_mm": 2.23281815011e-07
+    },
+    {
+      "operation": "Intersection",
+      "actual_occt_valid_one_solid": true,
+      "native_faces": 8,
+      "native_edges": 33,
+      "native_vertices": 27,
+      "native_genus": 0,
+      "native_volume_mm3": 5005423.0845288485,
+      "occt_volume_mm3": 5005423.0845227,
+      "native_area_mm2": 172784.7626285456,
+      "occt_area_mm2": 172784.76262832037,
+      "volume_gap_mm3": 6.148591637611389e-06,
+      "area_gap_mm2": 2.2523454390466213e-07,
+      "native_whole_seam_mm": 2.23281820172e-07
+    }
+  ]
+}
