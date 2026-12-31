@@ -1,0 +1,2 @@
+# Actual OCCT writer fixtures retain original bytes verbatim.
+fixtures/external_analytic_actual/*.step -text -diff
