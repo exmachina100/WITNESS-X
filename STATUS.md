@@ -1336,3 +1336,19 @@ transposed chart orientation; actual independent OCCT valid one solid and
 exact Fraction radial margin compare. Raw app body87 not reproduced; no
 generic oblique Boolean or competitive score claim. Final source verification
 and remote promotion pending. See [scope and proof](docs/c48-oblique-directed-ray-containment.md).
+
+## Local C36 automatic exact graph-slab crossing discovery
+
+Additive typed no-hint entry only on certified original slabs; common
+lower/bases and exact affine projection, full exact Bernstein difference
+inventory, unique strict opposite-sign affine crossing and exact dyadic
+multiplication-back; original hinted native restriction/section/fusion/
+wedge and all existing APIs unchanged. Test-first local red tree17817b82
+six actual refusals; six original physical no-hint calls now match full
+hinted output at original1e-8mm, 9/7/1mm3 both axes. Separate off-midpoint,
+reversed projection/swapped, and refusal tests. New separate emitter's
+12 native files byte-identical to immutable hinted producer; actual OCCT
+6/6,2322+2150 trim stations,1656 membership; max gap9.931e-16mm,
+volume error2.010e-12mm3. Strict and full retained source verification
+pending exact local candidate; no generic raw shell/flush or score claim.
+See [proof and scope](docs/c36-automatic-graph-slab-crossing.md).
