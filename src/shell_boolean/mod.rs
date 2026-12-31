@@ -1122,7 +1122,7 @@ fn signed_chart_retry(
     operation: NativeBooleanOperation,
     options: &ShellBooleanOptions,
 ) -> R<Option<NativeSolid>> {
-    if !flush_contact::has_signed_support_pair(a, b) {
+    if !flush_contact::has_signed_support_pair(a, b, options.tolerance_mm) {
         return Ok(None);
     }
     let ops = [Operand::new(a)?, Operand::new(b)?];

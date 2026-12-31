@@ -537,11 +537,19 @@ pub(super) fn same_oriented_face_chart(a: &NativeSewFace, b: &NativeSewFace) -> 
     Some(m.iter().any(|a| a.scale < 0.))
 }
 
-pub(super) fn has_signed_support_pair(a: &NativeHoledTrimShell, b: &NativeHoledTrimShell) -> bool {
+pub(super) fn has_signed_support_pair(
+    a: &NativeHoledTrimShell,
+    b: &NativeHoledTrimShell,
+    tolerance_mm: f64,
+) -> bool {
     a.faces().iter().any(|f| {
         b.faces().iter().any(|g| {
-            equivalent_chart(f.region.surface(), g.region.surface(), true)
-                .is_some_and(|m| m.iter().any(|a| a.scale < 0.))
+            let (s, t) = (f.region.surface(), g.region.surface());
+            // Require an actual new structural recognition. A planar
+            // contact formerly admitted by the original lane is not enough
+            // to trigger the alternate Boolean path.
+            equivalent_chart(s, t, true).is_some_and(|m| m.iter().any(|axis| axis.scale < 0.))
+                && matches!(coincident(s, t, tolerance_mm, false), Ok(false))
         })
     })
 }
