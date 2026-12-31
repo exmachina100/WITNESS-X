@@ -91,6 +91,7 @@ on:
       - experiment/x04-photon-saddle-shoulder-capability-candidate
       - experiment/x04-near-bore-containment-capability-candidate
       - experiment/x04-oblique-containment-capability-candidate
+      - experiment/x04-oblique-class-a-composed-capability-candidate
     paths:
       - STATUS.md
       - 'src/step.rs'
