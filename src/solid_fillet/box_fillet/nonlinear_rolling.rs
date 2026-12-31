@@ -5,8 +5,8 @@ use crate::{
     bernstein_pullback::choose,
     nurbs::Surface,
     sewing::{
-        sew_closed_native_nonlinear_rolling_shell, sew_closed_native_region_shell, NativeSewError,
-        NativeSewFace,
+        sew_closed_native_nonlinear_rolling_shell, sew_closed_native_region_shell_legacy,
+        NativeSewError, NativeSewFace,
     },
     shell_boolean::measure_shell,
     solid_fillet::{axis, line, Result, SolidFilletError, SEAM, W},
@@ -61,10 +61,10 @@ fn simpson(n: usize, f: impl Fn(f64) -> f64) -> f64 {
         / (3. * n as f64)
 }
 /// Native mathematical candidate faces, not a sewn or admitted solid.
-/// The original body remains immutable. The generic strict sewer still
-/// rejects its high-degree seam; only the private source-bound profile
-/// can admit it after rederiving the law and every actual contact proof.
-/// No generic enclosure flag is changed.
+/// The original body remains immutable. The private source-bound profile
+/// rederives the law and every actual contact proof before admitting the
+/// specific rolling solid. The generic region profile separately proves
+/// full tensor seams without certifying the source law or enclosure.
 #[derive(Debug, Clone)]
 pub struct NonlinearRollingEnvelope {
     original: OrthogonalBoxSolid,
@@ -96,16 +96,18 @@ impl NonlinearRollingEnvelope {
         self.analytic_area_mm2
     }
     /// Source-specific outward whole-seam proof on the four actual
-    /// high-degree blend boundaries only. The generic sewer degree
-    /// admission remains unchanged; this certificate is not a shell.
+    /// high-degree blend boundaries only. This source-bound certificate
+    /// is distinct from the generic tensor-boundary proof and is not a shell.
     pub fn certify_high_degree_contacts(
         &self,
     ) -> std::result::Result<Vec<NonlinearContactEvidence>, NonlinearContactError> {
         contact::certify(&self.faces, self.original.shell.faces())
     }
-    /// Expose the actual existing native seam refusal with original edge ID.
+    /// Expose the original low-degree-only profile with its seam refusal
+    /// and original edge ID. For independent re-sewing under the newer
+    /// bounded tensor profile, call the public region shell sewer.
     pub fn verify_sewing(&self) -> std::result::Result<(), NativeSewError> {
-        sew_closed_native_region_shell(&self.faces, SEAM).map(|_| ())
+        sew_closed_native_region_shell_legacy(&self.faces, SEAM).map(|_| ())
     }
     /// Recreate all exact source law geometry privately and compare the
     /// actual full immutable candidate snapshot before providing the
@@ -388,7 +390,7 @@ impl OrthogonalBoxSolid {
     }
     /// Request a strictly sewn solid via the dedicated immutable source
     /// law certificate. Unsupported or perturbed candidates refuse;
-    /// the generic high-degree paired seam admission is unchanged.
+    /// this retains the original strict source-law admission.
     pub fn fillet_nonlinear_rational_rolling_south_top_edge(
         &self,
         edge_id: u64,

@@ -4,7 +4,10 @@
 use super::{refs, sense, Writer};
 use crate::{
     brep_boolean::NativeBooleanSourceFace,
-    intersection::validate_paired_pcurves,
+    intersection::{
+        high_degree_boundary::{original_tensor_boundary, validate_tensor_step_edge},
+        validate_paired_pcurves,
+    },
     nurbs::{Axis, IsoCurve, Surface},
     sewing::{sew_closed_native_region_shell, NativeHoledTrimShell, NativeSewArc, NativeSewFace},
     shell_boolean::{measure_shell, NativeSolid},
@@ -78,6 +81,20 @@ fn edge_curve(
     ends: [Point; 2],
     edge_mm: f64,
 ) -> Result<(IsoCurve, f64), StepError> {
+    // A full bounded high-order tensor boundary carries its actual
+    // native rational controls rather than attempting a cubic fit.
+    // Re-certify both stored source lifts against that actual shared
+    // 3D curve and check its canonical endpoints at the unchanged limit.
+    if let Some(c) = original_tensor_boundary(a, ca).or_else(|| original_tensor_boundary(b, cb)) {
+        if point_gap(c.poles()[0], ends[0]) > edge_mm
+            || point_gap(*c.poles().last().ok_or_else(fail)?, ends[1]) > edge_mm
+        {
+            return Err(fail());
+        }
+        let ea = validate_tensor_step_edge(a, ca, &c, edge_mm).map_err(|_| fail())?;
+        let eb = validate_tensor_step_edge(b, cb, &c, edge_mm).map_err(|_| fail())?;
+        return Ok((c, ea.lift_gap_bound_mm.max(eb.lift_gap_bound_mm)));
+    }
     for n in [1, 2, 4, 8, 16, MAX_PARTS] {
         let aa = split(ca, n)?;
         let bb = split(cb, n)?;
@@ -154,6 +171,11 @@ fn write_surface(w: &mut Writer, s: &Surface) -> u64 {
 }
 fn write_curve(w: &mut Writer, c: &IsoCurve) -> u64 {
     let ids = c.poles().iter().map(|&p| w.point(p)).collect::<Vec<_>>();
+    // The unchanged cubic path always supplies degree 3 and unit
+    // weights. The bounded direct rational route supplies only 2 or 9.
+    if c.axis().degree() != 3 {
+        return w.rational_curve(c.axis().degree(), ids, c.axis().domain(), c.weights());
+    }
     let (m, k) = compressed(c.axis());
     w.add(format!(
         "B_SPLINE_CURVE_WITH_KNOTS('',3,({}),.UNSPECIFIED.,.F.,.F.,{m},{k},.UNSPECIFIED.)",
@@ -431,6 +453,9 @@ impl StepFile {
         let sh = reference(&solid[1], id)?;
         let shell = self.entity(sh)?.simple("CLOSED_SHELL", 2)?;
         let mut faces = vec![];
+        // A rational direct-edge record is admitted only if one of its
+        // actual incident faces owns the full bounded tensor boundary.
+        let mut tensor_edges: BTreeMap<u64, bool> = BTreeMap::new();
         for fr in list(&shell[1], sh)? {
             let fid = reference(fr, sh)?;
             let f = self.entity(fid)?.simple("ADVANCED_FACE", 4)?;
@@ -490,10 +515,13 @@ impl StepFile {
                         let [item] = list(&rep[1], rid)? else {
                             return Err(fail());
                         };
-                        if found
-                            .replace(self.uv_spline(reference(item, rid)?)?)
-                            .is_some()
-                        {
+                        let uv_id = reference(item, rid)?;
+                        let native_uv = if c.axis().degree() == 9 {
+                            self.uv_spline_tensor_boundary(uv_id)?
+                        } else {
+                            self.uv_spline(uv_id)?
+                        };
+                        if found.replace(native_uv).is_some() {
                             return Err(fail());
                         }
                     }
@@ -508,27 +536,48 @@ impl StepFile {
                         return Err(fail());
                     }
                     let uv = if forward { uv } else { uv.reversed_bezier()? };
-                    let n = (c.poles().len() - 1) / 3;
-                    if ![1, 2, 4, 8, 16, MAX_PARTS].contains(&n)
-                        || c.axis().degree() != 3
-                        || c.weights().iter().any(|x| *x != 1.)
-                        || c.poles().len() != 3 * n + 1
-                    {
-                        return Err(fail());
-                    }
-                    let mut expected = vec![0.; 4];
-                    for k in 1..n {
-                        expected.extend([k as f64 / n as f64; 3]);
-                    }
-                    expected.extend([1.; 4]);
-                    if c.axis().knots() != expected
-                        || point_gap(c.poles()[0], points[0]) > edge_mm
-                        || point_gap(*c.poles().last().ok_or_else(fail)?, points[1]) > edge_mm
-                    {
-                        return Err(fail());
-                    }
-                    for (k, uv) in split(&uv, n)?.iter().enumerate() {
-                        certify(&s, uv, &c.poles()[3 * k..=3 * k + 3], edge_mm)?;
+                    if [2, 9].contains(&c.axis().degree()) {
+                        let owned = tensor_edges.entry(eid).or_insert(false);
+                        if let Some(expected) = original_tensor_boundary(&s, &uv) {
+                            // Require the actual serialized native boundary,
+                            // never a different fitted/high-order curve.
+                            if c.axis() != expected.axis()
+                                || c.poles() != expected.poles()
+                                || c.weights() != expected.weights()
+                            {
+                                return Err(fail());
+                            }
+                            *owned = true;
+                        }
+                        if point_gap(c.poles()[0], points[0]) > edge_mm
+                            || point_gap(*c.poles().last().ok_or_else(fail)?, points[1]) > edge_mm
+                        {
+                            return Err(fail());
+                        }
+                        validate_tensor_step_edge(&s, &uv, &c, edge_mm).map_err(|_| fail())?;
+                    } else {
+                        let n = (c.poles().len() - 1) / 3;
+                        if ![1, 2, 4, 8, 16, MAX_PARTS].contains(&n)
+                            || c.axis().degree() != 3
+                            || c.weights().iter().any(|x| *x != 1.)
+                            || c.poles().len() != 3 * n + 1
+                        {
+                            return Err(fail());
+                        }
+                        let mut expected = vec![0.; 4];
+                        for k in 1..n {
+                            expected.extend([k as f64 / n as f64; 3]);
+                        }
+                        expected.extend([1.; 4]);
+                        if c.axis().knots() != expected
+                            || point_gap(c.poles()[0], points[0]) > edge_mm
+                            || point_gap(*c.poles().last().ok_or_else(fail)?, points[1]) > edge_mm
+                        {
+                            return Err(fail());
+                        }
+                        for (k, uv) in split(&uv, n)?.iter().enumerate() {
+                            certify(&s, uv, &c.poles()[3 * k..=3 * k + 3], edge_mm)?;
+                        }
                     }
                     let (uv, vs) = if flag(&o[4])? {
                         (uv, verts)
@@ -556,6 +605,9 @@ impl StepFile {
                 reversed: false,
                 arcs,
             });
+        }
+        if tensor_edges.values().any(|owned| !owned) {
+            return Err(fail());
         }
         let result = sew_closed_native_region_shell(&faces, edge_mm).map_err(|_| fail())?;
         if measure_shell(&result).map_err(|_| fail())?.volume_mm3 <= 0. {

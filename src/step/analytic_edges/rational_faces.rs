@@ -18,6 +18,17 @@ impl StepFile {
     /// Native UV coordinates are parameter values, not world lengths.
     /// Admit bounded clamped nonperiodic splines of degree <=3 (<=32 spans).
     pub fn uv_spline(&self, id: u64) -> Result<UvCurve, StepError> {
+        self.uv_spline_profile(id, false)
+    }
+
+    /// Bounded internal admission only for the exact shared tensor edge
+    /// reader. The owning native boundary and both whole-curve lifts must
+    /// still pass the caller's proof. The general public parser is unchanged.
+    pub(crate) fn uv_spline_tensor_boundary(&self, id: u64) -> Result<UvCurve, StepError> {
+        self.uv_spline_profile(id, true)
+    }
+
+    fn uv_spline_profile(&self, id: u64, tensor_boundary: bool) -> Result<UvCurve, StepError> {
         let e = self.entity(id)?;
         let (b, k, w) = if e.components.len() == 1 {
             let a = e.simple("B_SPLINE_CURVE_WITH_KNOTS", 9)?;
@@ -38,7 +49,11 @@ impl StepFile {
         flags(&b[2], &b[3..4], &b[4], id)?;
         enumeration(&k[2], id)?;
         let axis = knots(&b[0], &k[0], &k[1], id)?;
-        if axis.degree() > 3 || span_count(&axis) > 32 {
+        let bounded_tensor_path = tensor_boundary
+            && axis.degree() == 5
+            && span_count(&axis) == 1
+            && axis.domain() == [0., 1.];
+        if (axis.degree() > 3 && !bounded_tensor_path) || span_count(&axis) > 32 {
             return Err(StepError::UnsupportedEntity(id));
         }
         let refs = list(&b[1], id)?;

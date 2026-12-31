@@ -736,10 +736,30 @@ pub fn sew_closed_native_region_shell(
     .map(NativeHoledTrimShell)
 }
 
+/// Retained low-degree-only region profile used by the historical C47
+/// preview diagnostic. The public region sewer now independently admits
+/// the bounded full native tensor boundary proof; the source-law preview
+/// diagnostic retains the original strict comparison contract.
+pub(crate) fn sew_closed_native_region_shell_legacy(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        0,
+        false,
+        SewBoundaryProfile::RegionLegacy,
+    )
+    .map(NativeHoledTrimShell)
+}
+
 /// Private source-bound nonlinear rolling sewing. The certificate is
 /// recomputed from the actual immutable nonlinear law preview, never
-/// supplied by an arbitrary caller. Existing generic profiles and
-/// validators remain unchanged.
+/// supplied by an arbitrary caller. The separately validated generic
+/// tensor-boundary profile does not replace this source-law guard.
 pub(crate) fn sew_closed_native_nonlinear_rolling_shell(
     preview: &crate::solid_fillet::NonlinearRollingEnvelope,
 ) -> Result<NativeHoledTrimShell, NativeSewError> {
@@ -765,6 +785,7 @@ pub(crate) fn sew_closed_native_nonlinear_rolling_shell(
 enum SewBoundaryProfile<'a> {
     Disk,
     Region,
+    RegionLegacy,
     MulticellRectangle,
     NonlinearRolling(&'a [crate::solid_fillet::NonlinearContactEvidence]),
 }
@@ -871,7 +892,10 @@ fn sew_impl(
     allow_rectangular_hole: bool,
     boundary_profile: SewBoundaryProfile<'_>,
 ) -> Result<NativeTrimShell, NativeSewError> {
-    let allow_any_holes = matches!(boundary_profile, SewBoundaryProfile::Region);
+    let allow_any_holes = matches!(
+        boundary_profile,
+        SewBoundaryProfile::Region | SewBoundaryProfile::RegionLegacy
+    );
     let mut used_nonlinear = 0;
     if !tolerance_mm.is_finite()
         || !(0. < tolerance_mm && tolerance_mm <= 0.01)
@@ -1075,13 +1099,27 @@ fn sew_impl(
             } else {
                 validate_paired_pcurves
             };
-            validator(
+            let ev = validator(
                 fa.region.surface(),
                 fb.region.surface(),
                 ca,
                 cb,
                 tolerance_mm,
-            )
+            );
+            match ev {
+                Err(PcurveError::UnsupportedDegree)
+                    if matches!(boundary_profile, SewBoundaryProfile::Region) =>
+                {
+                    crate::intersection::high_degree_boundary::validate_tensor_boundary_pair(
+                        fa.region.surface(),
+                        fb.region.surface(),
+                        ca,
+                        cb,
+                        tolerance_mm,
+                    )
+                }
+                other => other,
+            }
             .map_err(|source| NativeSewError::Seam {
                 edge_id: id,
                 source,
