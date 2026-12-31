@@ -48,6 +48,9 @@ on:
       - experiment/x04-near-bore-containment-capability-candidate
       - experiment/x04-oblique-containment-capability-candidate
       - experiment/x04-oblique-class-a-composed-capability-candidate
+      - research/gemini-neon-countersunk-only-physical-proof-candidate
+      - research/gemini-neon-c39-eight-bore-step-closure-candidate
+      - experiment/x04-class-a-step-closure-capability-candidate
   workflow_dispatch:
 jobs:
   actual-occt-offset:

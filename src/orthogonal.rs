@@ -4,7 +4,7 @@ use crate::nurbs::{Axis, Surface};
 use crate::{Error, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
-const MAX_CUTS: usize = 33;
+pub(crate) const MAX_CUTS: usize = 33;
 const MAX_BOXES: usize = 128;
 type GridPoint = [usize; 3];
 
