@@ -1307,3 +1307,99 @@ fn compounded_original_to_canonical_adversary_is_rejected() {
         res.map(|x| *x.report())
     );
 }
+
+#[test]
+fn original_source_pairwise_disjointness_adversaries_are_rejected() {
+    let frame = tilted_frame([15.0, -8.0, 5.0], [0.2, -0.3, 0.93], [0.95, 0.1, -0.1]);
+    let outer_2d = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 60.0], [0.0, 60.0]];
+
+    // Positive control: exact parallel R=12 mm holes at [30, 30] and [54.0000012, 30]
+    // (actual original separation 24.0000012 mm > 24 + 1e-6 mm) MUST still be admitted
+    // (confirms no artificial global inflation of canonical clearance).
+    let (s_pos, id_pos) = build_cyl_holed_plate_step(&CylHoledPlateOpts::valid(
+        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+        false,
+        frame,
+        20.0,
+        outer_2d.clone(),
+        vec![
+            CylHoleSpec::valid([30.0, 30.0], 12.0, 0.0),
+            CylHoleSpec::valid([54.0000012, 30.0], 12.0, 0.0),
+        ],
+    ));
+    assert!(
+        StepFile::parse(&s_pos)
+            .unwrap()
+            .external_analytic_solid(id_pos)
+            .is_ok(),
+        "exact parallel holes with 1.2e-6 mm actual separation MUST remain admitted"
+    );
+
+    // Adversary A (order-invariant original cylinder-cylinder overlap):
+    //   Two R=12 mm holes with canonical centers [30, 30] and [54.0000012, 30]
+    //   (canonical separation 24.0000012 mm > 24 + 1e-6 mm).
+    //   Opposite cylinder center shifts +0.8e-6 mm and -0.8e-6 mm toward each other
+    //   make original cylinder axis separation 23.9999996 mm (0.4e-6 mm overlap),
+    //   while each individual canonical gap is only 0.8e-6 mm <= 1e-6 mm.
+    let mut h1_a = CylHoleSpec::valid([30.0, 30.0], 12.0, 0.0);
+    h1_a.cyl_center_dx = 0.8e-6;
+    let mut h2_a = CylHoleSpec::valid([54.0000012, 30.0], 12.0, 0.0);
+    h2_a.cyl_center_dx = -0.8e-6;
+    let (s_a, id_a) = build_cyl_holed_plate_step(&CylHoledPlateOpts::valid(
+        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+        false,
+        frame,
+        20.0,
+        outer_2d.clone(),
+        vec![h1_a, h2_a],
+    ));
+    let res_a = StepFile::parse(&s_a).unwrap().external_analytic_solid(id_a);
+    assert!(
+        res_a.is_err(),
+        "Adversary A: overlapping original cylinder walls (0.4e-6 mm overlap) MUST be rejected, got: {:?}",
+        res_a.map(|x| *x.report())
+    );
+
+    // Adversary B (original top cap circle overlap):
+    //   Same canonical centers [30, 30] and [54.0000012, 30], unchanged cylinders,
+    //   opposite top circle center shifts +0.8e-6 mm and -0.8e-6 mm toward each other
+    //   make original top circle separation 23.9999996 mm (0.4e-6 mm overlap).
+    let mut h1_b = CylHoleSpec::valid([30.0, 30.0], 12.0, 0.0);
+    h1_b.top_center_dx = 0.8e-6;
+    let mut h2_b = CylHoleSpec::valid([54.0000012, 30.0], 12.0, 0.0);
+    h2_b.top_center_dx = -0.8e-6;
+    let (s_b, id_b) = build_cyl_holed_plate_step(&CylHoledPlateOpts::valid(
+        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+        false,
+        frame,
+        20.0,
+        outer_2d.clone(),
+        vec![h1_b, h2_b],
+    ));
+    let res_b = StepFile::parse(&s_b).unwrap().external_analytic_solid(id_b);
+    assert!(
+        res_b.is_err(),
+        "Adversary B: overlapping original top cap circles (0.4e-6 mm overlap) MUST be rejected, got: {:?}",
+        res_b.map(|x| *x.report())
+    );
+
+    // Adversary C (original cylinder / top circle encroaching outer boundary):
+    //   Canonical center [12.0000012, 30.0] (clearance 1.2e-6 mm > 1e-6 mm from x=0),
+    //   original cylinder shifted -0.8e-6 mm toward x=0 -> only 0.4e-6 mm clearance <= 1e-6 mm.
+    let mut h_c = CylHoleSpec::valid([12.0000012, 30.0], 12.0, 0.0);
+    h_c.cyl_center_dx = -0.8e-6;
+    let (s_c, id_c) = build_cyl_holed_plate_step(&CylHoledPlateOpts::valid(
+        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF",
+        false,
+        frame,
+        20.0,
+        outer_2d,
+        vec![h_c],
+    ));
+    let res_c = StepFile::parse(&s_c).unwrap().external_analytic_solid(id_c);
+    assert!(
+        res_c.is_err(),
+        "Adversary C: original cylinder encroaching outer boundary (0.4e-6 mm clearance) MUST be rejected, got: {:?}",
+        res_c.map(|x| *x.report())
+    );
+}

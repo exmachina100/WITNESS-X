@@ -4,6 +4,7 @@ on:
     branches:
       - research/gemini-neon-occt-cyl-through-hole-plate-candidate
       - research/gemini-neon-occt-cyl-through-hole-plate-hardened
+      - research/gemini-neon-occt-cyl-through-hole-plate-disjointness
   workflow_dispatch:
 permissions:
   contents: read

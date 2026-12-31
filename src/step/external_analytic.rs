@@ -1995,6 +1995,16 @@ fn segments_intersect_or_touch_2d(
     (o1 * o2 < 0.0) && (o3 * o4 < 0.0)
 }
 
+fn seg_seg_dist_2d(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> f64 {
+    if segments_intersect_or_touch_2d(a, b, c, d, 0.0) {
+        return 0.0;
+    }
+    pt_seg_dist_2d(a, c, d)
+        .min(pt_seg_dist_2d(b, c, d))
+        .min(pt_seg_dist_2d(c, a, b))
+        .min(pt_seg_dist_2d(d, a, b))
+}
+
 fn validate_simple_ring_2d(ring: &[[f64; 2]]) -> bool {
     let n = ring.len();
     if n < 3 {
@@ -2462,7 +2472,7 @@ fn admit_planar_cyl_holed_prism(
             return Err(invalid(shell_id));
         }
     }
-    let Some((_, outer_vert_gap)) = matched_shift else {
+    let Some((outer_shift, outer_vert_gap)) = matched_shift else {
         return Err(invalid(shell_id));
     };
     max_gap = max_gap.max(outer_vert_gap);
@@ -2473,6 +2483,17 @@ fn admit_planar_cyl_holed_prism(
     let mut matched_bot = BTreeSet::new();
     let mut matched_top = BTreeSet::new();
     let mut holes = Vec::with_capacity(h_count);
+    struct OrigHoleSpan {
+        face_id: u64,
+        bot_c: [f64; 2],
+        bot_r: f64,
+        top_c: [f64; 2],
+        top_r: f64,
+        cyl_bot_2d: [f64; 2],
+        cyl_top_2d: [f64; 2],
+        cyl_r_eff: f64,
+    }
+    let mut orig_hole_spans = Vec::with_capacity(h_count);
     let mut cyl_out_areas: BTreeMap<u64, f64> = BTreeMap::new();
     let mut total_hole_cap_area = 0.0_f64;
     let mut total_hole_lat_area = 0.0_f64;
@@ -2685,6 +2706,40 @@ fn admit_planar_cyl_holed_prism(
         total_hole_cap_area += PI * cyl_r * cyl_r;
         total_hole_lat_area += lat_area;
 
+        let cyl_o_l = to_local(&frame, cyl_pl.origin);
+        let cyl_a_l = [
+            dot(cyl_pl.z, frame.x),
+            dot(cyl_pl.z, frame.y),
+            dot(cyl_pl.z, frame.z),
+        ];
+        if !cyl_a_l[2].is_finite() || cyl_a_l[2].abs() < 1.0 - ANGLE_TOL {
+            return Err(invalid(cf.id));
+        }
+        let t_cyl_bot = -cyl_o_l[2] / cyl_a_l[2];
+        let t_cyl_top = (height_mm - cyl_o_l[2]) / cyl_a_l[2];
+        let cyl_bot_2d = [
+            cyl_o_l[0] + t_cyl_bot * cyl_a_l[0],
+            cyl_o_l[1] + t_cyl_bot * cyl_a_l[1],
+        ];
+        let cyl_top_2d = [
+            cyl_o_l[0] + t_cyl_top * cyl_a_l[0],
+            cyl_o_l[1] + t_cyl_top * cyl_a_l[1],
+        ];
+        let cyl_r_eff = cyl_r / cyl_a_l[2].abs();
+        if !cyl_r_eff.is_finite() {
+            return Err(invalid(cf.id));
+        }
+        orig_hole_spans.push(OrigHoleSpan {
+            face_id: cf.id,
+            bot_c: b_rec.center_2d,
+            bot_r: b_rec.radius_mm,
+            top_c: t_rec.center_2d,
+            top_r: t_rec.radius_mm,
+            cyl_bot_2d,
+            cyl_top_2d,
+            cyl_r_eff,
+        });
+
         holes.push(CylThroughHole {
             cyl_face_id: cf.id,
             center_2d: b_rec.center_2d,
@@ -2708,23 +2763,75 @@ fn admit_planar_cyl_holed_prism(
         return Err(invalid(shell_id));
     }
 
-    // Strict 2D containment (inside outer polygon, strictly non-tangent) & pairwise disjointness.
-    for h in &holes {
-        if !point_in_ring_strict_2d(h.center_2d, &outer_2d) {
-            return Err(invalid(h.cyl_face_id));
-        }
-        for i in 0..outer_2d.len() {
-            let d = pt_seg_dist_2d(h.center_2d, outer_2d[i], outer_2d[(i + 1) % outer_2d.len()]);
-            if !d.is_finite() || d <= h.radius_mm + MAX_GAP_MM {
-                return Err(invalid(h.cyl_face_id));
+    // Strict 2D containment (inside outer polygon, strictly non-tangent) & pairwise
+    // disjointness for BOTH the canonical replacement AND the actual original source
+    // cap circles and finite-height cylinders over z in [0, height_mm].
+    let check_circle_inside_ring =
+        |c: [f64; 2], r: f64, ring: &[[f64; 2]], fid: u64| -> Result<(), StepError> {
+            if !point_in_ring_strict_2d(c, ring) {
+                return Err(invalid(fid));
+            }
+            for i in 0..ring.len() {
+                let d = pt_seg_dist_2d(c, ring[i], ring[(i + 1) % ring.len()]);
+                if !d.is_finite() || d <= r + MAX_GAP_MM {
+                    return Err(invalid(fid));
+                }
+            }
+            Ok(())
+        };
+
+    for (h, orig) in holes.iter().zip(&orig_hole_spans) {
+        check_circle_inside_ring(h.center_2d, h.radius_mm, &outer_2d, h.cyl_face_id)?;
+        check_circle_inside_ring(orig.bot_c, orig.bot_r, bot_2d_ccw, orig.face_id)?;
+        check_circle_inside_ring(orig.top_c, orig.top_r, &outer_2d, orig.face_id)?;
+        check_circle_inside_ring(orig.cyl_bot_2d, orig.cyl_r_eff, bot_2d_ccw, orig.face_id)?;
+        check_circle_inside_ring(orig.cyl_top_2d, orig.cyl_r_eff, &outer_2d, orig.face_id)?;
+        for i in 0..n_outer {
+            let i_next = (i + 1) % n_outer;
+            let j = (i + outer_shift) % n_outer;
+            let j_next = (i + 1 + outer_shift) % n_outer;
+            let b0 = bot_2d_ccw[i];
+            let b1 = bot_2d_ccw[i_next];
+            let t0 = outer_2d[j];
+            let t1 = outer_2d[j_next];
+            let wall_drift = (b0[0] - t0[0])
+                .hypot(b0[1] - t0[1])
+                .max((b1[0] - t1[0]).hypot(b1[1] - t1[1]));
+            let d_wall = seg_seg_dist_2d(orig.cyl_bot_2d, orig.cyl_top_2d, b0, b1) - wall_drift;
+            if !d_wall.is_finite() || d_wall <= orig.cyl_r_eff + MAX_GAP_MM {
+                return Err(invalid(orig.face_id));
             }
         }
     }
     for i in 0..holes.len() {
         for j in (i + 1)..holes.len() {
-            let d = (holes[i].center_2d[0] - holes[j].center_2d[0])
+            let d_can = (holes[i].center_2d[0] - holes[j].center_2d[0])
                 .hypot(holes[i].center_2d[1] - holes[j].center_2d[1]);
-            if !d.is_finite() || d <= holes[i].radius_mm + holes[j].radius_mm + MAX_GAP_MM {
+            if !d_can.is_finite() || d_can <= holes[i].radius_mm + holes[j].radius_mm + MAX_GAP_MM {
+                return Err(invalid(shell_id));
+            }
+            let oi = &orig_hole_spans[i];
+            let oj = &orig_hole_spans[j];
+            let d_bot = (oi.bot_c[0] - oj.bot_c[0]).hypot(oi.bot_c[1] - oj.bot_c[1]);
+            if !d_bot.is_finite() || d_bot <= oi.bot_r + oj.bot_r + MAX_GAP_MM {
+                return Err(invalid(shell_id));
+            }
+            let d_top = (oi.top_c[0] - oj.top_c[0]).hypot(oi.top_c[1] - oj.top_c[1]);
+            if !d_top.is_finite() || d_top <= oi.top_r + oj.top_r + MAX_GAP_MM {
+                return Err(invalid(shell_id));
+            }
+            // Exact minimum horizontal separation between the two original cylinder axes
+            // across the full finite height z in [0, height_mm]: min_{s in [0,1]} |(1-s)d0 + s*d1|.
+            let d0 = [
+                oi.cyl_bot_2d[0] - oj.cyl_bot_2d[0],
+                oi.cyl_bot_2d[1] - oj.cyl_bot_2d[1],
+            ];
+            let d1 = [
+                oi.cyl_top_2d[0] - oj.cyl_top_2d[0],
+                oi.cyl_top_2d[1] - oj.cyl_top_2d[1],
+            ];
+            let d_cyl_min = pt_seg_dist_2d([0.0, 0.0], d0, d1);
+            if !d_cyl_min.is_finite() || d_cyl_min <= oi.cyl_r_eff + oj.cyl_r_eff + MAX_GAP_MM {
                 return Err(invalid(shell_id));
             }
         }
