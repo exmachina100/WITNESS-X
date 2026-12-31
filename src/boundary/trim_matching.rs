@@ -35,6 +35,12 @@ pub use corresponded_trim::{
     certify_corresponded_continuity, match_certified_corresponded_trims, CorrespondedTrimMatch,
     TrimCorrespondence,
 };
+#[path = "neighbor_side.rs"]
+mod neighbor_side;
+pub use neighbor_side::{
+    certify_neighbor_side, match_certified_neighbor_sides, CertifiedNeighborSides, JunctionMeasure,
+    NeighborSegment, NeighborSideError, NeighborSideMatch, NeighborSideReport,
+};
 #[path = "segmented_trim.rs"]
 mod segmented_trim;
 pub use segmented_trim::{

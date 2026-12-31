@@ -145,6 +145,41 @@ class Retained(unittest.TestCase):
         self.assertIsNone(next(rows, None))
         self.assertGreaterEqual(records, 40)
 
+    def test_mixed_order_neighbor_dumps_reproduce_the_report(self):
+        root = DUMPS.parent / "neighbor-side-dump-v1"
+        report = json.loads((DUMPS.parent / "neighbor-side-reference-v1.json").read_text())
+        rows = iter(report["edges"])
+        mixed = set()
+        for path in sorted(root.glob("*.json")):
+            for case in json.loads(path.read_text()):
+                for s in [case["surface"]] + [e["support"] for e in case["edges"]]:
+                    ref.load(s)
+                for e in case["edges"]:
+                    self.assertTrue(e["one_sided"])
+                    row = next(rows)
+                    self.assertEqual((row["case"], row["order"]), (case["name"], e["order"]))
+                    self.assertTrue(row["bounds_dominate"])
+                    self.assertTrue(ref.audit(case, e, 12)["bounds_dominate"])
+                    if e["order"] == 1 and "[2, 1], [1, 2]" in case["name"]:
+                        # Not smoother than asked: curvature really differs.
+                        self.assertGreater(float(row["shape_gap_upper_per_mm"]), 1e-3)
+                for end in (0, 1):
+                    mixed.add(tuple(e["order"] for e in case["edges"] if e["end"] == end))
+        self.assertIsNone(next(rows, None))
+        self.assertTrue({(2, 1), (1, 2), (2, 0), (0, 1), (1, 1)} <= mixed)
+
+    def test_junction_side_matters_for_a_g2_record(self):
+        case = json.loads(
+            (DUMPS.parent / "neighbor-side-dump-v1" / "mixed.json").read_text()
+        )[0]
+        e = case["edges"][0]
+        self.assertEqual((e["order"], e["one_sided"]), (2, True))
+        ref.load(case["surface"])
+        ref.load(e["support"])
+        self.assertTrue(ref.audit(case, e, 8)["bounds_dominate"])
+        e["one_sided"] = False
+        self.assertFalse(ref.audit(case, e, 8)["bounds_dominate"])
+
     def test_a_shifted_break_in_a_dump_is_detected(self):
         path = DUMPS.parent / "corresponded-side-dump-v1" / "segments.json"
         case = json.loads(path.read_text())[0]

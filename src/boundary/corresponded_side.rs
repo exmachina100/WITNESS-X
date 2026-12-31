@@ -27,9 +27,9 @@ use crate::{
     Error, Point,
 };
 
-const MAX_SEGMENTS: usize = 8;
+pub(super) const MAX_SEGMENTS: usize = 8;
 /// Smallest admitted share of the edge, as for uniform segmented sides.
-const MIN_SHARE: f64 = 1e-6;
+pub(super) const MIN_SHARE: f64 = 1e-6;
 const STATIONS: usize = 33;
 const POSITION_MM: f64 = 1e-8;
 
@@ -150,7 +150,10 @@ pub struct CertifiedSidesBoundary {
 }
 
 /// Original arc restricted to its span, in the edge direction.
-fn selected(s: &TrimSideSegment<'_>, reverse: bool) -> Result<UvCurve, SegmentedSideIssue> {
+pub(super) fn selected(
+    s: &TrimSideSegment<'_>,
+    reverse: bool,
+) -> Result<UvCurve, SegmentedSideIssue> {
     let arc = &s.neighbor.loops()[s.ring][s.arc];
     let piece = restrict_arc(arc, s.span)
         .map_err(|_| SegmentedSideIssue::InvalidArcOrInterval { segment: 0 })?;
@@ -268,6 +271,97 @@ fn junctions(
     Ok(())
 }
 
+/// Exact composed pcurve of one segment, stated on its edge interval, after
+/// the side, degree, budget and measured position checks on its original arc.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn segment_curve(
+    candidate: &Surface,
+    edge: Edge,
+    s: &TrimSideSegment<'_>,
+    piece: &UvCurve,
+    reverse: bool,
+    uv_offset: [f64; 2],
+    [f0, f1]: [f64; 2],
+    phi: &TrimCorrespondence,
+) -> Result<UvCurve, TrimMatchError> {
+    validate_trim_inward(TrimEdgeMatch::new(
+        edge, s.neighbor, s.ring, s.arc, s.span, reverse, s.order, uv_offset,
+    ))?;
+    let composed = (piece.poles().len() - 1) * (phi.ordinates().len() - 1);
+    if composed > MAX_COMPOSED_DEGREE {
+        return Err(TrimMatchError::Unsupported(TrimStripIssue::DegreeLimit));
+    }
+    if exceeds_solve_budget(candidate, edge, composed) {
+        return Err(NetworkError::Geometry(Error::InvalidInput).into());
+    }
+    // Measured refusal on the original arc through its own map.
+    let arc = &s.neighbor.loops()[s.ring][s.arc];
+    let mut gap_mm = 0_f64;
+    for i in 0..STATIONS {
+        let y = i as f64 / (STATIONS - 1) as f64;
+        let f = if i + 1 == STATIONS {
+            f1
+        } else {
+            f0 + (f1 - f0) * y
+        };
+        let z = phi.evaluate(y)?;
+        let z = if reverse { 1. - z } else { z };
+        let t = if z == 1. {
+            s.span[1]
+        } else {
+            s.span[0] + (s.span[1] - s.span[0]) * z
+        };
+        let [a, b] = uv(candidate, edge, f);
+        let [u, v] = arc.jet(t)?[0];
+        let p = candidate.jet_ordered(a, b, 0)?[0][0];
+        let q = s.neighbor.surface().jet_ordered(u, v, 0)?[0][0];
+        gap_mm = gap_mm.max(crate::distance(p, q));
+    }
+    if !gap_mm.is_finite() || gap_mm > POSITION_MM {
+        return Err(TrimMatchError::BoundaryGap {
+            ring: s.ring,
+            arc: s.arc,
+            gap_mm,
+        });
+    }
+    let local = compose(piece, phi)?;
+    let n = local.axis().degree();
+    Ok(UvCurve::new(
+        Axis::new(n, [vec![f0; n + 1], vec![f1; n + 1]].concat())?,
+        local.poles().to_vec(),
+        local.weights().to_vec(),
+    )?)
+}
+
+/// Exact homogeneous join in U of surfaces on abutting U domains. Smoothness
+/// is kept only where inverse knot insertion reproduces every coefficient.
+pub(super) fn join_strips(strips: Vec<Surface>) -> Result<Surface, TrimMatchError> {
+    let degree = strips
+        .iter()
+        .map(|s| s.axes().0.degree())
+        .max()
+        .unwrap_or(1);
+    let mut cells = vec![];
+    let mut cuts: Vec<f64> = vec![];
+    for mut strip in strips {
+        while strip.axes().0.degree() < degree {
+            strip = elevate_degree(&strip, Direction::U)?;
+        }
+        let across = strip.axes().1.domain();
+        for w in strip.axes().0.knots().windows(2).filter(|w| w[0] < w[1]) {
+            if !cells.is_empty() {
+                cuts.push(w[0]);
+            }
+            cells.push(restrict_surface(&strip, [[w[0], w[1]], across])?);
+        }
+    }
+    if cuts.is_empty() {
+        cells.pop().ok_or(Error::InvalidInput.into())
+    } else {
+        trim_multicell::stitch(&cells, &cuts)
+    }
+}
+
 fn prepare<'a>(
     candidate: &Surface,
     m: &CorrespondedSideMatch<'a>,
@@ -279,62 +373,15 @@ fn prepare<'a>(
     let source = m.segments[0].segment.neighbor.surface();
     let mut curves = vec![];
     for (c, piece) in m.segments.iter().zip(&pieces) {
-        let s = &c.segment;
-        validate_trim_inward(TrimEdgeMatch::new(
+        curves.push(segment_curve(
+            candidate,
             m.candidate_edge,
-            s.neighbor,
-            s.ring,
-            s.arc,
-            s.span,
+            &c.segment,
+            piece,
             m.reverse,
-            s.order,
             m.uv_offset,
-        ))?;
-        let composed = (piece.poles().len() - 1) * (c.correspondence.ordinates().len() - 1);
-        if composed > MAX_COMPOSED_DEGREE {
-            return Err(TrimMatchError::Unsupported(TrimStripIssue::DegreeLimit).into());
-        }
-        if exceeds_solve_budget(candidate, m.candidate_edge, composed) {
-            return Err(NetworkError::Geometry(Error::InvalidInput).into());
-        }
-        // Measured refusal on the original arc through its own map.
-        let arc = &s.neighbor.loops()[s.ring][s.arc];
-        let [f0, f1] = c.side_interval;
-        let mut gap_mm = 0_f64;
-        for i in 0..STATIONS {
-            let y = i as f64 / (STATIONS - 1) as f64;
-            let f = if i + 1 == STATIONS {
-                f1
-            } else {
-                f0 + (f1 - f0) * y
-            };
-            let z = c.correspondence.evaluate(y)?;
-            let z = if m.reverse { 1. - z } else { z };
-            let t = if z == 1. {
-                s.span[1]
-            } else {
-                s.span[0] + (s.span[1] - s.span[0]) * z
-            };
-            let [a, b] = uv(candidate, m.candidate_edge, f);
-            let [u, v] = arc.jet(t)?[0];
-            let p = candidate.jet_ordered(a, b, 0)?[0][0];
-            let q = source.jet_ordered(u, v, 0)?[0][0];
-            gap_mm = gap_mm.max(crate::distance(p, q));
-        }
-        if !gap_mm.is_finite() || gap_mm > POSITION_MM {
-            return Err(TrimMatchError::BoundaryGap {
-                ring: s.ring,
-                arc: s.arc,
-                gap_mm,
-            }
-            .into());
-        }
-        let local = compose(piece, c.correspondence)?;
-        let n = local.axis().degree();
-        curves.push(UvCurve::new(
-            Axis::new(n, [vec![f0; n + 1], vec![f1; n + 1]].concat())?,
-            local.poles().to_vec(),
-            local.weights().to_vec(),
+            c.side_interval,
+            c.correspondence,
         )?);
     }
 
@@ -354,33 +401,7 @@ fn prepare<'a>(
             }
         }
     }
-    let degree = strips
-        .iter()
-        .map(|(s, _)| s.axes().0.degree())
-        .max()
-        .unwrap_or(1);
-    let mut cells = vec![];
-    let mut cuts: Vec<f64> = vec![];
-    for (strip, _) in strips {
-        let mut strip = strip;
-        while strip.axes().0.degree() < degree {
-            strip = elevate_degree(&strip, Direction::U)?;
-        }
-        let across = strip.axes().1.domain();
-        for w in strip.axes().0.knots().windows(2).filter(|w| w[0] < w[1]) {
-            if !cells.is_empty() {
-                cuts.push(w[0]);
-            }
-            cells.push(restrict_surface(&strip, [[w[0], w[1]], across])?);
-        }
-    }
-    // Exact homogeneous join; smoothness only where inverse knot insertion
-    // reproduces every coefficient.
-    let strip = if cuts.is_empty() {
-        cells.swap_remove(0)
-    } else {
-        trim_multicell::stitch(&cells, &cuts)?
-    };
+    let strip = join_strips(strips.into_iter().map(|(s, _)| s).collect())?;
     junctions(strip.axes().0, m, side)?;
     trim_multicell::require_continuity(&strip, order)?;
     if order > 0 {

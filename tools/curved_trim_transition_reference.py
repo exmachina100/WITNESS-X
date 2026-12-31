@@ -70,17 +70,22 @@ def angle_upper_deg(a, b):
     return min(F(90), 180 * root(square)[1] / (d * PI_LOWER))
 
 
-def find_span(p, k, t):
-    """Knot span of t, right-continuous, closed at the domain end."""
+def find_span(p, k, t, left=False):
+    """Knot span of t, closed at the domain ends.
+
+    At an interior knot the right span is used, or the left one on request.
+    """
     n = len(k) - p - 1
+    if left and t > k[p]:
+        return max(i for i in range(p, n) if k[i] < t)
     if t >= k[n]:
         return max(i for i in range(p, n) if k[i] < k[i + 1])
     return max(i for i in range(p, n) if k[i] <= t)
 
 
-def basis(p, k, t, order):
+def basis(p, k, t, order, left=False):
     """Exact B-spline basis derivatives, as {index: value}."""
-    span = find_span(p, k, t)
+    span = find_span(p, k, t, left)
 
     @lru_cache(None)
     def b(i, q, o):
@@ -108,10 +113,10 @@ def load(s):
     s["P"], s["W"] = vec(s["poles"]), vec(s["weights"])
 
 
-def jets(s, u, v):
-    """Exact Cartesian jets through total order two."""
+def jets(s, u, v, left=False):
+    """Exact Cartesian jets through total order two, from one side in U."""
     nu = len(s["U"]) - s["pu"] - 1
-    bu = [basis(s["pu"], s["U"], u, k) for k in range(3)]
+    bu = [basis(s["pu"], s["U"], u, k, left) for k in range(3)]
     bv = [basis(s["pv"], s["V"], v, k) for k in range(3)]
     h, out = {}, {}
     for a, b in [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]:
@@ -217,7 +222,11 @@ def residuals(case, e, count):
         y = curve(phi, pw, unit_knots(len(pw)), f)[0]
         y = 1 - y if e["reverse"] else y
         u, v = curve(arc, aw, ak, span[0] + (span[1] - span[0]) * y)
-        x, g = jets(s, lo + (hi - lo) * (a + (b - a) * f), across), jets(e["support"], u, v)
+        # A one-sided record ends at a junction where the patch may have
+        # lower continuity, so its last point is taken from its own side.
+        left = e.get("one_sided", False) and i == count
+        x = jets(s, lo + (hi - lo) * (a + (b - a) * f), across, left)
+        g = jets(e["support"], u, v)
         d = [p - q for p, q in zip(x[0, 0], g[0, 0])]
         sx, sg = shape(x), shape(g)
         point = [root(dot(d, d))[1], angle_upper_deg(sx[1], sg[1]), shape_gap_upper(sx, sg)]

@@ -2,8 +2,8 @@
 //! rational reference tool. Not a test target by itself.
 use witness_x::{
     boundary::{
-        CertifiedSideReport, CorrespondedSideMatch, CorrespondedTrimMatch, SegmentContinuityBound,
-        TrimCorrespondence, TrimSideSegment,
+        CertifiedSideReport, CorrespondedSideMatch, CorrespondedTrimMatch, NeighborSideMatch,
+        NeighborSideReport, SegmentContinuityBound, TrimCorrespondence, TrimSideSegment,
     },
     network::Edge,
     nurbs::{Axis, Surface},
@@ -35,12 +35,16 @@ fn record(
     reverse: bool,
     phi: &TrimCorrespondence,
     interval: Option<[f64; 2]>,
+    one_sided: bool,
     order: usize,
     p: &SegmentContinuityBound,
 ) -> String {
     assert!(matches!(edge, Edge::VMin | Edge::VMax));
     let arc = &s.neighbor.loops()[s.ring][s.arc];
-    let interval = interval.map_or(String::new(), |i| format!("\"interval\":{},", bits(&i)));
+    let mut interval = interval.map_or(String::new(), |i| format!("\"interval\":{},", bits(&i)));
+    if one_sided {
+        interval.push_str("\"one_sided\":true,");
+    }
     format!(
         "{{\"end\":{},\"order\":{},\"reverse\":{},{}\"support\":{},\"arc_knots\":{},\"arc_poles\":{},\"arc_weights\":{},\"span\":{},\"phi\":{},\"phi_weights\":{},\"proved\":[{:e},{:e},{:e}]}}",
         usize::from(edge == Edge::VMax),
@@ -66,6 +70,7 @@ fn assemble(name: &str, s: &Surface, edges: &[String]) -> String {
         edges.join(",")
     )
 }
+#[allow(dead_code)]
 pub fn case(
     name: &str,
     s: &Surface,
@@ -90,6 +95,7 @@ pub fn case(
                 e.reverse,
                 m.correspondence,
                 None,
+                false,
                 e.order,
                 p,
             )
@@ -114,6 +120,7 @@ pub fn sides(
                 m.reverse,
                 c.correspondence,
                 Some(c.side_interval),
+                false,
                 r.solved_order,
                 p,
             ));
@@ -121,7 +128,39 @@ pub fn sides(
     }
     assemble(name, s, &edges)
 }
+/// One record per original segment at its own order. Surface jets at a
+/// junction are to be taken from that segment's side.
+#[allow(dead_code)]
+pub fn neighbors(
+    name: &str,
+    s: &Surface,
+    m: &[NeighborSideMatch<'_>],
+    reports: &[NeighborSideReport],
+) -> String {
+    let mut edges = vec![];
+    for (m, r) in m.iter().zip(reports) {
+        for (c, p) in m.segments.iter().zip(&r.proved) {
+            edges.push(record(
+                m.candidate_edge,
+                &c.segment,
+                c.reverse,
+                c.correspondence,
+                Some(c.side_interval),
+                true,
+                c.segment.order,
+                p,
+            ));
+        }
+    }
+    assemble(name, s, &edges)
+}
+/// Writes only when `WITNESS_NEIGHBOR_SIDE_DUMP_DIR` is set.
+#[allow(dead_code)]
+pub fn write_neighbors(file: &str, cases: &[String]) {
+    write_in("WITNESS_NEIGHBOR_SIDE_DUMP_DIR", file, cases);
+}
 /// Writes only when `WITNESS_CORRESPONDENCE_DUMP_DIR` is set.
+#[allow(dead_code)]
 pub fn write(file: &str, cases: &[String]) {
     write_in("WITNESS_CORRESPONDENCE_DUMP_DIR", file, cases);
 }
