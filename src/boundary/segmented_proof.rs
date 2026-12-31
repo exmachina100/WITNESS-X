@@ -1310,8 +1310,8 @@ pub(in crate::boundary) enum Refusal {
 }
 
 /// Prove one segment within the gates for `order`, or return why the first
-/// failing subinterval was refused. `phi` replaces the affine side fraction
-/// of a single whole-edge segment. `native` must be a nonempty part of the
+/// failing subinterval was refused. `phi` replaces the affine
+/// correspondence between the segment's own side fraction and its arc. `native` must be a nonempty part of the
 /// along-edge domain; it is covered without omission or the proof fails.
 pub(super) fn certify_segment(
     surface: &Surface,

@@ -440,6 +440,10 @@ pub use trim_matching::{
     TrimCorrespondence,
 };
 pub use trim_matching::{
+    certify_corresponded_side, match_certified_corresponded_sides, CertifiedSideReport,
+    CertifiedSidesBoundary, CorrespondedSegment, CorrespondedSideError, CorrespondedSideMatch,
+};
+pub use trim_matching::{
     certify_segmented_continuity, certify_trim_side, match_segmented_neighbors, CertifiedTrimSide,
     SegmentContinuityBound, SegmentMatchReport, SegmentParameterMap, SegmentedMatchError,
     SegmentedMatchedBoundary, SegmentedSideIssue, SegmentedSideReport, SegmentedTrimMatch,

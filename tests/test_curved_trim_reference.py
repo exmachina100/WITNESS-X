@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import math
+import struct
 import subprocess
 import sys
 import unittest
@@ -114,6 +115,44 @@ class Retained(unittest.TestCase):
                         seen += 1
         self.assertFalse(stored)
         self.assertGreaterEqual(seen, 120)
+
+    def test_segmented_side_dumps_cover_edges_and_reproduce_the_report(self):
+        root = DUMPS.parent / "corresponded-side-dump-v1"
+        report = json.loads((DUMPS.parent / "corresponded-side-reference-v1.json").read_text())
+        rows = iter(report["edges"])
+        keys = ["position_upper_mm", "angle_upper_deg", "shape_gap_upper_per_mm"]
+        records = 0
+        for path in sorted(root.glob("*.json")):
+            for case in json.loads(path.read_text()):
+                reached = {}
+                for s in [case["surface"]] + [e["support"] for e in case["edges"]]:
+                    ref.load(s)
+                for e in case["edges"]:
+                    a, b = ref.vec(e["interval"])
+                    self.assertEqual(reached.get(e["end"], 0), a)
+                    self.assertLess(a, b)
+                    reached[e["end"]] = b
+                    row = next(rows)
+                    self.assertEqual((row["case"], row["end"]), (case["name"], e["end"]))
+                    fresh = ref.audit(case, e, 12)
+                    self.assertTrue(fresh["bounds_dominate"] and row["bounds_dominate"])
+                    # Every fourth published row is recomputed in full.
+                    if records % 4 == 0:
+                        for key, x in zip(keys, ref.residuals(case, e, row["points"] - 1)):
+                            self.assertGreaterEqual(F(row[key]), x)
+                    records += 1
+                self.assertEqual(set(reached.values()), {F(1)})
+        self.assertIsNone(next(rows, None))
+        self.assertGreaterEqual(records, 40)
+
+    def test_a_shifted_break_in_a_dump_is_detected(self):
+        path = DUMPS.parent / "corresponded-side-dump-v1" / "segments.json"
+        case = json.loads(path.read_text())[0]
+        e = case["edges"][0]
+        e["interval"][1] = struct.pack(">d", 0.5 + 1e-6).hex()
+        ref.load(case["surface"])
+        ref.load(e["support"])
+        self.assertFalse(ref.audit(case, e, 8)["bounds_dominate"])
 
     def test_a_wrong_map_in_a_dump_is_detected(self):
         case = json.loads((DUMPS / "plane.json").read_text())[0]

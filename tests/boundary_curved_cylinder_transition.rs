@@ -11,10 +11,12 @@
 //! wrong interior control rows.
 use witness_x::{
     boundary::{
-        certify_corresponded_continuity, certify_trimmed_continuity,
-        match_certified_corresponded_trims, match_certified_trimmed_neighbors, CertifiedTrimError,
-        CorrespondedTrimMatch, SegmentContinuityBound, TrimCorrespondence, TrimEdgeMatch,
-        TrimMatchError, TrimStripIssue,
+        certify_corresponded_continuity, certify_corresponded_side, certify_trimmed_continuity,
+        match_certified_corresponded_sides, match_certified_corresponded_trims,
+        match_certified_trimmed_neighbors, match_segmented_neighbors, CertifiedSidesBoundary,
+        CertifiedTrimError, CorrespondedSegment, CorrespondedSideError, CorrespondedSideMatch,
+        CorrespondedTrimMatch, SegmentContinuityBound, SegmentedSideIssue, SegmentedTrimMatch,
+        TrimCorrespondence, TrimEdgeMatch, TrimMatchError, TrimSideSegment, TrimStripIssue,
     },
     differential::analyze,
     network::{Edge, NetworkError},
@@ -304,13 +306,17 @@ fn ends<'a>(
 /// Closed-form audit at one end: radius gap, trim gap, normal sine, and
 /// the difference of principal curvatures from (0, 1/r).
 fn audit(s: &Surface, cuts: [Cut; 2], top: bool, map: Map) -> [f64; 4] {
+    audit_on(s, cuts, top, map, [0., 1.])
+}
+/// The same audit on one fraction interval of the edge.
+fn audit_on(s: &Surface, cuts: [Cut; 2], top: bool, map: Map, [lo, hi]: [f64; 2]) -> [f64; 4] {
     let (r, base) = if top { (60., BASE_B) } else { (50., 0.) };
     let Cut { u: uc, v, .. } = cuts[usize::from(top)];
     let at =
         |c: [f64; 3], f: f64| (1. - f) * (1. - f) * c[0] + 2. * f * (1. - f) * c[1] + f * f * c[2];
     let mut worst = [0_f64; 4];
     for i in 0..=1009 {
-        let f = i as f64 / 1009.;
+        let f = lo + (hi - lo) * i as f64 / 1009.;
         let j = s.jet(f, if top { 1. } else { 0. }).unwrap();
         let [x, y, z] = j[0][0];
         let f = map.at(f);
@@ -1088,4 +1094,794 @@ fn degree_twelve_by_six_still_exceeds_the_budget() {
             witness_x::Error::InvalidInput
         )))
     );
+}
+
+// ---- several original segments per edge, one map per segment ----
+
+/// Both ends on one fraction interval. Maps are functions of the GLOBAL
+/// edge fraction, so smooth joins are visible in their coefficients.
+#[derive(Clone, Copy)]
+struct Piece {
+    cuts: [Cut; 2],
+    maps: [Map; 2],
+}
+fn poly(c: &[f64]) -> Map {
+    Map {
+        n: p(c),
+        d: p(&[1.]),
+        degree: c.len() - 1,
+    }
+}
+/// Taylor coefficients at `g` to power coefficients.
+fn about(g: f64, c: &[f64]) -> P {
+    let mut out = [0.; N];
+    let mut power = p(&[1.]);
+    for x in c {
+        out = add(out, scale(power, *x));
+        power = mul(power, p(&[-g, 1.]));
+    }
+    out
+}
+/// Quadratic spline map, C1 but not C2 at 1/2, through y(1/2) = 0.4.
+fn c1_quadratic() -> [Map; 2] {
+    let right = about(0.5, &[0.4, 0.9, 0.6]);
+    [
+        poly(&[0., 0.7, 0.2]),
+        Map {
+            n: right,
+            d: p(&[1.]),
+            degree: 2,
+        },
+    ]
+}
+/// Cubic spline map, C2 but not C3 at 1/2, through y(1/2) = 0.45.
+fn c2_cubic() -> [Map; 2] {
+    let right = about(0.5, &[0.45, 1.05, 0.4, -0.6]);
+    [
+        poly(&[0., 0.8, 0.1, 0.2]),
+        Map {
+            n: right,
+            d: p(&[1.]),
+            degree: 3,
+        },
+    ]
+}
+/// Rational quadratic spline map. Numerator and denominator are both C1
+/// only, with different weights on the two sides of 1/2.
+fn c1_rational() -> [Map; 2] {
+    [
+        Map {
+            n: p(&[0., 0.6, 0.3]),
+            d: p(&[1., 0., 0.5]),
+            degree: 2,
+        },
+        Map {
+            n: about(0.5, &[0.375, 0.9, 1.4]),
+            d: about(0.5, &[1.125, 0.5, -0.8]),
+            degree: 2,
+        },
+    ]
+}
+/// Polar form of a power-basis polynomial of degree d.
+fn blossom(c: P, d: usize, args: &[f64]) -> f64 {
+    let mut e = vec![0.; d + 1];
+    e[0] = 1.;
+    for a in args {
+        for i in (1..=d).rev() {
+            e[i] += e[i - 1] * a;
+        }
+    }
+    (0..=d).map(|i| c[i] * e[i] / binomial(d, i)).sum()
+}
+/// Exact spline transition with knots of multiplicity d - smooth at the
+/// breaks, without any kernel knot operation.
+fn spline(pieces: &[Piece], breaks: &[f64], d: usize, smooth: usize) -> Surface {
+    let mut knots = vec![0.; d + 1];
+    for g in breaks {
+        knots.extend(vec![*g; d - smooth]);
+    }
+    knots.extend(vec![1.; d + 1]);
+    let rows: Vec<_> = pieces.iter().map(|x| exact_rows(x.cuts, x.maps)).collect();
+    let n = knots.len() - d - 1;
+    let (mut poles, mut weights) = (vec![], vec![]);
+    for (j, _) in rows[0].iter().enumerate() {
+        for i in 0..n {
+            let args = &knots[i + 1..=i + d];
+            let last = args[d - 1];
+            let k = breaks.iter().filter(|g| **g < last).count();
+            let h: [f64; 4] = std::array::from_fn(|c| blossom(rows[k][j][c], d, args));
+            poles.push([h[0] / h[3], h[1] / h[3], h[2] / h[3]]);
+            weights.push(h[3]);
+        }
+    }
+    let max = weights.iter().copied().fold(0., f64::max);
+    let weights = weights.iter().map(|w| w / max).collect();
+    Surface::new(Axis::new(d, knots).unwrap(), bezier(5), poles, weights).unwrap()
+}
+fn bent_spline(s: &Surface, amount: f64) -> Surface {
+    let nu = s.axes().0.pole_count();
+    let mut q = s.poles().to_vec();
+    for j in 1..5 {
+        for i in 1..nu - 1 {
+            q[j * nu + i][2] += amount * (1. + i as f64 / nu as f64);
+        }
+    }
+    rebuilt(s, q)
+}
+/// The map restricted to [a, b], renormalized to a kernel correspondence.
+fn local(m: Map, [a, b]: [f64; 2]) -> TrimCorrespondence {
+    let k = m.degree;
+    let [za, zb] = [m.at(a), m.at(b)];
+    let at = |c: P, i: usize| {
+        let args: Vec<f64> = (0..k).map(|j| if j < i { b } else { a }).collect();
+        blossom(c, k, &args)
+    };
+    let w: Vec<f64> = (0..=k).map(|i| at(m.d, i) / at(m.d, 0)).collect();
+    let y = (0..=k)
+        .map(|i| match i {
+            0 => 0.,
+            i if i == k => 1.,
+            _ => (at(m.n, i) / at(m.d, i) - za) / (zb - za),
+        })
+        .collect();
+    TrimCorrespondence::new(y, w).unwrap()
+}
+/// Replace one ring arc by its exact halves at native parameter t.
+fn split_arc(face: &FreeTrimRegion, arc: usize, t: f64) -> FreeTrimRegion {
+    let mut ring = face.loops()[0].clone();
+    let (l, r) = ring[arc].split_bezier(t).unwrap();
+    ring.splice(arc..=arc, [l, r]);
+    FreeTrimRegion::new(face.surface().clone(), ring, vec![]).unwrap()
+}
+fn segment(face: &FreeTrimRegion, arc: usize, order: usize) -> TrimSideSegment<'_> {
+    TrimSideSegment {
+        neighbor: face,
+        ring: 0,
+        arc,
+        span: face.loops()[0][arc].axis().domain(),
+        order,
+    }
+}
+fn side_of<'a>(top: bool, s: &'a [CorrespondedSegment<'a>]) -> CorrespondedSideMatch<'a> {
+    let mut m = if top {
+        CorrespondedSideMatch::new(Edge::VMax, s, false, [0., 0.2])
+    } else {
+        CorrespondedSideMatch::new(Edge::VMin, s, true, [0., -0.2])
+    };
+    m.map.scale = SPEED / 20.;
+    m
+}
+/// Two faces whose trims are each split where the edge fraction is 1/2.
+struct Split {
+    faces: [FreeTrimRegion; 2],
+    phi: [[TrimCorrespondence; 2]; 2],
+    pieces: [Piece; 2],
+}
+const HALVES: [[f64; 2]; 2] = [[0., 0.5], [0.5, 1.]];
+impl Split {
+    fn new(cuts: [Cut; 2], maps: [[Map; 2]; 2]) -> Self {
+        let z = maps.map(|m| m[0].at(0.5));
+        Self {
+            // The lower arc runs backwards, so its parameter is 1 - z.
+            faces: [
+                split_arc(&lower(cuts), 2, 1. - z[0]),
+                split_arc(&upper(cuts), 0, z[1]),
+            ],
+            phi: maps.map(|m| [0, 1].map(|i| local(m[i], HALVES[i]))),
+            pieces: [0, 1].map(|i| Piece {
+                cuts,
+                maps: [maps[0][i], maps[1][i]],
+            }),
+        }
+    }
+    fn segments(&self, end: usize, order: usize) -> [CorrespondedSegment<'_>; 2] {
+        // In edge direction: ring arcs 3 then 2 below, 0 then 1 above.
+        let arcs = if end == 0 { [3, 2] } else { [0, 1] };
+        [0, 1].map(|i| CorrespondedSegment {
+            segment: segment(&self.faces[end], arcs[i], order),
+            side_interval: HALVES[i],
+            correspondence: &self.phi[end][i],
+        })
+    }
+    fn solve(
+        &self,
+        start: &Surface,
+        orders: [usize; 2],
+    ) -> Result<CertifiedSidesBoundary, CorrespondedSideError> {
+        let (a, b) = (self.segments(0, orders[0]), self.segments(1, orders[1]));
+        match_certified_corresponded_sides(start, &[side_of(false, &a), side_of(true, &b)], UP)
+    }
+}
+
+#[test]
+fn earlier_routes_cannot_express_two_segments_with_different_maps() {
+    let s = Split::new(CURVED, [c1_quadratic(), c1_quadratic()]);
+    let start = bent_spline(&spline(&s.pieces, &[0.5], 12, 1), 0.5);
+    // Two genuinely different local maps on either side of the junction.
+    assert_ne!(s.phi[0][0], s.phi[0][1]);
+    // The uniform segmented route recombines the arcs into one parent with
+    // projective gauges, which is another correspondence.
+    let e = ends(&s.faces[0], &s.faces[1], [1, 1]);
+    let raw = [3, 2].map(|arc| segment(&s.faces[0], arc, 1));
+    let mut m = SegmentedTrimMatch::new(Edge::VMin, &raw, true, [0., -0.2]);
+    m.map = e[0].map;
+    let r = match_segmented_neighbors(&start, &[], &[], &[m], UP);
+    println!("uniform segmented route: {:?}", r.as_ref().err());
+    assert!(r.is_err());
+    // The single-arc correspondence stretches one arc over the edge.
+    for (arc, phi) in [(3, &s.phi[0][0]), (2, &s.phi[0][1])] {
+        let mut edge = e[0];
+        edge.arc = arc;
+        edge.span = s.faces[0].loops()[0][arc].axis().domain();
+        let m = CorrespondedTrimMatch {
+            edge,
+            correspondence: phi,
+        };
+        assert!(matches!(
+            match_certified_corresponded_trims(&start, &[m], UP),
+            Err(CertifiedTrimError::Match(TrimMatchError::BoundaryGap { gap_mm, .. })) if gap_mm > 1.
+        ));
+    }
+}
+
+#[test]
+fn split_curved_sides_with_different_maps_are_solved_and_proved_per_segment() {
+    let global = |m: Map| [m, m];
+    let mut cases = vec![];
+    for (name, cuts, maps, d, smooth, orders) in [
+        (
+            "C1 quadratic maps",
+            CURVED,
+            [c1_quadratic(), c1_quadratic()],
+            12,
+            1,
+            vec![[1, 1], [0, 1]],
+        ),
+        (
+            "C1 rational maps",
+            CURVED,
+            [c1_rational(), c1_quadratic()],
+            12,
+            1,
+            vec![[1, 1]],
+        ),
+        (
+            "weighted restrictions",
+            CURVED,
+            [global(weighted(0.375)), global(weighted(0.5))],
+            12,
+            2,
+            vec![[2, 1], [1, 1]],
+        ),
+        (
+            "C2 cubic maps",
+            OBLIQUE,
+            [c2_cubic(), c2_cubic()],
+            9,
+            2,
+            vec![[2, 1], [1, 0]],
+        ),
+        (
+            "C2 cubic and affine",
+            OBLIQUE,
+            [c2_cubic(), global(affine())],
+            9,
+            2,
+            vec![[2, 1]],
+        ),
+    ] {
+        let s = Split::new(cuts, maps);
+        let before = s.faces.clone();
+        let exact = spline(&s.pieces, &[0.5], d, smooth);
+        let start = bent_spline(&exact, 0.5);
+        for order in orders {
+            let r = s
+                .solve(&start, order)
+                .unwrap_or_else(|e| panic!("{name} {order:?}: {e:?}"));
+            let out = &r.boundary.patch.surface;
+            for end in 0..2 {
+                assert_eq!(r.sides[end].solved_order, order[end]);
+                assert_eq!(r.sides[end].proved.len(), 2);
+                for k in 0..2 {
+                    let b = &r.sides[end].proved[k];
+                    let x = audit_on(out, cuts, end == 1, maps[end][k], HALVES[k]);
+                    println!("{name} {order:?} end {end} segment {k}: actual={x:?} proved={b:?}");
+                    assert!(b.within_gates() && x[0].max(x[1]) < 1e-10);
+                    assert!(b.position_mm + 1e-12 > x[1]);
+                    assert!(order[end] == 0 || x[2] < 1e-9);
+                    assert!(order[end] < 2 || x[3] < 1e-9);
+                    // Not vacuous: the input was wrong on this segment.
+                    let y = audit_on(&start, cuts, end == 1, maps[end][k], HALVES[k]);
+                    assert!(y[2] > 0.01);
+                }
+            }
+            assert_eq!(s.faces, before);
+            assert!(r.boundary.max_protected_edge_gap_mm < 1e-10);
+            let (a, b) = (s.segments(0, order[0]), s.segments(1, order[1]));
+            cases.push(trim_dump::sides(
+                &format!("{name} G{}/G{}", order[0], order[1]),
+                out,
+                &[side_of(false, &a), side_of(true, &b)],
+                &r.sides,
+            ));
+        }
+        // G2 above is incompatible on every segment, whatever the maps.
+        assert!(s.solve(&start, [1, 2]).is_err());
+    }
+    trim_dump::write_sides("segments.json", &cases);
+}
+
+#[test]
+fn junction_smoothness_is_proved_or_refused_by_order() {
+    // C1 maps cannot carry a G2 side, even where the support could.
+    let s = Split::new(CURVED, [c1_quadratic(), c1_quadratic()]);
+    let start = bent_spline(&spline(&s.pieces, &[0.5], 12, 1), 0.5);
+    assert_eq!(
+        s.solve(&start, [2, 1]).unwrap_err(),
+        CorrespondedSideError::JunctionContinuity {
+            side: 0,
+            joint: 0,
+            required: 2,
+            available: 1
+        }
+    );
+    // A speed jump at the junction: fine for G0, refused for G1.
+    let kink = [
+        poly(&[0., 0.8]),
+        Map {
+            n: about(0.5, &[0.4, 1.2]),
+            d: p(&[1.]),
+            degree: 1,
+        },
+    ];
+    let s = Split::new(CURVED, [kink, kink]);
+    let start = bent_spline(&spline(&s.pieces, &[0.5], 6, 0), 0.5);
+    let r = s.solve(&start, [0, 0]).unwrap();
+    assert!(r
+        .sides
+        .iter()
+        .flat_map(|s| &s.proved)
+        .all(|b| b.within_gates()));
+    assert_eq!(
+        s.solve(&start, [1, 0]).unwrap_err(),
+        CorrespondedSideError::JunctionContinuity {
+            side: 0,
+            joint: 0,
+            required: 1,
+            available: 0
+        }
+    );
+    // The strip is smooth but the candidate itself is stored with a C0
+    // junction: nothing proves its smoothness there, so no G1 is issued.
+    let smooth = Split::new(CURVED, [[affine(); 2], [affine(); 2]]);
+    let creased = bent_spline(&spline(&smooth.pieces, &[0.5], 6, 0), 0.5);
+    assert!(matches!(
+        smooth.solve(&creased, [1, 1]),
+        Err(CorrespondedSideError::JunctionContinuity {
+            required: 1,
+            available: 0,
+            ..
+        })
+    ));
+    assert!(smooth.solve(&creased, [0, 0]).is_ok());
+}
+
+/// Lower trim made of a line and a tangent parabola: C1, curvature jump.
+fn joined() -> [Cut; 2] {
+    [
+        Cut {
+            u: [0.15, 0.325, 0.5],
+            v: [0.45, 0.4, 0.35],
+            degree: 1,
+        },
+        Cut {
+            u: [0.5, 0.675, 0.85],
+            v: [0.35, 0.3, 0.5],
+            degree: 2,
+        },
+    ]
+}
+
+#[test]
+fn different_original_curves_join_with_mixed_side_segmentation() {
+    let halves = [
+        poly(&[0., 2.]),
+        Map {
+            n: p(&[-1., 2.]),
+            d: p(&[1.]),
+            degree: 1,
+        },
+    ];
+    let pieces = [0, 1].map(|i| Piece {
+        cuts: [joined()[i], CURVED[1]],
+        maps: [halves[i], affine()],
+    });
+    let (l, r) = (joined()[0], joined()[1]);
+    let ring = vec![
+        line([l.u[0], 0.], [r.u[2], 0.]),
+        line([r.u[2], 0.], [r.u[2], r.v[2]]),
+        curve(r).reversed_bezier().unwrap(),
+        curve(l).reversed_bezier().unwrap(),
+        line([l.u[0], l.v[0]], [l.u[0], 0.]),
+    ];
+    let a = FreeTrimRegion::new(cylinder(50., 0.), ring, vec![]).unwrap();
+    let b = upper(CURVED);
+    let one = affine().kernel();
+    let start = bent_spline(&spline(&pieces, &[0.5], 6, 1), 0.5);
+    let low = |order| {
+        [0, 1].map(|i| CorrespondedSegment {
+            segment: segment(&a, 3 - i, order),
+            side_interval: HALVES[i],
+            correspondence: &one,
+        })
+    };
+    // One whole arc above, two different arcs below.
+    let high = [CorrespondedSegment {
+        segment: segment(&b, 0, 1),
+        side_interval: [0., 1.],
+        correspondence: &one,
+    }];
+    let s = low(1);
+    let m = [side_of(false, &s), side_of(true, &high)];
+    let r = match_certified_corresponded_sides(&start, &m, UP).unwrap();
+    assert_eq!([r.sides[0].proved.len(), r.sides[1].proved.len()], [2, 1]);
+    let out = &r.boundary.patch.surface;
+    for i in 0..2 {
+        let x = audit_on(out, pieces[i].cuts, false, halves[i], HALVES[i]);
+        println!(
+            "joined curve {i}: actual={x:?} proved={:?}",
+            r.sides[0].proved[i]
+        );
+        assert_edge(&r.sides[0].proved[i], x, 1);
+    }
+    assert_edge(&r.sides[1].proved[0], audit(out, CURVED, true, affine()), 1);
+    trim_dump::write_sides(
+        "joined.json",
+        &[trim_dump::sides(
+            "line and parabola G1/G1",
+            out,
+            &m,
+            &r.sides,
+        )],
+    );
+    // The recombining route has no parent for two different curves.
+    let raw = [3, 2].map(|arc| segment(&a, arc, 1));
+    assert!(matches!(
+        witness_x::boundary::certify_trim_side(&raw, true),
+        Err(SegmentedSideIssue::CurvatureBreak { .. })
+    ));
+    // The edge curve is only C1 at the junction, so the side is not G2.
+    let s = low(2);
+    assert!(matches!(
+        match_certified_corresponded_sides(&start, &[side_of(false, &s)], UP),
+        Err(CorrespondedSideError::JunctionContinuity {
+            required: 2,
+            available: 1,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn neighbor_knots_inside_and_exactly_at_a_junction() {
+    let maps = [[weighted(0.375); 2], [weighted(0.5); 2]];
+    let mut s = Split::new(CURVED, maps);
+    let exact = spline(&s.pieces, &[0.5], 12, 2);
+    // The junction's own U value, one ulp around it, and interior knots.
+    for end in 0..2 {
+        let arc = if end == 0 { 2 } else { 0 };
+        let last = s.faces[end].loops()[0][arc].poles()[2][0];
+        for k in [last, last.next_down(), last.next_up()] {
+            let face = &s.faces[end];
+            let refined = [0.31, k].into_iter().fold(face.surface().clone(), |x, k| {
+                insert_knot(&x, Direction::U, k).unwrap()
+            });
+            let ring = face.loops()[0].clone();
+            let other = FreeTrimRegion::new(refined, ring, vec![]).unwrap();
+            let kept = std::mem::replace(&mut s.faces[end], other);
+            let c = s.segments(end, 2 - end);
+            let r = certify_corresponded_side(&exact, &side_of(end == 1, &c)).unwrap();
+            assert!(r.proved.iter().all(|b| b.within_gates()), "{end} {k}");
+            s.faces[end] = kept;
+        }
+    }
+    // Interior neighbor knots in a solve: the strip has five cells.
+    let low = lower_on(
+        insert_knot(&cylinder(50., 0.), Direction::U, 0.37).unwrap(),
+        OBLIQUE[0],
+    );
+    let maps = [c2_cubic(), c2_cubic()];
+    let mut s = Split::new(OBLIQUE, maps);
+    s.faces[0] = split_arc(&low, 2, 1. - maps[0][0].at(0.5));
+    let start = bent_spline(&spline(&s.pieces, &[0.5], 9, 2), 0.5);
+    let r = s.solve(&start, [2, 1]).unwrap();
+    for k in 0..2 {
+        let x = audit_on(
+            &r.boundary.patch.surface,
+            OBLIQUE,
+            false,
+            maps[0][k],
+            HALVES[k],
+        );
+        assert!(r.sides[0].proved[k].within_gates() && x[1] < 1e-10 && x[3] < 1e-9);
+    }
+}
+
+#[test]
+fn different_break_fractions_on_opposite_sides() {
+    // Lower side split at 1/2, upper at 3/8.
+    let (q, g) = (c1_quadratic(), 0.375);
+    let up = {
+        let left = poly(&[0., 0.8, 0.3]);
+        let (z, dz) = (left.at(g), 0.8 + 0.6 * g);
+        let c = (1. - z - dz * (1. - g)) / ((1. - g) * (1. - g));
+        [
+            left,
+            Map {
+                n: about(g, &[z, dz, c]),
+                d: p(&[1.]),
+                degree: 2,
+            },
+        ]
+    };
+    let pieces = [(0, 0), (0, 1), (1, 1)].map(|(i, j)| Piece {
+        cuts: OBLIQUE,
+        maps: [q[i], up[j]],
+    });
+    let start = bent_spline(&spline(&pieces, &[g, 0.5], 6, 1), 0.5);
+    let a = split_arc(&lower(OBLIQUE), 1 + 1, 1. - q[0].at(0.5));
+    let b = split_arc(&upper(OBLIQUE), 0, up[0].at(g));
+    let ub = [[0., g], [g, 1.]];
+    let phi = [0, 1].map(|i| [local(q[i], HALVES[i]), local(up[i], ub[i])]);
+    let low = [0, 1].map(|i| CorrespondedSegment {
+        segment: segment(&a, 3 - i, 1),
+        side_interval: HALVES[i],
+        correspondence: &phi[i][0],
+    });
+    let high = [0, 1].map(|i| CorrespondedSegment {
+        segment: segment(&b, i, 1),
+        side_interval: ub[i],
+        correspondence: &phi[i][1],
+    });
+    let m = [side_of(false, &low), side_of(true, &high)];
+    let r = match_certified_corresponded_sides(&start, &m, UP).unwrap();
+    let out = &r.boundary.patch.surface;
+    for i in 0..2 {
+        assert_edge(
+            &r.sides[0].proved[i],
+            audit_on(out, OBLIQUE, false, q[i], HALVES[i]),
+            1,
+        );
+        assert_edge(
+            &r.sides[1].proved[i],
+            audit_on(out, OBLIQUE, true, up[i], ub[i]),
+            1,
+        );
+    }
+}
+
+#[test]
+fn incomplete_reordered_or_wrong_segment_inputs_are_typed_refusals() {
+    let s = Split::new(CURVED, [c1_quadratic(), c1_quadratic()]);
+    let exact = spline(&s.pieces, &[0.5], 12, 1);
+    let good = s.segments(0, 1);
+    let run = |c: &[CorrespondedSegment<'_>]| {
+        let m = side_of(false, c);
+        let proof = certify_corresponded_side(&exact, &m).unwrap_err();
+        let solve = match_certified_corresponded_sides(&exact, &[m], UP).unwrap_err();
+        (proof, solve)
+    };
+    assert!(certify_corresponded_side(&exact, &side_of(false, &good)).is_ok());
+    let edit = |i: usize, f: &dyn Fn(&mut CorrespondedSegment<'_>)| {
+        let mut c = good;
+        f(&mut c[i]);
+        run(&c)
+    };
+    // Coverage: gap, overlap, short, long, missing, not a number.
+    for (i, interval, segment) in [
+        (1, [0.5 + 1e-12, 1.], 1),
+        (1, [0.4, 1.], 1),
+        (1, [0.5, 1. - 1e-12], 1),
+        (1, [0.5, 1.5], 1),
+        (0, [1e-12, 0.5], 0),
+        (0, [0., f64::NAN], 0),
+        (0, [0.5, 0.], 0),
+    ] {
+        let expected = CorrespondedSideError::SideCoverage { side: 0, segment };
+        assert_eq!(
+            edit(i, &|c| c.side_interval = interval),
+            (expected, expected)
+        );
+    }
+    let expected = CorrespondedSideError::SideCoverage {
+        side: 0,
+        segment: 0,
+    };
+    assert_eq!(run(&good[..1]), (expected, expected));
+    let count = CorrespondedSideError::Side {
+        side: 0,
+        issue: SegmentedSideIssue::SegmentCount,
+    };
+    assert_eq!(run(&[]), (count, count));
+
+    // A break that is not the maps' own break moves the whole edge.
+    let mut c = good;
+    c[0].side_interval = [0., 0.5 + 1e-6];
+    c[1].side_interval = [0.5 + 1e-6, 1.];
+    let (proof, solve) = run(&c);
+    assert!(matches!(
+        solve,
+        CorrespondedSideError::Match(TrimMatchError::BoundaryGap { gap_mm, .. }) if gap_mm > 1e-6
+    ));
+    assert!(matches!(
+        proof,
+        CorrespondedSideError::ContinuityNotProved { segment: 0, .. }
+    ));
+    // Swapped maps, swapped arcs, wrong direction and wrong side.
+    let mut c = good;
+    (c[0].correspondence, c[1].correspondence) = (good[1].correspondence, good[0].correspondence);
+    assert!(matches!(
+        run(&c).0,
+        CorrespondedSideError::ContinuityNotProved { segment: 0, .. }
+    ));
+    let mut c = good;
+    (c[0].segment, c[1].segment) = (good[1].segment, good[0].segment);
+    assert!(matches!(
+        run(&c).0,
+        CorrespondedSideError::Side { issue: SegmentedSideIssue::SegmentGap { joint: 0, gap_mm }, .. }
+            if gap_mm > 1.
+    ));
+    let mut m = side_of(false, &good);
+    m.reverse = false;
+    assert!(matches!(
+        certify_corresponded_side(&exact, &m),
+        Err(CorrespondedSideError::Side {
+            issue: SegmentedSideIssue::SegmentGap { .. },
+            ..
+        })
+    ));
+    let mut m = side_of(false, &good);
+    m.uv_offset = [0., 0.2];
+    let side =
+        CorrespondedSideError::Match(TrimMatchError::Unsupported(TrimStripIssue::TransverseSide));
+    assert_eq!(certify_corresponded_side(&exact, &m).unwrap_err(), side);
+    assert_eq!(
+        match_certified_corresponded_sides(&exact, &[m], UP).unwrap_err(),
+        side
+    );
+    let mut m = side_of(false, &good);
+    m.map.scale = -2.;
+    assert!(certify_corresponded_side(&exact, &m).is_err());
+
+    // Same UV data on a support that differs in one far pole.
+    let mut q = s.faces[0].surface().poles().to_vec();
+    q[5][1] += 1e-9;
+    let other = rebuilt(s.faces[0].surface(), q);
+    let other = FreeTrimRegion::new(other, s.faces[0].loops()[0].clone(), vec![]).unwrap();
+    let mut c = s.segments(0, 1);
+    c[1].segment.neighbor = &other;
+    let (proof, _) = run(&c);
+    assert_eq!(
+        proof,
+        CorrespondedSideError::Side {
+            side: 0,
+            issue: SegmentedSideIssue::MismatchedSupport { segment: 1 }
+        }
+    );
+    assert!(matches!(
+        edit(0, &|c| c.segment.order = 3).0,
+        CorrespondedSideError::Side {
+            issue: SegmentedSideIssue::UnsupportedOrder { segment: 0 },
+            ..
+        }
+    ));
+    assert!(matches!(
+        edit(1, &|c| c.segment.span = [-1., 2.]).0,
+        CorrespondedSideError::Side {
+            issue: SegmentedSideIssue::InvalidArcOrInterval { segment: 1 },
+            ..
+        }
+    ));
+    // Defect confined to the second segment: the report names it.
+    let nu = exact.axes().0.pole_count();
+    let mut q = exact.poles().to_vec();
+    q[nu - 3][2] += 1e-6;
+    let bad = rebuilt(&exact, q);
+    assert!(matches!(
+        certify_corresponded_side(&bad, &side_of(false, &good)),
+        Err(CorrespondedSideError::ContinuityNotProved { segment: 1, bound, .. })
+            if bound.position_mm > 1e-8
+    ));
+}
+
+#[test]
+fn three_partial_spans_without_candidate_knots_in_remote_charts() {
+    // One smooth projective map, cut into three spans of one stored arc.
+    // The candidate is a single polynomial span: breaks need no knots.
+    let map = projective(1.5);
+    let exact = surface(&exact_rows(CURVED, [map; 2]), 6);
+    let start = bent_interior(&exact, 0.5);
+    let (a, b) = (lower(CURVED), upper(CURVED));
+    let breaks = [0., 0.25, 0.625, 1.];
+    let phi: Vec<_> = breaks
+        .windows(2)
+        .map(|w| local(map, [w[0], w[1]]))
+        .collect();
+    assert!(phi[0] != phi[1] && phi[1] != phi[2]);
+    let side = |face, arc, order, backwards: bool| -> Vec<CorrespondedSegment<'_>> {
+        breaks
+            .windows(2)
+            .zip(&phi)
+            .map(|(w, correspondence)| {
+                let z = [w[0], w[1]].map(|f| map.at(f));
+                let span = if backwards { [1. - z[1], 1. - z[0]] } else { z };
+                CorrespondedSegment {
+                    segment: TrimSideSegment {
+                        neighbor: face,
+                        ring: 0,
+                        arc,
+                        span,
+                        order,
+                    },
+                    side_interval: [w[0], w[1]],
+                    correspondence,
+                }
+            })
+            .collect()
+    };
+    let (low, high) = (side(&a, 2, 2, true), side(&b, 0, 1, false));
+    let m = [side_of(false, &low), side_of(true, &high)];
+    let r = match_certified_corresponded_sides(&start, &m, UP).unwrap();
+    let out = &r.boundary.patch.surface;
+    let mut cases = vec![trim_dump::sides(
+        "three partial spans G2/G1",
+        out,
+        &m,
+        &r.sides,
+    )];
+    for (end, side) in r.sides.iter().enumerate() {
+        assert_eq!(side.proved.len(), 3);
+        for (k, w) in breaks.windows(2).enumerate() {
+            let x = audit_on(out, CURVED, end == 1, map, [w[0], w[1]]);
+            assert_edge(&side.proved[k], x, 2 - end);
+        }
+    }
+    // The same solved surface in an offset and in a remote along chart.
+    // 1/4 and 5/8 of [1e16, 1e16 + 16] are representable.
+    for domain in [[16., 24.], [1e16, 1e16 + 16.]] {
+        let moved = along_domain(out, domain);
+        for m in &m {
+            let r = certify_corresponded_side(&moved, m).unwrap();
+            assert!(r.proved.iter().all(|b| b.within_gates()));
+        }
+        if domain[0] == 16. {
+            cases.push(trim_dump::sides(
+                "three partial spans, chart 16..24",
+                &moved,
+                &m,
+                &r.sides,
+            ));
+        }
+    }
+    // In [1e16, 1e16 + 2] the first break rounds onto the start. The stored
+    // fractions still cover the edge, but the collapsed native interval is
+    // refused rather than skipped.
+    let collapsed = along_domain(&exact, [1e16, 1e16 + 2.]);
+    assert!(matches!(
+        certify_corresponded_side(&collapsed, &m[0]),
+        Err(CorrespondedSideError::ContinuityNotProved { segment: 0, bound, .. })
+            if bound.position_mm.is_infinite()
+    ));
+    // Dropping the middle span and stretching its neighbors over the gap.
+    let mut hole = low.clone();
+    hole.remove(1);
+    hole[1].side_interval = [0.25, 1.];
+    assert!(matches!(
+        certify_corresponded_side(out, &side_of(false, &hole)),
+        Err(CorrespondedSideError::Side {
+            issue: SegmentedSideIssue::SegmentGap { joint: 0, gap_mm },
+            ..
+        }) if gap_mm > 1.
+    ));
+    trim_dump::write_sides("spans.json", &cases);
 }

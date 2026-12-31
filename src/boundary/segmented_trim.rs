@@ -965,6 +965,26 @@ pub(super) fn certify_single_arc(
     proof::certify_segment(surface, &side, &segment, &map, whole, phi, m.order)
 }
 
+/// The same proof for one original segment on an explicit fraction interval
+/// of the edge, under its own correspondence.
+pub(super) fn certify_corresponded_segment(
+    surface: &Surface,
+    chart: &SegmentedTrimMatch<'_>,
+    segment: &TrimSideSegment<'_>,
+    side_interval: [f64; 2],
+    phi: &TrimCorrespondence,
+    order: usize,
+) -> Result<SegmentContinuityBound, proof::Refusal> {
+    let [a, b] = segment.span;
+    let map = SegmentParameterMap {
+        fractions: side_interval,
+        native: if chart.reverse { [b, a] } else { [a, b] },
+        factor: 1.,
+    };
+    let native = native_interval(along(surface, chart.candidate_edge), &map);
+    proof::certify_segment(surface, chart, segment, &map, native, Some(phi), order)
+}
+
 /// Prove an existing surface edge against the original segments, without
 /// solving. Returns whole-segment outward bounds at the strictest requested
 /// order, or refuses if any of them cannot be proved within the gates.

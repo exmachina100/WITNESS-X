@@ -208,6 +208,8 @@ def residuals(case, e, count):
     span = vec(e["span"]) if "span" in e else [F(0), F(1)]
     phi, pw = vec(e["phi"]), vec(e["phi_weights"])
     lo, hi = s["U"][0], s["U"][-1]
+    # A record may cover only part of the edge. Its map is local to it.
+    a, b = vec(e["interval"]) if "interval" in e else (F(0), F(1))
     across = s["V"][-1] if e["end"] else s["V"][0]
     worst = [F(0)] * 3
     for i in range(count + 1):
@@ -215,11 +217,11 @@ def residuals(case, e, count):
         y = curve(phi, pw, unit_knots(len(pw)), f)[0]
         y = 1 - y if e["reverse"] else y
         u, v = curve(arc, aw, ak, span[0] + (span[1] - span[0]) * y)
-        x, g = jets(s, lo + (hi - lo) * f, across), jets(e["support"], u, v)
-        d = [a - b for a, b in zip(x[0, 0], g[0, 0])]
+        x, g = jets(s, lo + (hi - lo) * (a + (b - a) * f), across), jets(e["support"], u, v)
+        d = [p - q for p, q in zip(x[0, 0], g[0, 0])]
         sx, sg = shape(x), shape(g)
         point = [root(dot(d, d))[1], angle_upper_deg(sx[1], sg[1]), shape_gap_upper(sx, sg)]
-        worst = [max(a, b) for a, b in zip(worst, point)]
+        worst = [max(p, q) for p, q in zip(worst, point)]
     return worst
 
 
@@ -228,8 +230,10 @@ def audit(case, e, count):
     proved = [F(p) for p in e["proved"]]
     gates = [F(1, 10**8), F(1, 10), F(1, 10**7)]
     good = all(worst[k] <= proved[k] <= gates[k] for k in range(e["order"] + 1))
+    part = {"interval": [float(x) for x in vec(e["interval"])]} if "interval" in e else {}
     return {
         "case": case["name"],
+        **part,
         "end": e["end"],
         "order": e["order"],
         "reversed_arc": e["reverse"],

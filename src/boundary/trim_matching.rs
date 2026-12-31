@@ -23,6 +23,12 @@ pub use certified_trim::{
     certify_trimmed_continuity, match_certified_trimmed_neighbors, CertifiedTrimError,
     CertifiedTrimmedBoundary,
 };
+#[path = "corresponded_side.rs"]
+mod corresponded_side;
+pub use corresponded_side::{
+    certify_corresponded_side, match_certified_corresponded_sides, CertifiedSideReport,
+    CertifiedSidesBoundary, CorrespondedSegment, CorrespondedSideError, CorrespondedSideMatch,
+};
 #[path = "corresponded_trim.rs"]
 mod corresponded_trim;
 pub use corresponded_trim::{

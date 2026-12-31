@@ -1,7 +1,10 @@
 //! Exact binary64 dump of certified trim edges for the independent
 //! rational reference tool. Not a test target by itself.
 use witness_x::{
-    boundary::{CorrespondedTrimMatch, SegmentContinuityBound},
+    boundary::{
+        CertifiedSideReport, CorrespondedSideMatch, CorrespondedTrimMatch, SegmentContinuityBound,
+        TrimCorrespondence, TrimSideSegment,
+    },
     network::Edge,
     nurbs::{Axis, Surface},
 };
@@ -25,6 +28,44 @@ fn patch(s: &Surface) -> String {
         bits(s.weights())
     )
 }
+#[allow(clippy::too_many_arguments)]
+fn record(
+    edge: Edge,
+    s: &TrimSideSegment<'_>,
+    reverse: bool,
+    phi: &TrimCorrespondence,
+    interval: Option<[f64; 2]>,
+    order: usize,
+    p: &SegmentContinuityBound,
+) -> String {
+    assert!(matches!(edge, Edge::VMin | Edge::VMax));
+    let arc = &s.neighbor.loops()[s.ring][s.arc];
+    let interval = interval.map_or(String::new(), |i| format!("\"interval\":{},", bits(&i)));
+    format!(
+        "{{\"end\":{},\"order\":{},\"reverse\":{},{}\"support\":{},\"arc_knots\":{},\"arc_poles\":{},\"arc_weights\":{},\"span\":{},\"phi\":{},\"phi_weights\":{},\"proved\":[{:e},{:e},{:e}]}}",
+        usize::from(edge == Edge::VMax),
+        order,
+        reverse,
+        interval,
+        patch(s.neighbor.surface()),
+        bits(arc.axis().knots()),
+        bits(&arc.poles().concat()),
+        bits(arc.weights()),
+        bits(&s.span),
+        bits(phi.ordinates()),
+        bits(phi.weights()),
+        p.position_mm,
+        p.normal_angle_deg.unwrap_or(0.),
+        p.shape_operator_gap.unwrap_or(0.)
+    )
+}
+fn assemble(name: &str, s: &Surface, edges: &[String]) -> String {
+    format!(
+        "{{\"name\":\"{name}\",\"surface\":{},\"edges\":[{}]}}",
+        patch(s),
+        edges.join(",")
+    )
+}
 pub fn case(
     name: &str,
     s: &Surface,
@@ -36,35 +77,61 @@ pub fn case(
         .zip(proved)
         .map(|(m, p)| {
             let e = &m.edge;
-            assert!(matches!(e.candidate_edge, Edge::VMin | Edge::VMax));
-            let arc = &e.neighbor.loops()[e.ring][e.arc];
-            format!(
-                "{{\"end\":{},\"order\":{},\"reverse\":{},\"support\":{},\"arc_knots\":{},\"arc_poles\":{},\"arc_weights\":{},\"span\":{},\"phi\":{},\"phi_weights\":{},\"proved\":[{:e},{:e},{:e}]}}",
-                usize::from(e.candidate_edge == Edge::VMax),
-                e.order,
+            let segment = TrimSideSegment {
+                neighbor: e.neighbor,
+                ring: e.ring,
+                arc: e.arc,
+                span: e.span,
+                order: e.order,
+            };
+            record(
+                e.candidate_edge,
+                &segment,
                 e.reverse,
-                patch(e.neighbor.surface()),
-                bits(arc.axis().knots()),
-                bits(&arc.poles().concat()),
-                bits(arc.weights()),
-                bits(&e.span),
-                bits(m.correspondence.ordinates()),
-                bits(m.correspondence.weights()),
-                p.position_mm,
-                p.normal_angle_deg.unwrap_or(0.),
-                p.shape_operator_gap.unwrap_or(0.)
+                m.correspondence,
+                None,
+                e.order,
+                p,
             )
         })
         .collect();
-    format!(
-        "{{\"name\":\"{name}\",\"surface\":{},\"edges\":[{}]}}",
-        patch(s),
-        edges.join(",")
-    )
+    assemble(name, s, &edges)
+}
+/// One record per original segment, with its own edge interval.
+#[allow(dead_code)]
+pub fn sides(
+    name: &str,
+    s: &Surface,
+    m: &[CorrespondedSideMatch<'_>],
+    reports: &[CertifiedSideReport],
+) -> String {
+    let mut edges = vec![];
+    for (m, r) in m.iter().zip(reports) {
+        for (c, p) in m.segments.iter().zip(&r.proved) {
+            edges.push(record(
+                m.candidate_edge,
+                &c.segment,
+                m.reverse,
+                c.correspondence,
+                Some(c.side_interval),
+                r.solved_order,
+                p,
+            ));
+        }
+    }
+    assemble(name, s, &edges)
 }
 /// Writes only when `WITNESS_CORRESPONDENCE_DUMP_DIR` is set.
 pub fn write(file: &str, cases: &[String]) {
-    if let Ok(dir) = std::env::var("WITNESS_CORRESPONDENCE_DUMP_DIR") {
+    write_in("WITNESS_CORRESPONDENCE_DUMP_DIR", file, cases);
+}
+/// Writes only when `WITNESS_CORRESPONDED_SIDE_DUMP_DIR` is set.
+#[allow(dead_code)]
+pub fn write_sides(file: &str, cases: &[String]) {
+    write_in("WITNESS_CORRESPONDED_SIDE_DUMP_DIR", file, cases);
+}
+fn write_in(variable: &str, file: &str, cases: &[String]) {
+    if let Ok(dir) = std::env::var(variable) {
         let path = std::path::Path::new(&dir).join(file);
         std::fs::write(path, format!("[{}]\n", cases.join(",\n"))).unwrap();
     }

@@ -22,6 +22,8 @@ use crate::{
 };
 
 const MAX_DEGREE: usize = 6;
+/// Existing strip limit along the edge.
+pub(super) const MAX_COMPOSED_DEGREE: usize = 12;
 const STATIONS: usize = 33;
 const POSITION_MM: f64 = 1e-8;
 
@@ -104,7 +106,7 @@ fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
 
 /// Exact homogeneous composition of a single-span pcurve with phi, up to
 /// f64 coefficient rounding. It only drives the solver.
-fn compose(curve: &UvCurve, phi: &TrimCorrespondence) -> Result<UvCurve, Error> {
+pub(super) fn compose(curve: &UvCurve, phi: &TrimCorrespondence) -> Result<UvCurve, Error> {
     let upper: Vec<f64> = phi
         .ordinates
         .iter()
@@ -171,6 +173,18 @@ pub fn certify_corresponded_continuity(
     prove(surface, m, 0)
 }
 
+/// The solved patch is at least quintic, and at least as high along the
+/// edge as the composed arc. If that alone exceeds the final normal guard's
+/// budget, a solve can refuse with the guard's error before composing.
+pub(super) fn exceeds_solve_budget(candidate: &Surface, edge: Edge, composed: usize) -> bool {
+    let (u, v) = candidate.axes();
+    let (along, across) = match edge {
+        Edge::UMin | Edge::UMax => (v, u),
+        _ => (u, v),
+    };
+    exceeds_normal_pair_budget(along.degree().max(composed).max(5), across.degree().max(5))
+}
+
 fn prepare<'a>(
     candidate: &Surface,
     m: &CorrespondedTrimMatch<'a>,
@@ -186,21 +200,13 @@ fn prepare<'a>(
     if e.reverse {
         selected = selected.reversed_bezier()?;
     }
-    if (selected.poles().len() - 1) * (m.correspondence.ordinates.len() - 1) > 12 {
+    let composed = (selected.poles().len() - 1) * (m.correspondence.ordinates.len() - 1);
+    if composed > MAX_COMPOSED_DEGREE {
         return Err(TrimMatchError::Unsupported(
             super::TrimStripIssue::DegreeLimit,
         ));
     }
-    // The solved patch is at least quintic, and at least as high along the
-    // edge as the composed arc. If that alone exceeds the final normal
-    // guard's budget, refuse with its own error before composing.
-    let (u, v) = candidate.axes();
-    let (along, across) = match e.candidate_edge {
-        Edge::UMin | Edge::UMax => (v, u),
-        _ => (u, v),
-    };
-    let composed = (selected.poles().len() - 1) * (m.correspondence.ordinates.len() - 1);
-    if exceeds_normal_pair_budget(along.degree().max(composed).max(5), across.degree().max(5)) {
+    if exceeds_solve_budget(candidate, e.candidate_edge, composed) {
         return Err(NetworkError::Geometry(Error::InvalidInput).into());
     }
     let curve = compose(&selected, m.correspondence)?;
