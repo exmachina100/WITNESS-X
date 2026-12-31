@@ -74,6 +74,34 @@ jobs:
           set -o pipefail
           python tools/occt_orthogonal_saddle_node_reference.py /tmp/wx-orthogonal-saddle/native-node.log | tee /tmp/wx-orthogonal-saddle/occt-node.log
           grep -F 'Native desingularized tangent sectors to actual OCCT boundary 200 stations; interior 80' /tmp/wx-orthogonal-saddle/occt-node.log
+      - name: Require complete branch-network and closed native saddle lineage
+        if: hashFiles('src/solid_fillet/saddle/branch_network.rs', 'src/solid_fillet/saddle/closed_solid.rs', 'tests/native_closed_orthogonal_saddle_fillet.rs') != ''
+        run: |
+          set -eu
+          for path in src/solid_fillet/saddle/branch_network.rs src/solid_fillet/saddle/closed_solid.rs tests/native_orthogonal_saddle_branch_network.rs tests/native_closed_orthogonal_saddle_fillet.rs tools/occt_closed_orthogonal_saddle_reference.py; do
+            test -s "$path"
+          done
+      - name: Actual complete branch network and original supports
+        if: hashFiles('tests/native_orthogonal_saddle_branch_network.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --test native_orthogonal_saddle_branch_network -- --nocapture 2>&1 | tee /tmp/wx-orthogonal-saddle/native-branch.log
+          test "$(grep -c '^BRANCH_P ' /tmp/wx-orthogonal-saddle/native-branch.log)" = 96
+      - name: Actual native closed symmetric equal-cylinder saddle
+        if: hashFiles('tests/native_closed_orthogonal_saddle_fillet.rs') != ''
+        run: |
+          set -o pipefail
+          cargo +1.101.0 test --release --test native_closed_orthogonal_saddle_fillet -- --nocapture 2>&1 | tee /tmp/wx-orthogonal-saddle/native-closed.log
+          grep -F 'NATIVE_CLOSED_SADDLE ' /tmp/wx-orthogonal-saddle/native-closed.log
+          grep -F 'SADDLE_CANONICAL_UV ' /tmp/wx-orthogonal-saddle/native-closed.log
+          test "$(grep -c '^CLOSED_SADDLE_P ' /tmp/wx-orthogonal-saddle/native-closed.log)" = 40
+      - name: Independent analytic full closed mass and actual OCCT fitted-law diagnostic
+        if: hashFiles('tests/native_closed_orthogonal_saddle_fillet.rs') != ''
+        run: |
+          set -o pipefail
+          python tools/occt_closed_orthogonal_saddle_reference.py /tmp/wx-orthogonal-saddle/native-closed.log /tmp/wx-orthogonal-saddle/native-branch.log | tee /tmp/wx-orthogonal-saddle/occt-closed.log
+          grep -F 'Independent analytic closed saddle ' /tmp/wx-orthogonal-saddle/occt-closed.log
+          grep -F 'Actual complete-branch middle landmarks 136 provider boundary max gap mm' /tmp/wx-orthogonal-saddle/occt-closed.log
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('tests/native_orthogonal_saddle_patch.rs') != ''
         with:

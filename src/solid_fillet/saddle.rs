@@ -306,3 +306,15 @@ pub use tangent_node::{
     build_orthogonal_equal_cylinder_saddle_node_patch,
     build_orthogonal_equal_cylinder_saddle_node_patch_at, OrthogonalSaddleNodePatch,
 };
+
+mod branch_network;
+pub use branch_network::{
+    build_orthogonal_equal_cylinder_saddle_branch_network, OrthogonalSaddleBranchNetwork,
+    OrthogonalSaddleHalfBranch, OrthogonalSaddleMiddlePatch,
+};
+
+mod closed_solid;
+pub use closed_solid::{
+    fillet_orthogonal_equal_cylinder_saddle, OrthogonalSaddleSolidError,
+    OrthogonalSaddleSolidFillet, SaddleOriginalIdentity,
+};

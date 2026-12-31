@@ -468,8 +468,11 @@ pub use disjoint_box::{fillet_disjoint_blind_box_chains, DisjointBlindBoxFillet}
 
 mod saddle;
 pub use saddle::{
+    build_orthogonal_equal_cylinder_saddle_branch_network,
     build_orthogonal_equal_cylinder_saddle_node_patch,
     build_orthogonal_equal_cylinder_saddle_node_patch_at,
-    build_orthogonal_equal_cylinder_saddle_patch, OrthogonalSaddleError, OrthogonalSaddleNodePatch,
-    OrthogonalSaddlePatch,
+    build_orthogonal_equal_cylinder_saddle_patch, fillet_orthogonal_equal_cylinder_saddle,
+    OrthogonalSaddleBranchNetwork, OrthogonalSaddleError, OrthogonalSaddleHalfBranch,
+    OrthogonalSaddleMiddlePatch, OrthogonalSaddleNodePatch, OrthogonalSaddlePatch,
+    OrthogonalSaddleSolidError, OrthogonalSaddleSolidFillet, SaddleOriginalIdentity,
 };
