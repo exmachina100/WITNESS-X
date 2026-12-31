@@ -146,9 +146,6 @@ impl I {
             None
         }
     }
-    fn in_unit(self) -> bool {
-        self.lo >= 0. && self.hi <= 1.
-    }
     fn strictly_in_unit(self) -> bool {
         self.lo > 0. && self.hi < 1.
     }
@@ -459,13 +456,13 @@ fn field(c: &Chart<'_>, s: &Segment, t: I) -> R<Option<(I, [I; 2])>> {
     ];
     Ok(Some((c.height(uv).sub(q[2]), uv)))
 }
-fn strict_sign_at(c: &Chart<'_>, s: &Segment, t: f64) -> Option<bool> {
-    let q = s.at(I::exact(t));
-    let uv = c.normalized(q)?;
-    if !uv.into_iter().all(I::in_unit) {
-        return None;
-    }
-    c.height(uv).sub(q[2]).sign()
+// Only call on the inner, directed-proved guaranteed projection
+// interval (or its subinterval). The true UV is in the closed chart;
+// clipping a slightly outward-rounded UV enclosure is therefore sound.
+// It would not be sound to use this as a root proof on the outer band.
+fn strict_sign_inside(c: &Chart<'_>, s: &Segment, t: f64) -> Option<bool> {
+    let (f, _) = field(c, s, I::exact(t)).ok()??;
+    f.sign()
 }
 fn unresolved(c: &Chart<'_>, t: [f64; 2]) -> LightPathError {
     LightPathError::Unresolved {
@@ -519,7 +516,7 @@ fn refine(
             if x <= bracket[0] || x >= bracket[1] {
                 continue;
             }
-            if let Some(sx) = strict_sign_at(c, s, x) {
+            if let Some(sx) = strict_sign_inside(c, s, x) {
                 if sx == sign {
                     bracket[0] = x;
                 } else {
@@ -621,8 +618,8 @@ pub fn certify_light_segment(
                 // of a projection boundary. A second interior bracket is
                 // only an existence probe; it never excludes omitted roots.
                 if let Some((br, a)) = [br, modest].into_iter().find_map(|q| {
-                    let a = strict_sign_at(c, &s, q[0])?;
-                    let b = strict_sign_at(c, &s, q[1])?;
+                    let a = strict_sign_inside(c, &s, q[0])?;
+                    let b = strict_sign_inside(c, &s, q[1])?;
                     (a != b).then_some((q, a))
                 }) {
                     let (location, hit) = refine(c, &s, br, a)?;

@@ -1,9 +1,9 @@
 use witness_x::{
     nurbs::{Axis, Surface},
     photon::{
-        audit_light_paths, certify_light_segment, CameraStrokeRequest, CameraStrokeSample,
-        LightBar, LightPathError, LightPathVisibility, NativeTrimmedPhotonPanel,
-        PinholeCalibration, PinholeCamera,
+        audit_light_paths, certify_light_segment, evaluate_light_bar, CameraStrokeRequest,
+        CameraStrokeSample, LightBar, LightPathError, LightPathVisibility,
+        NativeTrimmedPhotonPanel, PinholeCalibration, PinholeCamera,
     },
     trim::{FreeTrimRegion, UvCurve},
 };
@@ -74,7 +74,11 @@ fn request() -> CameraStrokeRequest {
         focal_px: [100., 100.],
         principal_px: [100., 100.],
         viewport_px: [200, 200],
-        depth_range_mm: [0.1, 10.],
+        // Symmetric physical depth interval about the known plane hit
+        // sqrt(8) mm. The existing camera bisection uses 1e-11 residual;
+        // choosing this exact analytic midpoint keeps this independent
+        // zero-optical-residual fixture at the intended material point.
+        depth_range_mm: [2.0_f64.sqrt(), 3. * 2.0_f64.sqrt()],
     })
     .unwrap();
     CameraStrokeRequest {
@@ -93,9 +97,22 @@ fn request() -> CameraStrokeRequest {
 #[test]
 fn camera_visible_mirror_has_actual_blocked_light_leg_despite_zero_optical_residual() {
     let panels = vec![mirror(0.), blocker(None)];
-    let audit = audit_light_paths(&panels, &request()).unwrap();
+    let request = request();
+    let exact = evaluate_light_bar(
+        panels[0].region.surface(),
+        [0.5, 0.5],
+        [-2., 0., 2.],
+        &request.bar,
+    )
+    .unwrap();
+    assert!(exact.gap_mm < 1e-12);
+    let audit = audit_light_paths(&panels, &request).unwrap();
     assert_eq!(audit[0].source_id, "mirror");
-    assert!(audit[0].correspondence_gap_mm < 1e-12);
+    assert!(
+        audit[0].correspondence_gap_mm < 1e-12,
+        "actual mapped gap {:.17e}",
+        audit[0].correspondence_gap_mm
+    );
     for result in [&audit[0].desired, &audit[0].correspondence] {
         let LightPathVisibility::Blocked { blocker } = result else {
             panic!("{result:?}")
@@ -180,4 +197,23 @@ fn real_source_geometry_edit_can_change_visible_light_path() {
         ),
         Err(LightPathError::UnsupportedSupport { .. })
     ));
+}
+
+#[test]
+fn certified_root_close_to_projection_edge_is_not_discarded_by_roundoff() {
+    // Actual z=1 segment contact x=1, strictly within the narrow
+    // right edge by 1/256 mm, while a 6.25% inward bracket probe would
+    // omit it. Directed inner projection bounds must retain the root.
+    let p = vec![
+        mirror(0.),
+        plate("near-edge", [0.5, 1. + 1. / 256.], [-0.5, 0.5], 1., None),
+    ];
+    let LightPathVisibility::Blocked { blocker } =
+        certify_light_segment(&p, "mirror", [0.5, 0.5], [2., 0., 2.]).unwrap()
+    else {
+        panic!("must certify actual blocker")
+    };
+    assert_eq!(blocker.source_id, "near-edge");
+    assert!(blocker.segment_fraction[0] < 0.5 && blocker.segment_fraction[1] > 0.5);
+    assert!(blocker.native_uv_box[0][1] < 1.);
 }

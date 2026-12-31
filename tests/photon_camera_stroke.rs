@@ -4971,6 +4971,10 @@ fn shadow_safe_g2_reuses_exact_native_seam_transaction_and_separate_studio_occlu
     // This separate opaque plate is not a fictitious modelling panel:
     // it is off every primary camera path (positive X) but intersects
     // the negative-X reciprocal path to the studio bar at z=800.
+    // Independent native segment/plane diagnostics showed all desired
+    // rays intersect this actual narrow plate; one closest-bar ray
+    // crosses at X=-245.013698... (4.9863 mm inside the left edge).
+    // Keep the original narrow obstacle, not a widened surrogate.
     let a = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
     let s = Surface::new(
         a.clone(),
@@ -4991,9 +4995,9 @@ fn shadow_safe_g2_reuses_exact_native_seam_transaction_and_separate_studio_occlu
     let doc =
         PhotonShadowSafeG2Document::new(panels.clone(), g2_moving_seams(), ids, vec![occluder])
             .unwrap();
-    let Err(ShadowSafeG2Error::Blocked { phase, blocker, .. }) = doc.preview(&views, &options, 8.)
-    else {
-        panic!("expected actual secondary blocker")
+    let blocked = doc.preview(&views, &options, 8.);
+    let Err(ShadowSafeG2Error::Blocked { phase, blocker, .. }) = blocked else {
+        panic!("expected actual secondary blocker, received {blocked:?}")
     };
     assert_eq!(phase, LightPathPhase::Original);
     assert_eq!(blocker.source_id, "fixed studio blocker");
