@@ -1,0 +1,895 @@
+//! Additive conversion from admitted external CAD analytic B-rep solids to
+//! real editable native `NativeHoledTrimShell`s with explicit deterministic
+//! source provenance.
+//!
+//! Supported exact families:
+//! - `ExternalAnalyticSolidKind::ConvexPlanar`: 1-to-1 face, edge, and vertex
+//!   identity preservation using exact degree-1x1 bilinear planar NURBS supports
+//!   and linear UV trim loops.
+//! - `ExternalAnalyticSolidKind::Cylinder`: 8 rational NURBS octant
+//!   cylinder charts (weight `cos(pi/8)`, no fitting) plus 2 planar
+//!   caps trimmed by 8 rational circular UV arcs, with explicit
+//!   many-to-one / split provenance from the original periodic STEP face,
+//!   closed circle edges, seam edge, and vertices.
+//!
+//! Unsupported families (`ConeFrustum`, `PointedCone`) return a typed refusal
+//! (`ExternalEditableBridgeError::UnsupportedSolidKind`). No fitting, no mesh
+//! approximation, and no mutation of existing STEP or Boolean behavior.
+
+use super::external_analytic::{ExternalAnalyticSolid, ExternalAnalyticSolidKind, SolidGeometry};
+use super::{Placement, StepError, StepFile};
+use crate::nurbs::{Axis, Surface};
+use crate::sewing::{
+    sew_closed_native_region_shell, NativeHoledTrimShell, NativeSewArc, NativeSewFace,
+};
+use crate::shell_boolean::measure_shell;
+use crate::trim::{FreeTrimRegion, UvCurve};
+use crate::{distance, Error, Point};
+use std::collections::BTreeMap;
+
+const SEW_TOL_MM: f64 = 1e-6;
+const MASS_REL_TOL: f64 = 1e-6;
+const SUPPORT_TOL_MM: f64 = 1e-6;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExternalEditableBridgeError {
+    UnsupportedSolidKind(ExternalAnalyticSolidKind),
+    Step(StepError),
+    Geometry(Error),
+    Sewing(String),
+    MassMismatch,
+    SupportDeviation,
+}
+
+impl From<StepError> for ExternalEditableBridgeError {
+    fn from(e: StepError) -> Self {
+        Self::Step(e)
+    }
+}
+
+impl From<Error> for ExternalEditableBridgeError {
+    fn from(e: Error) -> Self {
+        Self::Geometry(e)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalFaceProvenance {
+    Exact(u64),
+    ChartSplit {
+        source_face_id: u64,
+        chart_index: u8,
+        chart_count: u8,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalEdgeProvenance {
+    Exact(u64),
+    SplitFromEdge {
+        source_edge_id: u64,
+        segment_index: u8,
+        segment_count: u8,
+    },
+    ChartSplitOnFace {
+        source_face_id: u64,
+        seam_index: u8,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalVertexProvenance {
+    Exact(u64),
+    ChartSplitOnEdge {
+        source_edge_id: u64,
+        split_index: u8,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalEditableProvenance {
+    pub source_solid_id: u64,
+    pub source_shell_id: u64,
+    pub source_kind: ExternalAnalyticSolidKind,
+    pub face_sources: BTreeMap<u64, ExternalFaceProvenance>,
+    pub edge_sources: BTreeMap<u64, ExternalEdgeProvenance>,
+    pub vertex_sources: BTreeMap<u64, ExternalVertexProvenance>,
+}
+
+impl ExternalEditableProvenance {
+    /// Return all native face IDs originating from `source_face_id`.
+    pub fn native_faces_for_source_face(&self, source_face_id: u64) -> Vec<u64> {
+        self.face_sources
+            .iter()
+            .filter_map(|(&native_id, prov)| {
+                let matches = match *prov {
+                    ExternalFaceProvenance::Exact(id) => id == source_face_id,
+                    ExternalFaceProvenance::ChartSplit {
+                        source_face_id: sid,
+                        ..
+                    } => sid == source_face_id,
+                };
+                matches.then_some(native_id)
+            })
+            .collect()
+    }
+
+    /// Return all native edge IDs originating from `source_edge_id`.
+    pub fn native_edges_for_source_edge(&self, source_edge_id: u64) -> Vec<u64> {
+        self.edge_sources
+            .iter()
+            .filter_map(|(&native_id, prov)| {
+                let matches = match *prov {
+                    ExternalEdgeProvenance::Exact(id) => id == source_edge_id,
+                    ExternalEdgeProvenance::SplitFromEdge {
+                        source_edge_id: sid,
+                        ..
+                    } => sid == source_edge_id,
+                    ExternalEdgeProvenance::ChartSplitOnFace { .. } => false,
+                };
+                matches.then_some(native_id)
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ExternalEditableSolid {
+    pub shell: NativeHoledTrimShell,
+    pub provenance: ExternalEditableProvenance,
+    pub volume_mm3: f64,
+    pub area_mm2: f64,
+    pub centroid_mm: Point,
+    pub max_support_deviation_mm: f64,
+}
+
+fn dot(a: Point, b: Point) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sub(a: Point, b: Point) -> Point {
+    std::array::from_fn(|k| a[k] - b[k])
+}
+
+fn to_local(p: &Placement, q: Point) -> Point {
+    let d = sub(q, p.origin);
+    [dot(d, p.x), dot(d, p.y), dot(d, p.z)]
+}
+
+fn uv_line(a: [f64; 2], b: [f64; 2]) -> Result<UvCurve, ExternalEditableBridgeError> {
+    let ax = Axis::new(1, vec![0.0, 0.0, 1.0, 1.0])?;
+    Ok(UvCurve::new(ax, vec![a, b], vec![1.0, 1.0])?)
+}
+
+fn bilinear_plane_surface(
+    plane: &Placement,
+    u_min: f64,
+    u_max: f64,
+    v_min: f64,
+    v_max: f64,
+) -> Result<Surface, ExternalEditableBridgeError> {
+    let u_ax = Axis::new(1, vec![u_min, u_min, u_max, u_max])?;
+    let v_ax = Axis::new(1, vec![v_min, v_min, v_max, v_max])?;
+    let p00 = plane.transform([u_min, v_min, 0.0])?;
+    let p10 = plane.transform([u_max, v_min, 0.0])?;
+    let p01 = plane.transform([u_min, v_max, 0.0])?;
+    let p11 = plane.transform([u_max, v_max, 0.0])?;
+    Ok(Surface::new(
+        u_ax,
+        v_ax,
+        vec![p00, p10, p01, p11],
+        vec![1.0; 4],
+    )?)
+}
+
+// Small outward intervals over the *stored* finite binary64 controls. Every
+// operation is rounded outward, including coefficient conversion. This lane
+// only needs addition/subtraction/multiplication/division by positive bounds.
+#[derive(Clone, Copy)]
+struct Bounds {
+    lo: f64,
+    hi: f64,
+}
+impl Bounds {
+    fn exact(x: f64) -> Self {
+        Self { lo: x, hi: x }
+    }
+    fn add(self, b: Self) -> Self {
+        Self {
+            lo: (self.lo + b.lo).next_down(),
+            hi: (self.hi + b.hi).next_up(),
+        }
+    }
+    fn neg(self) -> Self {
+        Self {
+            lo: -self.hi,
+            hi: -self.lo,
+        }
+    }
+    fn sub(self, b: Self) -> Self {
+        self.add(b.neg())
+    }
+    fn mul(self, b: Self) -> Self {
+        let p = [
+            self.lo * b.lo,
+            self.lo * b.hi,
+            self.hi * b.lo,
+            self.hi * b.hi,
+        ];
+        Self {
+            lo: p.into_iter().fold(f64::INFINITY, f64::min).next_down(),
+            hi: p.into_iter().fold(f64::NEG_INFINITY, f64::max).next_up(),
+        }
+    }
+    fn abs_upper(self) -> f64 {
+        self.lo.abs().max(self.hi.abs())
+    }
+    fn finite(self) -> bool {
+        self.lo.is_finite() && self.hi.is_finite() && self.lo <= self.hi
+    }
+}
+fn interval_dot(a: [Bounds; 3], b: [Bounds; 3]) -> Bounds {
+    (0..3).fold(Bounds::exact(0.), |s, k| s.add(a[k].mul(b[k])))
+}
+fn interval_cross(a: [Bounds; 3], b: [Bounds; 3]) -> [Bounds; 3] {
+    std::array::from_fn(|k| {
+        a[(k + 1) % 3]
+            .mul(b[(k + 2) % 3])
+            .sub(a[(k + 2) % 3].mul(b[(k + 1) % 3]))
+    })
+}
+fn plane_support_bound(
+    surface: &Surface,
+    plane: &Placement,
+) -> Result<f64, ExternalEditableBridgeError> {
+    // Positive rational weights: signed distance is inside the control hull.
+    let n = plane.z.map(Bounds::exact);
+    let n2 = interval_dot(n, n);
+    let denom = n2.lo.sqrt().next_down();
+    if !n2.finite() || denom <= 0. {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let mut bound = 0.0_f64;
+    for p in surface.poles() {
+        let offset =
+            std::array::from_fn(|k| Bounds::exact(p[k]).sub(Bounds::exact(plane.origin[k])));
+        let d = interval_dot(offset, n);
+        if !d.finite() {
+            return Err(ExternalEditableBridgeError::SupportDeviation);
+        }
+        bound = bound.max((d.abs_upper() / denom).next_up())
+    }
+    Ok(bound)
+}
+fn cylinder_support_bound(
+    surface: &Surface,
+    placement: &Placement,
+    radius: f64,
+) -> Result<f64, ExternalEditableBridgeError> {
+    // For the constructed single 2×1 rational Bezier chart:
+    // X = sum B_i w_i ((P_i-O)×Z), W=sum B_i w_i.
+    // radial²-R² = (X·X-R²(Z·Z)W²)/((Z·Z)W²).
+    // The numerator is a degree-(4,2) Bernstein polynomial. Convex-hull
+    // bound all its coefficients, using exact binomial ratios with outward
+    // rounding. Divide by a proved positive denominator and R, since
+    // radial+R≥R. This certifies the entire stored chart, not a sample grid.
+    if surface.poles().len() != 6
+        || surface.weights().len() != 6
+        || radius <= 0.
+        || !radius.is_finite()
+    {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let z = placement.z.map(Bounds::exact);
+    let z2 = interval_dot(z, z);
+    let wmin = surface
+        .weights()
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    let denom = z2
+        .mul(Bounds::exact(wmin).mul(Bounds::exact(wmin)))
+        .mul(Bounds::exact(radius));
+    if !denom.finite() || denom.lo <= 0. || wmin <= 0. {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let x: Vec<_> = surface
+        .poles()
+        .iter()
+        .zip(surface.weights())
+        .map(|(p, w)| {
+            let p = std::array::from_fn(|k| {
+                Bounds::exact(p[k]).sub(Bounds::exact(placement.origin[k]))
+            });
+            interval_cross(p, z).map(|t| t.mul(Bounds::exact(*w)))
+        })
+        .collect();
+    let rr = Bounds::exact(radius).mul(Bounds::exact(radius)).mul(z2);
+    let c2 = [1., 2., 1.];
+    let c4 = [1., 4., 6., 4., 1.];
+    let mut hull = 0.0_f64;
+    for (k, &ck) in c4.iter().enumerate() {
+        for (l, &cl) in c2.iter().enumerate() {
+            let mut c = Bounds::exact(0.);
+            for i in 0..=2 {
+                for j in 0..=1 {
+                    if k < i || k - i > 2 || l < j || l - j > 1 {
+                        continue;
+                    }
+                    let ii = k - i;
+                    let jj = l - j;
+                    let a = 3 * j + i;
+                    let b = 3 * jj + ii;
+                    let ratio: f64 = c2[i] * c2[ii] / (ck * cl);
+                    let ratio = Bounds {
+                        lo: ratio.next_down(),
+                        hi: ratio.next_up(),
+                    };
+                    let ww = Bounds::exact(surface.weights()[a])
+                        .mul(Bounds::exact(surface.weights()[b]));
+                    c = c.add(interval_dot(x[a], x[b]).sub(rr.mul(ww)).mul(ratio));
+                }
+            }
+            if !c.finite() {
+                return Err(ExternalEditableBridgeError::SupportDeviation);
+            }
+            hull = hull.max(c.abs_upper())
+        }
+    }
+    Ok((hull / denom.lo).next_up())
+}
+
+fn verify_and_finish(
+    analytic: &ExternalAnalyticSolid,
+    sew_faces: &[NativeSewFace],
+    provenance: ExternalEditableProvenance,
+    max_support_deviation_mm: f64,
+) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+    if !max_support_deviation_mm.is_finite() || max_support_deviation_mm > SUPPORT_TOL_MM {
+        return Err(ExternalEditableBridgeError::SupportDeviation);
+    }
+    let shell = sew_closed_native_region_shell(sew_faces, SEW_TOL_MM)
+        .map_err(|e| ExternalEditableBridgeError::Sewing(format!("{e:?}")))?;
+    let m = measure_shell(&shell)?;
+    let r = analytic.report();
+    if !m.volume_mm3.is_finite()
+        || m.volume_mm3 <= 0.0
+        || (m.volume_mm3 - r.volume_mm3).abs() > MASS_REL_TOL * r.volume_mm3.max(1.0)
+        || (m.area_mm2 - r.area_mm2).abs() > MASS_REL_TOL * r.area_mm2.max(1.0)
+        || distance(m.centroid_mm, r.centroid_mm) > 1e-4
+    {
+        return Err(ExternalEditableBridgeError::MassMismatch);
+    }
+    Ok(ExternalEditableSolid {
+        shell,
+        provenance,
+        volume_mm3: m.volume_mm3,
+        area_mm2: m.area_mm2,
+        centroid_mm: m.centroid_mm,
+        max_support_deviation_mm,
+    })
+}
+
+fn bridge_convex_planar(
+    analytic: &ExternalAnalyticSolid,
+    vertex_ids: &[u64],
+    vertices: &[Point],
+    face_ids: &[u64],
+    face_edge_ids: &[Vec<u64>],
+    face_polygons: &[(Placement, bool, Vec<usize>)],
+) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+    let mut face_sources = BTreeMap::new();
+    let mut edge_sources = BTreeMap::new();
+    let mut vertex_sources = BTreeMap::new();
+    let mut sew_faces = Vec::with_capacity(face_polygons.len());
+    let mut max_dev = 0.0_f64;
+
+    for &vid in vertex_ids {
+        vertex_sources.insert(vid, ExternalVertexProvenance::Exact(vid));
+    }
+
+    for ((&fid, e_ids), (plane, same_sense, poly)) in
+        face_ids.iter().zip(face_edge_ids).zip(face_polygons)
+    {
+        let uvs: Vec<[f64; 2]> = poly
+            .iter()
+            .map(|&vi| {
+                let l = to_local(plane, vertices[vi]);
+                [l[0], l[1]]
+            })
+            .collect();
+        let mut u_min = f64::INFINITY;
+        let mut u_max = f64::NEG_INFINITY;
+        let mut v_min = f64::INFINITY;
+        let mut v_max = f64::NEG_INFINITY;
+        for &[u, v] in &uvs {
+            u_min = u_min.min(u);
+            u_max = u_max.max(u);
+            v_min = v_min.min(v);
+            v_max = v_max.max(v);
+        }
+        let pad_u = 0.01 * (u_max - u_min).max(1.0);
+        let pad_v = 0.01 * (v_max - v_min).max(1.0);
+        let surface = bilinear_plane_surface(
+            plane,
+            u_min - pad_u,
+            u_max + pad_u,
+            v_min - pad_v,
+            v_max + pad_v,
+        )?;
+
+        max_dev = max_dev.max(plane_support_bound(&surface, plane)?);
+
+        let n = poly.len();
+        let mut loop_uv = Vec::with_capacity(n);
+        let mut arcs = Vec::with_capacity(n);
+        if *same_sense {
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let eid = e_ids[i];
+                edge_sources.insert(eid, ExternalEdgeProvenance::Exact(eid));
+                loop_uv.push(uv_line(uvs[i], uvs[j])?);
+                arcs.push(NativeSewArc {
+                    edge_id: eid,
+                    vertices: [vertex_ids[poly[i]], vertex_ids[poly[j]]],
+                });
+            }
+        } else {
+            // FreeTrimRegion requires CCW outer UV loop (positive signed UV area);
+            // reversing the loop + setting reversed = true preserves exact outward
+            // normal (-plane.z) and outward CCW topological edge traversal.
+            for idx in (0..n).rev() {
+                let next = (idx + 1) % n;
+                let eid = e_ids[idx];
+                edge_sources.insert(eid, ExternalEdgeProvenance::Exact(eid));
+                loop_uv.push(uv_line(uvs[next], uvs[idx])?);
+                arcs.push(NativeSewArc {
+                    edge_id: eid,
+                    vertices: [vertex_ids[poly[next]], vertex_ids[poly[idx]]],
+                });
+            }
+        }
+
+        let region = FreeTrimRegion::new(surface, loop_uv, vec![])?;
+        face_sources.insert(fid, ExternalFaceProvenance::Exact(fid));
+        sew_faces.push(NativeSewFace {
+            id: fid,
+            region,
+            reversed: !*same_sense,
+            arcs,
+        });
+    }
+
+    let r = analytic.report();
+    let provenance = ExternalEditableProvenance {
+        source_solid_id: r.solid_id,
+        source_shell_id: r.shell_id,
+        source_kind: r.kind,
+        face_sources,
+        edge_sources,
+        vertex_sources,
+    };
+    verify_and_finish(analytic, &sew_faces, provenance, max_dev)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bridge_cylinder(
+    analytic: &ExternalAnalyticSolid,
+    placement: &Placement,
+    radius_mm: f64,
+    z0_mm: f64,
+    z1_mm: f64,
+    cyl_face_id: u64,
+    bot_face_id: u64,
+    top_face_id: u64,
+    bot_circle_edge_id: u64,
+    top_circle_edge_id: u64,
+    seam_edge_id: u64,
+    bot_vertex_id: u64,
+    top_vertex_id: u64,
+    seam_azimuth_rad: f64,
+) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+    // Rotate (x, y) around placement.z by seam_azimuth_rad so quarter 0 starts
+    // at the exact original STEP seam edge and vertices.
+    let (s_th, c_th) = seam_azimuth_rad.sin_cos();
+    let e0: Point = std::array::from_fn(|k| c_th * placement.x[k] + s_th * placement.y[k]);
+    let e1: Point = std::array::from_fn(|k| -s_th * placement.x[k] + c_th * placement.y[k]);
+    let aligned = Placement {
+        origin: placement.origin,
+        x: e0,
+        y: e1,
+        z: placement.z,
+    };
+
+    // Allocate deterministic collision-free IDs above all original source IDs.
+    let max_src = [
+        analytic.report().solid_id,
+        analytic.report().shell_id,
+        cyl_face_id,
+        bot_face_id,
+        top_face_id,
+        bot_circle_edge_id,
+        top_circle_edge_id,
+        seam_edge_id,
+        bot_vertex_id,
+        top_vertex_id,
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(0);
+    // Every created ID is allocated above the maximum contributing
+    // source topology ID. There are 14 split vertices, 16 split circle
+    // edges, 7 chart seams and 8 chart faces. Refuse before arithmetic
+    // if the full range is not representable; no release wrap/debug panic.
+    const N: usize = 8;
+    max_src
+        .checked_add((6 * N - 3) as u64)
+        .ok_or(ExternalEditableBridgeError::Geometry(Error::InvalidInput))?;
+    let mut next_id = max_src;
+    let mut alloc = || -> u64 {
+        next_id += 1;
+        next_id
+    };
+
+    let mut face_sources = BTreeMap::new();
+    let mut edge_sources = BTreeMap::new();
+    let mut vertex_sources = BTreeMap::new();
+
+    // 8 exact 45-degree rational circular octants (zero approximation, mid weight cos(pi/8))
+    // so unmodified export_edited_shell certifies <= 1e-6 mm on industrial-scale radii.
+    let delta = std::f64::consts::TAU / N as f64;
+    let half = 0.5 * delta;
+    let w_mid = half.cos();
+    let r_corner = radius_mm / w_mid;
+
+    let mut bot_verts = [0u64; N];
+    let mut top_verts = [0u64; N];
+    bot_verts[0] = bot_vertex_id;
+    top_verts[0] = top_vertex_id;
+    vertex_sources.insert(
+        bot_vertex_id,
+        ExternalVertexProvenance::Exact(bot_vertex_id),
+    );
+    vertex_sources.insert(
+        top_vertex_id,
+        ExternalVertexProvenance::Exact(top_vertex_id),
+    );
+    for i in 1..N {
+        bot_verts[i] = alloc();
+        top_verts[i] = alloc();
+        vertex_sources.insert(
+            bot_verts[i],
+            ExternalVertexProvenance::ChartSplitOnEdge {
+                source_edge_id: bot_circle_edge_id,
+                split_index: i as u8,
+            },
+        );
+        vertex_sources.insert(
+            top_verts[i],
+            ExternalVertexProvenance::ChartSplitOnEdge {
+                source_edge_id: top_circle_edge_id,
+                split_index: i as u8,
+            },
+        );
+    }
+
+    let mut bot_arcs = [0u64; N];
+    let mut top_arcs = [0u64; N];
+    let mut seam_edges = [0u64; N];
+    seam_edges[0] = seam_edge_id;
+    edge_sources.insert(seam_edge_id, ExternalEdgeProvenance::Exact(seam_edge_id));
+    for q in 0..N {
+        bot_arcs[q] = alloc();
+        top_arcs[q] = alloc();
+        edge_sources.insert(
+            bot_arcs[q],
+            ExternalEdgeProvenance::SplitFromEdge {
+                source_edge_id: bot_circle_edge_id,
+                segment_index: q as u8,
+                segment_count: N as u8,
+            },
+        );
+        edge_sources.insert(
+            top_arcs[q],
+            ExternalEdgeProvenance::SplitFromEdge {
+                source_edge_id: top_circle_edge_id,
+                segment_index: q as u8,
+                segment_count: N as u8,
+            },
+        );
+        if q > 0 {
+            seam_edges[q] = alloc();
+            edge_sources.insert(
+                seam_edges[q],
+                ExternalEdgeProvenance::ChartSplitOnFace {
+                    source_face_id: cyl_face_id,
+                    seam_index: q as u8,
+                },
+            );
+        }
+    }
+
+    let ring_pts: [[f64; 2]; N] = std::array::from_fn(|q| {
+        if q == 0 {
+            [radius_mm, 0.0]
+        } else {
+            let (s, c) = (q as f64 * delta).sin_cos();
+            [radius_mm * c, radius_mm * s]
+        }
+    });
+    let arc_ring = |q: usize| -> [[f64; 2]; 3] {
+        let thm = q as f64 * delta + half;
+        let (sm, cm) = thm.sin_cos();
+        [
+            ring_pts[q],
+            [r_corner * cm, r_corner * sm],
+            ring_pts[(q + 1) % N],
+        ]
+    };
+
+    let mut sew_faces = Vec::with_capacity(N + 2);
+    let mut max_dev = 0.0_f64;
+
+    // 8 exact rational quadratic-linear octant-cylinder patches.
+    let u_ax = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
+    let v_ax = Axis::new(1, vec![z0_mm, z0_mm, z1_mm, z1_mm])?;
+    for q in 0..N {
+        let qn = (q + 1) % N;
+        let ring = arc_ring(q);
+        let mut poles = Vec::with_capacity(6);
+        for z in [z0_mm, z1_mm] {
+            for pt in ring {
+                poles.push(aligned.transform([pt[0], pt[1], z])?);
+            }
+        }
+        let weights = vec![1.0, w_mid, 1.0, 1.0, w_mid, 1.0];
+        let surf = Surface::new(u_ax.clone(), v_ax.clone(), poles, weights)?;
+
+        max_dev = max_dev.max(cylinder_support_bound(&surf, placement, radius_mm)?);
+
+        let loop_uv = vec![
+            uv_line([0.0, z0_mm], [1.0, z0_mm])?,
+            uv_line([1.0, z0_mm], [1.0, z1_mm])?,
+            uv_line([1.0, z1_mm], [0.0, z1_mm])?,
+            uv_line([0.0, z1_mm], [0.0, z0_mm])?,
+        ];
+        let region = FreeTrimRegion::new(surf, loop_uv, vec![])?;
+        let fid = alloc();
+        face_sources.insert(
+            fid,
+            ExternalFaceProvenance::ChartSplit {
+                source_face_id: cyl_face_id,
+                chart_index: q as u8,
+                chart_count: N as u8,
+            },
+        );
+        sew_faces.push(NativeSewFace {
+            id: fid,
+            region,
+            reversed: false,
+            arcs: vec![
+                NativeSewArc {
+                    edge_id: bot_arcs[q],
+                    vertices: [bot_verts[q], bot_verts[qn]],
+                },
+                NativeSewArc {
+                    edge_id: seam_edges[qn],
+                    vertices: [bot_verts[qn], top_verts[qn]],
+                },
+                NativeSewArc {
+                    edge_id: top_arcs[q],
+                    vertices: [top_verts[qn], top_verts[q]],
+                },
+                NativeSewArc {
+                    edge_id: seam_edges[q],
+                    vertices: [top_verts[q], bot_verts[q]],
+                },
+            ],
+        });
+    }
+
+    // Exact rational circular UV trim loop for both planar caps (CCW in local e0, e1).
+    let make_cap_uv_loop = || -> Result<Vec<UvCurve>, ExternalEditableBridgeError> {
+        let mut out = Vec::with_capacity(N);
+        for q in 0..N {
+            let ring = arc_ring(q);
+            out.push(UvCurve::new(
+                u_ax.clone(),
+                ring.to_vec(),
+                vec![1.0, w_mid, 1.0],
+            )?);
+        }
+        Ok(out)
+    };
+
+    let cap_ext = radius_mm * 1.1;
+    // Bottom cap (z = z0_mm, outward normal = -Z -> reversed = true).
+    let bot_frame = Placement {
+        origin: aligned.transform([0.0, 0.0, z0_mm])?,
+        ..aligned
+    };
+    let bot_surf = bilinear_plane_surface(&bot_frame, -cap_ext, cap_ext, -cap_ext, cap_ext)?;
+    let cap_plane = |id| {
+        analytic
+            .faces()
+            .iter()
+            .find_map(|face| {
+                if face.id == id {
+                    if let super::external_analytic::ExternalAnalyticFaceSupport::Plane(plane) =
+                        face.support
+                    {
+                        return Some(plane);
+                    }
+                }
+                None
+            })
+            .ok_or(ExternalEditableBridgeError::SupportDeviation)
+    };
+    max_dev = max_dev.max(plane_support_bound(&bot_surf, &cap_plane(bot_face_id)?)?);
+    let bot_region = FreeTrimRegion::new(bot_surf, make_cap_uv_loop()?, vec![])?;
+    face_sources.insert(bot_face_id, ExternalFaceProvenance::Exact(bot_face_id));
+    sew_faces.push(NativeSewFace {
+        id: bot_face_id,
+        region: bot_region,
+        reversed: true,
+        arcs: (0..N)
+            .map(|q| NativeSewArc {
+                edge_id: bot_arcs[q],
+                vertices: [bot_verts[q], bot_verts[(q + 1) % N]],
+            })
+            .collect(),
+    });
+
+    // Top cap (z = z1_mm, outward normal = +Z -> reversed = false).
+    let top_frame = Placement {
+        origin: aligned.transform([0.0, 0.0, z1_mm])?,
+        ..aligned
+    };
+    let top_surf = bilinear_plane_surface(&top_frame, -cap_ext, cap_ext, -cap_ext, cap_ext)?;
+    max_dev = max_dev.max(plane_support_bound(&top_surf, &cap_plane(top_face_id)?)?);
+    let top_region = FreeTrimRegion::new(top_surf, make_cap_uv_loop()?, vec![])?;
+    face_sources.insert(top_face_id, ExternalFaceProvenance::Exact(top_face_id));
+    sew_faces.push(NativeSewFace {
+        id: top_face_id,
+        region: top_region,
+        reversed: false,
+        arcs: (0..N)
+            .map(|q| NativeSewArc {
+                edge_id: top_arcs[q],
+                vertices: [top_verts[q], top_verts[(q + 1) % N]],
+            })
+            .collect(),
+    });
+
+    let r = analytic.report();
+    let provenance = ExternalEditableProvenance {
+        source_solid_id: r.solid_id,
+        source_shell_id: r.shell_id,
+        source_kind: r.kind,
+        face_sources,
+        edge_sources,
+        vertex_sources,
+    };
+    verify_and_finish(analytic, &sew_faces, provenance, max_dev)
+}
+
+impl ExternalAnalyticSolid {
+    /// Convert an admitted external analytic solid into a real editable native
+    /// `NativeHoledTrimShell` with explicit deterministic source provenance.
+    /// Explicitly refuses unsupported families (`ConeFrustum`, `PointedCone`).
+    pub fn to_editable_native_shell(
+        &self,
+    ) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+        match self.geometry() {
+            SolidGeometry::ConvexPlanar {
+                vertex_ids,
+                vertices,
+                face_ids,
+                face_edge_ids,
+                face_polygons,
+                ..
+            } => bridge_convex_planar(
+                self,
+                vertex_ids,
+                vertices,
+                face_ids,
+                face_edge_ids,
+                face_polygons,
+            ),
+            SolidGeometry::Cylinder {
+                placement,
+                radius_mm,
+                z0_mm,
+                z1_mm,
+                cyl_face_id,
+                bot_face_id,
+                top_face_id,
+                bot_circle_edge_id,
+                top_circle_edge_id,
+                seam_edge_id,
+                bot_vertex_id,
+                top_vertex_id,
+                seam_azimuth_rad,
+            } => bridge_cylinder(
+                self,
+                placement,
+                *radius_mm,
+                *z0_mm,
+                *z1_mm,
+                *cyl_face_id,
+                *bot_face_id,
+                *top_face_id,
+                *bot_circle_edge_id,
+                *top_circle_edge_id,
+                *seam_edge_id,
+                *bot_vertex_id,
+                *top_vertex_id,
+                *seam_azimuth_rad,
+            ),
+            SolidGeometry::ConeFrustum { .. } => {
+                Err(ExternalEditableBridgeError::UnsupportedSolidKind(
+                    ExternalAnalyticSolidKind::ConeFrustum,
+                ))
+            }
+            SolidGeometry::PointedCone { .. } => {
+                Err(ExternalEditableBridgeError::UnsupportedSolidKind(
+                    ExternalAnalyticSolidKind::PointedCone,
+                ))
+            }
+        }
+    }
+}
+
+impl StepFile {
+    /// Admit an external CAD analytic solid and convert it into a real editable
+    /// native `NativeHoledTrimShell` with explicit deterministic provenance.
+    pub fn external_analytic_editable_shell(
+        &self,
+        solid_id: u64,
+    ) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+        let analytic = self.external_analytic_solid(solid_id)?;
+        analytic.to_editable_native_shell()
+    }
+}
+
+#[cfg(test)]
+mod support_certificate_tests {
+    use super::*;
+    #[test]
+    fn full_support_bound_contains_dense_samples_and_detects_perturbed_control() {
+        let frame = Placement {
+            origin: [8., -5., 2.],
+            x: [1., 0., 0.],
+            y: [0., 1., 0.],
+            z: [0., 0., 1.],
+        };
+        let u = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+        let v = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let q = 2.0_f64.sqrt() / 2.;
+        let radius = 10.;
+        let poles = vec![
+            [18., -5., 2.],
+            [18., 5., 2.],
+            [8., 5., 2.],
+            [18., -5., 6.],
+            [18., 5., 6.],
+            [8., 5., 6.],
+        ];
+        let weights = vec![1., q, 1., 1., q, 1.];
+        let s = Surface::new(u.clone(), v.clone(), poles.clone(), weights.clone()).unwrap();
+        let b = cylinder_support_bound(&s, &frame, radius).unwrap();
+        assert!(b < 1e-10);
+        let mut altered = poles;
+        altered[4][0] += 2e-4;
+        let s = Surface::new(u, v, altered, weights).unwrap();
+        let b = cylinder_support_bound(&s, &frame, radius).unwrap();
+        assert!(b > SUPPORT_TOL_MM);
+        for i in 0..=200 {
+            for j in 0..=20 {
+                let p = s.jet_ordered(i as f64 / 200., j as f64 / 20., 0).unwrap()[0][0];
+                let q = to_local(&frame, p);
+                assert!((q[0].hypot(q[1]) - radius).abs() <= b);
+            }
+        }
+    }
+}
