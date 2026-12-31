@@ -45,3 +45,49 @@ score/rank or frozen-case disposition is revised here. A benchmark
 protocol revision to consume successor evidence requires explicit
 approval after independently verified execution. No new geometry
 capability is claimed merely from testing an existing route.
+
+## Measured local evidence (verified on the source commit)
+
+Exact tested local source commit
+`d0ddb7e36cdd433cb1159dddba726ed867d442eb`, tree
+`4ee82784698ef29406db8d80a6ad3b57356ea386`, direct accepted evidence-gate parent
+`9122b336304b5f9dd1fb5d07fd9ced51290c7142`
+(tree `d589356e9db7b700154f5883815c8bb60ad07892`).
+The source tree is reproduced without any geometry-code or historical-fixture
+changes. This documentation/workflow successor records those exact local
+results; its GitHub CI is a fresh independent confirmation, not an assertion
+that the successor itself has already passed a remote workflow.
+
+| Metric | Actual measured result |
+|---|---:|
+| Native Rust 1.101 release exact + retained | 6 passed, 0 failed, 0 ignored |
+| Targeted release strict Clippy and full fmt | Passed |
+| Original frozen-v2 validator | 3 passed |
+| Native volume interval (mm³) | [28.27433388230811, 28.274333882308166] |
+| Independent OCCT built-in volume (mm³) | 28.274333882308134 |
+| Independent actual modeled-cap volume (mm³) | 28.274333882308117 |
+| Actual cap relative volume error (limit 1e-9) | 7.539092578283892e-16 |
+| Worst original operand/result surface distance (mm, limit 1e-8) | 1.609823385706477e-15 |
+| Worst boundary and physical rim distance (mm, limit 1e-8) | 1.4217791915866692e-15 |
+| Surface / boundary stations over all three stages | 2898 / 816 |
+| Independent classification points | 487/487 (412 outside, 72 inside, 3 boundary) |
+| Native topology | 10F/24E/16V, genus 1, 2 inner rings |
+| OCCT periodic quotient | One closed solid, 4F/6E/4V, genus 1, 2 inner rings |
+
+The unchanged original supplemental six-case emitter and independent OCCT
+audit were also freshly rerun: four matched operations, zero unexpected
+failures. G18 still records the historical coaxial API's AxisMismatch
+versus accepted OCCT, and the zero-length prism still refuses in both.
+The **historical frozen benchmark remains 16/19**, with its two legitimate
+refusals and the original G18 mismatch. The separate genuinely matched
+G18 successor evidence documents the existing offset-cylinder capability;
+it is not a formal 17/19 result, score, rank, benchmark version change, or
+general Boolean parity claim. A full fresh original v1+v2 replay was not
+executed in this specific targeted run.
+
+- [Independent G18 report](evidence/g18-eccentric-existing-route-occt-v1.json).
+- [Exact local manifest and output hashes](evidence/g18-eccentric-existing-route-local-manifest-v1.json),
+  SHA-256 `6ad2b360a6427cfdf07f06ca06116f96f7240e0d2ea9dc073fcd4e5d03ef889c`.
+- The dedicated workflow regenerates native CSVs and both OCCT reports
+  as uploaded artifacts. Existing workflow files and branch filters
+  remain byte-identical. Nothing changes the frozen v2 protocol.

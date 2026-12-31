@@ -1,0 +1,123 @@
+{
+  "schema": "WX-G18-eccentric-existing-route-successor-v1",
+  "historical_case_id": "G18-offset-refused",
+  "historical_native_status": "refused-axis-mismatch",
+  "successor_route": "offset_cylinder_through_difference",
+  "native_status": "accepted",
+  "occt_status": "accepted",
+  "matched": true,
+  "occt_version": "7.8.1.1",
+  "fixed_thresholds": {
+    "position_mm": 1e-08,
+    "relative_volume": 1e-09,
+    "classifier_mm": 1e-07
+  },
+  "analytic_volume_mm3": 28.274333882308138,
+  "native_volume_bounds_mm3": [
+    28.27433388230811,
+    28.274333882308166
+  ],
+  "actual_volume_relative_error": 7.539092578283892e-16,
+  "independent_actual_volume": {
+    "volume_mm3": 28.274333882308117,
+    "area_mm2": [
+      9.424777960769372,
+      9.424777960769372
+    ],
+    "coarse_area_mm2": [
+      9.42477796076938,
+      9.42477796076938
+    ],
+    "cap_separation_mm": 3.0,
+    "coarse_volume_mm3": 28.274333882308138,
+    "quadrature_relative_convergence": 7.539092578283898e-16,
+    "method": "actual modeled cap edge Green integral at 24/48 Gauss nodes times actual cap separation"
+  },
+  "occt_builtin_volume_relative_error": 1.256515429713982e-16,
+  "occt_builtin_volume_passed_fixed_limit": true,
+  "classifications": {
+    "outside": 412,
+    "inside": 72,
+    "boundary": 3
+  },
+  "stages": {
+    "target": {
+      "topology": {
+        "solids": 1,
+        "shells": 1,
+        "faces": 3,
+        "edges": 3,
+        "vertices": 2,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "adaptive_volume_mm3": 37.69911184307752,
+        "reported_integration_error": 2.2204460492503146e-16
+      },
+      "original_native_faces": 6,
+      "original_native_edges": 12,
+      "surface_stations": 746,
+      "boundary_stations": 204,
+      "physical_edge_stations": 144,
+      "native_chart_seam_stations": 60,
+      "max_source_surface_gap_mm": 1.609823385706477e-15,
+      "max_source_boundary_gap_mm": 1.4217791915866692e-15,
+      "max_physical_edge_gap_mm": 1.4217791915866692e-15
+    },
+    "tool": {
+      "topology": {
+        "solids": 1,
+        "shells": 1,
+        "faces": 3,
+        "edges": 3,
+        "vertices": 2,
+        "inner_rings": 0,
+        "euler": 2,
+        "genus": 0,
+        "adaptive_volume_mm3": 9.42477796076938,
+        "reported_integration_error": 2.2204460492503146e-16
+      },
+      "original_native_faces": 6,
+      "original_native_edges": 12,
+      "surface_stations": 746,
+      "boundary_stations": 204,
+      "physical_edge_stations": 144,
+      "native_chart_seam_stations": 60,
+      "max_source_surface_gap_mm": 8.08254562088053e-16,
+      "max_source_boundary_gap_mm": 7.108895957933346e-16,
+      "max_physical_edge_gap_mm": 7.108895957933346e-16
+    },
+    "result": {
+      "topology": {
+        "solids": 1,
+        "shells": 1,
+        "faces": 4,
+        "edges": 6,
+        "vertices": 4,
+        "inner_rings": 2,
+        "euler": 0,
+        "genus": 1,
+        "adaptive_volume_mm3": 28.274333882308134,
+        "reported_integration_error": 2.960594732333752e-16
+      },
+      "original_native_faces": 10,
+      "original_native_edges": 24,
+      "surface_stations": 1406,
+      "boundary_stations": 408,
+      "physical_edge_stations": 288,
+      "native_chart_seam_stations": 120,
+      "max_source_surface_gap_mm": 1.609823385706477e-15,
+      "max_source_boundary_gap_mm": 1.4217791915866692e-15,
+      "max_physical_edge_gap_mm": 1.4217791915866692e-15
+    }
+  },
+  "native_sha256": {
+    "cases.csv": "698647bf8213bf8a662086a7df016d21d7d1daa7a4856270fa356bb9c3e6f4cc",
+    "surface.csv": "f9fe9a5826c120512e721fc27a019607b30cfbd8f8d0abd3c2f6522a7384bbdf",
+    "boundary.csv": "a02f72f23b2ef44d157fef6e80ca98c80020b6a83da66ae9bbeaa2774aa79e4f",
+    "classification.csv": "a0c0071f0edb4ecf9ee5a4fd9f36c40f1a60d57fffee2fa6008bd74ebdf5cae0"
+  },
+  "frozen_v2_unchanged": true,
+  "formal_wx_k100_score": null,
+  "formal_rank": null
+}

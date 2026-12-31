@@ -1,0 +1,234 @@
+{
+  "source_commit": "d0ddb7e36cdd433cb1159dddba726ed867d442eb",
+  "source_tree": "4ee82784698ef29406db8d80a6ad3b57356ea386",
+  "actual_parent": "9122b336304b5f9dd1fb5d07fd9ced51290c7142",
+  "changed_paths": [
+    "STATUS.md",
+    "docs/g18-eccentric-existing-route-successor.md",
+    "examples/occt_g18_eccentric_successor_native.rs",
+    "examples/support/g18_eccentric.rs",
+    "tests/native_g18_eccentric_successor.rs",
+    "tools/occt_g18_eccentric_successor_reference.py"
+  ],
+  "frozen_blob_before_after": {
+    "examples/occt_prism_cylinder_difference_native.rs": [
+      "10754fff1c9177fa7db3dede78a6af47b2f72ff1",
+      "10754fff1c9177fa7db3dede78a6af47b2f72ff1"
+    ],
+    "tools/occt_prism_cylinder_difference_reference.py": [
+      "acdd86afee330d6a2e6fc7a118ea5d639b471926",
+      "acdd86afee330d6a2e6fc7a118ea5d639b471926"
+    ],
+    "tools/wx_k100_frozen_operation_suite_v2.py": [
+      "6bf18f20c726cd4312bca622a54445ad9f02cdc2",
+      "6bf18f20c726cd4312bca622a54445ad9f02cdc2"
+    ],
+    "tests/test_wx_k100_frozen_operation_suite_v2.py": [
+      "821411401b6efd89f52b85137f031b8a0f4cac30",
+      "821411401b6efd89f52b85137f031b8a0f4cac30"
+    ]
+  },
+  "compiler": "Rust 1.101.0",
+  "occt": "7.8.1.1",
+  "checks": {
+    "native_release": {
+      "pass": 6,
+      "fail": 0,
+      "ignore": 0
+    },
+    "strict_targeted_release": 0,
+    "fmt_all": 0,
+    "frozen_v2_original_validator": {
+      "pass": 3,
+      "fail": 0
+    },
+    "original_supplemental_reference": {
+      "matched": 4,
+      "failures": [],
+      "case_dispositions": [
+        [
+          "G20-ellipse",
+          "accepted",
+          "accepted",
+          true
+        ],
+        [
+          "G20-rounded",
+          "accepted",
+          "accepted",
+          true
+        ],
+        [
+          "G18-origin",
+          "accepted",
+          "accepted",
+          true
+        ],
+        [
+          "G18-shifted",
+          "accepted",
+          "accepted",
+          true
+        ],
+        [
+          "G18-offset-refused",
+          "refused-axis-mismatch",
+          "accepted",
+          false
+        ],
+        [
+          "G20-zero-refused",
+          "refused-invalid-input",
+          "refused",
+          false
+        ]
+      ]
+    },
+    "G18_exact_successor_reference": {
+      "schema": "WX-G18-eccentric-existing-route-successor-v1",
+      "historical_case_id": "G18-offset-refused",
+      "historical_native_status": "refused-axis-mismatch",
+      "successor_route": "offset_cylinder_through_difference",
+      "native_status": "accepted",
+      "occt_status": "accepted",
+      "matched": true,
+      "occt_version": "7.8.1.1",
+      "fixed_thresholds": {
+        "position_mm": 1e-08,
+        "relative_volume": 1e-09,
+        "classifier_mm": 1e-07
+      },
+      "analytic_volume_mm3": 28.274333882308138,
+      "native_volume_bounds_mm3": [
+        28.27433388230811,
+        28.274333882308166
+      ],
+      "actual_volume_relative_error": 7.539092578283892e-16,
+      "independent_actual_volume": {
+        "volume_mm3": 28.274333882308117,
+        "area_mm2": [
+          9.424777960769372,
+          9.424777960769372
+        ],
+        "coarse_area_mm2": [
+          9.42477796076938,
+          9.42477796076938
+        ],
+        "cap_separation_mm": 3.0,
+        "coarse_volume_mm3": 28.274333882308138,
+        "quadrature_relative_convergence": 7.539092578283898e-16,
+        "method": "actual modeled cap edge Green integral at 24/48 Gauss nodes times actual cap separation"
+      },
+      "occt_builtin_volume_relative_error": 1.256515429713982e-16,
+      "occt_builtin_volume_passed_fixed_limit": true,
+      "classifications": {
+        "outside": 412,
+        "inside": 72,
+        "boundary": 3
+      },
+      "stages": {
+        "target": {
+          "topology": {
+            "solids": 1,
+            "shells": 1,
+            "faces": 3,
+            "edges": 3,
+            "vertices": 2,
+            "inner_rings": 0,
+            "euler": 2,
+            "genus": 0,
+            "adaptive_volume_mm3": 37.69911184307752,
+            "reported_integration_error": 2.2204460492503146e-16
+          },
+          "original_native_faces": 6,
+          "original_native_edges": 12,
+          "surface_stations": 746,
+          "boundary_stations": 204,
+          "physical_edge_stations": 144,
+          "native_chart_seam_stations": 60,
+          "max_source_surface_gap_mm": 1.609823385706477e-15,
+          "max_source_boundary_gap_mm": 1.4217791915866692e-15,
+          "max_physical_edge_gap_mm": 1.4217791915866692e-15
+        },
+        "tool": {
+          "topology": {
+            "solids": 1,
+            "shells": 1,
+            "faces": 3,
+            "edges": 3,
+            "vertices": 2,
+            "inner_rings": 0,
+            "euler": 2,
+            "genus": 0,
+            "adaptive_volume_mm3": 9.42477796076938,
+            "reported_integration_error": 2.2204460492503146e-16
+          },
+          "original_native_faces": 6,
+          "original_native_edges": 12,
+          "surface_stations": 746,
+          "boundary_stations": 204,
+          "physical_edge_stations": 144,
+          "native_chart_seam_stations": 60,
+          "max_source_surface_gap_mm": 8.08254562088053e-16,
+          "max_source_boundary_gap_mm": 7.108895957933346e-16,
+          "max_physical_edge_gap_mm": 7.108895957933346e-16
+        },
+        "result": {
+          "topology": {
+            "solids": 1,
+            "shells": 1,
+            "faces": 4,
+            "edges": 6,
+            "vertices": 4,
+            "inner_rings": 2,
+            "euler": 0,
+            "genus": 1,
+            "adaptive_volume_mm3": 28.274333882308134,
+            "reported_integration_error": 2.960594732333752e-16
+          },
+          "original_native_faces": 10,
+          "original_native_edges": 24,
+          "surface_stations": 1406,
+          "boundary_stations": 408,
+          "physical_edge_stations": 288,
+          "native_chart_seam_stations": 120,
+          "max_source_surface_gap_mm": 1.609823385706477e-15,
+          "max_source_boundary_gap_mm": 1.4217791915866692e-15,
+          "max_physical_edge_gap_mm": 1.4217791915866692e-15
+        }
+      },
+      "native_sha256": {
+        "cases.csv": "698647bf8213bf8a662086a7df016d21d7d1daa7a4856270fa356bb9c3e6f4cc",
+        "surface.csv": "f9fe9a5826c120512e721fc27a019607b30cfbd8f8d0abd3c2f6522a7384bbdf",
+        "boundary.csv": "a02f72f23b2ef44d157fef6e80ca98c80020b6a83da66ae9bbeaa2774aa79e4f",
+        "classification.csv": "a0c0071f0edb4ecf9ee5a4fd9f36c40f1a60d57fffee2fa6008bd74ebdf5cae0"
+      },
+      "frozen_v2_unchanged": true,
+      "formal_wx_k100_score": null,
+      "formal_rank": null
+    }
+  },
+  "scope": "Existing capability via distinct API, no kernel logic change; historical frozen v2 unchanged; full original v1+v2 replay not executed here; no formal score/rank, no general capability extension, no remote publication.",
+  "sha256_files": {
+    "wx-g18-eccentric-emitter.log": "2cf061ddc28c2590df50e459f77be5c2b155d9f0e6ad0fedae5c09d4923d4c61",
+    "wx-g18-eccentric-fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "wx-g18-eccentric-native.log": "722f49f4fd3714e0acb48069965c0f035b620ca7fc43f6a1d8e0621340e187bb",
+    "wx-g18-eccentric-reference.log": "80b7da2d438ec993b66d8538805c03bc1e1a22fa8d9db03f586fd34668434cd9",
+    "wx-g18-eccentric-strict.log": "77918e1924d7380ae2a78dbf47708fb5009b238981d83e6d3f6755dc27687087",
+    "wx-g18-eccentric-successor-evidence/boundary.csv": "a02f72f23b2ef44d157fef6e80ca98c80020b6a83da66ae9bbeaa2774aa79e4f",
+    "wx-g18-eccentric-successor-evidence/cases.csv": "698647bf8213bf8a662086a7df016d21d7d1daa7a4856270fa356bb9c3e6f4cc",
+    "wx-g18-eccentric-successor-evidence/classification.csv": "a0c0071f0edb4ecf9ee5a4fd9f36c40f1a60d57fffee2fa6008bd74ebdf5cae0",
+    "wx-g18-eccentric-successor-evidence/successor-report.json": "80b7da2d438ec993b66d8538805c03bc1e1a22fa8d9db03f586fd34668434cd9",
+    "wx-g18-eccentric-successor-evidence/surface.csv": "f9fe9a5826c120512e721fc27a019607b30cfbd8f8d0abd3c2f6522a7384bbdf",
+    "wx-g18-frozen-retained-emitter.log": "31afe5d2f1dd37c8e2f60ab6552679a849a96a6b9280432b4e4bc30498ba6b7e",
+    "wx-g18-frozen-retained-reference.log": "7b5fe2ac689bd947d858e803863bcafe54d563f40ffc53e9222f7d8d9fa20b4f",
+    "wx-g18-frozen-v2-validator.log": "6dde5492534d42c96f24b35392b146255a73f3d19aeaeb8838231946ed30d0fb",
+    "wx-g18-original-supplemental-retained/boundary.csv": "b41aed26e5495aaf304dbd967906aae8bcb4b18dcb7cb6ae7d8b9a7dbada3988",
+    "wx-g18-original-supplemental-retained/cases.csv": "9dec8a8e9639edd93a940c3355e6d6ec24f084e87ef00ad0e307f2fd2381faeb",
+    "wx-g18-original-supplemental-retained/classification.csv": "bb7fb3dc17752e6ce665003c1c5348d4513d34151aa1c430b4a8525d8818ae9d",
+    "wx-g18-original-supplemental-retained/profile-stations.csv": "3bc9acecb95009fae8b8bc5151a0eb96e4f1f79d6862a55d78d50d51e0493d21",
+    "wx-g18-original-supplemental-retained/profile.csv": "20976f24e49128c9b9ddd4065bfac2a1f2c0f5ea632c855a3c5b64997c0b9ef1",
+    "wx-g18-original-supplemental-retained/report.json": "7b5fe2ac689bd947d858e803863bcafe54d563f40ffc53e9222f7d8d9fa20b4f",
+    "wx-g18-original-supplemental-retained/surface.csv": "12d1e3c2d84dfa8aafbf2404cdeaf39d5a53f1ed0664c82bc3ad2f990e2b3363"
+  }
+}
