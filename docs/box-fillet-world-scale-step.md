@@ -133,3 +133,19 @@ assembly families. Fresh direct original OCCT same-input fillet comparators
 4/4 unchanged. Final actual exported STEP byte-identical to independently
 read and converged file SHA-256
 b175ef4ffc7314b6d93daa94cef1c38667f1fb90dd0982689a06ef6ec03ce0d1.
+
+## Source CI capture correction
+
+Actual dedicated source run52893057924/job163749506532 passed native
+world-scale fixture, retained suite, interval proof and deterministic
+measurement units before the independent direct-reference parser failed.
+The actual complete marker "RAW_BOX_P large ..." was prefixed by
+"test translated_top_chain_keeps_original_physical_supports ... ok"
+on the same libtest stdout line. The previous startswith parser discarded
+this original valid landmark. Source-only correction serializes the
+fixture output and extracts only exact complete marker records with
+allow-listed libtest prefixes, strict field lengths, finite values and
+unique case/point inventory. Actual raw log replay red before, all4 direct
+comparators pass after, exactly64/64/64/296 physical landmarks retained,
+no altered data or numerical criterion; parser controls3/3 pass. This
+does not alter the separate ordinary adaptive STEP comparator's raw RED.

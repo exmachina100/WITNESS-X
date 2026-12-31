@@ -1,6 +1,7 @@
 """Actual same-input translated and part-scale native box fillet reference."""
 import math
 import pathlib
+import re
 import sys
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
@@ -75,20 +76,61 @@ def observe(tag,values,points):
     return nv,na,v.Mass(),area.Mass(),abs(nv-v.Mass()),abs(na-area.Mass()),len(points),worst
 
 
+# libtest --nocapture may concatenate its status text with the next
+# complete println record (observed "… okRAW_BOX_P large …"). Capture
+# the exact full marker row without inferring/reconstructing missing data.
+_MARKER = re.compile(r"RAW_BOX_(?:TWELVE|TOP|P)")
+_STATUS_PREFIX = re.compile(r"test [A-Za-z0-9_:]+ \.\.\. (?:ok)?")
+_CASES = {"translated": "RAW_BOX_TOP", "mid": "RAW_BOX_TOP",
+          "large": "RAW_BOX_TOP", "all12": "RAW_BOX_TWELVE"}
+_LENGTHS = {"RAW_BOX_TOP": 10, "RAW_BOX_TWELVE": 7, "RAW_BOX_P": 3}
+
+
+def parse_record(line):
+    marks = list(_MARKER.finditer(line))
+    if not marks:
+        return None
+    assert len(marks) == 1, "ambiguous native record"
+    prefix = line[:marks[0].start()]
+    assert not prefix or _STATUS_PREFIX.fullmatch(prefix), "invalid native record prefix"
+    row = line[marks[0].start():].split()
+    assert len(row) >= 2, "partial native record"
+    tag, case, *v = row
+    assert tag in _LENGTHS and case in _CASES, "invalid native record identity"
+    assert len(v) == _LENGTHS[tag], "malformed or partial native record"
+    assert tag == "RAW_BOX_P" or _CASES[case] == tag, "case/record mismatch"
+    values = tuple(map(float, v))
+    assert all(math.isfinite(x) for x in values), "nonfinite native record"
+    return tag, case, values
+
+
+def parse_capture(lines):
+    cases = {}
+    points = {}
+    point_sets = {}
+    for line in lines:
+        record = parse_record(line)
+        if record is None:
+            continue
+        tag, case, v = record
+        if tag == "RAW_BOX_P":
+            seen = point_sets.setdefault(case, set())
+            assert v not in seen, "duplicate native landmark"
+            seen.add(v)
+            points.setdefault(case, []).append(v)
+        else:
+            assert case not in cases, "duplicate native case report"
+            cases[case] = (tag, v)
+    assert set(cases) == set(points) == set(_CASES)
+    for case in cases:
+        assert len(points[case]) >= (250 if case == "all12" else 64)
+    return cases, points
+
+
 def main(path):
-    cases={}
-    points={}
-    for line in pathlib.Path(path).read_text().splitlines():
-        if line.startswith(("RAW_BOX_TOP ","RAW_BOX_TWELVE ")):
-            tag,case,*v=line.split()
-            cases[case]=(tag,list(map(float,v)))
-        elif line.startswith("RAW_BOX_P "):
-            _,case,*v=line.split()
-            points.setdefault(case,[]).append(tuple(map(float,v)))
-    assert set(cases)=={"translated","mid","large","all12"}
-    for case,(tag,v) in cases.items():
-        assert len(points[case])>= (250 if case=="all12" else 64)
-        print(case,"actual OCCT valid native fillet independent",observe(tag,v,points[case]))
+    cases, points = parse_capture(pathlib.Path(path).read_text().splitlines())
+    for case, (tag, v) in cases.items():
+        print(case, "actual OCCT valid native fillet independent", observe(tag, v, points[case]))
 
 if __name__=="__main__":
     main(sys.argv[1])

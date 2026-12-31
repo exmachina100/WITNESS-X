@@ -1220,3 +1220,25 @@ STEP bytes equal independent provider-verified file SHA256
 b175ef4ffc7314b6d93daa94cef1c38667f1fb90dd0982689a06ef6ec03ce0d1.
 Pinned Rust1.101 fmt and Clippy all targets -D warnings passed. Source-only
 local successor; no remote publication, no integration/main mutations.
+
+### C49 source CI deterministic capture correction (local successor)
+
+Exact actual parent686febcc, dedicated run52893057924/job163749506532
+failed only in independent direct-reference landmark inventory after the
+native fixture, retained native, interval and measurement units passed.
+Actual libtest parallel stdout concatenated
+"test translated_top_chain_keeps_original_physical_supports ... okRAW_BOX_P large ...";
+the original startswith parser discarded that intact large landmark (63
+rather than original64). Extracted actual complete raw CI marker records
+reproduce original failure. Workflow now uses --test-threads=1 for actual
+world-scale fixture; stricter exact marker parsing recognizes only the
+observed libtest complete-record prefix and checks exact field lengths,
+finite values, original case identities, no duplicate reports/landmarks,
+and the original64/250 minimum counts without inference. Actual logged
+prefix regression and malformed/partial/duplicate/count controls3/3.
+Independent replay on the actual same 496 captured original record lines
+recovers exactly64 translated,64 large,64 mid,296 all12 landmarks; all4
+unchanged direct OCCT original references pass with identical numerical
+results. Original comparator observe body byte-identical; no geometry,
+source fixture, acceptance threshold, raw ordinary STEP comparator lane
+or frozen benchmark change. CI still required on exact successor.
