@@ -18,6 +18,7 @@ on:
       - experiment/x04-offset-sweep-contact-capability-candidate
       - experiment/x04-rolling-crossed-g3-chart-capability-candidate
       - experiment/x04-app-geometry-capability-candidate
+      - experiment/x04-nonlinear-rolling-solid-candidate
       - experiment/x04-trimmed-variable-rolling-sheet-candidate
   workflow_dispatch:
 jobs:
