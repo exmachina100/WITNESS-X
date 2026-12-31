@@ -300,3 +300,9 @@ pub fn build_orthogonal_equal_cylinder_saddle_patch(
         span: k,
     })
 }
+
+mod tangent_node;
+pub use tangent_node::{
+    build_orthogonal_equal_cylinder_saddle_node_patch,
+    build_orthogonal_equal_cylinder_saddle_node_patch_at, OrthogonalSaddleNodePatch,
+};
