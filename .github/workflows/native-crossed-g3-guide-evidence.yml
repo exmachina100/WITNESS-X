@@ -10,6 +10,7 @@ on:
       - experiment/x04-nonlinear-solid-integration-capability-candidate
       - experiment/x04-neon-step-capability-candidate
       - experiment/x04-ssi-neon-integration-capability-candidate
+      - experiment/x04-perf-rolling-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read

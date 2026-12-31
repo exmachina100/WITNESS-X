@@ -31,6 +31,7 @@ on:
       - recovery/post44-step-occurrence-xde
       - recovery/post43-step-presentation-xde
       - experiment/x04-ssi-neon-integration-capability-candidate
+      - experiment/x04-perf-rolling-capability-candidate
   workflow_dispatch:
 jobs:
   real-matched-operators:

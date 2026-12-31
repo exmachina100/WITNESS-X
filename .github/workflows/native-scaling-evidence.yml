@@ -28,6 +28,7 @@ on:
       - experiment/x04-certified-bounded-ssi-capability-candidate
       - experiment/x04-trimmed-conic-ssi-candidate
       - experiment/x04-ssi-neon-integration-capability-candidate
+      - experiment/x04-perf-rolling-capability-candidate
     paths:
       - STATUS.md
       - examples/wx_k100_scaling.rs
