@@ -108,6 +108,15 @@ pub(super) enum SolidGeometry {
         semi_angle_rad: f64,
         z0_mm: f64,
         z1_mm: f64,
+        cone_face_id: u64,
+        bot_face_id: u64,
+        top_face_id: u64,
+        bot_circle_edge_id: u64,
+        top_circle_edge_id: u64,
+        seam_edge_id: u64,
+        bot_vertex_id: u64,
+        top_vertex_id: u64,
+        seam_azimuth_rad: f64,
     },
     PointedCone {
         placement: Placement,
@@ -191,6 +200,7 @@ impl ExternalAnalyticSolid {
                 semi_angle_rad,
                 z0_mm,
                 z1_mm,
+                ..
             } => {
                 let local = to_local(placement, p);
                 let r = local[0].hypot(local[1]);
@@ -1549,6 +1559,15 @@ fn admit_cone(
                 semi_angle_rad: alpha,
                 z0_mm: z0,
                 z1_mm: z1,
+                cone_face_id: cone_face.id,
+                bot_face_id: bot_face.id,
+                top_face_id: top_face.id,
+                bot_circle_edge_id: e_bot_id,
+                top_circle_edge_id: e_top_id,
+                seam_edge_id: seam_edge.id,
+                bot_vertex_id: edges[&e_bot_id].start_id,
+                top_vertex_id: edges[&e_top_id].start_id,
+                seam_azimuth_rad: theta_b,
             },
         })
     } else {
@@ -1863,6 +1882,7 @@ pub fn export_external_analytic_solid(solid: &ExternalAnalyticSolid) -> Result<S
             semi_angle_rad,
             z0_mm,
             z1_mm,
+            ..
         } => {
             let mut w = StepOut::new("cone-frustum");
             let r1 = radius0_mm + z0_mm * semi_angle_rad.tan();
