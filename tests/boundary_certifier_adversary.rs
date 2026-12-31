@@ -258,24 +258,68 @@ fn a_cell_touched_only_at_an_arc_end_counts_when_the_face_enters_it() {
 #[test]
 fn review_rounded_noncollapsed_break_changes_affine_global_fraction() {
     use witness_x::boundary::certify_trim_side;
-    let ring = polygon(&[[0.,0.],[0.5,0.],[0.5,0.25],[0.5,0.375],[0.5,0.75],[0.5,1.],[0.,1.]]);
+    let ring = polygon(&[
+        [0., 0.],
+        [0.5, 0.],
+        [0.5, 0.25],
+        [0.5, 0.375],
+        [0.5, 0.75],
+        [0.5, 1.],
+        [0., 1.],
+    ]);
     let face = FreeTrimRegion::new(plane(), ring, vec![]).unwrap();
-    let a=1e16;
-    let v_axis = Axis::new(1,vec![a,a,a+2.,a+4.,a+6.,a+8.,a+8.]).unwrap();
-    let points:Vec<_> = [0.,25.,37.5,75.,100.].iter().flat_map(|y| [[50.,*y,0.],[100.,*y,0.]]).collect();
-    let c = Surface::new(axis(1,UNIT),v_axis,points,vec![1.;10]).unwrap();
-    let s = [1,2,3,4].map(|arc| TrimSideSegment {neighbor:&face,ring:0,arc,span:UNIT,order:0});
-    let m = SegmentedTrimMatch::new(Edge::UMin,&s,false,[-0.5,0.]);
-    let side=certify_trim_side(&s,false).unwrap();
-    println!("maps={:?}",side.maps());
-    let result=certify_segmented_continuity(&c,&m);
+    let a = 1e16;
+    let v_axis = Axis::new(1, vec![a, a, a + 2., a + 4., a + 6., a + 8., a + 8.]).unwrap();
+    let candidate = |y| {
+        let points: Vec<_> = [0., 25., y, 75., 100.]
+            .iter()
+            .flat_map(|y| [[50., *y, 0.], [100., *y, 0.]])
+            .collect();
+        Surface::new(axis(1, UNIT), v_axis.clone(), points, vec![1.; 10]).unwrap()
+    };
+    let c = candidate(37.5);
+    let s = [1, 2, 3, 4].map(|arc| TrimSideSegment {
+        neighbor: &face,
+        ring: 0,
+        arc,
+        span: UNIT,
+        order: 0,
+    });
+    let m = SegmentedTrimMatch::new(Edge::UMin, &s, false, [-0.5, 0.]);
+    let side = certify_trim_side(&s, false).unwrap();
+    println!("maps={:?}", side.maps());
+    let result = certify_segmented_continuity(&c, &m);
     println!("proof={result:?}");
     // Global affine normalized fraction 1/2 is representable precisely.
-    let actual=c.jet_ordered(0.,a+4.,0).unwrap()[0][0];
-    let map = side.maps().iter().find(|s| {let [a,b]=s.side_interval();a<=0.5&&0.5<=b}).unwrap();
-    let t=map.native_parameter(0.5).unwrap();
-    let uv=face.loops()[0][3].jet(t).unwrap()[0];
-    let expected=face.surface().jet_ordered(uv[0],uv[1],0).unwrap()[0][0];
+    let actual = c.jet_ordered(0., a + 4., 0).unwrap()[0][0];
+    let map = side
+        .maps()
+        .iter()
+        .find(|s| {
+            let [a, b] = s.side_interval();
+            a <= 0.5 && 0.5 <= b
+        })
+        .unwrap();
+    let t = map.native_parameter(0.5).unwrap();
+    let uv = face.loops()[0][3].jet(t).unwrap()[0];
+    let expected = face.surface().jet_ordered(uv[0], uv[1], 0).unwrap()[0][0];
     println!("actual={actual:?}, expected={expected:?}");
-    assert!(result.is_err() || (actual[1]-expected[1]).abs()<1e-8,"candidate and source side-fraction mapping disagree by {} mm",(actual[1]-expected[1]).abs());
+    assert_eq!((actual[1] - expected[1]).abs(), 12.5);
+    assert!(matches!(
+        result,
+        Err(SegmentedMatchError::ContinuityNotProved { .. })
+    ));
+    // The original side has no error against a uniformly parameterized
+    // candidate at the same remote offset, even though its .375 break is
+    // not representable as a native binary64 value. The proof must work
+    // over the affine mathematical parameter, not the rounded break.
+    for order in 0..=2 {
+        let s = s.map(|mut segment| {
+            segment.order = order;
+            segment
+        });
+        let m = SegmentedTrimMatch::new(Edge::UMin, &s, false, [-0.5, 0.]);
+        let good = certify_segmented_continuity(&candidate(50.), &m).unwrap();
+        assert!(good.iter().all(|b| b.within_gates()));
+    }
 }

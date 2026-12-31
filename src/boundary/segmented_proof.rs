@@ -176,6 +176,157 @@ fn ratio(x: f64, a: f64, b: f64) -> I {
         (I::point(x) - I::point(a)).div(I::point(b) - I::point(a))
     }
 }
+// Tighten exact binary64 differences and products when their residual can
+// be represented. This is not a tolerance: uncertainty is enclosed using
+// adjacent floats. In particular, global native offsets never enter an
+// affine side-fraction calculation as a rounded absolute break.
+fn exact_diff(a: f64, b: f64) -> I {
+    let s = a - b;
+    if !s.is_finite() {
+        return WHOLE;
+    }
+    // Knuth TwoSum(a, -b), including cancellation.
+    let z = s - a;
+    let e = (a - (s - z)) + (-b - z);
+    if !e.is_finite() {
+        return I::out(s, s);
+    }
+    if e > 0. {
+        I {
+            lo: s,
+            hi: s.next_up(),
+        }
+    } else if e < 0. {
+        I {
+            lo: s.next_down(),
+            hi: s,
+        }
+    } else {
+        I::point(s)
+    }
+}
+fn exact_product(a: f64, b: f64) -> I {
+    let p = a * b;
+    if !p.is_finite() {
+        return WHOLE;
+    }
+    if a == 0. || b == 0. {
+        return ZERO;
+    }
+    let e = a.mul_add(b, -p);
+    // An exact residual cannot underflow if every possible nonzero bit of
+    // the product is at or above the smallest binary64 subnormal.
+    let unit_exponent = |x: f64| {
+        let bits = ((x.to_bits() >> 52) & 0x7ff) as i32;
+        if bits == 0 {
+            -1074
+        } else {
+            bits - 1023 - 52
+        }
+    };
+    if e > 0. {
+        I {
+            lo: p,
+            hi: p.next_up(),
+        }
+    } else if e < 0. {
+        I {
+            lo: p.next_down(),
+            hi: p,
+        }
+    } else if unit_exponent(a) + unit_exponent(b) >= -1074 {
+        I::point(p)
+    } else {
+        I::out(p, p)
+    }
+}
+fn tight_ratio(x: f64, a: f64, b: f64) -> I {
+    if x == a {
+        return ZERO;
+    }
+    if x == b {
+        return ONE;
+    }
+    let n = exact_diff(x, a);
+    let d = exact_diff(b, a);
+    if n.lo == n.hi && d.lo == d.hi && d.lo != 0. {
+        let f = n.lo / d.lo;
+        if f.is_finite() {
+            let p = exact_product(f, d.lo);
+            if p.lo == n.lo && p.hi == n.lo {
+                return I::point(f);
+            }
+        }
+    }
+    n.div(d)
+}
+
+/// An endpoint of a candidate knot-span intersection in the original
+/// normalized side fraction, not in the rounded native-break parameter.
+/// When a native knot is known to be the endpoint, retain it verbatim.
+#[derive(Clone, Copy)]
+struct EdgeEndpoint {
+    fraction: I,
+    knot: Option<f64>,
+}
+impl EdgeEndpoint {
+    fn intersection(knot: f64, domain: [f64; 2], fraction: f64, lower: bool) -> Self {
+        let k = tight_ratio(knot, domain[0], domain[1]);
+        let use_knot = if lower {
+            k.lo >= fraction
+        } else {
+            k.hi <= fraction
+        };
+        let use_fraction = if lower {
+            k.hi <= fraction
+        } else {
+            k.lo >= fraction
+        };
+        if use_knot {
+            Self {
+                fraction: k,
+                knot: Some(knot),
+            }
+        } else if use_fraction {
+            Self {
+                fraction: I::point(fraction),
+                knot: None,
+            }
+        } else {
+            let choose = if lower { f64::max } else { f64::min };
+            Self {
+                fraction: I {
+                    lo: choose(k.lo, fraction),
+                    hi: choose(k.hi, fraction),
+                },
+                knot: None,
+            }
+        }
+    }
+    fn spline_ratio(self, global: [f64; 2], lo: f64, hi: f64) -> I {
+        if let Some(knot) = self.knot {
+            return ratio(knot, lo, hi);
+        }
+        // Evaluate ((global[0] - lo) + f * (global[1] - global[0]))
+        // / (hi - lo) without first adding a large absolute offset.
+        let w = exact_diff(global[1], global[0]);
+        let delta = if w.lo == w.hi && self.fraction.lo == self.fraction.hi {
+            exact_product(w.lo, self.fraction.lo)
+        } else {
+            w * self.fraction
+        };
+        (exact_diff(global[0], lo) + delta).div(exact_diff(hi, lo))
+    }
+    fn local(self, f: [f64; 2]) -> I {
+        if self.fraction.lo == f[0] && self.fraction.hi == f[0] {
+            ZERO
+        } else if self.fraction.lo == f[1] && self.fraction.hi == f[1] {
+            ONE
+        } else {
+            (self.fraction - I::point(f[0])).div(exact_diff(f[1], f[0]))
+        }
+    }
+}
 fn norm(v: impl IntoIterator<Item = I>) -> f64 {
     v.into_iter().fold(ZERO, |s, x| s + x.sqr()).sqrt().hi
 }
@@ -274,15 +425,25 @@ fn spline_piece<const N: usize>(
     a: f64,
     b: f64,
 ) -> Vec<[I; N]> {
+    spline_piece_by(axis, row, r, |end, lo, hi| {
+        ratio(if end { b } else { a }, lo, hi)
+    })
+}
+fn spline_piece_by<const N: usize>(
+    axis: &Axis,
+    row: &[[I; N]],
+    r: usize,
+    parameter: impl Fn(bool, f64, f64) -> I,
+) -> Vec<[I; N]> {
     let (p, u) = (axis.degree(), axis.knots());
     (0..=p)
         .map(|j| {
             let mut w = row[r - p..=r].to_vec();
             for level in 0..p {
-                let t = if level < j { b } else { a };
+                let end = level < j;
                 for i in 0..p - level {
                     let (lo, hi) = (u[r - p + i + 1 + level], u[r + i + 1]);
-                    let x = ratio(t, lo, hi);
+                    let x = parameter(end, lo, hi);
                     w[i] = std::array::from_fn(|k| lerp(w[i][k], w[i + 1][k], x));
                 }
             }
@@ -795,7 +956,6 @@ struct Context<'a> {
     source_net: Vec<[I; 4]>,
     m: &'a SegmentedTrimMatch<'a>,
     order: usize,
-    along: [f64; 2],
 }
 
 /// Everything needed on one block: one segment, one along-edge knot span.
@@ -804,7 +964,7 @@ struct Block<'a> {
     map: &'a SegmentParameterMap,
     /// Block ends in the segment's local parameter.
     local: [I; 2],
-    native: [f64; 2],
+    global: [I; 2],
     /// `[r-order][component]`
     edge: Vec<[Poly; 4]>,
 }
@@ -879,17 +1039,15 @@ fn piece(c: &Context<'_>, b: &Block<'_>, cell: &Cell, cover: [f64; 2]) -> Option
     let w = I::point(c.m.widths[1]);
     let s1 = -I::point(c.m.map.scale).div(w);
     let s2 = I::point(c.m.map.acceleration).div(w);
-    let [lo, hi] = c.along;
-    let block = I::point(b.native[1]) - I::point(b.native[0]);
+    let block = b.global[1] - b.global[0];
     let piece_length = block * (I::point(cover[1]) - I::point(cover[0]));
     let shear: Poly = cover
         .iter()
         .map(|&x| {
-            let at = I::point(b.native[0]) + block * I::point(x);
-            let f = (at - I::point(lo)).div(I::point(hi) - I::point(lo));
+            let f = b.global[0] + block * I::point(x);
             let value =
                 I::point(c.m.shear[0]) + (I::point(c.m.shear[1]) - I::point(c.m.shear[0])) * f;
-            (value * (I::point(hi) - I::point(lo))).div(piece_length)
+            value.div(piece_length)
         })
         .collect();
     let sheared = c.m.shear != [0.; 2];
@@ -1130,7 +1288,6 @@ pub(super) fn certify_segment(
         source_net: homogeneous(source, origin),
         m,
         order,
-        along: along.domain(),
     };
     let [start, end] = along.domain();
     if !(native.iter().all(|x| x.is_finite())
@@ -1143,28 +1300,45 @@ pub(super) fn certify_segment(
     if !enters_retained_side(segment, arc, map, m.uv_offset) {
         return Err(Refusal::Side);
     }
-    // Everything up to here is certified on every admissible cell.
-    let mut reached = native[0];
+    // Check actual intersections of the exact side-fraction interval
+    // with candidate knot spans. Using rounded native breaks as if they
+    // defined this map can certify a different, piecewise remapped edge.
+    let fractions = map.fractions;
+    if !(0. <= fractions[0] && fractions[0] < fractions[1] && fractions[1] <= 1.) {
+        return Err(unproved);
+    }
+    let domain = along.domain();
+    let mut any_block = false;
     let mut total = SegmentContinuityBound::new(order);
     let mut nodes = 0;
     let (us, vs) = (spans(source.axes().0), spans(source.axes().1));
     for (r, a, b) in spans(along) {
-        let ends = [a.max(native[0]), b.min(native[1])];
-        if ends[0] >= ends[1] {
+        let left = tight_ratio(a, domain[0], domain[1]);
+        let right = tight_ratio(b, domain[0], domain[1]);
+        if right.hi <= fractions[0] || left.lo >= fractions[1] {
             continue;
         }
-        if ends[0] != reached {
+        let ends = [
+            EdgeEndpoint::intersection(a, domain, fractions[0], true),
+            EdgeEndpoint::intersection(b, domain, fractions[1], false),
+        ];
+        // If an interval calculation cannot distinguish a knot contact
+        // from a genuine positive-width block, refuse instead of skipping.
+        if ends[0].fraction.hi >= ends[1].fraction.lo {
             return Err(unproved);
         }
+        any_block = true;
         let block = Block {
             arc,
             map,
-            local: ends.map(|x| ratio(x, native[0], native[1])),
-            native: ends,
+            local: ends.map(|x| x.local(fractions)),
+            global: ends.map(|x| x.fraction),
             edge: rows
                 .iter()
                 .map(|row| {
-                    let p = spline_piece(along, row, r, ends[0], ends[1]);
+                    let p = spline_piece_by(along, row, r, |end, lo, hi| {
+                        ends[usize::from(end)].spline_ratio(domain, lo, hi)
+                    });
                     std::array::from_fn(|k| p.iter().map(|h| h[k]).collect())
                 })
                 .collect(),
@@ -1226,9 +1400,8 @@ pub(super) fn certify_segment(
         if !covered {
             return Err(unproved);
         }
-        reached = ends[1];
     }
-    if reached != native[1] {
+    if !any_block {
         return Err(unproved);
     }
     Ok(total)

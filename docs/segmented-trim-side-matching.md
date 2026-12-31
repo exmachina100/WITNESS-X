@@ -51,16 +51,24 @@ and stations are not inputs.
   value theorem, using interval forward differentiation.
 - Subintervals are refined adaptively. Every support cell that the original
   arc can touch is checked, on both sides of a knot crossing. An arc lying on
-  a knot line uses the retained side.
+  a knot line uses the selected edge's retained-side limit, including at its
+  endpoints. This is not a certificate of all face-neighborhood derivatives
+  at a trim corner where material also approaches through another knot cell.
 - The retained side comes from the signed area of the trim ring, enclosed
   outward, not from the caller or a midpoint. The supplied offset must be
   proved to enter that side along the whole arc, or the result is
   `TransverseSide`.
 - A cell the arc only touches, at an end or a graze, is also certified
-  unless the face's outer control hull stays out of it.
+  unless the face's outer control hull stays out of it. For a knot-coincident
+  arc the selected-edge one-sided convention above takes precedence.
 - Segment intervals on the native edge must be strictly increasing and
   cover the edge without omission. A break lost to rounding is refused as
-  `DegenerateSegment`. Seam charts outside the solver's ranges are refused.
+  `DegenerateSegment`. Rounded native break parameters are diagnostic only:
+  the proof intersects exact stored normalized side fractions with candidate
+  knot spans and uses outward relative-offset evaluation. A rounded break
+  must not silently establish a different piecewise correspondence. If a
+  positive-width span intersection cannot be distinguished from contact,
+  the proof refuses. Seam charts outside the solver's ranges are refused.
 - Every operation is rounded outward. Overflow and invalid operations become
   the whole line, which no gate accepts.
 
@@ -103,8 +111,9 @@ such as `BoundaryGap` and `TransverseSide`.
   projective gauge. It is refused, not refitted.
 - Near-singular supports and very small features can be refused at G2 because
   roundoff in curvature, not the geometry, exceeds the gate.
-- The proof covers segmented sides only. Single-arc trim matches, native
-  edges, fans and bridges keep their existing station checks.
+- The legacy single-arc trim match, native edges, fans and bridges keep their
+  existing station checks. The additive [certified single-arc entry points](certified-single-arc-trim-matching.md)
+  reuse this proof.
 - The existing strip limits remain: composed degree at most 12, one
   constant UV offset per side, and that offset must stay in the support
   domain.

@@ -13,7 +13,10 @@ The proof is the certifier described in
 segment and the match's own affine correspondence. It covers position,
 normal and world shape operator, including nonzero seam shear, and checks
 every support cell the arc can touch. The retained side is proved from the
-trim ring over the entire arc. Seam charts outside the solver's admitted
+trim ring over the entire arc. On a knot-coincident selected edge, the bound describes the
+one-sided limit from its retained side, including at the arc ends. It does
+not assert a unique normal or curvature for every approach through a
+neighboring face corner. Seam charts outside the solver's admitted
 ranges are refused, because a negative scale would describe a fold.
 
 The published entry points are unchanged and still validate at stations.

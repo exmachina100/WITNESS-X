@@ -834,8 +834,8 @@ fn edge_bound(a: &IsoCurve, b: &IsoCurve) -> Result<f64, TrimMatchError> {
     Ok(surface_deviation_bound(&s[0], &s[1])?)
 }
 
-/// Exact f64 break parameters of a segment on the native along axis. The
-/// proof's correspondence is defined by these stored values.
+/// Rounded f64 break parameters for representability checks and diagnostics.
+/// The proof uses exact normalized side fractions, not these rounded values.
 fn native_interval(along: &Axis, m: &SegmentParameterMap) -> [f64; 2] {
     let [lo, hi] = along.domain();
     m.fractions.map(|f| {
@@ -883,13 +883,22 @@ fn prove(
         issue: SegmentedSideIssue::DegenerateSegment { segment },
     };
     let mut reached = axis.domain()[0];
-    for (segment, n) in natives.iter().enumerate() {
-        if !(n[0] == reached && n[1].is_finite() && n[0] < n[1]) {
+    let mut fraction_reached = 0.;
+    for (segment, (n, map)) in natives.iter().zip(maps).enumerate() {
+        let f = map.fractions;
+        if !(f[0] == fraction_reached
+            && f[0] < f[1]
+            && f[1] <= 1.
+            && n[0] == reached
+            && n[1].is_finite()
+            && n[0] < n[1])
+        {
             return Err(degenerate(segment));
         }
         reached = n[1];
+        fraction_reached = f[1];
     }
-    if natives.len() != m.segments.len() || reached != axis.domain()[1] {
+    if natives.len() != m.segments.len() || reached != axis.domain()[1] || fraction_reached != 1. {
         return Err(degenerate(natives.len().saturating_sub(1)));
     }
     m.segments
