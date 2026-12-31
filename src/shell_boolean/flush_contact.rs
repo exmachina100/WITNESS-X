@@ -23,7 +23,9 @@ use crate::{
     intersection::{pullback, validate_paired_pcurves_with_proof, LiftProof, PairedPcurveSegment},
     norm,
     nurbs::{Axis, Surface},
-    sewing::{sew_closed_native_boolean_region_shell, NativeSewArc, NativeSewFace},
+    sewing::{
+        sew_closed_native_boolean_region_shell, NativeHoledTrimShell, NativeSewArc, NativeSewFace,
+    },
     trim::{
         arrange_edges, crossings, lift_jet, ArrangementError, ClipError, FreeTrimRegion,
         TrimLocation, TrimSegment, UvCurve,
@@ -370,7 +372,7 @@ fn affine(s: &Surface) -> Option<(Uv, [Point; 3])> {
 
 /// Exact dyadic chart scale and shift. A matching normalized knot *sample*
 /// is not a proof: each stored knot must be the exact real affine image.
-/// Positive power-of-two scaling and error-free addition are sufficient
+/// Signed power-of-two scaling and error-free addition are sufficient
 /// for this deliberately bounded profile.
 #[derive(Clone, Copy)]
 struct ChartAxis {
@@ -394,7 +396,7 @@ fn exact_sum(a: f64, b: f64) -> Option<f64> {
     let z = s - a;
     (s.is_finite() && (a - (s - z)) + (b - z) == 0.).then_some(s)
 }
-fn chart_axis(a: &Axis, b: &Axis) -> Option<ChartAxis> {
+fn chart_axis(a: &Axis, b: &Axis, reverse: bool) -> Option<ChartAxis> {
     if a.degree() != b.degree() || a.knots().len() != b.knots().len() {
         return None;
     }
@@ -403,36 +405,149 @@ fn chart_axis(a: &Axis, b: &Axis) -> Option<ChartAxis> {
     let width = exact_sum(hi, -lo)?;
     let bw = exact_sum(h, -l)?;
     let scale = bw / width;
-    // IEEE-754 normal positive powers of two have zero significand bits.
+    // IEEE-754 normal powers of two have zero significand bits.
     if !scale.is_normal() || scale <= 0. || scale.to_bits() & ((1_u64 << 52) - 1) != 0 {
         return None;
     }
+    let scale = if reverse { -scale } else { scale };
     let origin = (ChartAxis { scale, shift: 0. }).exact_map(lo)?;
     let m = ChartAxis {
         scale,
-        shift: exact_sum(l, -origin)?,
+        shift: exact_sum(if reverse { h } else { l }, -origin)?,
     };
+    let n = a.knots().len();
     a.knots()
         .iter()
-        .zip(b.knots())
-        .all(|(&x, &y)| m.exact_map(x) == Some(y))
+        .enumerate()
+        .all(|(i, &x)| m.exact_map(x) == Some(b.knots()[if reverse { n - 1 - i } else { i }]))
         .then_some(m)
 }
 /// Structural rational identity on the entire two native supports. Both
 /// positive-weight nets use the same normalized weight gauge from Surface.
-/// Affine parameter changes leave every Cox-de Boor basis function equal.
-fn equivalent_chart(a: &Surface, b: &Surface) -> Option<[ChartAxis; 2]> {
-    if a.poles() != b.poles() || a.weights() != b.weights() {
+/// Cox-de Boor bases transform by the corresponding exact signed dyadic
+/// affine knot map; a reversed knot axis reverses that control index.
+/// No tolerance-based chart or coordinate matching enters this proof.
+fn equivalent_chart(a: &Surface, b: &Surface, signed: bool) -> Option<[ChartAxis; 2]> {
+    // Preserve the preceding positive chart path and certificate verbatim.
+    if a.poles() == b.poles() && a.weights() == b.weights() {
+        if let (Some(u), Some(v)) = (
+            chart_axis(a.axes().0, b.axes().0, false),
+            chart_axis(a.axes().1, b.axes().1, false),
+        ) {
+            return Some([u, v]);
+        }
+    }
+    if !signed {
         return None;
     }
-    Some([
-        chart_axis(a.axes().0, b.axes().0)?,
-        chart_axis(a.axes().1, b.axes().1)?,
-    ])
+    let (au, av) = a.axes();
+    let (bu, bv) = b.axes();
+    let (nu, nv) = (au.pole_count(), av.pole_count());
+    if nu != bu.pole_count() || nv != bv.pole_count() {
+        return None;
+    }
+    for [ru, rv] in [[true, false], [false, true], [true, true]] {
+        let (Some(u), Some(v)) = (chart_axis(au, bu, ru), chart_axis(av, bv, rv)) else {
+            continue;
+        };
+        let same = (0..nv).all(|j| {
+            (0..nu).all(|i| {
+                let x = j * nu + i;
+                let y = (if rv { nv - 1 - j } else { j }) * nu + if ru { nu - 1 - i } else { i };
+                a.poles()[x] == b.poles()[y] && a.weights()[x] == b.weights()[y]
+            })
+        });
+        if same {
+            return Some([u, v]);
+        }
+    }
+    None
 }
 
-fn coincident(a: &Surface, b: &Surface, tolerance_mm: f64) -> Result<bool, Error> {
-    if a == b || equivalent_chart(a, b).is_some() {
+fn exact_chart_uv(m: [ChartAxis; 2], p: Uv) -> Option<Uv> {
+    Some([m[0].exact_map(p[0])?, m[1].exact_map(p[1])?])
+}
+
+/// Directed identical original pcurve traversal via exact parameter and
+/// surface-chart maps. The requested reversal is physical curve traversal,
+/// not the sign of either native surface parameter.
+fn same_chart_arc(a: &UvCurve, b: &UvCurve, m: [ChartAxis; 2], reverse: bool) -> bool {
+    if chart_axis(a.axis(), b.axis(), reverse).is_none() {
+        return false;
+    }
+    let n = a.poles().len();
+    a.poles().iter().enumerate().all(|(i, &p)| {
+        let j = if reverse { n - 1 - i } else { i };
+        exact_chart_uv(m, p) == Some(b.poles()[j]) && a.weights()[i] == b.weights()[j]
+    })
+}
+
+fn same_chart_ring(a: &[UvCurve], b: &[UvCurve], m: [ChartAxis; 2], reverse: bool) -> bool {
+    let n = a.len();
+    if n != b.len() || n == 0 {
+        return false;
+    }
+    // Rings are already simple; at most one arc begins at any native
+    // corner. Exact start-pole filtering avoids an unbounded permutation.
+    let Some(start) = exact_chart_uv(m, a[0].poles()[0]) else {
+        return false;
+    };
+    (0..n)
+        .filter(|&k| {
+            let p = b[k].poles();
+            p[if reverse { p.len() - 1 } else { 0 }] == start
+        })
+        .any(|k| {
+            (0..n).all(|i| {
+                let j = if reverse {
+                    (k + n - i) % n
+                } else {
+                    (k + i) % n
+                };
+                same_chart_arc(&a[i], &b[j], m, reverse)
+            })
+        })
+}
+
+/// Exact directed face trim identity, including outer/hole role and cyclic
+/// arc starts. A reversed face use reverses physical loop traversal, so
+/// comparing that oriented traversal also proves equal material normals.
+/// Return whether a negative native surface axis was required.
+pub(super) fn same_oriented_face_chart(a: &NativeSewFace, b: &NativeSewFace) -> Option<bool> {
+    if a.region == b.region && a.reversed == b.reversed {
+        return Some(false);
+    }
+    let m = equivalent_chart(a.region.surface(), b.region.surface(), true)?;
+    let (ar, br) = (a.region.loops(), b.region.loops());
+    let reverse = a.reversed != b.reversed;
+    if ar.len() != br.len() || !same_chart_ring(&ar[0], &br[0], m, reverse) {
+        return None;
+    }
+    let mut used = BTreeSet::new();
+    for ring in &ar[1..] {
+        let mut matches = br[1..]
+            .iter()
+            .enumerate()
+            .filter(|(_, other)| same_chart_ring(ring, other, m, reverse));
+        let (j, _) = matches.next()?;
+        if matches.next().is_some() || !used.insert(j) {
+            return None;
+        }
+    }
+    Some(m.iter().any(|a| a.scale < 0.))
+}
+
+pub(super) fn has_signed_support_pair(a: &NativeHoledTrimShell, b: &NativeHoledTrimShell) -> bool {
+    a.faces().iter().any(|f| {
+        b.faces().iter().any(|g| {
+            equivalent_chart(f.region.surface(), g.region.surface(), true)
+                .is_some_and(|m| m.iter().any(|a| a.scale < 0.))
+        })
+    })
+}
+
+fn coincident(a: &Surface, b: &Surface, tolerance_mm: f64, signed: bool) -> Result<bool, Error> {
+    if a == b || equivalent_chart(a, b, signed).is_some() {
         return Ok(true);
     }
     let mid = |x: &Axis| {
@@ -541,6 +656,7 @@ struct Fuse<'a, 'b> {
     used_analytic: bool,
     round_sections: bool,
     used_round_section: bool,
+    signed_charts: bool,
     proof: LiftProof,
 }
 
@@ -568,7 +684,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
             Ok([p, d.map(|x| -x)])
         }
     }
-    fn new(ops: &'b [Operand<'a>; 2], o: &'b ShellBooleanOptions) -> R<Self> {
+    fn new(ops: &'b [Operand<'a>; 2], o: &'b ShellBooleanOptions, signed_charts: bool) -> R<Self> {
         let hulls = [0, 1].map(|k| {
             ops[k]
                 .shell
@@ -583,7 +699,14 @@ impl<'a, 'b> Fuse<'a, 'b> {
                 .shell
                 .faces()
                 .iter()
-                .map(|g| coincident(f.region.surface(), g.region.surface(), o.tolerance_mm))
+                .map(|g| {
+                    coincident(
+                        f.region.surface(),
+                        g.region.surface(),
+                        o.tolerance_mm,
+                        signed_charts,
+                    )
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             same.push(row);
         }
@@ -601,6 +724,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
             used_analytic: false,
             round_sections: false,
             used_round_section: false,
+            signed_charts,
             proof: LiftProof::BooleanInterval,
         };
         for (operand, op) in ops.iter().enumerate() {
@@ -1467,18 +1591,36 @@ impl<'a, 'b> Fuse<'a, 'b> {
                 return Ok(Ok(x));
             }
         }
-        if let Some(m) = equivalent_chart(s, t) {
-            let mapped = UvCurve::new(
-                c.axis().clone(),
+        if let Some(m) = equivalent_chart(s, t, self.signed_charts) {
+            let signed = m.iter().any(|a| a.scale < 0.);
+            let mapped = if signed {
                 c.poles()
                     .iter()
-                    .map(|uv| [m[0].map(uv[0]), m[1].map(uv[1])])
-                    .collect(),
-                c.weights().to_vec(),
-            )?;
-            let x = with_ends(&mapped, p, q)?;
-            if good(&x) {
-                return Ok(Ok(x));
+                    .map(|&uv| exact_chart_uv(m, uv))
+                    .collect::<Option<Vec<_>>>()
+            } else {
+                Some(
+                    c.poles()
+                        .iter()
+                        .map(|uv| [m[0].map(uv[0]), m[1].map(uv[1])])
+                        .collect(),
+                )
+            };
+            if let Some(poles) = mapped {
+                let mapped = UvCurve::new(c.axis().clone(), poles, c.weights().to_vec())?;
+                // Signed chart transfer is an exact structural lane. Do
+                // not alter even an endpoint to manufacture equivalence.
+                // Other numerical contact paths retain their own checks.
+                if !signed || (mapped.poles()[0] == p && mapped.poles().last() == Some(&q)) {
+                    let x = if signed {
+                        mapped
+                    } else {
+                        with_ends(&mapped, p, q)?
+                    };
+                    if good(&x) {
+                        return Ok(Ok(x));
+                    }
+                }
             }
         }
         // Coordinate shared by both ends stays bitwise constant if it can.
@@ -2156,7 +2298,7 @@ pub(super) fn boolean_with_proof(
     always: bool,
     proof: LiftProof,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, always, false, proof, false)
+    run(ops, operation, o, always, proof, ContactMode::Original)
 }
 pub(super) fn boolean_analytic_with_proof(
     ops: &[Operand<'_>; 2],
@@ -2164,25 +2306,77 @@ pub(super) fn boolean_analytic_with_proof(
     o: &ShellBooleanOptions,
     proof: LiftProof,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, true, true, proof, false)
+    run(ops, operation, o, true, proof, ContactMode::Analytic)
 }
 pub(super) fn boolean_rational_round_section(
     ops: &[Operand<'_>; 2],
     operation: NativeBooleanOperation,
     o: &ShellBooleanOptions,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, true, true, LiftProof::Refined, true)
+    run(
+        ops,
+        operation,
+        o,
+        true,
+        LiftProof::Refined,
+        ContactMode::Round,
+    )
+}
+/// An explicitly signed exact-contact retry. The original contact modes
+/// never interpret a negative native chart scale as coincident.
+pub(super) fn boolean_signed_chart(
+    ops: &[Operand<'_>; 2],
+    operation: NativeBooleanOperation,
+    o: &ShellBooleanOptions,
+) -> R<Option<NativeSolid>> {
+    let result = run(
+        ops,
+        operation,
+        o,
+        true,
+        LiftProof::BooleanInterval,
+        ContactMode::Signed,
+    );
+    if matches!(
+        &result,
+        Err(ShellBooleanError::Unresolved { .. } | ShellBooleanError::Arrangement { .. })
+    ) {
+        if let Ok(Some(solid)) = run(
+            ops,
+            operation,
+            o,
+            true,
+            LiftProof::BooleanInterval,
+            ContactMode::SignedAnalytic,
+        ) {
+            return Ok(Some(solid));
+        }
+    }
+    result
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ContactMode {
+    Original,
+    Analytic,
+    Round,
+    Signed,
+    SignedAnalytic,
 }
 fn run(
     ops: &[Operand<'_>; 2],
     operation: NativeBooleanOperation,
     o: &ShellBooleanOptions,
     always: bool,
-    analytic: bool,
     proof: LiftProof,
-    round_sections: bool,
+    mode: ContactMode,
 ) -> R<Option<NativeSolid>> {
-    let mut fuse = Fuse::new(ops, o)?;
+    let signed = matches!(mode, ContactMode::Signed | ContactMode::SignedAnalytic);
+    let analytic = matches!(
+        mode,
+        ContactMode::Analytic | ContactMode::Round | ContactMode::SignedAnalytic
+    );
+    let round_sections = mode == ContactMode::Round;
+    let mut fuse = Fuse::new(ops, o, signed)?;
     fuse.analytic = analytic;
     fuse.proof = proof;
     fuse.round_sections = round_sections;
@@ -2232,4 +2426,203 @@ fn run(
         return fuse.assemble(&spans, &parts, &sides, operation).map(Some);
     }
     Err(ShellBooleanError::ContactUnresolved)
+}
+
+#[cfg(test)]
+mod signed_chart_tests {
+    use super::*;
+
+    fn source() -> Surface {
+        let u = Axis::new(2, vec![0., 0., 0., 0.25, 0.75, 1., 1., 1.]).unwrap();
+        let v = Axis::new(1, vec![0., 0., 0.5, 1., 1.]).unwrap();
+        let mut p = vec![];
+        let mut w = vec![];
+        for j in 0..3 {
+            for i in 0..5 {
+                p.push([
+                    i as f64,
+                    j as f64,
+                    (i * i + 3 * i * j + 2 * j * j) as f64 * 0.125,
+                ]);
+                w.push(0.5 + ((i + 2 * j) % 5) as f64 * 0.125);
+            }
+        }
+        Surface::new(u, v, p, w).unwrap()
+    }
+
+    fn mapped(s: &Surface, maps: [ChartAxis; 2]) -> Surface {
+        let (u, v) = s.axes();
+        let (nu, nv) = (u.pole_count(), v.pole_count());
+        let axis = |a: &Axis, m: ChartAxis| {
+            let mut k: Vec<_> = a.knots().iter().map(|&x| m.exact_map(x).unwrap()).collect();
+            if m.scale < 0. {
+                k.reverse();
+            }
+            Axis::new(a.degree(), k).unwrap()
+        };
+        let mut p = vec![];
+        let mut w = vec![];
+        for j in 0..nv {
+            for i in 0..nu {
+                let x = if maps[0].scale < 0. { nu - 1 - i } else { i };
+                let y = if maps[1].scale < 0. { nv - 1 - j } else { j };
+                let k = y * nu + x;
+                p.push(s.poles()[k]);
+                w.push(s.weights()[k]);
+            }
+        }
+        Surface::new(axis(u, maps[0]), axis(v, maps[1]), p, w).unwrap()
+    }
+
+    #[test]
+    fn signed_dyadic_multispan_basis_and_control_identity() {
+        let a = source();
+        for [ru, rv] in [[true, false], [false, true], [true, true]] {
+            let maps = [
+                ChartAxis {
+                    scale: if ru { -2. } else { 2. },
+                    shift: 4.,
+                },
+                ChartAxis {
+                    scale: if rv { -4. } else { 4. },
+                    shift: -2.,
+                },
+            ];
+            let b = mapped(&a, maps);
+            assert!(equivalent_chart(&a, &b, false).is_none());
+            let m = equivalent_chart(&a, &b, true).unwrap();
+            for k in 0..2 {
+                assert_eq!((m[k].scale, m[k].shift), (maps[k].scale, maps[k].shift));
+            }
+            let mut max_gap = 0_f64;
+            // Never compare opposite derivative side conventions exactly at
+            // interior knots; those have equal position, but may have a
+            // genuine derivative jump. All samples below are off-knot.
+            for u in [0.125, 0.375, 0.625, 0.875] {
+                for v in [0.25, 0.75] {
+                    let j = a.jet_ordered(u, v, 3).unwrap();
+                    let q = exact_chart_uv(m, [u, v]).unwrap();
+                    let k = b.jet_ordered(q[0], q[1], 3).unwrap();
+                    for i in 0..=3 {
+                        for l in 0..=3 - i {
+                            let f = m[0].scale.powi(i as i32) * m[1].scale.powi(l as i32);
+                            let gap = norm(std::array::from_fn(|d| j[i][l][d] - f * k[i][l][d]));
+                            max_gap = max_gap.max(gap);
+                        }
+                    }
+                }
+            }
+            assert!(max_gap < 1e-9, "signed world three-jet gap {max_gap}");
+        }
+    }
+
+    #[test]
+    fn signed_face_identity_requires_directed_outer_and_hole_roles() {
+        let axis = || Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let s = Surface::new(
+            axis(),
+            axis(),
+            vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]],
+            vec![1.; 4],
+        )
+        .unwrap();
+        let chart = [
+            ChartAxis {
+                scale: -1.,
+                shift: 1.,
+            },
+            ChartAxis {
+                scale: 1.,
+                shift: 0.,
+            },
+        ];
+        let t = mapped(&s, chart);
+        let ring = |corners: [Uv; 4]| -> Vec<UvCurve> {
+            (0..4)
+                .map(|i| {
+                    UvCurve::new(axis(), vec![corners[i], corners[(i + 1) % 4]], vec![1.; 2])
+                        .unwrap()
+                })
+                .collect()
+        };
+        let corners = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+        let a = NativeSewFace {
+            id: 1,
+            region: FreeTrimRegion::new(s, ring(corners), vec![]).unwrap(),
+            reversed: false,
+            arcs: vec![],
+        };
+        let mapped_corners = corners.map(|p| exact_chart_uv(chart, p).unwrap());
+        let mut g = NativeSewFace {
+            id: 2,
+            region: FreeTrimRegion::new(t.clone(), ring(mapped_corners), vec![]).unwrap(),
+            reversed: false,
+            arcs: vec![],
+        };
+        assert_eq!(same_oriented_face_chart(&a, &g), Some(true));
+        g.reversed = true;
+        assert!(same_oriented_face_chart(&a, &g).is_none());
+        // Reverse the actual physical traversal and face-use flag together;
+        // the same physical outward orientation is then recovered.
+        let reversed = [
+            mapped_corners[2],
+            mapped_corners[1],
+            mapped_corners[0],
+            mapped_corners[3],
+        ];
+        g.region = FreeTrimRegion::new(t.clone(), ring(reversed), vec![]).unwrap();
+        assert_eq!(same_oriented_face_chart(&a, &g), Some(true));
+        // Same full support and exact outer ring; a hole means different
+        // material and can never certify duplicate face or solid identity.
+        let hole = ring([[0.25, 0.25], [0.25, 0.75], [0.75, 0.75], [0.75, 0.25]]);
+        g.region = FreeTrimRegion::new(t, ring(reversed), vec![hole]).unwrap();
+        assert!(same_oriented_face_chart(&a, &g).is_none());
+    }
+
+    #[test]
+    fn signed_equivalence_rejects_real_shift_tilt_knot_and_weight_change() {
+        let a = source();
+        let m = [
+            ChartAxis {
+                scale: -2.,
+                shift: 4.,
+            },
+            ChartAxis {
+                scale: -4.,
+                shift: -2.,
+            },
+        ];
+        let b = mapped(&a, m);
+        assert!(equivalent_chart(&a, &b, true).is_some());
+        let (u, v) = b.axes();
+        for mode in 0..3 {
+            let mut p = b.poles().to_vec();
+            let mut w = b.weights().to_vec();
+            if mode == 0 {
+                p.iter_mut().for_each(|p| p[0] += 2_f64.powi(-48));
+            } else if mode == 1 {
+                p.iter_mut().for_each(|p| p[2] += p[1] * 2_f64.powi(-48));
+            } else {
+                w[0] = w[0].next_up();
+            }
+            let changed = Surface::new(u.clone(), v.clone(), p, w).unwrap();
+            assert_ne!(b, changed);
+            assert!(equivalent_chart(&a, &changed, true).is_none());
+        }
+        let mut k = u.knots().to_vec();
+        k[3] = k[3].next_up();
+        let changed = Surface::new(
+            Axis::new(u.degree(), k).unwrap(),
+            v.clone(),
+            b.poles().to_vec(),
+            b.weights().to_vec(),
+        )
+        .unwrap();
+        assert!(equivalent_chart(&a, &changed, true).is_none());
+        let wrong = ChartAxis {
+            scale: -1.,
+            shift: 1.,
+        };
+        assert!(wrong.exact_map(0.1).is_none());
+    }
 }

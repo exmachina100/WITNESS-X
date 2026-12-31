@@ -46,6 +46,31 @@ fn coincident(a: &NativeHoledTrimShell, b: &NativeHoledTrimShell) -> bool {
         })
 }
 
+// A bijection of exact oriented trimmed support faces proves equal
+// embedded boundary and interior, not merely overlap of support hulls.
+// The caller also checks both outward, positive closed operands and
+// original paired-lift sewing. This is stronger than sampled containment.
+fn signed_coincident(a: &NativeHoledTrimShell, b: &NativeHoledTrimShell) -> bool {
+    if a.faces().len() != b.faces().len() {
+        return false;
+    }
+    let mut used = BTreeSet::new();
+    let mut signed = false;
+    for face in a.faces() {
+        let mut matches = b.faces().iter().enumerate().filter_map(|(j, other)| {
+            flush_contact::same_oriented_face_chart(face, other).map(|reversed| (j, reversed))
+        });
+        let Some((j, reversed)) = matches.next() else {
+            return false;
+        };
+        if matches.next().is_some() || !used.insert(j) {
+            return false;
+        }
+        signed |= reversed;
+    }
+    signed
+}
+
 /// A coordinate plane is certified by equality of *all* support poles.
 /// Positive rational weights then keep every evaluated point in the plane.
 fn plane(face: &NativeSewFace) -> Option<(usize, f64)> {
@@ -282,5 +307,19 @@ pub fn boolean_shells_regularized(
             Union => unreachable!("excluded above"),
         };
     }
-    boolean_shells(a, b, operation, options)
+    let first = boolean_shells(a, b, operation, options);
+    if matches!(&first, Err(ShellBooleanError::Unresolved { .. })) {
+        if signed_coincident(a, b) {
+            positive(a, 0, tolerance)?;
+            positive(b, 1, tolerance)?;
+            return match operation {
+                Union | Intersection => NativeSolid::single(a.clone(), 0),
+                Difference => NativeSolid::new(vec![]),
+            };
+        }
+        if let Ok(Some(solid)) = signed_chart_retry(a, b, operation, &options) {
+            return Ok(solid);
+        }
+    }
+    first
 }

@@ -1105,9 +1105,35 @@ pub fn boolean_shells_flush(
             }
         }
     }
+    // Do not replace any accepted original, refined or round-section
+    // result. The signed structural lane is an exact chart retry only
+    // for the observed unresolved classification, not a general fallback.
+    if matches!(&first, Err(ShellBooleanError::Unresolved { .. })) {
+        if let Ok(Some(solid)) = signed_chart_retry(a, b, operation, &options) {
+            return Ok(solid);
+        }
+    }
     first
 }
 
+fn signed_chart_retry(
+    a: &NativeHoledTrimShell,
+    b: &NativeHoledTrimShell,
+    operation: NativeBooleanOperation,
+    options: &ShellBooleanOptions,
+) -> R<Option<NativeSolid>> {
+    if !flush_contact::has_signed_support_pair(a, b) {
+        return Ok(None);
+    }
+    let ops = [Operand::new(a)?, Operand::new(b)?];
+    let volumes = [measure_shell(a)?.volume_mm3, measure_shell(b)?.volume_mm3];
+    if let Ok(Some(solid)) = flush_contact::boolean_signed_chart(&ops, operation, options) {
+        if let Ok(solid) = flush_sane(solid, volumes, operation) {
+            return Ok(Some(solid));
+        }
+    }
+    Ok(None)
+}
 fn boolean_shells_flush_with_proof(
     a: &NativeHoledTrimShell,
     b: &NativeHoledTrimShell,
