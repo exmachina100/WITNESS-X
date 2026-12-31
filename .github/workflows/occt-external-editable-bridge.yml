@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/x04-external-editable-bridge-capability-candidate
+      - experiment/x04-external-cone-frustum-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 jobs:
@@ -19,6 +20,7 @@ jobs:
       - run: mkdir -p /tmp/wx-actual-bridge
       - run: python tools/occt_external_editable_bridge_reference.py gen /tmp/wx-actual-bridge/input
       - run: WX_EDITABLE_OCCT_INPUT=/tmp/wx-actual-bridge/input WX_EDITABLE_OCCT_OUTPUT=/tmp/wx-actual-bridge/output cargo +stable test --release --test step_external_editable_bridge -- --nocapture > /tmp/wx-actual-bridge/native.log 2>&1
+      - run: cargo +stable test --lib frustum_certificate_tests -- --nocapture
       - run: python tools/occt_external_editable_bridge_reference.py verify /tmp/wx-actual-bridge/input /tmp/wx-actual-bridge/output /tmp/wx-actual-bridge/report.json
       - uses: actions/upload-artifact@v4
         if: always()

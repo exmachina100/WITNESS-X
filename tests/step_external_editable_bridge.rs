@@ -757,6 +757,34 @@ fn cylinder_generated_ids_near_u64_limit_refuse_without_wrap_or_panic() {
     );
 }
 
+#[test]
+fn frustum_generated_ids_refuse_before_arithmetic_exhaustion() {
+    let source = load_fixture("occt_cone_frustum_ap242_mm.stp");
+    // Seam edge #47, not a surface or arbitrary representation entity.
+    let mut mutated = String::new();
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        mutated.push(c);
+        if c == '#' {
+            let mut digits = String::new();
+            while chars.peek().is_some_and(|x| x.is_ascii_digit()) {
+                digits.push(chars.next().unwrap())
+            }
+            if digits == "47" {
+                mutated.push_str(&u64::MAX.to_string())
+            } else {
+                mutated.push_str(&digits)
+            }
+        }
+    }
+    let f = StepFile::parse(&mutated).unwrap();
+    let a = f.external_analytic_solid(64).unwrap();
+    assert_eq!(
+        a.to_editable_native_shell().unwrap_err(),
+        ExternalEditableBridgeError::Geometry(witness_x::Error::InvalidInput)
+    );
+}
+
 fn actual_solid_id(text: &str) -> u64 {
     text.lines()
         .find_map(|line| {
@@ -800,6 +828,33 @@ fn validate_actual_identity(
         .iter()
         .map(|f| f.id)
         .collect::<BTreeSet<_>>();
+    for id in &source_face_ids {
+        let mapped = p.native_faces_for_source_face(*id);
+        assert!(!mapped.is_empty());
+        if mapped.len() > 1 {
+            let indices = mapped
+                .iter()
+                .map(|f| match p.face_sources[f] {
+                    ExternalFaceProvenance::ChartSplit {
+                        source_face_id,
+                        chart_index,
+                        chart_count,
+                    } => {
+                        assert_eq!(source_face_id, *id);
+                        assert_eq!(chart_count as usize, mapped.len());
+                        chart_index
+                    }
+                    _ => panic!("missing chart provenance"),
+                })
+                .collect::<BTreeSet<_>>();
+            assert_eq!(indices, (0..mapped.len() as u8).collect());
+        } else {
+            assert_eq!(
+                p.face_sources[&mapped[0]],
+                ExternalFaceProvenance::Exact(*id)
+            );
+        }
+    }
     let mut source_edge_ids = BTreeSet::new();
     let mut source_vertex_ids = BTreeSet::new();
     for faceid in &source_face_ids {
@@ -981,6 +1036,10 @@ fn actual_occt_editable_bridge_corpus() {
         "box_ap242_inch",
         "cylinder_ap214_mm",
         "cylinder_ap242_inch",
+        "frustum_ap214_mm",
+        "frustum_ap242_inch",
+        "frustum_decreasing_ap214_mm",
+        "cone_frustum_ap242_mm",
     ] {
         let text = fs::read_to_string(format!("{dir}/{name}.step")).unwrap();
         let file = StepFile::parse(&text).unwrap();
@@ -988,7 +1047,7 @@ fn actual_occt_editable_bridge_corpus() {
         let analytic = file.external_analytic_solid(id).unwrap();
         let b = file.external_analytic_editable_shell(id).unwrap();
         validate_actual_identity(&file, &analytic, &b);
-        if name == "cylinder_ap214_mm" {
+        if name == "cylinder_ap214_mm" || name == "frustum_ap214_mm" {
             let corrupted = text.replace(
                 "#68 = DIRECTION('',(0.,1.));",
                 "#68 = DIRECTION('',(5.E-10,1.));",
@@ -1017,6 +1076,21 @@ fn actual_occt_editable_bridge_corpus() {
                 panic!()
             };
             (placement, [-10., 10.], [-10., 10.], [-10., 110.])
+        } else if name.contains("frustum") {
+            let ExternalAnalyticFaceSupport::Cone { placement, .. } = analytic
+                .faces()
+                .iter()
+                .find(|f| matches!(f.support, ExternalAnalyticFaceSupport::Cone { .. }))
+                .unwrap()
+                .support
+            else {
+                panic!()
+            };
+            let c = analytic.report().centroid_mm;
+            let w = (0..3)
+                .map(|k| (c[k] - placement.origin[k]) * placement.z[k])
+                .sum::<f64>();
+            (placement, [-5., 5.], [-5., 5.], [w - 150., w + 150.])
         } else {
             // Choose the outward reversed bottom plane of the generated
             // box and cut through its full height, using interior UV range.
@@ -1075,11 +1149,11 @@ fn actual_occt_editable_bridge_corpus() {
         );
     }
     for (name, kind) in [
-        (
-            "cone_frustum_ap242_mm",
-            ExternalAnalyticSolidKind::ConeFrustum,
-        ),
         ("cone_apex_ap242_mm", ExternalAnalyticSolidKind::PointedCone),
+        (
+            "cone_apex_decreasing_ap214_mm",
+            ExternalAnalyticSolidKind::PointedCone,
+        ),
     ] {
         let text = fs::read_to_string(format!("{dir}/{name}.step")).unwrap();
         let file = StepFile::parse(&text).unwrap();

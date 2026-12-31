@@ -71,10 +71,90 @@ gap (9.939\times10^{-11}\) mm. The actual source-vertex positions are compared t
 the original STEP coordinates with the admitted unit conversion. Both genuine cone
 families refuse at the bridge. [Independent numeric report](evidence/native-external-editable-bridge-occt.json).
 
-## Cone frustum successor source composition (verification pending)
-The original frustum patch extends the periodic split chart construction to positive
-nonzero endpoint radii varying linearly with axial height. The original patch and
-the independently corrected box/cylinder bridge are the ordered merge parents.
-The previous refusal statement and prior evidence above describe the prior verified
-source; they are not evidence for the new frustum lane. Subsequent independent
-verification will qualify the bounded extension while retaining pointed-cone refusal.
+## Cone frustum successor
+
+The exact original Neon frustum patch SHA256
+`a1aa1485881bbf06c2d90768162d265e439240e70624b50aee7242a95f329988`
+is local source `7691752`, direct original editable bridge parent `d756639`.
+The distinct composition `4a2ca17` retains that original source and verified
+bridge `9f0d2e5` as ordered merge parents. The previous refusal and four
+box/cylinder measured evidence above describe that predecessor, not the new
+frustum capability.
+
+The bridge extends the periodic chart construction to positive nonzero endpoint
+radii varying linearly with source axial height. Both increasing and decreasing
+tapers reuse the original contributing face/edge/vertex provenance, and a
+checked 45-ID allocation preflight prevents identity exhaustion. The original
+cap source planes are certified by the same outward control hull bound; no
+source geometry, unit handling, distance tolerance, mass or centroid gate
+changes.
+
+For axial direction Z, original source reference radius R, stored source
+half-angle α, and source origin O, the physical source radius law is
+```
+z = (P−O)·Z / |Z|
+r(z) = R + z tan(α).
+```
+Write the positive rational chart denominator W and homogeneous vector/scalar
+polynomials X=Σ Bᵢ wᵢ ((Pᵢ−O)×Z),
+Q=Σ Bᵢ wᵢ (R |Z| + tan(α)(Pᵢ−O)·Z).
+Then
+```
+radial²−r(z)² = (X·X−Q²)/((Z·Z)W²).
+```
+The degree-(4,2) Bernstein numerator coefficients are enclosed with directed
+binary64 intervals; the exact stored half-angle tangent is bounded by
+alternating sin/cos Taylor series and a first-omitted-term remainder (not by
+assuming a correctly rounded libm tan). Every control's affine radius-law
+interval has a strictly positive lower bound, so a positive rational convex
+combination gives a whole-chart lower radius, used with the positive weight
+and axis norm lower bounds to derive a conservative radial deviation. The
+same row weights make the native axial parameter an exact affine blend of
+row parameters: bound stored-control axial deviations from their row values
+to enclose the entire native axial lift. This supports the original
+1e-6 mm support gate on the whole stored chart, not a test grid.
+
+The regularity test also certifies the whole ruled chart. Because the two
+rows share identical angular weights W(u), set homogeneous row vectors
+P0,P1 and D=P1−P0. The numerator of the Jacobian orientation of either row is
+```
+(P' W−P W') × D
+```
+with positive denominator W³ (native v-span positive). Its projection along
+the chart's outward mid-radial direction is a degree-5 Bernstein polynomial
+in u. All coefficient lower bounds must be strictly positive for both rows,
+so the affine blend in v remains positive over the entire chart, including
+every edge. No sampling substitutes for a between-station regularity proof.
+The collapsed pointed-cone row cannot pass and both pointed-cone orientations
+remain explicitly refused at the API. No dormant apex-triangle work or general
+conic topology claim is introduced.
+
+The actual independent corpus extends the predecessor's genuine four boxes and
+cylinders with four tilted frusta from OCCT STEPControl_Writer: AP214 mm increase,
+AP242 inch decrease, AP214 mm decrease, and AP242 mm increase. All source
+face/edge/vertex split indices and original physical source vertex lifts are
+checked. A true malformed seam pcurve and near-u64-limit identity are tested
+for explicit refusal. Real native through-bore Difference and native edited
+STEP readback are checked against independent OCCT cut, mass, centroid,
+face-wire Euler/genus and bidirectional actual trimmed-boundary distances.
+The dedicated workflow also runs the adversarial support/Jacobian unit tests.
+
+### Frustum actual independent measured evidence
+Pinned Rust 1.101 optimized 24/24 bridge and retained external admission tests
+pass, including the prior genuine four boxes/cylinders and four genuine frusta;
+both pointed-cone orientations explicitly refuse, and original synthetic frustum
+and offset-seam inch assertions remain unchanged. Actual source frustum bridge
+and true through-bore volumes (mm³) are 172923.732→165923.732, 129733.329→122113.329,
+214248.241→206648.241, and 190459.055→182959.055. Each frustum's 24 sewn edges
+are sampled at 257 stations against the existing whole paired-lift bound; maximum
+observed native seam gap (6.030\times10^{-14}\) mm.
+
+Independent actual OCCT 7.8.1.1 original and exported STEP geometry + independently
+computed cuts pass all 16 bridge/cut comparisons (8 frustum, 8 retained family).
+All are valid closed solids, face-wire Euler 2→0/genus 0→1. Across the 8 frustum
+geometry comparisons and 9,912 bidirectional trimmed-boundary stations, maximum
+absolute volume difference (1.159\times10^{-7}\) mm³, area
+(1.004\times10^{-8}\) mm², centroid (1.158\times10^{-11}\) mm and sampled
+trimmed-boundary gap (8.185\times10^{-11}\) mm. The whole combined actual
+corpus has 17,884 external trimmed-boundary stations.
+[Independent expanded evidence report](evidence/native-external-cone-frustum-bridge-occt.json).
