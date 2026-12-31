@@ -60,6 +60,11 @@ pub use external_analytic::{
     ExternalAnalyticReport, ExternalAnalyticSolid, ExternalAnalyticSolidKind,
     ExternalSolidLocation,
 };
+mod external_editable_bridge;
+pub use external_editable_bridge::{
+    ExternalEdgeProvenance, ExternalEditableBridgeError, ExternalEditableProvenance,
+    ExternalEditableSolid, ExternalFaceProvenance, ExternalVertexProvenance,
+};
 mod selection;
 mod unified;
 pub use analytic_edges::{
