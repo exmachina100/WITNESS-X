@@ -11,9 +11,11 @@
 //!   `BranchPoint` with 4-leg continuation, and rank-1 `TangentialCurve` tracing),
 //! - Honest typed unresolved box reporting for higher-order/coincident or
 //!   budget-limited regions.
+mod big_float;
 mod exact_rat;
 mod interval;
 mod singularity;
+mod sub_ulp;
 
 use crate::{
     cross,
@@ -40,6 +42,14 @@ use singularity::{
     certified_tangential_tube_explains_box, certify_morse_stationary_box, micro_loop_seed_guesses,
     solve_tangential_stationary_point, trace_branch_point_ray, trace_certified_micro_ellipse,
     trace_tangential_curve_branch, MorseBoxCertificate, RawTracedSupportBranch,
+};
+use sub_ulp::{
+    analyze_and_trace_sub_ulp_ridge_bf, box4_touches_branch_segments,
+    certified_near_miss_ridge_strip_separates_box_bf, certified_twin_ridge_strip_explains_box_bf,
+    certify_near_miss_ridge_strip_chart_bf, certify_twin_ridge_strip_chart_bf,
+    precertified_ridge_chart_covers_box, ridge_precert_boxes,
+    trace_and_certify_sub_ulp_micro_ellipse_bf, trace_and_certify_sub_ulp_saddle_bf,
+    PreCertifiedMongeRidgeChart, SubUlpRidgeClassification,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -652,8 +662,13 @@ pub fn intersect_trimmed_surfaces_certified(
     let mut transverse_support_branches: Vec<RawTracedSupportBranch> = Vec::new();
     let mut tangential_support_branches: Vec<RawTracedSupportBranch> = Vec::new();
     let mut diagnostic_support_branches: Vec<RawTracedSupportBranch> = Vec::new();
+    let mut near_miss_ridge_branches: Vec<RawTracedSupportBranch> = Vec::new();
+    let mut twin_ridge_pairs: Vec<(usize, usize)> = Vec::new();
     let mut pending_singularities: Vec<PendingSingularity> = Vec::new();
     let mut cached_separated_morse_boxes: Vec<([[f64; 2]; 4], f64)> = Vec::new();
+    let mut cached_explained_boxes: Vec<([[f64; 2]; 4], f64)> = Vec::new();
+    let mut cached_nm_ridge_charts: Vec<PreCertifiedMongeRidgeChart> = Vec::new();
+    let mut cached_twin_ridge_charts: Vec<PreCertifiedMongeRidgeChart> = Vec::new();
     let mut higher_order_witnesses: Vec<([f64; 4], f64)> = Vec::new();
     let mut uncertified_stationary_witnesses: Vec<([f64; 4], f64)> = Vec::new();
     let mut probed_stationary_centers: Vec<[f64; 4]> = Vec::new();
@@ -663,6 +678,7 @@ pub fn intersect_trimmed_surfaces_certified(
                           t_branches: &[RawTracedSupportBranch],
                           tan_branches: &[RawTracedSupportBranch],
                           diag_branches: &[RawTracedSupportBranch],
+                          nm_ridges: &[RawTracedSupportBranch],
                           sings: &[PendingSingularity]|
      -> Result<bool, Error> {
         if sings
@@ -675,6 +691,7 @@ pub fn intersect_trimmed_surfaces_certified(
             .iter()
             .chain(tan_branches.iter())
             .chain(diag_branches.iter())
+            .chain(nm_ridges.iter())
         {
             if distance_to_segments_norm(&br.segments, p, full_domains)? <= 5e-5 {
                 return Ok(true);
@@ -692,8 +709,13 @@ pub fn intersect_trimmed_surfaces_certified(
                                      t_branches: &mut Vec<RawTracedSupportBranch>,
                                      tan_branches: &mut Vec<RawTracedSupportBranch>,
                                      diag_branches: &mut Vec<RawTracedSupportBranch>,
+                                     nm_ridges: &mut Vec<RawTracedSupportBranch>,
+                                     twin_pairs: &mut Vec<(usize, usize)>,
                                      sings: &mut Vec<PendingSingularity>,
                                      sep_morse: &mut Vec<([[f64; 2]; 4], f64)>,
+                                     exp_boxes: &mut Vec<([[f64; 2]; 4], f64)>,
+                                     nm_charts: &mut Vec<PreCertifiedMongeRidgeChart>,
+                                     twin_charts: &mut Vec<PreCertifiedMongeRidgeChart>,
                                      ho_witnesses: &mut Vec<([f64; 4], f64)>,
                                      uncert_stat: &mut Vec<([f64; 4], f64)>,
                                      probed_centers: &mut Vec<[f64; 4]>|
@@ -727,7 +749,14 @@ pub fn intersect_trimmed_surfaces_certified(
             && info.gap_mm <= station_tol
             && info.normal_angle_deg <= 1e-4
         {
-            if !is_known_point(p_star, t_branches, tan_branches, diag_branches, sings)? {
+            if !is_known_point(
+                p_star,
+                t_branches,
+                tan_branches,
+                diag_branches,
+                nm_ridges,
+                sings,
+            )? {
                 if let Some((tan_br, max_kp)) = trace_tangential_curve_branch(
                     sa,
                     sb,
@@ -741,7 +770,7 @@ pub fn intersect_trimmed_surfaces_certified(
                     options.max_legs,
                 ) {
                     // Verify whether EVERY segment of `tan_br` is proven identically zero
-                    // world & normal gap in outward-rounded interval arithmetic:
+                    // world & normal gap in exact rational (`Q`) arithmetic:
                     let mut all_exact_zero = !tan_br.segments.is_empty();
                     for seg in &tan_br.segments {
                         let h = interval::exact_pole_4d_box(seg);
@@ -799,9 +828,112 @@ pub fn intersect_trimmed_surfaces_certified(
                             exact_zero_normal_gap: true,
                         });
                     } else {
-                        // Never retire cores or emit certified TangentialCurve when ridge
-                        // normal height is not proven identically zero!
-                        diag_branches.push(tan_br);
+                        // Non-exact-zero sub-ULP ridge: classify in 192-bit exact stored-control-net
+                        // arithmetic into certified near-miss, twin transverse branches, or refusal!
+                        match analyze_and_trace_sub_ulp_ridge_bf(
+                            sa,
+                            sb,
+                            &u_spans_a,
+                            &v_spans_a,
+                            &u_spans_b,
+                            &v_spans_b,
+                            tan_br,
+                            char_len,
+                            options.curve_tolerance_mm,
+                        )? {
+                            SubUlpRidgeClassification::NearMissSameSign(nm_br) => {
+                                let extra_x2 = 0.055 * char_len;
+                                for &pair_id in &nm_br.cells {
+                                    let Some((oca, ocb)) = a_cells
+                                        .iter()
+                                        .find(|c| c.id == pair_id[0])
+                                        .zip(b_cells.iter().find(|c| c.id == pair_id[1]))
+                                    else {
+                                        continue;
+                                    };
+                                    let osp_a = [u_spans_a[oca.id.u], v_spans_a[oca.id.v]];
+                                    let osp_b = [u_spans_b[ocb.id.u], v_spans_b[ocb.id.v]];
+                                    let o_bounds = [
+                                        oca.native_uv[0],
+                                        oca.native_uv[1],
+                                        ocb.native_uv[0],
+                                        ocb.native_uv[1],
+                                    ];
+                                    for b4 in ridge_precert_boxes(
+                                        &nm_br.segments,
+                                        o_bounds,
+                                        full_domains,
+                                    )? {
+                                        if certified_trim_excludes(trim_a, [b4[0], b4[1]])?
+                                            || certified_trim_excludes(trim_b, [b4[2], b4[3]])?
+                                        {
+                                            continue;
+                                        }
+                                        let cand = RefinedCandidate {
+                                            a_uv: [b4[0], b4[1]],
+                                            b_uv: [b4[2], b4[3]],
+                                            depth: 16,
+                                        };
+                                        if let Some(ch) = certify_near_miss_ridge_strip_chart_bf(
+                                            sa, osp_a, sb, osp_b, pair_id, o_bounds, &cand, &nm_br,
+                                            char_len, extra_x2,
+                                        )? {
+                                            sep_morse.push((b4, ch.metric_value));
+                                            nm_charts.push(ch);
+                                        }
+                                    }
+                                }
+                                nm_ridges.push(nm_br);
+                            }
+                            SubUlpRidgeClassification::TwinTransverse([br_m, br_p]) => {
+                                let extra_x2 = 0.055 * char_len;
+                                for &pair_id in &br_m.cells {
+                                    let Some((oca, ocb)) = a_cells
+                                        .iter()
+                                        .find(|c| c.id == pair_id[0])
+                                        .zip(b_cells.iter().find(|c| c.id == pair_id[1]))
+                                    else {
+                                        continue;
+                                    };
+                                    let osp_a = [u_spans_a[oca.id.u], v_spans_a[oca.id.v]];
+                                    let osp_b = [u_spans_b[ocb.id.u], v_spans_b[ocb.id.v]];
+                                    let o_bounds = [
+                                        oca.native_uv[0],
+                                        oca.native_uv[1],
+                                        ocb.native_uv[0],
+                                        ocb.native_uv[1],
+                                    ];
+                                    for b4 in
+                                        ridge_precert_boxes(&br_m.segments, o_bounds, full_domains)?
+                                    {
+                                        if certified_trim_excludes(trim_a, [b4[0], b4[1]])?
+                                            || certified_trim_excludes(trim_b, [b4[2], b4[3]])?
+                                        {
+                                            continue;
+                                        }
+                                        let cand = RefinedCandidate {
+                                            a_uv: [b4[0], b4[1]],
+                                            b_uv: [b4[2], b4[3]],
+                                            depth: 16,
+                                        };
+                                        if let Some(ch) = certify_twin_ridge_strip_chart_bf(
+                                            sa, osp_a, sb, osp_b, pair_id, o_bounds, &cand, &br_m,
+                                            &br_p, extra_x2,
+                                        )? {
+                                            exp_boxes.push((b4, ch.metric_value));
+                                            twin_charts.push(ch);
+                                        }
+                                    }
+                                }
+                                let idx_m = t_branches.len();
+                                t_branches.push(br_m);
+                                t_branches.push(br_p);
+                                twin_pairs.push((idx_m, idx_m + 1));
+                            }
+                            SubUlpRidgeClassification::PinchedOrUnresolvable(diag_br) => {
+                                diag_branches.push(diag_br);
+                            }
+                        }
                     }
                 }
             }
@@ -810,6 +942,9 @@ pub fn intersect_trimmed_surfaces_certified(
                 .iter()
                 .any(|s| normalized_dist4(s.uv, p_star, full_domains) <= 5e-5)
                 || sep_morse
+                    .iter()
+                    .any(|&(b, _)| box4_contains_point(b, p_star))
+                || exp_boxes
                     .iter()
                     .any(|&(b, _)| box4_contains_point(b, p_star));
 
@@ -885,6 +1020,7 @@ pub fn intersect_trimmed_surfaces_certified(
                                     t_branches,
                                     tan_branches,
                                     diag_branches,
+                                    nm_ridges,
                                     sings,
                                 )? {
                                     t_branches.push(micro_br);
@@ -893,7 +1029,46 @@ pub fn intersect_trimmed_surfaces_certified(
                             }
                             break;
                         }
-                        MorseBoxCertificate::BranchPoint => {}
+                        MorseBoxCertificate::SubUlpPenetrationMicroLoop {
+                            p_star_bf,
+                            signed_height_bf,
+                        } => {
+                            if let Some((micro_br, bowl_box, eta)) =
+                                trace_and_certify_sub_ulp_micro_ellipse_bf(
+                                    sa,
+                                    sb,
+                                    [ca.id, cb.id],
+                                    cell_bounds,
+                                    p_star_bf,
+                                    signed_height_bf,
+                                    &info,
+                                    char_len,
+                                    options.curve_tolerance_mm,
+                                )?
+                            {
+                                let p_on_loop = [
+                                    micro_br.segments[0].a.poles()[0][0],
+                                    micro_br.segments[0].a.poles()[0][1],
+                                    micro_br.segments[0].b.poles()[0][0],
+                                    micro_br.segments[0].b.poles()[0][1],
+                                ];
+                                if !is_known_point(
+                                    p_on_loop,
+                                    t_branches,
+                                    tan_branches,
+                                    diag_branches,
+                                    nm_ridges,
+                                    sings,
+                                )? {
+                                    t_branches.push(micro_br);
+                                }
+                                exp_boxes.push((bowl_box, eta));
+                                handled = true;
+                            }
+                            break;
+                        }
+                        MorseBoxCertificate::BranchPoint
+                        | MorseBoxCertificate::SubUlpSaddleHyperbolas { .. } => {}
                     }
                 }
             }
@@ -917,7 +1092,14 @@ pub fn intersect_trimmed_surfaces_certified(
                         micro_br.segments[0].b.poles()[0][0],
                         micro_br.segments[0].b.poles()[0][1],
                     ];
-                    if !is_known_point(p_on_loop, t_branches, tan_branches, diag_branches, sings)? {
+                    if !is_known_point(
+                        p_on_loop,
+                        t_branches,
+                        tan_branches,
+                        diag_branches,
+                        nm_ridges,
+                        sings,
+                    )? {
                         t_branches.push(micro_br);
                     }
                     handled = true;
@@ -939,8 +1121,14 @@ pub fn intersect_trimmed_surfaces_certified(
                             station_tol,
                             options.min_transverse_angle_deg,
                         ) {
-                            if !is_known_point(sp, t_branches, tan_branches, diag_branches, sings)?
-                            {
+                            if !is_known_point(
+                                sp,
+                                t_branches,
+                                tan_branches,
+                                diag_branches,
+                                nm_ridges,
+                                sings,
+                            )? {
                                 let r_norm = normalized_dist4(sp, p_star, full_domains);
                                 let loop_step =
                                     (0.25 * r_norm).clamp(options.min_step, options.max_step);
@@ -971,8 +1159,12 @@ pub fn intersect_trimmed_surfaces_certified(
             && !sings
                 .iter()
                 .any(|s| normalized_dist4(s.uv, p_star, full_domains) <= 5e-5)
+            && !exp_boxes
+                .iter()
+                .any(|&(b, _)| box4_contains_point(b, p_star))
         {
             let mut core = None;
+            let mut sub_ulp_saddle = None;
             if info.gap_mm <= station_tol {
                 for &r_frac in &[
                     0.20, 0.12, 0.06, 0.03, 0.015, 0.008, 0.004, 0.002, 0.001, 4e-4, 1e-4,
@@ -984,7 +1176,7 @@ pub fn intersect_trimmed_surfaces_certified(
                             (p_star[k] + hw).min(cell_bounds[k][1]),
                         ]
                     });
-                    if let Some(MorseBoxCertificate::BranchPoint) = certify_morse_stationary_box(
+                    match certify_morse_stationary_box(
                         sa,
                         sb,
                         cell_bounds,
@@ -993,8 +1185,18 @@ pub fn intersect_trimmed_surfaces_certified(
                         &info,
                         char_len,
                     )? {
-                        core = Some(cand_box);
-                        break;
+                        Some(MorseBoxCertificate::BranchPoint) => {
+                            core = Some(cand_box);
+                            break;
+                        }
+                        Some(MorseBoxCertificate::SubUlpSaddleHyperbolas {
+                            p_star_bf,
+                            signed_height_bf,
+                        }) => {
+                            sub_ulp_saddle = Some((p_star_bf, signed_height_bf));
+                            break;
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -1046,6 +1248,47 @@ pub fn intersect_trimmed_surfaces_certified(
                 }
             }
 
+            if !handled {
+                if let Some((p_star_bf, signed_height_bf)) = sub_ulp_saddle {
+                    if !is_known_point(
+                        p_star,
+                        t_branches,
+                        tan_branches,
+                        diag_branches,
+                        nm_ridges,
+                        sings,
+                    )? {
+                        if let Some(([br_m, br_p], neck_box, eta)) =
+                            trace_and_certify_sub_ulp_saddle_bf(
+                                sa,
+                                sb,
+                                [ca.id, cb.id],
+                                cell_bounds,
+                                &u_spans_a,
+                                &v_spans_a,
+                                &u_spans_b,
+                                &v_spans_b,
+                                p_star_bf,
+                                signed_height_bf,
+                                &info,
+                                char_len,
+                                options.max_step,
+                                options.min_step,
+                                options.curve_tolerance_mm,
+                                options.max_legs,
+                            )?
+                        {
+                            t_branches.push(br_m);
+                            t_branches.push(br_p);
+                            exp_boxes.push((neck_box, eta));
+                            handled = true;
+                        }
+                    } else {
+                        handled = true;
+                    }
+                }
+            }
+
             // When saddle gap is non-zero (`!exact_zero_root`), the true level set is two
             // disjoint smooth hyperbolas: seed both hyperbola vertices if transverse!
             if !handled && info.gap_mm > 1e-11 && info.gap_mm <= 1e-2 * char_len {
@@ -1090,6 +1333,7 @@ pub fn intersect_trimmed_surfaces_certified(
                                     t_branches,
                                     tan_branches,
                                     diag_branches,
+                                    nm_ridges,
                                     sings,
                                 )? {
                                     if let Some(new_br) = trace_transverse_support_branch(
@@ -1169,8 +1413,13 @@ pub fn intersect_trimmed_surfaces_certified(
                     &mut transverse_support_branches,
                     &mut tangential_support_branches,
                     &mut diagnostic_support_branches,
+                    &mut near_miss_ridge_branches,
+                    &mut twin_ridge_pairs,
                     &mut pending_singularities,
                     &mut cached_separated_morse_boxes,
+                    &mut cached_explained_boxes,
+                    &mut cached_nm_ridge_charts,
+                    &mut cached_twin_ridge_charts,
                     &mut higher_order_witnesses,
                     &mut uncertified_stationary_witnesses,
                     &mut probed_stationary_centers,
@@ -1235,7 +1484,7 @@ pub fn intersect_trimmed_surfaces_certified(
         ];
         let work_box = [work.a_uv[0], work.a_uv[1], work.b_uv[0], work.b_uv[1]];
 
-        // 2. Certified real-arithmetic separation (cached Morse, 1st-order MVT, or 2nd-order Monge):
+        // 2. Certified real-arithmetic separation (cached Morse/ridge, 1st-order MVT, 2nd-order Monge, or 192-bit ridge):
         if let Some(&(_, gap)) = cached_separated_morse_boxes
             .iter()
             .find(|&&(b, _)| box4_contains(b, work_box))
@@ -1243,6 +1492,20 @@ pub fn intersect_trimmed_surfaces_certified(
             separated_boxes += 1;
             min_sep_mm = Some(min_sep_mm.map_or(gap, |m| m.min(gap)));
             continue;
+        }
+        if work.depth >= 12 && !cached_nm_ridge_charts.is_empty() {
+            if let Some(gap) = precertified_ridge_chart_covers_box(
+                sa,
+                sb,
+                pair_id,
+                &work,
+                &cached_nm_ridge_charts,
+                true,
+            )? {
+                separated_boxes += 1;
+                min_sep_mm = Some(min_sep_mm.map_or(gap, |m| m.min(gap)));
+                continue;
+            }
         }
         if let Some(gap) = certified_box_separation(sa, span_a, work.a_uv, sb, span_b, work.b_uv)? {
             separated_boxes += 1;
@@ -1277,6 +1540,38 @@ pub fn intersect_trimmed_surfaces_certified(
                     min_sep_mm = Some(min_sep_mm.map_or(gap, |m| m.min(gap)));
                     continue;
                 }
+                if work.depth >= 24 {
+                    let mut nm_sep = None;
+                    for nm_br in &near_miss_ridge_branches {
+                        if !nm_br.cells.contains(&pair_id)
+                            || !box4_touches_branch_segments(
+                                work_box,
+                                &nm_br.segments,
+                                full_domains,
+                            )
+                        {
+                            continue;
+                        }
+                        if let Some(gap) = certified_near_miss_ridge_strip_separates_box_bf(
+                            sa,
+                            span_a,
+                            sb,
+                            span_b,
+                            cell_bounds,
+                            &work,
+                            nm_br,
+                            char_len,
+                        )? {
+                            nm_sep = Some(gap);
+                            break;
+                        }
+                    }
+                    if let Some(gap) = nm_sep {
+                        separated_boxes += 1;
+                        min_sep_mm = Some(min_sep_mm.map_or(gap, |m| m.min(gap)));
+                        continue;
+                    }
+                }
             }
         }
 
@@ -1299,7 +1594,29 @@ pub fn intersect_trimmed_surfaces_certified(
             continue;
         }
 
-        // 4. Certified Parameterized 3D Krawczyk Tube on existing transverse branches:
+        // 4. Certified Transverse Branch Completeness (cached 192-bit bowl/neck/ridge, 3D Krawczyk Tube, or 192-bit Twin-Ridge Strip):
+        if let Some(&(_, eta)) = cached_explained_boxes
+            .iter()
+            .find(|&&(b, _)| box4_contains(b, work_box))
+        {
+            explained_unique_boxes += 1;
+            max_tube_eta = max_tube_eta.max(eta);
+            continue;
+        }
+        if work.depth >= 12 && !cached_twin_ridge_charts.is_empty() {
+            if let Some(eta) = precertified_ridge_chart_covers_box(
+                sa,
+                sb,
+                pair_id,
+                &work,
+                &cached_twin_ridge_charts,
+                false,
+            )? {
+                explained_unique_boxes += 1;
+                max_tube_eta = max_tube_eta.max(eta);
+                continue;
+            }
+        }
         let mut explained = false;
         for br in &transverse_support_branches {
             if !br.cells.contains(&pair_id) {
@@ -1323,6 +1640,37 @@ pub fn intersect_trimmed_surfaces_certified(
         }
         if explained {
             continue;
+        }
+        if work.depth >= 24 {
+            for &(idx_m, idx_p) in &twin_ridge_pairs {
+                let br_m = &transverse_support_branches[idx_m];
+                let br_p = &transverse_support_branches[idx_p];
+                if (!br_m.cells.contains(&pair_id) && !br_p.cells.contains(&pair_id))
+                    || (!box4_touches_branch_segments(work_box, &br_m.segments, full_domains)
+                        && !box4_touches_branch_segments(work_box, &br_p.segments, full_domains))
+                {
+                    continue;
+                }
+                if let Some(eta) = certified_twin_ridge_strip_explains_box_bf(
+                    sa,
+                    span_a,
+                    sb,
+                    span_b,
+                    cell_bounds,
+                    &work,
+                    br_m,
+                    br_p,
+                    char_len,
+                )? {
+                    explained_unique_boxes += 1;
+                    max_tube_eta = max_tube_eta.max(eta);
+                    explained = true;
+                    break;
+                }
+            }
+            if explained {
+                continue;
+            }
         }
 
         // 5. Certified exact-zero tangential ridge tube:
@@ -1370,6 +1718,7 @@ pub fn intersect_trimmed_surfaces_certified(
                     &transverse_support_branches,
                     &tangential_support_branches,
                     &diagnostic_support_branches,
+                    &near_miss_ridge_branches,
                     &pending_singularities,
                 )? {
                     let local_step = options.max_step.min(0.5 * rel_width).max(options.min_step);
@@ -1409,8 +1758,13 @@ pub fn intersect_trimmed_surfaces_certified(
                     &mut transverse_support_branches,
                     &mut tangential_support_branches,
                     &mut diagnostic_support_branches,
+                    &mut near_miss_ridge_branches,
+                    &mut twin_ridge_pairs,
                     &mut pending_singularities,
                     &mut cached_separated_morse_boxes,
+                    &mut cached_explained_boxes,
+                    &mut cached_nm_ridge_charts,
+                    &mut cached_twin_ridge_charts,
                     &mut higher_order_witnesses,
                     &mut uncertified_stationary_witnesses,
                     &mut probed_stationary_centers,

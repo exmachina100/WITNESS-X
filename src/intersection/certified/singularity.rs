@@ -357,6 +357,20 @@ pub(super) enum MorseBoxCertificate {
     /// height `h(x*)` (`pos_def && h_star.hi < 0` or `neg_def && h_star.lo > 0`):
     /// proves a genuine closed penetration loop surrounds `p*` (never an isolated tangency!).
     PenetrationMicroLoop,
+    /// 192-bit Krawczyk-certified sub-ULP opposite-signed elliptic stationary height
+    /// (`|h(p*)| > 0`, e.g. `~1e-17 mm` from IEEE-754 control-net rounding):
+    /// proves a genuine closed penetration micro-loop surrounds `p_star_bf`.
+    SubUlpPenetrationMicroLoop {
+        p_star_bf: [super::big_float::Bf; 4],
+        signed_height_bf: super::big_float::Bf,
+    },
+    /// 192-bit Krawczyk-certified non-zero hyperbolic saddle stationary height
+    /// (`det(H_rel) < 0` and `0 notin h_192(p*)`):
+    /// proves the true level set is two disjoint smooth hyperbola branches across the neck.
+    SubUlpSaddleHyperbolas {
+        p_star_bf: [super::big_float::Bf; 4],
+        signed_height_bf: super::big_float::Bf,
+    },
     /// Krawczyk-unique stationary point with `S_A(p*) - S_B(p*) == [0, 0]^3` and
     /// `Phi(p*) == [0, 0]^4` in outward interval arithmetic + strictly definite Monge Hessian.
     IsolatedTangency,
@@ -365,13 +379,13 @@ pub(super) enum MorseBoxCertificate {
     BranchPoint,
 }
 
-fn find_owning_span(axis: &Axis, range: [f64; 2]) -> Option<usize> {
+pub(super) fn find_owning_span(axis: &Axis, range: [f64; 2]) -> Option<usize> {
     active_span_indices(axis)
         .into_iter()
         .find(|&i| axis.knots()[i] <= range[0] && range[1] <= axis.knots()[i + 1])
 }
 
-fn interval_invert_2x2(m: [[Iv; 2]; 2]) -> IvR<[[Iv; 2]; 2]> {
+pub(super) fn interval_invert_2x2(m: [[Iv; 2]; 2]) -> IvR<[[Iv; 2]; 2]> {
     let det = m[0][0].mul(m[1][1])?.sub(m[0][1].mul(m[1][0])?)?;
     Ok([
         [
@@ -385,7 +399,7 @@ fn interval_invert_2x2(m: [[Iv; 2]; 2]) -> IvR<[[Iv; 2]; 2]> {
     ])
 }
 
-fn monge_xy_box_iv(
+pub(super) fn monge_xy_box_iv(
     surface: &Surface,
     span: [usize; 2],
     uv: [[f64; 2]; 2],
@@ -427,7 +441,7 @@ fn monge_xy_box_iv(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn monge_xy_hull_of_box4(
+pub(super) fn monge_xy_hull_of_box4(
     a: &Surface,
     span_a: [usize; 2],
     uv_a: [[f64; 2]; 2],
@@ -444,7 +458,7 @@ fn monge_xy_hull_of_box4(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_monge_hat_uv(
+pub(super) fn build_monge_hat_uv(
     surface: &Surface,
     span: [usize; 2],
     cell_uv: [[f64; 2]; 2],
@@ -533,7 +547,7 @@ fn build_monge_hat_uv(
 /// global Monge diffeomorphism covering the entire convex 2D rectangle `target_x`,
 /// returning `Ok(Some(max_monge_slope))` where `max_monge_slope >= ||\nabla_x z_S||_2`.
 #[allow(clippy::too_many_arguments)]
-fn verify_monge_preimage_and_slope(
+pub(super) fn verify_monge_preimage_and_slope(
     surface: &Surface,
     span: [usize; 2],
     hat_uv: [[f64; 2]; 2],
@@ -1477,7 +1491,9 @@ pub(super) fn certify_morse_stationary_box(
         if exact_zero_root {
             return Ok(Some(MorseBoxCertificate::BranchPoint));
         }
-        return Ok(None);
+        return super::sub_ulp::certify_sub_ulp_morse_box_bf(
+            a, span_a, b, span_b, box4, hat_box, p_star, e1, e2, char_len, true,
+        );
     }
     if det_hat.lo <= 0.0 {
         return Ok(None);
@@ -1512,8 +1528,11 @@ pub(super) fn certify_morse_stationary_box(
     if exact_zero_root {
         return Ok(Some(MorseBoxCertificate::IsolatedTangency));
     }
-    // 4. `0.0 in h_star` without exact zero root proof -> refuse core retirement!
-    Ok(None)
+    // 4. `0.0 in h_star` without exact zero root proof -> run 192-bit exact stored-control-net
+    //    Krawczyk + Monge height proof (never falsely retiring cores if `0 in h_192`)!
+    super::sub_ulp::certify_sub_ulp_morse_box_bf(
+        a, span_a, b, span_b, box4, hat_box, p_star, e1, e2, char_len, false,
+    )
 }
 
 /// Generate 4 interior seed guesses around a micro-penetration elliptic bowl
@@ -1623,7 +1642,7 @@ pub(super) struct RawTracedSupportBranch {
     pub branch_point_ends: [Option<usize>; 2],
 }
 
-fn spans_of(axis: &Axis) -> Vec<[f64; 2]> {
+pub(super) fn spans_of(axis: &Axis) -> Vec<[f64; 2]> {
     axis.knots()
         .windows(2)
         .filter(|w| w[0] < w[1])
@@ -1631,7 +1650,7 @@ fn spans_of(axis: &Axis) -> Vec<[f64; 2]> {
         .collect()
 }
 
-fn locate_owning_cell(
+pub(super) fn locate_owning_cell(
     p_native: [f64; 4],
     dir_native: [f64; 4],
     all_spans: &[Vec<[f64; 2]>; 4],
@@ -2395,7 +2414,7 @@ pub(super) fn trace_branch_point_ray(
 
 /// Compute normalized 4D unit tangent along a rank-1 tangential curve
 /// (`|k_parallel| << |k_perp|`) from the kernel eigenvector of `H_rel`.
-fn tangential_curve_direction(
+pub(super) fn tangential_curve_direction(
     info: &RelativeHessianInfo,
     domains: [[f64; 2]; 4],
     prefer_norm: Option<[f64; 4]>,

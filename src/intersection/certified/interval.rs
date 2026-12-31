@@ -871,9 +871,9 @@ fn eval_cubic_1d_iv(p: [f64; 4], u: Iv) -> IvR<Iv> {
     lerp_iv(r0, r1, u)
 }
 
-fn eval_paired_coord_iv(seg: &PairedPcurveSegment, s: f64, axis: usize) -> IvR<Iv> {
+pub(super) fn eval_paired_coord_iv(seg: &PairedPcurveSegment, s: f64, axis: usize) -> IvR<Iv> {
     let curve = if axis < 2 { &seg.a } else { &seg.b };
-    let idx = axis % 2;
+    let idx = axis & 1;
     let [d0, d1] = curve.axis().domain();
     let poles = curve.poles();
     if poles.len() != 4 || d1 <= d0 {
@@ -975,7 +975,11 @@ fn sub_cubic_1d_hull_iv(
     Ok([lo.max(unsplit_bound[0]), hi.min(unsplit_bound[1])])
 }
 
-fn sub_segment_4d_hull_iv(seg: &PairedPcurveSegment, s_lo: f64, s_hi: f64) -> IvR<[[f64; 2]; 4]> {
+pub(super) fn sub_segment_4d_hull_iv(
+    seg: &PairedPcurveSegment,
+    s_lo: f64,
+    s_hi: f64,
+) -> IvR<[[f64; 2]; 4]> {
     let unsplit = exact_pole_4d_box(seg);
     let dom = seg.a.axis().domain();
     if s_lo <= dom[0] && s_hi >= dom[1] {
@@ -1018,7 +1022,7 @@ fn sub_segment_4d_hull_iv(seg: &PairedPcurveSegment, s_lo: f64, s_hi: f64) -> Iv
     ])
 }
 
-fn exact_endpoint_coord(seg: &PairedPcurveSegment, end: usize, axis: usize) -> f64 {
+pub(super) fn exact_endpoint_coord(seg: &PairedPcurveSegment, end: usize, axis: usize) -> f64 {
     let poles = if axis < 2 {
         seg.a.poles()
     } else {
@@ -1029,10 +1033,14 @@ fn exact_endpoint_coord(seg: &PairedPcurveSegment, end: usize, axis: usize) -> f
     } else {
         poles[poles.len() - 1]
     };
-    p[axis % 2]
+    p[axis & 1]
 }
 
-fn segment_in_cell(seg: &PairedPcurveSegment, cell_bounds: [[f64; 2]; 4], pad: [f64; 4]) -> bool {
+pub(super) fn segment_in_cell(
+    seg: &PairedPcurveSegment,
+    cell_bounds: [[f64; 2]; 4],
+    pad: [f64; 4],
+) -> bool {
     let b = exact_pole_4d_box(seg);
     (0..4).all(|k| cell_bounds[k][0] - pad[k] <= b[k][0] && b[k][1] <= cell_bounds[k][1] + pad[k])
 }

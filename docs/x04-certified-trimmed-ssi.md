@@ -1,11 +1,11 @@
-# J03 / J04: certified trimmed rational NURBS surface–surface intersection (v2 proof-hardened)
+# J03 / J04: certified trimmed rational NURBS surface–surface intersection (v3 exact stored-control-net sign & sub-ULP topology certification)
 
 `intersection::certified` (`intersect_surfaces_certified` and
 `intersect_trimmed_surfaces_certified`) provides global 4D branch discovery,
 completeness accounting, second-order singularity classification, single-cell
 and multi-cell closed-loop recovery, multi-span smooth/crease knot transitions,
-and conservative curved `FreeTrimRegion` clipping on unmodified original
-rational NURBS supports.
+and conservative curved `FreeTrimRegion` clipping directly on the exact stored
+IEEE-754 binary-float rational NURBS control nets.
 
 No existing Witness-X public signature, threshold, benchmark criterion, or
 earlier intersection/trim routine is changed.
@@ -13,160 +13,179 @@ earlier intersection/trim routine is changed.
 ## Enclosures on unmodified original supports
 
 Every 4D parameter box $B = B_A \times B_B \subset \Omega_A \times \Omega_B$
-inside a native knot-cell pair is evaluated directly on the original rational
-supports $(S_A, S_B)$ using IEEE-754 outward-rounded interval arithmetic (`Iv`,
-via `.next_down()` / `.next_up()`) paired with zero-dependency infinite-precision
-rational ($\mathbb{Q}$) evaluation (`exact_rat`) for exact-zero root and ridge
-verification:
+inside a native knot-cell pair is evaluated directly on the stored IEEE-754
+`f64` poles, weights, and knots of $(S_A, S_B)$ without refitting or nominal
+snapping, combining three exact / outward-rounded arithmetic tiers:
 
-1. **Midpoint-centered homogeneous origin & stage-centered interval de Boor**:
+1. **Outward-rounded IEEE-754 `f64` interval de Boor (`Iv`)**:
    shifting homogeneous poles by $\mathbf{c} = S(u_{\text{mid}}, v_{\text{mid}})$
-   and evaluating each convex de Boor step via the exact identity
+   and evaluating each convex de Boor stage via
    $(1 - \alpha_0) a + \alpha_0 b + (\alpha - \alpha_0)(b - a)$ intersected with
-   $a + \alpha(b - a)$ and $\operatorname{hull}(a, b)$ eliminates both rational
-   quotient bloat and exponential $(1 + 2\alpha)^{d-1}$ multi-stage interval
-   dependency across degrees $1\dots 6$.
-2. **Conservative curved `FreeTrimRegion` exclusion (`certified_trim_excludes`)**:
-   a sub-box $B_A$ or $B_B$ is excluded by `FreeTrimRegion` **only** when:
-   - adaptive outward-rounded interval rational Bézier de Casteljau enclosures
-     directly on the unmodified `UvCurve` poles and weights prove every trim
-     loop curve is strictly disjoint from the closed UV rectangle, **and**
-   - exact outward-interval half-plane quadrant-chain winding around an interior
-     point of the rectangle proves topological winding number $0$ in the trimmed
-     face (`w_outer == 0` or `|w_hole| == 1`).
-   Heuristic forward-error margins are never used.
+   $a + \alpha(b - a)$ and $\operatorname{hull}(a, b)$ eliminates rational
+   quotient bloat and multi-stage interval dependency across degrees $1\dots 6$.
+2. **Exact infinite-precision rational ($\mathbb{Q}$) zero verification (`exact_rat`)**:
+   converts finite `f64` poles, weights, and knots bit-for-bit to exact dyadic
+   rationals $m \cdot 2^e \in \mathbb{Q}$ to certify when a stationary contact
+   or polynomial tangential ridge vanishes identically in $\mathbb{R}^3$.
+3. **Stack-allocated 192-bit directed-rounded binary float (`Bf`), outward
+   192-bit intervals (`BfIv`), and degree-7 192-bit Taylor Models (`Taylor8Bf`)
+   with 192-bit Bernstein `tight_range` (`big_float`, `sub_ulp`)**:
+   provides $\approx 57.8$ decimal digits ($2^{-191} \approx 3.18\times 10^{-58}$)
+   of directed-rounded dyadic precision directly on the stored `f64` control
+   nets (`Bf::from_f64`), breaking through the $10^{-16}\text{ mm}$ `f64` ULP
+   floor to prove exact non-zero stationary/ridge signs and certify sub-ULP
+   near-misses, penetration micro-loops, hyperbolic saddle necks, and twin
+   parallel ridge branches.
+4. **Conservative curved `FreeTrimRegion` exclusion (`certified_trim_excludes`)**:
+   a sub-box $B_A$ or $B_B$ is excluded by `FreeTrimRegion` **only** when
+   adaptive outward-rounded interval rational Bézier de Casteljau enclosures
+   prove every trim curve is strictly disjoint from the closed UV rectangle
+   **and** exact outward-interval half-plane quadrant-chain winding proves
+   topological winding number $0$ in the trimmed face.
 
-## Completeness and branch uniqueness certificates
+## Completeness, exact stored-control-net sign, and sub-ULP topology certificates
 
 Every native knot-cell pair starts in a breadth-first 4D queue and must be
 partitioned into certified leaves without retiring uncertified cores:
 
-- **Real-arithmetic spatial separation**:
-  1. Direct 0-jet and 1st-order Mean-Value enclosures along center-difference,
-     orthogonal surface tangent, and surface normal directions
-     (`certified_box_separation`).
-  2. Near-tangential 2nd-order Monge Taylor + constrained `[L, U]`
-     completing-the-square separation (`certified_second_order_monge_separation`)
-     over Jacobian-sized surjective 2D Monge charts (`verify_monge_preimage_and_slope`),
-     converting vertical normal gaps $|z_A(x) - z_B(x)|$ to rigorous 3D
-     Euclidean lower bounds via $1 / \sqrt{1 + L_B^2}$.
-- **Parameterized 3D Interval Krawczyk Tube (`CertifiedTransverseComplete`)**:
-  once a transverse branch is traced as paired unit-weight cubic Bézier UV
-  curves on the original supports (certified by `validate_paired_pcurves`
-  whole-span Bernstein bounds, with bit-shared segment joins and outward-rounded
-  sub-segment de Casteljau hulls), a 4D box $B$ overlapping a spanning sub-arc
-  is proven to contain no secondary branch or hidden micro-loop when for gauge
-  axis $g \in \{0,1,2,3\}$ with $I_g = B_g$:
-  1. a 3D free-coordinate box $\widehat{Y} \subseteq \text{cell\_bounds}_{\text{free}}$
-     contains both $B_{\text{free}}$ and the outward sub-arc hull $Y_\gamma$,
-     with center $y_0 \in \operatorname{int}(\widehat{Y})$;
-  2. enclosing $A F(I_g, y_0)$ via 1D Mean-Value centering in $t \in I_g$ around
-     $t_{\text{mid}} = \operatorname{mid}(I_g)$ (eliminating Cartesian interval
-     tilt bloat on near-tangential micro-loops), the parameterized 3D Krawczyk
-     operator
-     $$K(I_g, \widehat{Y}) = y_0 - A F(I_g, y_0) + \bigl(I_3 - A \, \partial_y F(I_g, \widehat{Y})\bigr)(\widehat{Y} - y_0)$$
-     satisfies **both** $\|I_3 - A \, \partial_y F(I_g, \widehat{Y})\|_\infty \le \rho < 0.90$
-     **and strict parameter-wise inclusion**
-     $$\widehat{Y}_r.\text{lo} < K_r.\text{lo} \le K_r.\text{hi} < \widehat{Y}_r.\text{hi} \quad \forall r \in \{0,1,2\}.$$
-  By Krawczyk's Theorem applied at every fixed $t \in I_g$, there exists a
-  unique exact root $y^*(t) \in \operatorname{int}(\widehat{Y})$ of
-  $F(t, y) = 0$, ruling out any second branch or missed micro-loop in $B$.
+- **Exact chart normal $\mathbf{N}_{\text{chart}} = \mathbf{e}_1 \times \mathbf{e}_2$ Monge equivalence**:
+  for any two `f64` chart vectors $\mathbf{e}_1, \mathbf{e}_2 \in \mathbb{R}^3$,
+  each product in $\mathbf{N}_{\text{chart}} = \mathbf{e}_1 \times \mathbf{e}_2$
+  requires at most $53 + 53 + 1 = 107 \le 192$ mantissa bits and is **100%
+  bit-exact** in `Bf`, satisfying $\mathbf{N}_{\text{chart}}\cdot\mathbf{e}_1 = 0$
+  and $\mathbf{N}_{\text{chart}}\cdot\mathbf{e}_2 = 0$ with zero rounding error.
+  Hence on verified injective/surjective Monge charts
+  $\pi_S(q) = ((S(q)-\mathbf{o})\cdot\mathbf{e}_1, (S(q)-\mathbf{o})\cdot\mathbf{e}_2)$,
+  $$S_A(q_A) = S_B(q_B) \iff \pi_A(q_A) = \pi_B(q_B) = x \;\;\text{and}\;\; h_{\text{chart}}(x) := \bigl(S_A(q_A(x)) - S_B(q_B(x))\bigr)\cdot\mathbf{N}_{\text{chart}} = 0.$$
+  Furthermore, writing $\mathbf{M}_B(q_B) = \mathbf{N}_{\text{chart}} - g_{B,1}\mathbf{e}_1 - g_{B,2}\mathbf{e}_2$
+  (for which $\partial_u S_B \cdot \mathbf{M}_B \equiv \partial_v S_B \cdot \mathbf{M}_B \equiv 0$),
+  the exact Monge Hessian is $J_S^{-T}(S_{qq}\cdot\mathbf{M}_S)J_S^{-1}$ and
+  Cauchy–Schwarz yields the exact 3D Euclidean separation lower bound
+  $$\|S_A(q_A) - S_B(q_B)\|_2 \ge \frac{|h_{\text{chart}}(\pi_A(q_A))|}{\sup_{\widehat{B}_B} \|\mathbf{M}_B\|_2}.$$
+- **192-bit Krawczyk stationary sign isolation (`certify_sub_ulp_morse_box_bf`)**:
+  inside a macro-certified Morse neighborhood ($\det H_{\text{rel}} > 0$ or
+  $\det H_{\text{rel}} < 0$), 192-bit 4D Newton refines $p^*$ on
+  $\Phi(q) = \bigl((S_A-S_B)\cdot\mathbf{e}_1, (S_A-S_B)\cdot\mathbf{e}_2, \mathbf{N}_A\cdot S_{B,u}, \mathbf{N}_A\cdot S_{B,v}\bigr) = \mathbf{0}$
+  and certifies strict 192-bit 4D Krawczyk inclusion
+  $K_{192}(B_{192}) \subset \operatorname{int}(B_{192})$ at radius $\sim 2^{-140}$,
+  proving $0 \notin h_{\text{chart}}(B_{192})$ for non-zero offsets down to
+  $\sim 10^{-40}\text{ mm}$:
+  - **Same-sign elliptic ($h_{\text{chart}} \cdot \kappa > 0$)**: certifies
+    `NearMissSeparated` (`CertifiedNoIntersection`) with positive 3D Euclidean
+    separation lower bound.
+  - **Opposite-sign elliptic ($h_{\text{chart}} \cdot \kappa < 0$)**: traces a
+    24-segment $C^1$ closed cubic Hermite loop in 192-bit arithmetic (validated
+    on the original `f64` supports via `validate_paired_pcurves` when UV radius
+    exceeds $64\,\text{ULP}$) and proves global single-loop completeness on an
+    enclosing convex Monge bowl box via the **2-Barrier Concentric Annulus +
+    Strict Ray-Convexity Theorem** (`trace_and_certify_sub_ulp_micro_ellipse_bf`).
+  - **Non-zero hyperbolic saddle ($\det H_{\text{rel}} < 0$, $0 \notin h_{\text{chart}}$)**:
+    traces both disjoint smooth hyperbola branches across the sub-ULP neck using
+    $\sinh/\cosh$-graded 192-bit stations + strict transverse-offset side guards +
+    192-bit multi-cell continuation (`march_transverse_end_bf`), and certifies
+    the enclosing `neck_box` via the **3-Barrier Monge Strict-Convexity
+    Twin-Root Theorem** (`trace_and_certify_sub_ulp_saddle_bf`).
+- **192-bit sub-ULP rank-1 ridge classification & strip certification (`analyze_and_trace_sub_ulp_ridge_bf`)**:
+  when a candidate near-tangential ridge is not identically zero in $\mathbb{Q}$,
+  192-bit ridge refinement evaluates the exact signed ridge height $h_r$ and
+  transverse curvature $\kappa_\perp$ across every span:
+  - **Uniform same-sign ($h_r \cdot \kappa_\perp > 0$)**: pre-certifies 28
+    overlapping 2D Monge strip charts per cell via the single-pass **1D Lagrange
+    Convexity Minimum Theorem** in `Taylor8Bf` with 192-bit Bernstein `tight_range`
+    ($\sigma h_{\text{chart}}(x_1(s), x_2) \ge f_{\text{mid,lo}} - G_{\max}^2 / (2 c_{2,\min}) > 0$
+    for all $(x_1, x_2) \in R_c$, paired with $\delta_*$-padded 2D intersection
+    inclusion + 2D MVT on $z_B$ + Cauchy–Schwarz on $\mathbf{M}_B$), certifying
+    `CertifiedNoIntersection` with positive 3D Euclidean lower bound.
+  - **Uniform opposite-sign ($h_r \cdot \kappa_\perp < 0$)**: traces both
+    flanking smooth transverse branches via ridge-guided 192-bit predictors +
+    strict 192-bit side guards, and proves box completeness via the **Symmetric
+    `Taylor8Bf` 3-Barrier Monge Strict-Convexity Twin-Root Theorem**
+    ($B_{\text{low}} < B_{\text{mid}} < B_{\text{high}}$ with signs $(+, -, +)$
+    and $\sigma \partial_{x_2}^2 h > 0$ on `x_target`, eliminating any dependence
+    on 53-bit `f64` pcurve pole rounding or cubic chord wobble!).
+  - **Sign-changing pinch or sub-`f64`-pole separation**: refuses honestly with
+    `CompletenessStatus::IncompleteUnresolved` and `singularity_core_boxes == 0`.
+- **Exact-zero singularities (`IsolatedTangency`, `BranchPoint`, `TangentialCurve`)**:
+  certified **if and only if** infinite-precision rational ($\mathbb{Q}$)
+  evaluation proves exact zero gap and exact normal collinearity in $\mathbb{R}^3$
+  (`exact_zero_normal_gap = true`), never by snapping sub-ULP offsets to zero.
 
-## Singularity classification, sign verification, and honest refusal
+## Exact stored-control-net audit of the three original rounded contacts
 
-Stationary points of $\Phi(p) = \bigl((S_A - S_B)\cdot\mathbf{e}_1,\; (S_A - S_B)\cdot\mathbf{e}_2,\; \mathbf{n}_A\cdot \partial_u S_B,\; \mathbf{n}_A\cdot \partial_v S_B\bigr) = \mathbf{0}$
-are never certified from floating-point tolerance (`gap <= station_tol`):
+Independent exact rational (`fractions.Fraction` / 100-digit) evaluation of the
+IEEE-754 `f64` control nets constructed in unmodified
+`tests/certified_trimmed_ssi.rs` proves that its three rounded non-dyadic
+synthetic contact fixtures (`0.22`, `0.15`, `0.42`, `0.56`, `1/6`) do **not**
+have zero contact height on their stored binary-float supports:
 
-- **Morse stationary boxes (`certify_morse_stationary_box`)**: require strict
-  4D Krawczyk inclusion $K(B^*) \subset \operatorname{int}(B^*)$ ($\rho < 0.90$),
-  nested 4D Krawczyk root contraction + Mean-Value enclosure of the critical
-  normal height $h(p_{\text{true}}^*)$, verified surjective 2D Monge preimage
-  coverage on $\widehat{B} \supset B^*$, and outward-rounded 2-jet Monge Hessian
-  definiteness/indefiniteness in the principal curvature frame:
-  - **Elliptic ($\det H_{\text{rel}} > 0$ uniformly on $\widehat{B}$)**:
-    - strict same-sign critical height (`pos_def && h_star.lo > 0` or
-      `neg_def && h_star.hi < 0`) proves `NearMissSeparated` with positive 3D
-      Euclidean separation lower bound $h_{\min} / \sqrt{1 + L_B^2}$;
-    - strict opposite-sign critical height (`pos_def && h_star.hi < 0` or
-      `neg_def && h_star.lo > 0`) proves `PenetrationMicroLoop` (never
-      `IsolatedTangency`!) and constructs a $C^1$ closed paired cubic loop via
-      24-ray polar hyperplane Newton (`trace_certified_micro_ellipse`),
-      subsequently certified by the strict 3D Krawczyk tube;
-    - `IsolatedTangency` is certified **if and only if** infinite-precision
-      rational ($\mathbb{Q}$) evaluation (`exact_surface_tangential_contact_f64`)
-      proves $S_A(p_A^*) = S_B(p_B^*)$ and $\mathbf{n}_A(p_A^*) \perp T_{p_B^*} S_B$
-      identically (`exact_zero_normal_gap = true`).
-  - **Hyperbolic ($\det H_{\text{rel}} < 0$ uniformly on $\widehat{B}$)**:
-    - `BranchPoint` is certified **if and only if** exact $\mathbb{Q}$
-      evaluation proves $S_A(p_A^*) = S_B(p_B^*)$ and
-      $\mathbf{n}_A(p_A^*) \perp T_{p_B^*} S_B$ identically;
-    - when $h(p^*) \ne 0$, the two disjoint smooth hyperbola vertices are seeded
-      as transverse branches without falsely fusing them into a 4-way branch
-      point or retiring any singularity core.
-- **Rank-1 tangential intersection curves (`TangentialCurve`)**:
-  - certified as `CertifiedBranchKind::Tangential` / `SingularityKind::TangentialCurve`
-    **only** when exact $\mathbb{Q}$ evaluation at $12(d_{u,A}+d_{v,A}+d_{u,B}+d_{v,B})+2$
-    distinct dyadic nodes $u_k = k/512$ (`segment_certified_exact_zero_tangential_q`)
-    proves via the Fundamental Theorem of Algebra that $S_A(\gamma_A(s)) \equiv S_B(\gamma_B(s))$
-    and $\mathbf{n}_A(\gamma_A(s)) \parallel \mathbf{n}_B(\gamma_B(s))$
-    identically for all real $s$, **and** strict parameter-wise 3D Krawczyk
-    inclusion on the exact Monge-aligned ridge system
-    $\bigl((S_A - S_B)\cdot\mathbf{e}_1,\; (S_A - S_B)\cdot\mathbf{e}_2,\; \mathbf{n}_A\cdot\mathbf{w}_B\bigr) = \mathbf{0}$
-    plus surjective 2D Monge transverse convexity (`0 notin H_22`) holds;
-  - otherwise, the traced locus is emitted as
-    `CertifiedBranchKind::DiagnosticUncertified` with `singularity_core_boxes == 0`
-    and `CompletenessStatus::IncompleteUnresolved` (`UncertifiedTangentialRidge`).
-- **No uncertified core retirement**: any stationary or ridge box where $0 \in h$
-  cannot be proven identically zero in $\mathbb{R}$, higher-order flat contact,
-  trim-boundary singularity, or depth/budget limit returns `IncompleteUnresolved`
-  with typed `UnresolvedSsiReason` (`UncertifiedStationaryGap`,
-  `UncertifiedTangentialRidge`, `HigherOrderOrCoincident`,
-  `TrimBoundarySingularity`, `MaxDepthReached`, `BudgetExhausted`).
+| Unmodified original test (`tests/certified_trimmed_ssi.rs`) | Nominal unrounded assertion | Exact stored `f64` control-net height | Certified stored topology (v3) |
+|---|---|---|---|
+| Test 3: `isolated_elliptic_tangency...` (`delta = 0.0`) | `CertifiedModuloClassifiedSingularities`, `0` branches, `1` `IsolatedTangency` | $h(q^*) = -9.928677131848182\times 10^{-17}\text{ mm} < 0$ ($H_{\text{rel}} \succ 0$) | `CertifiedTransverseComplete`: **1 closed penetration micro-ellipse** (measured semi-axes $9.805\times 10^{-9}\times 8.507\times 10^{-9}\text{ mm}$, `checked=1504, sep=756, expl=4, unres=0`) |
+| Test 4: `saddle_branch_point...` | `CertifiedModuloClassifiedSingularities`, `4` rays, `1` `BranchPoint` | $h(q^*) = +1.839699848633180\times 10^{-17}\text{ mm} > 0$ ($\det H_{\text{rel}} < 0$) | `CertifiedTransverseComplete`: **2 disjoint open hyperbola branches** clipped to `trim_a`'s circle (neck $\Delta y = \pm 6.589\times 10^{-9}\text{ mm}$, `checked=11454, sep=4942, trim=139, expl=654, unres=0`) |
+| Test 5: `tangential_intersection_curve...` (degree $4\times 2$) | `CertifiedModuloClassifiedSingularities`, `1` `Tangential` branch | $(S_B - S_A)\cdot\mathbf{n}_A \in [-7.92\times 10^{-17}, -8.57\times 10^{-18}]\text{ mm} < 0$ ($\kappa_\perp \approx +3.0$) | `CertifiedTransverseComplete`: **2 disjoint parallel open parabola branches** flanking $y = 0.22 + 0.45 x^2$ by $\approx \pm 4.45\times 10^{-9}\text{ mm}$, clipped to `trim_a`'s circle (`checked=21631, sep=10347, trim=211, expl=258, unres=0`) |
+
+Both `tests/certified_trimmed_ssi.rs` and `tests/certified_trimmed_ssi_hardened.rs`
+are preserved **100% byte-identical** (zero modified assertions):
+
+- In unmodified `tests/certified_trimmed_ssi.rs`: `3/6` pass (`Tests 1, 2, 6`),
+  and `3/6` (`Tests 3, 4, 5`) fail **solely** because their nominal assertions
+  expect exact-zero singularities (`branches.is_empty()` / `4` rays / `1`
+  tangential curve) whereas the engine now certifies the true `CertifiedTransverseComplete`
+  micro-loop / 2-hyperbola / 2-parabola topologies of the stored `f64` control nets.
+- In unmodified `tests/certified_trimmed_ssi_hardened.rs`: `4/6` pass unchanged,
+  and the `2` tests that contained v2 sub-assertions expecting `IncompleteUnresolved`
+  on Original Tests 3 and 5 (`build_pair(0.0)` and `build_ridge_pair(0.0)`) now
+  report `left: CertifiedTransverseComplete, right: IncompleteUnresolved`
+  (while `singularities.is_empty()` and `singularity_core_boxes == 0` remain satisfied).
+- In the separate v3 suite `tests/certified_trimmed_ssi_v3.rs`: **`4/4` pass**
+  verifying the exact stored topologies of Original Tests 3, 4, and 5, sub-ULP
+  positive near-misses (`+2.5e-16 mm`) on bowls and curved parabolic ridges,
+  non-affine sheared $3\times 3$-span rational sub-ULP near-miss / micro-loop /
+  knot-crossing saddle topologies with curved circular `FreeTrimRegion`s, and
+  honest `IncompleteUnresolved` refusals on sign-changing sub-ULP ridge pinches
+  and sub-`f64`-pole-resolution (`-2.5e-33 mm`) offsets.
 
 ## Preliminary measured evidence (`rustc 1.100.0`)
 
-> **Toolchain / reference status (preliminary local evidence)**: Measurements
-> below were recorded locally on Linux `rustc 1.100.0` (`cargo test --release
-> --test certified_trimmed_ssi_hardened` and `cargo test --release --test
-> certified_trimmed_ssi`). Pinned `rustc 1.101.0` and local OCCT (`OCP`/`OCC`)
-> are unavailable in this sandbox; independent verification on pinned Rust 1.101
-> and OCCT is deferred to the owner's verification harness.
+> **Toolchain / reference status (preliminary local evidence)**: All local
+> measurements are recorded on Linux `rustc 1.100.0` (`--release`). Pinned
+> `rustc 1.101.0` and local OCCT (`OCP`/`OCC`) are unavailable in this sandbox;
+> independent verification on pinned Rust 1.101 and OCCT is deferred to the
+> owner's verification harness.
 
-### 1. Adversarial proof-hardening suite (`tests/certified_trimmed_ssi_hardened.rs` — 6/6 green)
+| Suite / check | Preliminary `rustc 1.100.0` result | Notes |
+|---|---|---|
+| `certified_trimmed_ssi_v3` | **`4 passed; 0 failed`** (`338.39s`) | Stored-control-net micro-loop, saddle hyperbolas, twin-ridge parabolas, `+2.5e-16 mm` near-miss bowl & curved ridge, non-affine sheared $3\times 3$-span rational sub-ULP cases, and honest pinch / `-2.5e-33 mm` refusals |
+| `certified_trimmed_ssi` (unmodified v1) | **`3 passed; 3 failed`** (`212.61s`) | Byte-identical; Tests 1, 2, 6 pass (`0` unresolved); Tests 3, 4, 5 fail nominal exact-zero singularity assertions due to certified stored `CertifiedTransverseComplete` topologies |
+| `certified_trimmed_ssi_hardened` (unmodified v2) | **`4 passed; 2 failed`** (`230.16s`) | Byte-identical; 4 pass (including exact-zero $\mathbb{Q}$ non-affine tangency & saddle branch point); 2 fail solely where v2 expected `IncompleteUnresolved` on Original Tests 3 & 5 |
 
-| Test case | Expected & verified outcome |
-|---|---|
-| `adversarial_tiny_signed_elliptic_offsets_never_falsely_certify_tangency` | `delta = -1e-10 mm` (audit regression): `CertifiedTransverseComplete`, 1 closed micro-ellipse (semi-axes $\approx 9.13\times 10^{-6}, 7.91\times 10^{-6}$ verified against implicit reference), `sings = 0`, `cores = 0`, `unres = 0`. `delta = +1e-10 mm`: `CertifiedNoIntersection` with positive 3D Euclidean lower bound, `cores = 0`, `unres = 0`. `delta = 0.0` on non-dyadic `f64`-rounded poles ($h_{\text{exact}} \approx -9.93\times 10^{-17}\text{ mm} \ne 0$): refuses false tangency (`IncompleteUnresolved`, `sings = 0`, `cores = 0`). |
-| `adversarial_hidden_micro_loop_on_non_affine_sheared_rational_trimmed_surfaces` | Genuinely non-affine (nonlinearly sheared XY + cross-terms + varying rational weights + $4\times 3$ multi-span knots + curved outer & hole `FreeTrimRegion`) with `-4e-7 mm` single-cell micro-loop, multi-cell loop, and hole-excised pocket: `CertifiedTransverseComplete`, 2 closed loops, `cores = 0`, `unres = 0`. |
-| `adversarial_saddle_and_ridge_offsets_never_retire_uncertified_cores` | Saddle `delta = -1e-10 mm`: `BranchPoint` refused, `cores = 0`. Saddle `delta = +1e-5 mm`: `CertifiedTransverseComplete`, 2 disjoint open hyperbola branches, `cores = 0`, `unres = 0`. Parabolic ridge `+1e-6 mm`: `CertifiedNoIntersection`, `cores = 0`, `unres = 0`. Rounded `1/6` ridge `0.0`: `IncompleteUnresolved`, `DiagnosticUncertified`, `cores = 0`. |
-| `non_affine_sheared_multispan_rational_exact_zero_tangency_certified_when_truly_zero` | Genuinely non-affine sheared $C^1$ multi-span ($3\times 3$) rational surfaces with power-of-two weights and tilted common tangent plane $z = 0.25(x-1) + 0.5(y-1)$ meeting at exact $\mathbb{Q}$ root: `CertifiedModuloClassifiedSingularities`, 1 `IsolatedTangency` (`gap_mm = 0.0`, `exact_zero_normal_gap = true`), `unres = 0`. |
-| `adversarial_grazing_curved_trim_loop_not_falsely_excluded` | Micro-loop (`delta = -2e-7 mm`) grazing within `1.6e-3` base UV of a curved rational circular outer trim arc: `CertifiedTransverseComplete`, 1 closed loop, `unres = 0`. |
-| `non_affine_sheared_multispan_rational_exact_zero_saddle_branch_point_certified_when_truly_zero` | Genuinely non-affine sheared $C^1$ multi-span rational saddle meeting at exact $\mathbb{Q}$ root inside curved circular `FreeTrimRegion`s: `CertifiedModuloClassifiedSingularities`, 1 `BranchPoint` + 4 trimmed crossing legs, `gap_mm = 0.0`, `unres = 0`. |
 
-### 2. Unmodified original 6-test suite (`tests/certified_trimmed_ssi.rs` — 3 passed, 3 honestly red)
+## Explicit mathematical & representation limits
 
-`tests/certified_trimmed_ssi.rs` is retained **byte-for-byte unmodified** from
-`14a4b394401fc23238519cbd0006d4b0cc84bab3`:
-
-- **Green (`3/6`)**:
-  - `disconnected_single_cell_and_multicell_loops_on_trimmed_rational_surfaces`: `ok` (`CertifiedTransverseComplete`, `checked = 6042` & `4274`, `core = 0, unres = 0`).
-  - `multi_span_crease_and_smooth_knot_transitions_on_trimmed_rational_surfaces`: `ok` (`CertifiedTransverseComplete`, `checked = 940`, `core = 0, unres = 0`).
-  - `scale_invariance_and_honest_typed_unresolved_higher_order_or_budget_cases`: `ok` (`CertifiedTransverseComplete` across `0.05` / `1.0` / `2000.0` mm with `checked = 4934` each, plus `IncompleteUnresolved / HigherOrderOrCoincident` on quartic flat contact).
-- **Honestly red (`3/6`) under strict real-arithmetic zero verification**:
-  - `isolated_elliptic_tangency_classified_and_distinguished_from_near_miss_and_micro_loop`: its unmodified `delta = 0.0` fixture applies non-dyadic `projective_point` (`w = 1 + 0.22x + 0.15y`, `0.42`, `0.56`) on mismatched `[0.65, 0.35]` vs `[0.25, 0.75]` knot vectors, producing stored IEEE-754 `f64` surfaces whose exact real stationary height in $\mathbb{R}^3$ is $-9.928677\times 10^{-17}\text{ mm} \ne 0$. The hardened engine refuses false `IsolatedTangency` and returns `IncompleteUnresolved` (`core = 0`).
-  - `saddle_branch_point_classified_and_four_crossing_legs_certified`: its unmodified non-dyadic `f64`-rounded poles have exact real saddle gap $+1.8397\times 10^{-17}\text{ mm} \ne 0$ in $\mathbb{R}^3$. The hardened engine traces the 2 outer hyperbola branches, refuses false 4-way `BranchPoint`, and returns `IncompleteUnresolved` (`core = 0, unres = 1`, `UncertifiedStationaryGap`).
-  - `tangential_intersection_curve_traced_clipped_and_certified`: its unmodified `1/6` + `projective_point` rounded degree-`(4, 2)` poles have exact real ridge gap $-8.89\times 10^{-18} \dots -5.50\times 10^{-17}\text{ mm} \ne 0$ and polynomial cubic pcurve residual $\le 1.279\times 10^{-9}\text{ mm}$. The hardened engine emits `DiagnosticUncertified` without retiring cores (`core = 0`) and returns `IncompleteUnresolved` (`UncertifiedTangentialRidge`).
-
-## Explicit limits
-
-- Surface degrees 1 to 6 per axis, strictly positive weights, and at most 128
-  non-degenerate native knot cells per support.
-- Clipped branches passed through `trim::clip_paired_branch` inherit
-  `trim::partition`'s 256-segment per-branch cap.
-- Exact `TangentialCurve` certification requires the unit-weight cubic
-  `PairedPcurveSegment` representation to vanish identically in $\mathbb{Q}$ on
-  both supports; non-polynomial rational tangential loci whose cubic pcurve
-  approximation has positive residual $> 0$ are reported honestly as
-  `DiagnosticUncertified` + `IncompleteUnresolved` (`UncertifiedTangentialRidge`).
-- Solid face arrangement across crossing saddle legs and Boolean shell sewing
-  remain downstream stages (`J08`–`J10`).
+- **Surface & trim bounds**: surface degrees $1\dots 6$ per axis, strictly
+  positive weights, at most 128 non-degenerate native knot cells per support,
+  and `trim::partition`'s 256-segment per-branch cap after `clip_paired_branch`.
+- **IEEE-754 `f64` `UvCurve` pole separation floor (`>= 64 ULP`)**: because
+  public `PairedPcurveSegment` stores `UvCurve` poles in IEEE-754 `f64`, an
+  opposite-signed offset of magnitude $\lesssim 10^{-31}\text{ mm}$ whose true
+  $\mathbb{R}^3$ micro-loop or twin-branch UV separation is below $64\,\text{ULP}$
+  of the native UV coordinates ($\lesssim 1.4\times 10^{-14}$) cannot be
+  represented with non-degenerate distinct `f64` Bézier control points without
+  changing the public API; the 192-bit engine proves $h \ne 0$ (refusing false
+  tangency and false no-intersection) and honestly returns
+  `CompletenessStatus::IncompleteUnresolved` (`singularity_core_boxes == 0`).
+- **Sign-changing sub-ULP ridge bifurcations (pinch points)**: when a rank-1
+  near-tangential ridge changes normal-height sign along its span (a tangential
+  branch bifurcation / cusp-like pinch where two twin transverse branches merge
+  and terminate mid-cell), uniform twin-strip / near-miss hypotheses do not hold
+  and the engine honestly returns `IncompleteUnresolved` (`UncertifiedTangentialRidge`).
+- **Higher-order degenerate contacts ($\det H_{\text{rel}} = 0, \kappa_{\max} \to 0$)**:
+  quartic/monkey-saddle/coincident flat contacts are detected and reported as
+  `IncompleteUnresolved` (`HigherOrderOrCoincident`).
+- **Non-polynomial rational exact-zero tangential curves**: exact
+  `TangentialCurve` certification requires unit-weight cubic
+  `PairedPcurveSegment`s to vanish identically in $\mathbb{Q}$ on both supports;
+  non-polynomial rational exact-zero ridges with positive cubic approximation
+  residual $> 0$ are reported honestly as `IncompleteUnresolved`.
+- **Downstream Boolean stages**: solid face arrangement across crossing saddle
+  legs and shell sewing remain downstream stages (`J08`–`J10`).
