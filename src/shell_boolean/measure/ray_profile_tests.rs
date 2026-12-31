@@ -58,6 +58,8 @@ fn ray_profile_proves_original_caps_and_refuses_ambiguous_or_unadmitted_geometry
         [60. + tol * 0.25, 40., 12.5],
         [10., 10., tol * 0.25],
         [10., 10., 25.],
+        [0., 0., 12.5],
+        [tol * 0.25, tol * 0.25, 12.5],
     ] {
         assert_eq!(ray_profile::classify(&stock, q, tol), None, "{q:?}");
     }

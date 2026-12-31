@@ -233,14 +233,14 @@ impl Cap<'_> {
 }
 // Vertical, single-cell degree-1/2 original support. The projected profile
 // is unchanged along one complete linear native parameter; no new fitted
-// or transformed geometry. Check the side's exact rectangular trim and its
-// cap edge identities, including whichever native direction increases in Z.
+// or transformed geometry. Check original four-arc trim attachment and
+// longitudinal order by its actual support and cap edge identities.
 fn wall(
     f: &NativeSewFace,
     q: Point,
     tol: f64,
-    lower: &BTreeSet<u64>,
-    upper: &BTreeSet<u64>,
+    caps: [&BTreeSet<u64>; 2],
+    heights: [f64; 2],
     seen: &mut BTreeSet<u64>,
     budget: &mut usize,
 ) -> Option<()> {
@@ -302,34 +302,66 @@ fn wall(
         if bounds.iter().any(|b| b[0] >= b[1]) {
             return None;
         }
-        let mut keys = BTreeSet::new();
-        let mut attachments = Vec::new();
-        for (c, a) in ring.iter().zip(&f.arcs) {
+        // Arrangement can return an original straight cap-edge pcurve whose
+        // longitudinal endpoint differs by a last bit. Do not replace it by an
+        // ideal rectangle. Prove both actual endpoint lifts and, by affine
+        // longitudinal coordinate, every point between them. Ray exclusion
+        // already covers the full stored support, including the actual trim.
+        let mut attachments = [None, None];
+        let mut vertical = BTreeSet::new();
+        let [d0, d1] = axes[long].domain();
+        let lift_z = |t: f64, target: f64| -> Option<bool> {
+            let f = I::point(t)?
+                .sub(I::point(d0)?)?
+                .div_pos(I::point(d1)?.sub(I::point(d0)?)?)?;
+            let dz = I::point(z[0])?
+                .sub(I::point(target)?)?
+                .add(f.mul(I::point(z[1])?.sub(I::point(z[0])?)?)?)?;
+            Some(dz.lo.abs().max(dz.hi.abs()) <= tol)
+        };
+        for (index, (c, a)) in ring.iter().zip(&f.arcs).enumerate() {
             let [p, r] = *<&[[f64; 2]; 2]>::try_from(c.poles()).ok()?;
-            let (k, end) = (0..2).find_map(|k| {
-                let j = 1 - k;
-                let end = bounds[k].iter().position(|&v| v == p[k] && v == r[k])?;
-                (p[j].min(r[j]) == bounds[j][0] && p[j].max(r[j]) == bounds[j][1])
-                    .then_some((k, end))
-            })?;
-            if !keys.insert((k, end)) {
-                return None;
-            }
-            if k == long {
-                let high = (end == 1) == (z[1] > z[0]);
-                let cap = if high { upper } else { lower };
-                if !cap.contains(&a.edge_id) {
+            if let Some(k) = caps.iter().position(|c| c.contains(&a.edge_id)) {
+                if p[transverse].min(r[transverse]) != bounds[transverse][0]
+                    || p[transverse].max(r[transverse]) != bounds[transverse][1]
+                    || !lift_z(p[long], heights[k])?
+                    || !lift_z(r[long], heights[k])?
+                    || attachments[k]
+                        .replace((
+                            index,
+                            a.edge_id,
+                            [p[long].min(r[long]), p[long].max(r[long])],
+                        ))
+                        .is_some()
+                {
                     return None;
                 }
-                attachments.push(a.edge_id);
-            } else if lower.contains(&a.edge_id) || upper.contains(&a.edge_id) {
-                return None;
+            } else {
+                if p[transverse] != r[transverse] || p[long] == r[long] {
+                    return None;
+                }
+                let k = bounds[transverse]
+                    .iter()
+                    .position(|&v| v == p[transverse])?;
+                if !vertical.insert(k) {
+                    return None;
+                }
             }
         }
-        if keys.len() != 4 || attachments.len() != 2 {
+        let [Some(low), Some(high)] = attachments else {
+            return None;
+        };
+        if (low.0 + 2) % 4 != high.0
+            || vertical.len() != 2
+            || if z[1] > z[0] {
+                low.2[1] >= high.2[0]
+            } else {
+                low.2[0] <= high.2[1]
+            }
+        {
             return None;
         }
-        for id in attachments {
+        for id in [low.1, high.1] {
             if !seen.insert(id) {
                 return None;
             }
@@ -385,7 +417,15 @@ pub(super) fn classify(shell: &NativeHoledTrimShell, q: Point, tol: f64) -> Opti
     let mut budget = 32768;
     for f in shell.faces() {
         if f.id != lower.face.id && f.id != upper.face.id {
-            wall(f, q, tol, &low, &high, &mut seen, &mut budget)?;
+            wall(
+                f,
+                q,
+                tol,
+                [&low, &high],
+                [lower.z, upper.z],
+                &mut seen,
+                &mut budget,
+            )?;
         }
     }
     if seen.len() != low.len() + high.len() {
@@ -394,4 +434,60 @@ pub(super) fn classify(shell: &NativeHoledTrimShell, q: Point, tol: f64) -> Opti
     let a = lower.inside(q, tol, &mut budget)?;
     let b = upper.inside(q, tol, &mut budget)?;
     (a == b).then_some(a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{nurbs::Axis, solid_fillet::CylinderRimSolid, trim::FreeTrimRegion};
+    #[test]
+    fn mismatched_cap_height_on_an_original_side_is_refused_without_snapping() {
+        let cyl = CylinderRimSolid::new([0., 0.], 0., 10., 20., 0.).unwrap();
+        let shell = cyl.shell();
+        let low = shell.faces()[4]
+            .arcs
+            .iter()
+            .map(|a| a.edge_id)
+            .collect::<BTreeSet<_>>();
+        let high = shell.faces()[5]
+            .arcs
+            .iter()
+            .map(|a| a.edge_id)
+            .collect::<BTreeSet<_>>();
+        let mut side = shell.faces()[0].clone();
+        let q = [0., 0., 10.];
+        let tol = 1e-6;
+        assert!(wall(
+            &side,
+            q,
+            tol,
+            [&low, &high],
+            [0., 20.],
+            &mut BTreeSet::new(),
+            &mut 32768
+        )
+        .is_some());
+        let uv = [[0., 0.01], [1., 0.], [1., 1.], [0., 1.]];
+        let ring = (0..4)
+            .map(|i| {
+                UvCurve::new(
+                    Axis::new(1, vec![0., 0., 1., 1.]).unwrap(),
+                    vec![uv[i], uv[(i + 1) % 4]],
+                    vec![1.; 2],
+                )
+                .unwrap()
+            })
+            .collect();
+        side.region = FreeTrimRegion::new(side.region.surface().clone(), ring, vec![]).unwrap();
+        assert!(wall(
+            &side,
+            q,
+            tol,
+            [&low, &high],
+            [0., 20.],
+            &mut BTreeSet::new(),
+            &mut 32768
+        )
+        .is_none());
+    }
 }

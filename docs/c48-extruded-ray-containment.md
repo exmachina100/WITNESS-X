@@ -14,9 +14,13 @@ two opposite horizontal axis-aligned affine cap charts, and vertical linear
 extrusion walls whose original other direction is a single-cell degree-one
 or degree-two positive rational Bezier curve. The stored projected poles
 and weights agree identically in both longitudinal rows; no near-extrusion
-fit. The walls must have rectangular original trim loops with four straight
-parameter arcs. Both horizontal edge identities of every side must connect
-to their respective cap; every cap edge identity is accounted for once.
+fit. The walls must have original four straight parameter arcs, with opposite
+cap-attached edge identities spanning the exact transverse endpoints and
+strictly ordered longitudinal ranges. Directed interval lift of both
+endpoints of each original cap-edge pcurve bounds the entire actual
+affine longitudinal height within the unchanged seam tolerance; the
+other two edges stay at the distinct transverse endpoints. Every cap
+edge identity is accounted for once.
 All recorded paired seam bounds must remain within the caller's original
 physical tolerance. A query lies strictly between the oriented cap planes
 and away from their height tolerance bands. Blind pockets, sloped or
@@ -63,6 +67,14 @@ profile directly and refuses on the actual bore wall, inside the same
 world tolerance strip, near the cap, and on a torus-rim body outside its
 profile. The original shell is immutable. No external app input copied.
 
+The exact first test-only predecessor refused the near-material query with
+`None`, actual native stock 10F/24E/16V genus 1. The first attempted
+profile also refused because two actual original side trims have one ULP
+of longitudinal endpoint difference (0.75 versus 0.7499999999999999);
+the old exact rectangle guard declined them, although their whole lift
+was within the original tolerance. The successor uses the directed
+original-height proof above, not a rectangle replacement or endpoint snap.
+
 Next executed gate: first run the staged test-only predecessor (record actual
 red/green; do not assume refusal). Then fresh pinned Rust1.101 candidate
 native tests, original exact Boolean/compound/classification and frozen
@@ -77,4 +89,5 @@ prior SSI itself refuses before point classification, retain that refusal
 and use direct point tests to isolate the only new claim. Do not infer the
 original app raw random-body refusal is solved until rerun on the original
 private app site with exact source. The profile does not cover oblique
-extrusion with arbitrary trims. No native tests run at this source stage.
+extrusion with arbitrary trims. The first predecessor and first attempted profile were actually red;
+fresh successor tests and retained gates are still mandatory.
