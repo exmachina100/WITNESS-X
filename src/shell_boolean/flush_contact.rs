@@ -526,6 +526,12 @@ enum Side {
     Opposite,
 }
 
+/// Preflight uses the exact same original-support section constructor
+/// and pair admission as the analytic trace. Missing entries mean the
+/// constructor returned None; an empty Vec retains its Some(empty)
+/// separation semantics.
+type AnalyticPlan = BTreeMap<[usize; 2], Vec<PairedPcurveSegment>>;
+
 struct Fuse<'a, 'b> {
     ops: &'b [Operand<'a>; 2],
     o: &'b ShellBooleanOptions,
@@ -857,9 +863,74 @@ impl<'a, 'b> Fuse<'a, 'b> {
         Ok(out)
     }
 
+    /// The existing contact settlement before any pair discovery.
+    fn prepare(&mut self, always: bool) -> R<bool> {
+        let corners = |fuse: &Fuse<'_, '_>| -> [BTreeSet<usize>; 2] {
+            [0, 1].map(|k| {
+                let lines = fuse.lines.iter().filter(|l| l.operand == k);
+                lines.flat_map(|l| l.marks.iter().map(|m| m.1)).collect()
+            })
+        };
+        let [a, b] = corners(self);
+        let mut touching = !a.is_disjoint(&b);
+        touching |= self.settle(0)?;
+        touching |= self.cross_edges()?;
+        if !(always || touching || self.touches_face()?) {
+            return Ok(false);
+        }
+        while self.settle(0)? {}
+        Ok(true)
+    }
+
+    /// Same preliminary pair skip used by both the old trace and the
+    /// analytic preflight. No support, tolerance, or classification is
+    /// substituted.
+    fn trace_pair_candidate(&self, i: usize, j: usize) -> R<bool> {
+        let (fa, fb) = (self.ops[0].face(i), self.ops[1].face(j));
+        let bounds = |f: &NativeSewFace| SurfaceBounds::from_surface(f.region.surface());
+        Ok(!self.same[i][j]
+            && bounds(fa)?.relation(&bounds(fb)?, self.o.tolerance_mm)?
+                != BoundsRelation::Separated)
+    }
+
+    /// Build exact candidate sections once on the original supports,
+    /// before wide support extension or generic branch tracing. A
+    /// nonempty section can set used_analytic only if the preliminary
+    /// pair and smooth-seam filters in trace admit it. Seam search is
+    /// only needed here for positive sections; all ordinary coverage
+    /// checks stay in the full trace when there is a positive pair.
+    ///
+    /// If no such pair exists, the analytic run could never succeed:
+    /// it either returns None at the existing used_analytic gate or
+    /// fails an earlier check (both preserve the caller's first result).
+    fn analytic_plan(&self) -> R<Option<AnalyticPlan>> {
+        let mut plan = AnalyticPlan::new();
+        let mut has_active_section = false;
+        for i in 0..self.ops[0].shell.faces().len() {
+            for j in 0..self.ops[1].shell.faces().len() {
+                if !self.trace_pair_candidate(i, j)? {
+                    continue;
+                }
+                let own = [self.surface(0, i), self.surface(1, j)];
+                if let Some(sections) = super::axis_sections::complete(
+                    own[0],
+                    own[1],
+                    self.o.intersection.trace.curves.tolerance_mm,
+                    self.o.tolerance_mm,
+                ) {
+                    if !sections.is_empty() && !has_active_section && self.seam(i, j)?.is_empty() {
+                        has_active_section = true;
+                    }
+                    plan.insert([i, j], sections);
+                }
+            }
+        }
+        Ok(has_active_section.then_some(plan))
+    }
+
     /// Trace all transverse pairs, then cut the branches at every vertex and
     /// keep the parts running through the interior of both faces.
-    fn trace(&mut self) -> R<()> {
+    fn trace(&mut self, mut plan: Option<AnalyticPlan>) -> R<()> {
         let extend = |k: usize| -> R<Vec<Surface>> {
             let faces = self.ops[k].shell.faces().iter();
             Ok(faces
@@ -871,11 +942,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
         for i in 0..wide[0].len() {
             for j in 0..wide[1].len() {
                 let (fa, fb) = (self.ops[0].face(i), self.ops[1].face(j));
-                let bounds = |f: &NativeSewFace| SurfaceBounds::from_surface(f.region.surface());
-                if self.same[i][j]
-                    || bounds(fa)?.relation(&bounds(fb)?, self.o.tolerance_mm)?
-                        == BoundsRelation::Separated
-                {
+                if !self.trace_pair_candidate(i, j)? {
                     continue;
                 }
                 let seam = self.seam(i, j)?;
@@ -892,12 +959,17 @@ impl<'a, 'b> Fuse<'a, 'b> {
                 }
                 let own = [self.surface(0, i), self.surface(1, j)];
                 if self.analytic {
-                    if let Some(sections) = super::axis_sections::complete(
-                        own[0],
-                        own[1],
-                        self.o.intersection.trace.curves.tolerance_mm,
-                        self.o.tolerance_mm,
-                    ) {
+                    let sections = match &mut plan {
+                        Some(plan) => plan.remove(&[i, j]),
+                        // Unchanged ungated analytic reference path (tests).
+                        None => super::axis_sections::complete(
+                            own[0],
+                            own[1],
+                            self.o.intersection.trace.curves.tolerance_mm,
+                            self.o.tolerance_mm,
+                        ),
+                    };
+                    if let Some(sections) = sections {
                         self.used_analytic |= !sections.is_empty();
                         for section in sections {
                             found.push(([i, j], vec![section], false));
@@ -2123,14 +2195,14 @@ pub(super) fn boolean(
     o: &ShellBooleanOptions,
     always: bool,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, always, false)
+    run(ops, operation, o, always, false, false)
 }
 pub(super) fn boolean_analytic(
     ops: &[Operand<'_>; 2],
     operation: NativeBooleanOperation,
     o: &ShellBooleanOptions,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, true, true)
+    run(ops, operation, o, true, true, true)
 }
 fn run(
     ops: &[Operand<'_>; 2],
@@ -2138,24 +2210,22 @@ fn run(
     o: &ShellBooleanOptions,
     always: bool,
     analytic: bool,
+    preflight: bool,
 ) -> R<Option<NativeSolid>> {
     let mut fuse = Fuse::new(ops, o)?;
     fuse.analytic = analytic;
-    let corners = |fuse: &Fuse<'_, '_>| -> [BTreeSet<usize>; 2] {
-        [0, 1].map(|k| {
-            let lines = fuse.lines.iter().filter(|l| l.operand == k);
-            lines.flat_map(|l| l.marks.iter().map(|m| m.1)).collect()
-        })
-    };
-    let [a, b] = corners(&fuse);
-    let mut touching = !a.is_disjoint(&b);
-    touching |= fuse.settle(0)?;
-    touching |= fuse.cross_edges()?;
-    if !(always || touching || fuse.touches_face()?) {
+    if !fuse.prepare(always)? {
         return Ok(None);
     }
-    while fuse.settle(0)? {}
-    fuse.trace()?;
+    let plan = if analytic && preflight {
+        let Some(plan) = fuse.analytic_plan()? else {
+            return Ok(None);
+        };
+        Some(plan)
+    } else {
+        None
+    };
+    fuse.trace(plan)?;
     if analytic && !fuse.used_analytic {
         return Ok(None);
     }
@@ -2185,4 +2255,113 @@ fn run(
         return fuse.assemble(&spans, &parts, &sides, operation).map(Some);
     }
     Err(ShellBooleanError::ContactUnresolved)
+}
+
+#[cfg(test)]
+mod analytic_retry_preflight_tests {
+    use super::*;
+    use crate::{
+        sewing::NativeHoledTrimShell,
+        solid_fillet::{CylinderRimSolid, OrthogonalBoxSolid},
+    };
+
+    // Nonsingular synthetic public affine map: every world axis maps
+    // to multiple axes. No native plane is axis-aligned and no
+    // native extrusion axial vector lies along a single world axis.
+    // Its determinant is +3.
+    fn shear(shell: &NativeHoledTrimShell) -> NativeHoledTrimShell {
+        let mut faces = shell.faces().to_vec();
+        for face in &mut faces {
+            let s = face.region.surface();
+            let poles = s
+                .poles()
+                .iter()
+                .map(|&[x, y, z]| [x + y, y + z, x + 2. * z])
+                .collect();
+            let mapped = Surface::new(
+                s.axes().0.clone(),
+                s.axes().1.clone(),
+                poles,
+                s.weights().to_vec(),
+            )
+            .unwrap();
+            let loops = face.region.loops();
+            face.region =
+                FreeTrimRegion::new(mapped, loops[0].clone(), loops[1..].to_vec()).unwrap();
+        }
+        sew_closed_native_region_shell(&faces, 1e-6).unwrap()
+    }
+
+    #[test]
+    fn no_analytic_pair_skips_retry_and_keeps_original_synthetic_oblique_boxes() {
+        let a = OrthogonalBoxSolid::new([0.; 3], [4., 3., 2.]).unwrap();
+        let b = OrthogonalBoxSolid::new([2., 1., 0.5], [6., 4., 2.5]).unwrap();
+        let a = shear(a.shell());
+        let b = shear(b.shell());
+        let opts = ShellBooleanOptions::default();
+        let op = NativeBooleanOperation::Union;
+        let original = super::super::boolean_shells_flush_original(&a, &b, op, opts).unwrap();
+        let before = (a.clone(), b.clone());
+        let operands = [Operand::new(&a).unwrap(), Operand::new(&b).unwrap()];
+        let mut fuse = Fuse::new(&operands, &opts).unwrap();
+        assert!(fuse.prepare(true).unwrap());
+        assert!(fuse.analytic_plan().unwrap().is_none());
+        // Explicitly exercise old analytic retry without the preflight.
+        let old = run(&operands, op, &opts, true, true, false);
+        let new = run(&operands, op, &opts, true, true, true).unwrap();
+        assert!(
+            !matches!(old, Ok(Some(_))),
+            "unsupported oblique pair produced analytic solid"
+        );
+        assert!(new.is_none());
+        // Both retry outcomes retain the original exact accepted geometry
+        // (same source faces, pcurves, seam evidence and integral measures).
+        let selected_new = new.unwrap_or_else(|| original.clone());
+        assert_eq!(selected_new, original);
+        // Determinant3 × (two box volumes − overlapping volume).
+        assert!((original.measure().volume_mm3 - 126.).abs() < 1e-6);
+        assert_eq!(
+            super::super::boolean_shells_flush(&a, &b, op, opts).unwrap(),
+            original
+        );
+        assert_eq!(before, (a, b));
+    }
+
+    #[test]
+    fn analytic_preflight_keeps_exact_axis_plane_round_compaction_candidate() {
+        // Public native constructors, distinct from any app replay.
+        let a = OrthogonalBoxSolid::new([0.; 3], [40., 30., 20.]).unwrap();
+        let b = CylinderRimSolid::new([20., 15.], 10., 5., 15., 0.).unwrap();
+        let opts = ShellBooleanOptions::default();
+        let op = NativeBooleanOperation::Difference;
+        let operands = [
+            Operand::new(a.shell()).unwrap(),
+            Operand::new(b.shell()).unwrap(),
+        ];
+        let mut fuse = Fuse::new(&operands, &opts).unwrap();
+        assert!(fuse.prepare(true).unwrap());
+        let plan = fuse
+            .analytic_plan()
+            .unwrap()
+            .expect("positive source lost analytic pair");
+        assert!(plan.values().any(|sections| !sections.is_empty()));
+        let old = run(&operands, op, &opts, true, true, false)
+            .unwrap()
+            .unwrap();
+        let new = run(&operands, op, &opts, true, true, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(old, new);
+        let actual = super::super::boolean_shells_flush(a.shell(), b.shell(), op, opts).unwrap();
+        assert_eq!(actual, new);
+        let shell = &actual.shells()[0];
+        assert_eq!(
+            (
+                shell.faces().len(),
+                shell.edges().len(),
+                shell.vertex_count()
+            ),
+            (11, 24, 16)
+        );
+    }
 }
