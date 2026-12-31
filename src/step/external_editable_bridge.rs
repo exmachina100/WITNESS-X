@@ -84,6 +84,10 @@ pub enum ExternalVertexProvenance {
         source_edge_id: u64,
         split_index: u8,
     },
+    ChartSplitOnFace {
+        source_face_id: u64,
+        split_index: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1031,8 +1035,336 @@ impl ExternalAnalyticSolid {
                     ExternalAnalyticSolidKind::PointedCone,
                 ))
             }
+            SolidGeometry::RingTorus {
+                placement,
+                major_radius_mm,
+                minor_radius_mm,
+                torus_face_id,
+                major_seam_edge_id,
+                minor_seam_edge_id,
+                vertex_id,
+                u_seam_rad,
+                v_seam_rad,
+            } => bridge_ring_torus(
+                self,
+                placement,
+                *major_radius_mm,
+                *minor_radius_mm,
+                *torus_face_id,
+                *major_seam_edge_id,
+                *minor_seam_edge_id,
+                *vertex_id,
+                *u_seam_rad,
+                *v_seam_rad,
+            ),
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bridge_ring_torus(
+    analytic: &ExternalAnalyticSolid,
+    placement: &Placement,
+    major_radius_mm: f64,
+    minor_radius_mm: f64,
+    torus_face_id: u64,
+    major_seam_edge_id: u64,
+    minor_seam_edge_id: u64,
+    vertex_id: u64,
+    u_seam_rad: f64,
+    v_seam_rad: f64,
+) -> Result<ExternalEditableSolid, ExternalEditableBridgeError> {
+    if !major_radius_mm.is_finite()
+        || !minor_radius_mm.is_finite()
+        || minor_radius_mm <= 1e-6
+        || major_radius_mm <= minor_radius_mm + 1e-6
+    {
+        return Err(Error::InvalidInput.into());
+    }
+
+    // Align local frame e0 to u_seam_rad so octant (0, 0) starts directly at vertex_id.
+    let (su, cu) = u_seam_rad.sin_cos();
+    let e0: Point = std::array::from_fn(|k| cu * placement.x[k] + su * placement.y[k]);
+    let e1: Point = std::array::from_fn(|k| -su * placement.x[k] + cu * placement.y[k]);
+    let aligned = Placement {
+        origin: placement.origin,
+        x: e0,
+        y: e1,
+        z: placement.z,
+    };
+
+    let max_src = [
+        analytic.report().solid_id,
+        analytic.report().shell_id,
+        torus_face_id,
+        major_seam_edge_id,
+        minor_seam_edge_id,
+        vertex_id,
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(0);
+    let mut next_id = max_src;
+    let mut alloc = || -> u64 {
+        next_id += 1;
+        next_id
+    };
+
+    const N: usize = 8;
+    let delta = std::f64::consts::TAU / N as f64;
+    let half = 0.5 * delta;
+    let w_mid = half.cos();
+
+    let mut face_sources = BTreeMap::new();
+    let mut edge_sources = BTreeMap::new();
+    let mut vertex_sources = BTreeMap::new();
+
+    // Vertices: N x N grid, (0, 0) preserves exact original STEP vertex_id.
+    let mut verts = [[0u64; N]; N];
+    let mut interior_v_idx = 0u8;
+    for iu in 0..N {
+        for iv in 0..N {
+            if iu == 0 && iv == 0 {
+                verts[0][0] = vertex_id;
+                vertex_sources.insert(vertex_id, ExternalVertexProvenance::Exact(vertex_id));
+            } else {
+                let vid = alloc();
+                verts[iu][iv] = vid;
+                if iv == 0 {
+                    vertex_sources.insert(
+                        vid,
+                        ExternalVertexProvenance::ChartSplitOnEdge {
+                            source_edge_id: major_seam_edge_id,
+                            split_index: iu as u8,
+                        },
+                    );
+                } else if iu == 0 {
+                    vertex_sources.insert(
+                        vid,
+                        ExternalVertexProvenance::ChartSplitOnEdge {
+                            source_edge_id: minor_seam_edge_id,
+                            split_index: iv as u8,
+                        },
+                    );
+                } else {
+                    vertex_sources.insert(
+                        vid,
+                        ExternalVertexProvenance::ChartSplitOnFace {
+                            source_face_id: torus_face_id,
+                            split_index: interior_v_idx,
+                        },
+                    );
+                    interior_v_idx += 1;
+                }
+            }
+        }
+    }
+
+    // Edges: u_edges[iu][iv] runs in +u from (iu, iv) to (iu+1, iv);
+    //        v_edges[iu][iv] runs in +v from (iu, iv) to (iu, iv+1).
+    let mut u_edges = [[0u64; N]; N];
+    let mut v_edges = [[0u64; N]; N];
+    let mut interior_e_idx = 0u8;
+    for iu in 0..N {
+        for iv in 0..N {
+            let ue = alloc();
+            u_edges[iu][iv] = ue;
+            if iv == 0 {
+                edge_sources.insert(
+                    ue,
+                    ExternalEdgeProvenance::SplitFromEdge {
+                        source_edge_id: major_seam_edge_id,
+                        segment_index: iu as u8,
+                        segment_count: N as u8,
+                    },
+                );
+            } else {
+                edge_sources.insert(
+                    ue,
+                    ExternalEdgeProvenance::ChartSplitOnFace {
+                        source_face_id: torus_face_id,
+                        seam_index: interior_e_idx,
+                    },
+                );
+                interior_e_idx += 1;
+            }
+            let ve = alloc();
+            v_edges[iu][iv] = ve;
+            if iu == 0 {
+                edge_sources.insert(
+                    ve,
+                    ExternalEdgeProvenance::SplitFromEdge {
+                        source_edge_id: minor_seam_edge_id,
+                        segment_index: iv as u8,
+                        segment_count: N as u8,
+                    },
+                );
+            } else {
+                edge_sources.insert(
+                    ve,
+                    ExternalEdgeProvenance::ChartSplitOnFace {
+                        source_face_id: torus_face_id,
+                        seam_index: interior_e_idx,
+                    },
+                );
+                interior_e_idx += 1;
+            }
+        }
+    }
+
+    // Precompute bitwise-identical periodic wraparound points for both u and v.
+    let u_unit_pts: [[f64; 2]; N] = std::array::from_fn(|q| {
+        if q == 0 {
+            [1.0, 0.0]
+        } else {
+            let (s, c) = (q as f64 * delta).sin_cos();
+            [c, s]
+        }
+    });
+    let v_ring_pts: [[f64; 2]; N] = std::array::from_fn(|q| {
+        let ang = v_seam_rad + q as f64 * delta;
+        let (s, c) = ang.sin_cos();
+        [major_radius_mm + minor_radius_mm * c, minor_radius_mm * s]
+    });
+
+    let u_arc = |q: usize| -> [[f64; 2]; 3] {
+        let thm = q as f64 * delta + half;
+        let (sm, cm) = thm.sin_cos();
+        [
+            u_unit_pts[q],
+            [cm / w_mid, sm / w_mid],
+            u_unit_pts[(q + 1) % N],
+        ]
+    };
+    let v_arc = |q: usize| -> [[f64; 2]; 3] {
+        let thm = v_seam_rad + q as f64 * delta + half;
+        let (sm, cm) = thm.sin_cos();
+        let r_corner = minor_radius_mm / w_mid;
+        [
+            v_ring_pts[q],
+            [major_radius_mm + r_corner * cm, r_corner * sm],
+            v_ring_pts[(q + 1) % N],
+        ]
+    };
+
+    let q_ax = Axis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
+    let w1 = [1.0, w_mid, 1.0];
+    let mut weights = Vec::with_capacity(9);
+    for wb in w1 {
+        for wa in w1 {
+            weights.push(wa * wb);
+        }
+    }
+    let rect_uv = vec![
+        uv_line([0.0, 0.0], [1.0, 0.0])?,
+        uv_line([1.0, 0.0], [1.0, 1.0])?,
+        uv_line([1.0, 1.0], [0.0, 1.0])?,
+        uv_line([0.0, 1.0], [0.0, 0.0])?,
+    ];
+
+    let mut sew_faces = Vec::with_capacity(N * N);
+    let mut max_dev = 0.0_f64;
+    for qu in 0..N {
+        let qun = (qu + 1) % N;
+        let ua = u_arc(qu);
+        for qv in 0..N {
+            let qvn = (qv + 1) % N;
+            let va = v_arc(qv);
+            let mut poles = Vec::with_capacity(9);
+            for vb in va {
+                for ua_pt in ua {
+                    poles.push(aligned.transform([vb[0] * ua_pt[0], vb[0] * ua_pt[1], vb[1]])?);
+                }
+            }
+            let surf = Surface::new(q_ax.clone(), q_ax.clone(), poles, weights.clone())?;
+
+            // Independently verify exact torus surface & outward unit normal on 3x3 grid per patch.
+            for iu in 0..=2 {
+                let u = iu as f64 / 2.0;
+                for iv in 0..=2 {
+                    let v = iv as f64 / 2.0;
+                    let jet = surf.jet_ordered(u, v, 1)?;
+                    let l = to_local(&aligned, jet[0][0]);
+                    let rho = l[0].hypot(l[1]);
+                    let dev = ((rho - major_radius_mm).hypot(l[2]) - minor_radius_mm).abs();
+                    max_dev = max_dev.max(dev);
+
+                    let du = jet[1][0];
+                    let dv = jet[0][1];
+                    let n = [
+                        du[1] * dv[2] - du[2] * dv[1],
+                        du[2] * dv[0] - du[0] * dv[2],
+                        du[0] * dv[1] - du[1] * dv[0],
+                    ];
+                    let n_len = dot(n, n).sqrt();
+                    if !n_len.is_finite() || n_len <= 0.0 || rho <= 1e-12 {
+                        return Err(Error::Singular.into());
+                    }
+                    let nu = [n[0] / n_len, n[1] / n_len, n[2] / n_len];
+                    let n_local = [dot(nu, aligned.x), dot(nu, aligned.y), dot(nu, aligned.z)];
+                    let exp_raw = [
+                        (rho - major_radius_mm) * (l[0] / rho),
+                        (rho - major_radius_mm) * (l[1] / rho),
+                        l[2],
+                    ];
+                    let exp_len = dot(exp_raw, exp_raw).sqrt();
+                    let exp_n = [
+                        exp_raw[0] / exp_len,
+                        exp_raw[1] / exp_len,
+                        exp_raw[2] / exp_len,
+                    ];
+                    if dot(n_local, exp_n) < 1.0 - 1e-9 {
+                        return Err(ExternalEditableBridgeError::SupportDeviation);
+                    }
+                }
+            }
+
+            let region = FreeTrimRegion::new(surf, rect_uv.clone(), vec![])?;
+            let fid = alloc();
+            face_sources.insert(
+                fid,
+                ExternalFaceProvenance::ChartSplit {
+                    source_face_id: torus_face_id,
+                    chart_index: (qu * N + qv) as u8,
+                    chart_count: (N * N) as u8,
+                },
+            );
+            sew_faces.push(NativeSewFace {
+                id: fid,
+                region,
+                reversed: false,
+                arcs: vec![
+                    NativeSewArc {
+                        edge_id: u_edges[qu][qv],
+                        vertices: [verts[qu][qv], verts[qun][qv]],
+                    },
+                    NativeSewArc {
+                        edge_id: v_edges[qun][qv],
+                        vertices: [verts[qun][qv], verts[qun][qvn]],
+                    },
+                    NativeSewArc {
+                        edge_id: u_edges[qu][qvn],
+                        vertices: [verts[qun][qvn], verts[qu][qvn]],
+                    },
+                    NativeSewArc {
+                        edge_id: v_edges[qu][qv],
+                        vertices: [verts[qu][qvn], verts[qu][qv]],
+                    },
+                ],
+            });
+        }
+    }
+
+    let r = analytic.report();
+    let provenance = ExternalEditableProvenance {
+        source_solid_id: r.solid_id,
+        source_shell_id: r.shell_id,
+        source_kind: r.kind,
+        face_sources,
+        edge_sources,
+        vertex_sources,
+    };
+    verify_and_finish(analytic, &sew_faces, provenance, max_dev)
 }
 
 impl StepFile {
