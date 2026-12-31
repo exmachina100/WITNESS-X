@@ -23,6 +23,9 @@ use witness_x::{
     trim::{FreeTrimRegion, UvCurve},
 };
 
+#[path = "support/trim_dump.rs"]
+mod trim_dump;
+
 const N: usize = 14;
 /// Coefficients of f^i.
 type P = [f64; N];
@@ -764,4 +767,238 @@ fn dump_for_the_independent_rational_check() {
         ));
     }
     std::fs::write(path, format!("[{}]", cases.join(",\n"))).unwrap();
+}
+
+/// Ordinates [0, y, 1], weights [1, 2, 1]: a rational quadratic that is
+/// neither polynomial nor projective.
+fn weighted(y: f64) -> Map {
+    Map {
+        n: p(&[0., 4. * y, 1. - 4. * y]),
+        d: p(&[1., 2., -2.]),
+        degree: 2,
+    }
+}
+/// The transition of `exact_rows` for straight pcurves, homogenized with d
+/// instead of d^2, so that no redundant common factor remains.
+fn oblique_rows(maps: [Map; 2]) -> [[P; 4]; 6] {
+    let end = |m: Map, r: f64, c: Cut, base: f64| {
+        let pull = |q: [f64; 3]| add(scale(m.d, q[0]), scale(m.n, q[2] - q[0]));
+        let [s, z, w] = circle(pull(c.u), m.d);
+        let y = add(scale(m.d, base), scale(pull(c.v), 100.));
+        let weight = mul(w, m.d);
+        (
+            [
+                scale(mul(s, m.d), r),
+                mul(y, w),
+                scale(mul(z, m.d), r),
+                weight,
+            ],
+            scale(weight, SPEED / 5.),
+        )
+    };
+    let shift = |h: [P; 4], d: P| [h[0], add(h[1], d), h[2], h[3]];
+    let (a, da) = end(maps[0], 50., OBLIQUE[0], 0.);
+    let (b, db) = end(maps[1], 60., OBLIQUE[1], BASE_B);
+    let (a2, b1) = (shift(a, scale(da, 2.)), shift(b, scale(db, -1.)));
+    let free = std::array::from_fn(|k| scale(add(a2[k], b1[k]), 0.5));
+    [a, shift(a, da), a2, free, b1, b]
+}
+fn bent_interior(s: &Surface, amount: f64) -> Surface {
+    let d = s.axes().0.degree();
+    let mut q = s.poles().to_vec();
+    for j in 1..5 {
+        for i in 1..d {
+            q[j * (d + 1) + i][2] += amount * (1. + i as f64 / d as f64);
+        }
+    }
+    rebuilt(s, q)
+}
+fn along_domain(s: &Surface, [lo, hi]: [f64; 2]) -> Surface {
+    let [a, b] = s.axes().0.domain();
+    let k = s.axes().0.knots();
+    let k = k.iter().map(|k| lo + (hi - lo) * ((k - a) / (b - a)));
+    Surface::new(
+        Axis::new(s.axes().0.degree(), k.collect()).unwrap(),
+        s.axes().1.clone(),
+        s.poles().to_vec(),
+        s.weights().to_vec(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn weighted_quadratic_maps_on_rational_cylinders() {
+    let maps = [weighted(0.375), weighted(0.5)];
+    let phi = maps.map(|m| m.kernel());
+    assert_eq!(phi[0].ordinates(), [0., 0.375, 1.]);
+    assert_eq!(phi[0].weights(), [1., 2., 1.]);
+    let mut cases = vec![];
+
+    // Oblique trims: degree 6 along the edge, solved from a bent interior.
+    let (a, b) = (lower(OBLIQUE), upper(OBLIQUE));
+    let exact = surface(&oblique_rows(maps), 6);
+    let start = bent_interior(&exact, 0.5);
+    assert!(audit(&start, OBLIQUE, false, maps[0])[2] > 0.01);
+    for orders in [[1, 1], [2, 1]] {
+        let e = ends(&a, &b, orders);
+        let m = [0, 1].map(|i| CorrespondedTrimMatch {
+            edge: e[i],
+            correspondence: &phi[i],
+        });
+        let r = match_certified_corresponded_trims(&start, &m, UP).unwrap();
+        let out = &r.boundary.patch.surface;
+        for k in 0..2 {
+            let x = audit(out, OBLIQUE, k == 1, maps[k]);
+            println!(
+                "weighted oblique {orders:?} edge {k}: actual={x:?} proved={:?}",
+                r.proved[k]
+            );
+            assert_edge(&r.proved[k], x, orders[k]);
+        }
+        cases.push(trim_dump::case(
+            &format!("weighted oblique cylinder G{}/G{}", orders[0], orders[1]),
+            out,
+            &m,
+            &r.proved,
+        ));
+        // Swapped maps are another correspondence.
+        let swapped = [0, 1].map(|i| CorrespondedTrimMatch {
+            edge: e[i],
+            correspondence: &phi[1 - i],
+        });
+        assert!(matches!(
+            match_certified_corresponded_trims(&start, &swapped, UP),
+            Err(CertifiedTrimError::Match(TrimMatchError::BoundaryGap { gap_mm, .. })) if gap_mm > 1.
+        ));
+    }
+    // Incompatible G2 at the upper end stays refused under this map.
+    let e = ends(&a, &b, [2, 2]);
+    let top = CorrespondedTrimMatch {
+        edge: e[1],
+        correspondence: &phi[1],
+    };
+    assert!(matches!(
+        certify_corresponded_continuity(&exact, &top),
+        Err(CertifiedTrimError::ContinuityNotProved { order: 2, bound, .. })
+            if bound.shape_operator_gap.unwrap() > 0.01
+    ));
+
+    // Curved trims compose to degree 12: provable, over the solve budget.
+    let (a, b) = (lower(CURVED), upper(CURVED));
+    let exact = surface(&exact_rows(CURVED, maps), along(CURVED, maps));
+    let e = ends(&a, &b, [2, 1]);
+    let m = [0, 1].map(|i| CorrespondedTrimMatch {
+        edge: e[i],
+        correspondence: &phi[i],
+    });
+    let proved = [0, 1].map(|k| {
+        let bound = certify_corresponded_continuity(&exact, &m[k]).unwrap();
+        let x = audit(&exact, CURVED, k == 1, maps[k]);
+        println!("weighted curved edge {k}: actual={x:?} proved={bound:?}");
+        // This degree 12 fixture comes from a power basis and is itself
+        // accurate to about 2e-11 mm only.
+        assert!(bound.within_gates() && x[0].max(x[1]) < 1e-10 && x[2] < 1e-10);
+        assert!(bound.position_mm + 1e-12 > x[1] && (k == 1 || x[3] < 1e-10));
+        bound
+    });
+    cases.push(trim_dump::case(
+        "weighted curved cylinder, proof only",
+        &exact,
+        &m,
+        &proved,
+    ));
+    assert!(match_certified_corresponded_trims(&exact, &m, UP).is_err());
+    trim_dump::write("cylinder.json", &cases);
+}
+
+#[test]
+fn partial_curved_arcs_with_offset_charts_and_both_traversals() {
+    // Dyadic original arcs on [4, 12]; [6, 10] is their middle half, whose
+    // Bezier ordinates follow from the polar form without rounding.
+    let polar = |c: [f64; 3], a: f64, b: f64| {
+        (1. - a) * (1. - b) * c[0] + (a * (1. - b) + b * (1. - a)) * c[1] + a * b * c[2]
+    };
+    let middle = |c: [f64; 3]| {
+        [
+            polar(c, 0.25, 0.25),
+            polar(c, 0.25, 0.75),
+            polar(c, 0.75, 0.75),
+        ]
+    };
+    let whole = [
+        Cut {
+            u: [0.125, 0.5, 0.875],
+            v: [0.5, 0.25, 0.5],
+            degree: 2,
+        },
+        Cut {
+            u: [0.125, 0.5, 0.875],
+            v: [0.25, 0.5, 0.375],
+            degree: 2,
+        },
+    ];
+    let part = whole.map(|c| Cut {
+        u: middle(c.u),
+        v: middle(c.v),
+        degree: 2,
+    });
+    // The same faces with their trim arcs restated on [4, 12].
+    let restate = |face: FreeTrimRegion, arc: usize| {
+        let mut ring = face.loops()[0].clone();
+        let axis = Axis::new(2, vec![4., 4., 4., 12., 12., 12.]).unwrap();
+        ring[arc] = UvCurve::new(axis, ring[arc].poles().to_vec(), vec![1.; 3]).unwrap();
+        FreeTrimRegion::new(face.surface().clone(), ring, vec![]).unwrap()
+    };
+    let (a, b) = (restate(lower(whole), 2), restate(upper(whole), 0));
+    let maps = [projective(1.5), projective(0.75)];
+    let phi = maps.map(|m| m.kernel());
+    let exact = surface(&exact_rows(part, maps), 6);
+    let start = along_domain(&bent_interior(&exact, 0.5), [16., 24.]);
+    let mut e = ends(&a, &b, [2, 1]);
+    e[0].span = [6., 10.];
+    e[1].span = [6., 10.];
+    let m = [0, 1].map(|i| CorrespondedTrimMatch {
+        edge: e[i],
+        correspondence: &phi[i],
+    });
+    let r = match_certified_corresponded_trims(&start, &m, UP).unwrap();
+    let out = &r.boundary.patch.surface;
+    assert_eq!(out.axes().0.domain(), [16., 24.]);
+    let unit = along_domain(out, [0., 1.]);
+    for k in 0..2 {
+        let x = audit(&unit, part, k == 1, maps[k]);
+        println!(
+            "partial curved edge {k}: actual={x:?} proved={:?}",
+            r.proved[k]
+        );
+        assert_edge(&r.proved[k], x, 2 - k);
+        // The stored original arc itself, at t = 10 - 4 phi or 6 + 4 phi.
+        let arc = &e[k].neighbor.loops()[0][e[k].arc];
+        for i in 0..=100 {
+            let f = i as f64 / 100.;
+            let y = maps[k].at(f);
+            let uv = arc
+                .jet(if k == 0 { 10. - 4. * y } else { 6. + 4. * y })
+                .unwrap()[0];
+            let q = e[k].neighbor.surface().jet(uv[0], uv[1]).unwrap()[0][0];
+            let p = out.jet(16. + 8. * f, k as f64).unwrap()[0][0];
+            assert!(p.iter().zip(q).all(|(x, y)| (x - y).abs() < 1e-11));
+        }
+        // The complete arc is not the selected half.
+        let mut other = m[k];
+        other.edge.span = [4., 12.];
+        assert!(certify_corresponded_continuity(out, &other).is_err());
+        other.edge.span = [6., 10.];
+        other.edge.reverse = !other.edge.reverse;
+        assert!(certify_corresponded_continuity(out, &other).is_err());
+    }
+    trim_dump::write(
+        "partial.json",
+        &[trim_dump::case(
+            "partial curved cylinder G2/G1",
+            out,
+            &m,
+            &r.proved,
+        )],
+    );
 }

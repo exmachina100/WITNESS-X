@@ -1,0 +1,348 @@
+{
+ "schema": 2,
+ "ok": true,
+ "edges": [
+  {
+   "case": "weighted oblique cylinder G1/G1",
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.952708590129e-13",
+   "angle_upper_deg": "5.753010577826056e-13",
+   "shape_gap_upper_per_mm": "0.010849443895207131",
+   "proved": [
+    4.56661459221168e-12,
+    3.2256131957117594e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted oblique cylinder G1/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.6489549990444447e-13",
+   "angle_upper_deg": "1.2781666885546517e-12",
+   "shape_gap_upper_per_mm": "0.06856719615584497",
+   "proved": [
+    4.771658163785962e-12,
+    4.43409507747074e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted oblique cylinder G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.885072801141707e-13",
+   "angle_upper_deg": "6.041712093108616e-13",
+   "shape_gap_upper_per_mm": "6.637977635339665e-16",
+   "proved": [
+    2.3620765793442177e-12,
+    6.545038016462026e-10,
+    9.091062339156708e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted oblique cylinder G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.6489549990444447e-13",
+   "angle_upper_deg": "1.2781666885546517e-12",
+   "shape_gap_upper_per_mm": "0.06856719615584497",
+   "proved": [
+    4.771658163785962e-12,
+    4.43409507747074e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted curved cylinder, proof only",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500414e-12",
+   "angle_upper_deg": "1.448275328268646e-11",
+   "shape_gap_upper_per_mm": "7.915135524375297e-14",
+   "proved": [
+    4.960631569673397e-12,
+    2.132013500754926e-08,
+    9.11621635612804e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted curved cylinder, proof only",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.823365186943222e-11",
+   "angle_upper_deg": "3.683876043401277e-11",
+   "shape_gap_upper_per_mm": "0.09553251240404026",
+   "proved": [
+    2.3620505913002335e-11,
+    9.119338139405246e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "partial curved cylinder G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "8.161143961398702e-15",
+   "angle_upper_deg": "7.955130953782721e-14",
+   "shape_gap_upper_per_mm": "2.942528305510943e-16",
+   "proved": [
+    1.8405743730590572e-12,
+    9.906456656867414e-10,
+    8.715033490707994e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "partial curved cylinder G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.2793779367266863e-13",
+   "angle_upper_deg": "9.31397749339031e-13",
+   "shape_gap_upper_per_mm": "4.0294804689686705",
+   "proved": [
+    7.726310125699558e-12,
+    3.981843078017956e-07
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted plane y=0.3",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "6.547363383546317e-15",
+   "angle_upper_deg": "1.4842588513496412e-15",
+   "shape_gap_upper_per_mm": "5.256633212361418e-17",
+   "proved": [
+    2.831000393920778e-12,
+    1.4702974699019706e-08,
+    9.330003848161396e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "partial reversed plane y=0.3",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.552713678800501e-15",
+   "angle_upper_deg": "2.9685177026992812e-15",
+   "shape_gap_upper_per_mm": "5.2705652031910256e-17",
+   "proved": [
+    1.85591228411106e-12,
+    1.9178505669344877e-08,
+    9.345357484279843e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "knotted plane y=0.3",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.185764325254992e-14",
+   "angle_upper_deg": "1.4842588513496412e-15",
+   "shape_gap_upper_per_mm": "5.256633212361418e-17",
+   "proved": [
+    4.364526305927325e-12,
+    8.550698448411068e-08,
+    2.510615767918581e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted plane y=0.375",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "5.0029172424245555e-15",
+   "angle_upper_deg": "1.3884773514184296e-15",
+   "shape_gap_upper_per_mm": "5.256326021028385e-17",
+   "proved": [
+    2.9128655326888903e-12,
+    2.9526133202596012e-08,
+    2.3942582322824583e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "partial reversed plane y=0.375",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.552713678800501e-15",
+   "angle_upper_deg": "2.3748141621594275e-15",
+   "shape_gap_upper_per_mm": "5.269002121789662e-17",
+   "proved": [
+    1.898551458686866e-12,
+    3.659921323988533e-08,
+    2.522833857503466e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "knotted plane y=0.375",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "9.87022983226293e-15",
+   "angle_upper_deg": "1.3884773514184296e-15",
+   "shape_gap_upper_per_mm": "5.256326021028385e-17",
+   "proved": [
+    4.6393293626640885e-12,
+    1.4920179637592626e-07,
+    7.621935045292857e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved affine G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "2.9083505742904104e-14",
+   "angle_upper_deg": "7.367871774650823e-14",
+   "shape_gap_upper_per_mm": "4.086560412400892e-16",
+   "proved": [
+    2.4380216577388985e-12,
+    2.7795027658958796e-10,
+    4.699728610040431e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved affine G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.4184872305642628e-14",
+   "angle_upper_deg": "3.2931629239550363e-14",
+   "shape_gap_upper_per_mm": "0.0955325124040061",
+   "proved": [
+    3.609257265328414e-12,
+    2.9300639032767607e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved projective G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "8.04623874505758e-15",
+   "angle_upper_deg": "6.659801320632341e-14",
+   "shape_gap_upper_per_mm": "3.7165069032043235e-16",
+   "proved": [
+    2.464675109540944e-12,
+    1.3208641320068364e-09,
+    1.8963159305702364e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved projective G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "3.4652967662979925e-13",
+   "angle_upper_deg": "1.2627993069153548e-12",
+   "shape_gap_upper_per_mm": "19.60001878379735",
+   "proved": [
+    8.20275254958144e-12,
+    5.606780902427299e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved projective G1/G1",
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "6.4959464094709576e-15",
+   "angle_upper_deg": "5.961092695448741e-14",
+   "shape_gap_upper_per_mm": "0.009875428418761382",
+   "proved": [
+    4.451117448019998e-12,
+    2.703116188447577e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved projective G1/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "3.4652967662979925e-13",
+   "angle_upper_deg": "1.2627993069153548e-12",
+   "shape_gap_upper_per_mm": "19.60001878379735",
+   "proved": [
+    8.20275254958144e-12,
+    5.606780902427299e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "oblique quadratic G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "2.0871395952718904e-14",
+   "angle_upper_deg": "8.97231239708024e-14",
+   "shape_gap_upper_per_mm": "3.511491346792923e-16",
+   "proved": [
+    2.136812513560587e-12,
+    3.1994143322544583e-10,
+    6.88810599200637e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "oblique quadratic G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.4121233870670064e-14",
+   "angle_upper_deg": "6.25286413810905e-14",
+   "shape_gap_upper_per_mm": "0.0685671961558378",
+   "proved": [
+    3.2412469374615365e-12,
+    4.101229467766556e-10
+   ],
+   "bounds_dominate": true
+  }
+ ]
+}

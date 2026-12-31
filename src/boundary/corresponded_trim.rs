@@ -14,7 +14,8 @@ use super::{
     uv, validate_trim_inward, SegmentContinuityBound, TrimEdgeMatch, TrimMatchError,
 };
 use crate::{
-    network::NetworkError,
+    differential::exceeds_normal_pair_budget,
+    network::{Edge, NetworkError},
     nurbs::{Axis, Surface},
     trim::UvCurve,
     Error, Point,
@@ -189,6 +190,18 @@ fn prepare<'a>(
         return Err(TrimMatchError::Unsupported(
             super::TrimStripIssue::DegreeLimit,
         ));
+    }
+    // The solved patch is at least quintic, and at least as high along the
+    // edge as the composed arc. If that alone exceeds the final normal
+    // guard's budget, refuse with its own error before composing.
+    let (u, v) = candidate.axes();
+    let (along, across) = match e.candidate_edge {
+        Edge::UMin | Edge::UMax => (v, u),
+        _ => (u, v),
+    };
+    let composed = (selected.poles().len() - 1) * (m.correspondence.ordinates.len() - 1);
+    if exceeds_normal_pair_budget(along.degree().max(composed).max(5), across.degree().max(5)) {
+        return Err(NetworkError::Geometry(Error::InvalidInput).into());
     }
     let curve = compose(&selected, m.correspondence)?;
     // Measured refusal on the original arc through phi.

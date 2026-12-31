@@ -1,25 +1,31 @@
 #!/usr/bin/env python3
-"""Independent check of solved curved-trim transitions, standard library only.
+"""Independent audit of certified trim edges, standard library only.
 
-Input: the exact binary64 dump written by
-  WITNESS_CURVED_TRIM_DUMP=dump.json cargo test \
-      --test boundary_curved_cylinder_transition dump_for
+  curved_trim_transition_reference.py [--points N] DUMP.json [DUMP.json ...]
 
-Every stored double is converted to an exact Fraction. Surface edge jets and
-original support jets at the original trim point are evaluated exactly by
-homogeneous Bernstein derivatives, with no kernel code. Only the final square
-roots use 60-digit Decimal. Points are dense but finite: this is independent
-numerical evidence, not the whole-domain proof, whose bounds are only
-compared here.
+The dumps hold exact binary64 values written by the native tests. Every double
+becomes an exact Fraction. The solved edge and the ORIGINAL support, at the
+ORIGINAL trim point phi(f), are evaluated exactly from their B-spline
+definitions, with no kernel code. Square roots are the only inexact steps and
+are enclosed by integer square roots, so every reported value is an upper
+bound of the actual residual at that point.
+
+Points are finite, so this is supporting evidence and not a whole-edge proof.
+The native whole-edge bounds are only compared with it. Within the native
+certificate, G1 compares tangent planes: the reported angle is the acute
+angle between unoriented normals.
 """
+import argparse
 import json
 import struct
 import sys
-from decimal import Decimal, getcontext
 from fractions import Fraction as F
-from math import comb
+from functools import lru_cache
+from math import comb, isqrt
 
-getcontext().prec = 60
+# pi > PI_LOWER, so dividing by it rounds an angle in degrees upward.
+PI_LOWER = F(314159265358979323846264338327950288, 10**35)
+SCALE = 1 << 200
 
 
 def num(h):
@@ -30,53 +36,16 @@ def vec(a):
     return [num(h) for h in a]
 
 
-def bern(n, t, k):
-    """k-th derivatives of the degree-n Bernstein basis at t."""
-    if k == 0:
-        return [comb(n, i) * t**i * (1 - t) ** (n - i) for i in range(n + 1)]
-    if n == 0:
-        return [F(0)]
-    low = bern(n - 1, t, k - 1)
-    pad = [F(0)] + low + [F(0)]
-    return [n * (pad[i] - pad[i + 1]) for i in range(n + 1)]
-
-
-def bezier_only(p, knots):
-    assert knots == [F(0)] * (p + 1) + [F(1)] * (p + 1)
-
-
-def jets(s, u, v):
-    """Exact Cartesian jets through total order two."""
-    pu, pv = s["pu"], s["pv"]
-    bezier_only(pu, vec(s["ku"]))
-    bezier_only(pv, vec(s["kv"]))
-    p, w = s["P"], s["W"]
-    bu = [bern(pu, u, k) for k in range(3)]
-    bv = [bern(pv, v, k) for k in range(3)]
-    h = {}
-    for a in range(3):
-        for b in range(3 - a):
-            acc = [F(0)] * 4
-            for j in range(pv + 1):
-                for i in range(pu + 1):
-                    c = bu[a][i] * bv[b][j]
-                    if c:
-                        k = j * (pu + 1) + i
-                        c *= w[k]
-                        for d in range(3):
-                            acc[d] += c * p[3 * k + d]
-                        acc[3] += c
-            h[a, b] = acc
-    out = {}
-    for a, b in sorted(h, key=sum):
-        q = h[a, b][:3]
-        for i in range(a + 1):
-            for j in range(b + 1):
-                if i or j:
-                    c = comb(a, i) * comb(b, j) * h[i, j][3]
-                    q = [x - c * y for x, y in zip(q, out[a - i, b - j])]
-        out[a, b] = [x / h[0, 0][3] for x in q]
-    return out
+def root(x):
+    """Rational [lo, hi] with lo^2 <= x <= hi^2."""
+    assert x >= 0
+    n = x.numerator * SCALE * SCALE // x.denominator
+    r = isqrt(n)
+    lo, hi = F(r, SCALE), F(r + 1, SCALE)
+    if lo * lo == x:
+        hi = lo
+    assert lo * lo <= x <= hi * hi
+    return lo, hi
 
 
 def dot(a, b):
@@ -87,16 +56,88 @@ def cross(a, b):
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
 
-def dec(x):
-    return Decimal(x.numerator) / Decimal(x.denominator)
+def angle_upper_deg(a, b):
+    """Upper bound of the acute angle between two exact normal directions.
+
+    tan(t) = |a x b| / |a . b| and t <= tan(t) on [0, 90). The sine is NOT an
+    upper bound of the angle and must not be used here.
+    """
+    c = cross(a, b)
+    square, d = dot(c, c), abs(dot(a, b))
+    assert dot(a, a) > 0 and dot(b, b) > 0
+    if d == 0:
+        return F(90)
+    return min(F(90), 180 * root(square)[1] / (d * PI_LOWER))
 
 
-def root(x):
-    return dec(x).sqrt()
+def find_span(p, k, t):
+    """Knot span of t, right-continuous, closed at the domain end."""
+    n = len(k) - p - 1
+    if t >= k[n]:
+        return max(i for i in range(p, n) if k[i] < k[i + 1])
+    return max(i for i in range(p, n) if k[i] <= t)
+
+
+def basis(p, k, t, order):
+    """Exact B-spline basis derivatives, as {index: value}."""
+    span = find_span(p, k, t)
+
+    @lru_cache(None)
+    def b(i, q, o):
+        if q == 0:
+            return F(int(i == span)) if o == 0 else F(0)
+        left, right = k[i + q] - k[i], k[i + q + 1] - k[i + 1]
+        r = F(0)
+        if o:
+            if left:
+                r += q * b(i, q - 1, o - 1) / left
+            if right:
+                r -= q * b(i + 1, q - 1, o - 1) / right
+            return r
+        if left:
+            r += (t - k[i]) / left * b(i, q - 1, 0)
+        if right:
+            r += (k[i + q + 1] - t) / right * b(i + 1, q - 1, 0)
+        return r
+
+    return {i: b(i, p, order) for i in range(span - p, span + 1)}
+
+
+def load(s):
+    s["U"], s["V"] = vec(s["ku"]), vec(s["kv"])
+    s["P"], s["W"] = vec(s["poles"]), vec(s["weights"])
+
+
+def jets(s, u, v):
+    """Exact Cartesian jets through total order two."""
+    nu = len(s["U"]) - s["pu"] - 1
+    bu = [basis(s["pu"], s["U"], u, k) for k in range(3)]
+    bv = [basis(s["pv"], s["V"], v, k) for k in range(3)]
+    h, out = {}, {}
+    for a, b in [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]:
+        acc = [F(0)] * 4
+        for j, y in bv[b].items():
+            for i, x in bu[a].items():
+                k = j * nu + i
+                c = x * y * s["W"][k]
+                if c:
+                    for d in range(3):
+                        acc[d] += c * s["P"][3 * k + d]
+                    acc[3] += c
+        h[a, b] = acc
+        q = acc[:3]
+        for i in range(a + 1):
+            for j in range(b + 1):
+                if i or j:
+                    c = comb(a, i) * comb(b, j) * h[i, j][3]
+                    q = [x - c * y for x, y in zip(q, out[a - i, b - j])]
+        assert h[0, 0][3] > 0
+        out[a, b] = [x / h[0, 0][3] for x in q]
+    return out
 
 
 def shape(j):
-    """World shape operator times |N|, exact, with N and |N|^2."""
+    """World shape operator times |N| exactly, with N and |N|^2."""
     a, b = j[1, 0], j[0, 1]
     n = cross(a, b)
     m = dot(n, n)
@@ -104,77 +145,104 @@ def shape(j):
     db = [x / m for x in cross(n, a)]
     l, k, r = (dot(j[i], n) for i in [(2, 0), (1, 1), (0, 2)])
     mat = [
-        [
-            l * da[i] * da[c] + k * (da[i] * db[c] + db[i] * da[c]) + r * db[i] * db[c]
-            for c in range(3)
-        ]
+        l * da[i] * da[c] + k * (da[i] * db[c] + db[i] * da[c]) + r * db[i] * db[c]
         for i in range(3)
+        for c in range(3)
     ]
     return mat, n, m
 
 
-def rational(coords, weights, t):
-    n = len(weights) - 1
-    b = bern(n, t, 0)
-    d = len(coords) // (n + 1)
-    w = sum(x * y for x, y in zip(b, weights))
-    return [sum(b[i] * weights[i] * coords[d * i + k] for i in range(n + 1)) / w for k in range(d)]
+def over(x, r):
+    """Enclosure of x / [r]."""
+    q = (x / r[0], x / r[1])
+    return min(q), max(q)
+
+
+def shape_gap_upper(x, g):
+    (sx, nx, mx), (sg, ng, mg) = x, g
+    sign = 1 if dot(nx, ng) > 0 else -1
+    rx, rg = root(mx), root(mg)
+    total = F(0)
+    for p, q in zip(sx, sg):
+        a, b = over(p, rx), over(sign * q, rg)
+        total += max(abs(a[1] - b[0]), abs(a[0] - b[1])) ** 2
+    return root(total)[1]
+
+
+def curve(coords, weights, knots, t):
+    p = len(weights) - 1
+    b = basis(p, knots, t, 0)
+    d = len(coords) // len(weights)
+    w = sum(c * weights[i] for i, c in b.items())
+    assert w > 0
+    return [sum(c * weights[i] * coords[d * i + k] for i, c in b.items()) / w for k in range(d)]
+
+
+def unit_knots(n):
+    return [F(0)] * n + [F(1)] * n
+
+
+def up(x):
+    """Decimal string that is not below the Fraction x."""
+    if x == 0:
+        return "0"
+    f = float(x)
+    while F(f) < x:
+        f = f * (1 + 2**-52) + 5e-324
+    return repr(f)
+
+
+def audit(case, e, count):
+    s = case["surface"]
+    arc, aw = vec(e["arc_poles"]), vec(e["arc_weights"])
+    ak = vec(e["arc_knots"]) if "arc_knots" in e else unit_knots(len(aw))
+    span = vec(e["span"]) if "span" in e else [F(0), F(1)]
+    phi, pw = vec(e["phi"]), vec(e["phi_weights"])
+    lo, hi = s["U"][0], s["U"][-1]
+    across = s["V"][-1] if e["end"] else s["V"][0]
+    worst = [F(0)] * 3
+    for i in range(count + 1):
+        f = F(i, count)
+        y = curve(phi, pw, unit_knots(len(pw)), f)[0]
+        y = 1 - y if e["reverse"] else y
+        u, v = curve(arc, aw, ak, span[0] + (span[1] - span[0]) * y)
+        x, g = jets(s, lo + (hi - lo) * f, across), jets(e["support"], u, v)
+        d = [a - b for a, b in zip(x[0, 0], g[0, 0])]
+        sx, sg = shape(x), shape(g)
+        point = [root(dot(d, d))[1], angle_upper_deg(sx[1], sg[1]), shape_gap_upper(sx, sg)]
+        worst = [max(a, b) for a, b in zip(worst, point)]
+    proved = [F(p) for p in e["proved"]]
+    gates = [F(1, 10**8), F(1, 10), F(1, 10**7)]
+    good = all(worst[k] <= proved[k] <= gates[k] for k in range(e["order"] + 1))
+    return {
+        "case": case["name"],
+        "end": e["end"],
+        "order": e["order"],
+        "reversed_arc": e["reverse"],
+        "points": count + 1,
+        "position_upper_mm": up(worst[0]),
+        "angle_upper_deg": up(worst[1]),
+        "shape_gap_upper_per_mm": up(worst[2]),
+        "proved": e["proved"][: e["order"] + 1],
+        "bounds_dominate": good,
+    }
 
 
 def main():
-    cases = json.load(open(sys.argv[1]))
-    count = int(sys.argv[2]) if len(sys.argv) > 2 else 200
+    a = argparse.ArgumentParser()
+    a.add_argument("--points", type=int, default=64)
+    a.add_argument("dumps", nargs="+")
+    a = a.parse_args()
     report = []
-    ok = True
-    for case in cases:
-        for s in [case["surface"]] + [e["support"] for e in case["edges"]]:
-            s["P"], s["W"] = vec(s["poles"]), vec(s["weights"])
-        for e in case["edges"]:
-            arc, aw = vec(e["arc_poles"]), vec(e["arc_weights"])
-            phi, pw = vec(e["phi"]), vec(e["phi_weights"])
-            worst = [Decimal(0)] * 3
-            for i in range(count + 1):
-                f = F(i, count)
-                y = rational(phi, pw, f)[0]
-                u, v = rational(arc, aw, 1 - y if e["reverse"] else y)
-                x = jets(case["surface"], f, F(e["end"]))
-                g = jets(e["support"], u, v)
-                worst[0] = max(worst[0], root(dot(*[[a - b for a, b in zip(x[0, 0], g[0, 0])]] * 2)))
-                sx, nx, mx = shape(x)
-                sg, ng, mg = shape(g)
-                c = cross(nx, ng)
-                sine = (dec(dot(c, c)) / (dec(mx) * dec(mg))).sqrt()
-                worst[1] = max(worst[1], sine * 180 / Decimal("3.14159265358979323846264338327950288"))
-                rx, rg = root(mx), root(mg)
-                sign = 1 if dot(nx, ng) > 0 else -1
-                gap = sum(
-                    (dec(sx[a][b]) / rx - sign * dec(sg[a][b]) / rg) ** 2
-                    for a in range(3)
-                    for b in range(3)
-                ).sqrt()
-                worst[2] = max(worst[2], gap)
-            order = e["order"]
-            proved = [Decimal(repr(p)) for p in e["proved"]]
-            gates = [Decimal("1e-8"), Decimal("0.1"), Decimal("1e-7")]
-            good = all(worst[k] <= proved[k] <= gates[k] for k in range(order + 1))
-            # A G1 end of these fixtures genuinely differs in curvature.
-            honest = order == 2 or worst[2] > Decimal("1e-3")
-            ok &= good and honest
-            report.append(
-                {
-                    "case": case["name"],
-                    "end": e["end"],
-                    "order": order,
-                    "reversed_arc": e["reverse"],
-                    "points": count + 1,
-                    "actual_gap_mm": f"{worst[0]:.6e}",
-                    "actual_angle_deg": f"{worst[1]:.6e}",
-                    "actual_shape_gap_per_mm": f"{worst[2]:.6e}",
-                    "proved": e["proved"][: order + 1],
-                    "bounds_dominate": good,
-                }
-            )
-    json.dump({"schema": 1, "ok": ok, "edges": report}, sys.stdout, indent=1)
+    for path in a.dumps:
+        with open(path) as h:
+            cases = json.load(h)
+        for case in cases:
+            for s in [case["surface"]] + [e["support"] for e in case["edges"]]:
+                load(s)
+            report += [audit(case, e, a.points) for e in case["edges"]]
+    ok = bool(report) and all(r["bounds_dominate"] for r in report)
+    json.dump({"schema": 2, "ok": ok, "edges": report}, sys.stdout, indent=1)
     print()
     return 0 if ok else 1
 

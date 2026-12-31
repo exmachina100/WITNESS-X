@@ -31,7 +31,7 @@ const ANGLE_DEG: f64 = 0.1;
 const SHAPE: f64 = 1e-7;
 const MAX_NODES: usize = 4096;
 const MAX_DEPTH: usize = 48;
-/// Binomial coefficients up to this degree are exact in f64.
+/// Largest Bernstein degree formed anywhere in the proof.
 const MAX_DEGREE: usize = 52;
 
 #[derive(Clone, Copy, Debug)]
@@ -376,13 +376,35 @@ fn halves(p: &[I]) -> (Poly, Poly) {
     right.reverse();
     (left, right)
 }
-fn binomial(n: usize, k: usize) -> f64 {
-    let k = k.min(n - k);
-    let mut r = 1_u128;
-    for i in 0..k {
-        r = r * (n - i) as u128 / (i + 1) as u128;
+/// Exact integer binomial coefficient, or `None` on overflow. After i
+/// steps the value is C(n, i), so every division is exact.
+fn binomial(n: usize, k: usize) -> Option<u128> {
+    let k = k.min(n.checked_sub(k)?);
+    (0..k).try_fold(1_u128, |r, i| {
+        Some(r.checked_mul((n - i) as u128)? / (i + 1) as u128)
+    })
+}
+/// Outward conversion: a point only if the integer is exactly a binary64.
+fn integer(x: Option<u128>) -> I {
+    let Some(x) = x else {
+        return WHOLE;
+    };
+    let f = x as f64;
+    // Below 2^127 the cast back is exact, so equality decides exactness.
+    if x < 1 << 127 && f as u128 == x {
+        I::point(f)
+    } else {
+        I::out(f, f)
     }
-    r as f64
+}
+/// Degree of e*w_T - t*w_E: the edge degree `edge` plus the degree
+/// arc * map * (p + q) of the support composed with the mapped arc. It is
+/// the largest degree the proof forms: chart rows keep the composed degree,
+/// shear raises it by one only after a derivative lowered it, and later
+/// steps only differentiate or restrict. `None` above the unchanged limit.
+fn proof_degree(edge: usize, arc: usize, map: usize, [p, q]: [usize; 2]) -> Option<usize> {
+    let composed = arc.checked_mul(map)?.checked_mul(p.checked_add(q)?)?;
+    edge.checked_add(composed).filter(|d| *d <= MAX_DEGREE)
 }
 fn product(a: &[I], b: &[I]) -> Poly {
     let (m, n) = (a.len() - 1, b.len() - 1);
@@ -392,7 +414,7 @@ fn product(a: &[I], b: &[I]) -> Poly {
     if n == 0 {
         return a.iter().map(|x| b[0] * *x).collect();
     }
-    let rows = |d: usize| -> Vec<I> { (0..=d).map(|i| I::point(binomial(d, i))).collect() };
+    let rows = |d: usize| -> Vec<I> { (0..=d).map(|i| integer(binomial(d, i))).collect() };
     let (x, y, z) = (rows(m), rows(n), rows(m + n));
     let mut out = vec![ZERO; m + n + 1];
     for i in 0..=m {
@@ -1014,12 +1036,12 @@ fn piece(c: &Context<'_>, b: &Block<'_>, cell: &Cell, cover: [f64; 2]) -> Option
     let weight = &low[2];
     let sides: Vec<Poly> = bary.iter().flatten().cloned().collect();
 
-    let [p, q] = cell.degree;
-    let n = (weight.len() - 1) * (p + q);
-    let m = b.edge[0][0].len() - 1;
-    if m + n > MAX_DEGREE {
+    // The mapped arc's denominator must be proved positive as it stands.
+    if weight.iter().any(|w| w.lo <= 0.) {
         return None;
     }
+    let [p, q] = cell.degree;
+    let n = (weight.len() - 1) * (p + q);
     // G(t,s) = W^(p+q) S_h(C(t) + s d), with s-derivatives at s = 0.
     let direction: [I; 2] = std::array::from_fn(|k| {
         let [a, z] = cell.bounds[k];
@@ -1108,7 +1130,7 @@ fn piece(c: &Context<'_>, b: &Block<'_>, cell: &Cell, cover: [f64; 2]) -> Option
         (0..=c.order)
             .map(|k| {
                 (0..=k)
-                    .map(|i| scale(&product(&x(i), &y(k - i)), I::point(binomial(k, i))))
+                    .map(|i| scale(&product(&x(i), &y(k - i)), integer(binomial(k, i))))
                     .reduce(|a, b| sum(&a, &b))
                     .unwrap_or_default()
             })
@@ -1303,13 +1325,21 @@ pub(super) fn certify_segment(
     let unproved = Refusal::Bound(SegmentContinuityBound::unproved(order));
     let source = segment.neighbor.surface();
     let arc = &segment.neighbor.loops()[segment.ring][segment.arc];
-    let origin = surface.poles()[0];
-    let net = homogeneous(surface, origin);
-    let rows = edge_rows(surface, &net, m.candidate_edge, m.widths[0], order);
     let along = match m.candidate_edge {
         Edge::UMin | Edge::UMax => surface.axes().1,
         _ => surface.axes().0,
     };
+    // Decided from degrees alone, before any coefficient is formed.
+    proof_degree(
+        along.degree(),
+        arc.axis().degree(),
+        phi.map_or(1, |phi| phi.ordinates().len() - 1),
+        [source.axes().0.degree(), source.axes().1.degree()],
+    )
+    .ok_or(unproved)?;
+    let origin = surface.poles()[0];
+    let net = homogeneous(surface, origin);
+    let rows = edge_rows(surface, &net, m.candidate_edge, m.widths[0], order);
     let context = Context {
         source,
         source_net: homogeneous(source, origin),
@@ -1457,6 +1487,64 @@ mod tests {
             ..SegmentContinuityBound::new(0)
         };
         assert!(!failed.within_gates());
+    }
+
+    #[test]
+    fn binomials_are_exact_integers_with_outward_conversion() {
+        assert_eq!(binomial(52, 26), Some(495_918_532_948_104));
+        assert_eq!(binomial(5, 6), None);
+        for n in [51, 52, 53, 60] {
+            for k in 1..n {
+                let c = binomial(n, k).unwrap();
+                // Pascal's rule, exact in integers.
+                let p = binomial(n - 1, k - 1).unwrap() + binomial(n - 1, k).unwrap();
+                assert_eq!(c, p);
+                let i = integer(Some(c));
+                if c < 1 << 53 {
+                    assert!(i.lo == i.hi && i.lo as u128 == c);
+                }
+                assert!(i.lo as u128 <= c && c <= i.hi as u128);
+            }
+        }
+        // A binomial that no binary64 represents is enclosed strictly.
+        let c = binomial(61, 30).unwrap();
+        assert!(c > 1 << 53 && c as f64 as u128 != c);
+        let i = integer(Some(c));
+        assert!((i.lo as u128) < c && c < i.hi as u128);
+        assert_eq!(binomial(400, 200), None);
+        assert!(integer(None).hi.is_infinite() && integer(Some(u128::MAX)).hi >= 2_f64.powi(128));
+    }
+
+    #[test]
+    fn proof_degree_is_checked_at_its_limit_and_on_overflow() {
+        // 3 + 7*7 = 52: arc 7, identity, support (3, 4).
+        assert_eq!(proof_degree(2, 7, 1, [3, 4]), Some(51));
+        assert_eq!(proof_degree(3, 7, 1, [3, 4]), Some(52));
+        assert_eq!(proof_degree(4, 7, 1, [3, 4]), None);
+        // Worst curved case that is provable: edge 12, arc 2, map 6 or 2.
+        assert_eq!(proof_degree(12, 2, 2, [2, 1]), Some(24));
+        assert_eq!(proof_degree(12, 2, 6, [2, 1]), Some(48));
+        assert_eq!(proof_degree(12, 12, 6, [6, 6]), None);
+        for huge in [
+            proof_degree(1, usize::MAX, 2, [1, 1]),
+            proof_degree(1, 1, 1, [usize::MAX, 1]),
+            proof_degree(usize::MAX, 1, 1, [1, 1]),
+        ] {
+            assert_eq!(huge, None);
+        }
+    }
+
+    #[test]
+    fn bernstein_product_at_the_limit_encloses_a_closed_form() {
+        // t^26 * (1 - t)^26 has one nonzero coefficient, 1 / C(52, 26).
+        let mut a = vec![ZERO; 27];
+        let mut b = vec![ZERO; 27];
+        a[26] = ONE;
+        b[0] = ONE;
+        let p = product(&a, &b);
+        let c = 1. / 495_918_532_948_104.;
+        assert!(p[26].lo <= c && c <= p[26].hi && p[26].hi - p[26].lo < 1e-14 * c);
+        assert!(p.iter().enumerate().all(|(i, x)| i == 26 || x.is_zero()));
     }
 
     #[test]

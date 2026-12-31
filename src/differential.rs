@@ -591,6 +591,15 @@ pub(crate) fn certify_multiguide_transition_normal(
     certify_surface_normal_with_limit(surface, direction, 10)
 }
 
+/// Whether one cell of these degrees is already beyond the unchanged
+/// coefficient-pair budget, so that a trim solve can refuse beforehand.
+pub(crate) fn exceeds_normal_pair_budget(p: usize, q: usize) -> bool {
+    [2, p, 2 * q + 1, 2 * p + 1, 2, q]
+        .into_iter()
+        .try_fold(1_usize, usize::checked_mul)
+        .is_none_or(|pairs| pairs > 65_536)
+}
+
 /// Exact higher-degree composition can exceed the public native guard's
 /// degree-six profile. Apply the same coefficient-cone certificate and
 /// unchanged per-cell and aggregate pair budgets, solely for trim matching.

@@ -34,8 +34,9 @@ tangent planes off by a sine above 0.02.
 
 Covered: G1/G1, G2/G1, G1/G0, G0/G1; four trimmed neighbors at G2, G1, G0 and
 G0 in one solve; different maps at the two ends; a reversed arc in every
-case; neighbors with their own unequal rational knots; unchanged neighbors
-and bit-exact corners.
+case; neighbors with their own unequal rational knots; unchanged neighbors.
+Corners are bit-exact in that fixture. In general a locked corner can move by
+one unit in the last place, from exact degree elevation.
 
 G2 is claimed only at the lower end, where the curvature is compatible. At
 the upper end it is not, and the G2 request is refused by the solve and
@@ -43,11 +44,41 @@ separately by the proof.
 
 ## Independent evidence
 
-`tools/curved_trim_transition_reference.py` reads an exact binary64 dump and
-evaluates the solved edge and the original support in exact rational
-arithmetic, with no kernel code. Results:
-[curved-trim-transition-reference-v1.json](evidence/curved-trim-transition-reference-v1.json).
-These are finite points. The whole-edge statement is the native proof.
+`tools/curved_trim_transition_reference.py` evaluates the solved edge and the
+original support in exact rational arithmetic, from B-spline definitions and
+with no kernel code. Square roots are enclosed, so its values are upper
+bounds at each point. The exact binary64 inputs are retained in
+[curved-trim-correspondence-dump-v2](evidence/curved-trim-correspondence-dump-v2),
+and `tests/test_curved_trim_reference.py` reproduces the audit from them.
+Results: [reference v2](evidence/curved-trim-correspondence-reference-v2.json),
+22 edges at 65 points each. These are finite points. The whole-edge statement
+is the native proof.
+
+The earlier [reference v1](evidence/curved-trim-transition-reference-v1.json)
+is kept as published. Its `actual_angle_deg` is the sine times 180/pi, which
+is slightly below the angle and is not an upper bound. Version 2 uses
+|a x b| / |a . b| with a lower bound of pi. It is the acute angle between
+unoriented normals.
+
+## Hardening after independent review
+
+The review of `1702646a` reproduced no false accept, and neither did these
+adversaries when first run on that commit. Now covered:
+
+- rational quadratic maps that are neither polynomial nor projective, on
+  planes and cylinders;
+- half of an arc stored on [4, 12], in both traversals, with the candidate on
+  [16, 24];
+- source knots one unit in the last place below, at and above the mapped
+  value, a knot line on the trim itself, narrow ridges between stations,
+  and native domains at 1e16;
+- maps of degree 3 to 6, weights from 1e-3 to 1e3 and minimal steps.
+
+The proof now checks its largest polynomial degree from degrees alone, before
+forming any coefficient. Binomials are checked integers converted outward,
+and the mapped arc's denominator must be positive as enclosed. The solve
+refuses a composition beyond the normal guard's budget before composing. All
+limits, budgets and gates have their previous values.
 
 ## What a proof covers
 
@@ -75,5 +106,7 @@ side or folded chart; maps that are not proved monotone.
   strip's. A redundant common weight factor is refused as `Unsupported`.
 - The conservative projected-normal guard can refuse regular candidates when
   the two end maps differ strongly.
+- Very steep features much narrower than about 1e-6 of a support domain can
+  be refused for roundoff even if they are inside the gate.
 - One arc per edge. Maps are not available for segmented sides, fans, bridges
   or N-sided fills.
