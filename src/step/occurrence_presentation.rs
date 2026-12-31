@@ -5,9 +5,9 @@
 //! instance-specific overrides with zero bleed between repeated instances.
 
 use super::presentation::{
-    classify_target, emit_style_assignment, emit_styled_item, quote, text_value, valid_text,
-    FaceColorSpec, StepColor, StepColorRgb, StepLayerAssignment, StepPresentationTargetKind,
-    StepStyledItem, StepSurfaceSide, PRESENTATION_KNOWN,
+    classify_target, emit_style_assignment, emit_styled_item, emit_surface_style_usage, quote,
+    text_value, valid_text, FaceColorSpec, StepColor, StepColorRgb, StepLayerAssignment,
+    StepPresentationTargetKind, StepStyledItem, StepSurfaceSide, PRESENTATION_KNOWN,
 };
 use super::{
     export_rigid_nested_edited_assembly, invalid, list, name, reference, AssemblyDefinitionSpec,
@@ -44,6 +44,7 @@ pub struct StepAssemblyInstance {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct StepOccurrenceStyleOverride {
+    pub encoding: StepOccurrenceStyleEncoding,
     pub entity_id: u64,
     pub name: String,
     /// Canonical root-to-leaf `NEXT_ASSEMBLY_USAGE_OCCURRENCE` entity IDs.
@@ -53,6 +54,12 @@ pub struct StepOccurrenceStyleOverride {
     pub side: StepSurfaceSide,
     pub color: StepColor,
     pub overridden_style_id: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepOccurrenceStyleEncoding {
+    ExplicitOccurrencePath,
+    XdePresentationContext,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,7 +196,9 @@ impl StepAssemblyPresentation {
     /// Resolve effective face color for an explicit canonical NAUO path and
     /// `ADVANCED_FACE` ID owned by that instance's part:
     /// `OccurrenceFaceOverride` > `OccurrenceSolidOverride` >
-    /// `DefinitionFaceStyle` > `DefinitionSolidStyle`.
+    /// `DefinitionFaceStyle` > `DefinitionSolidStyle` for explicit-path overrides.
+    /// XDE contextual solid style is a component default; explicit definition face
+    /// style remains above it, as independently observed in XCAF rendering.
     pub fn resolve_face_color(
         &self,
         nauo_path: &[u64],
@@ -201,10 +210,27 @@ impl StepAssemblyPresentation {
         if !inst.face_ids.contains(&face_id) {
             return Err(Error::InvalidInput.into());
         }
+        let solid = self.best_occurrence_override(nauo_path, inst.solid_id, false);
+        let is_xde = solid.as_ref().is_some_and(|style| {
+            let StepColorSource::OccurrenceSolidOverride { styled_item_id } = style.source else {
+                return false;
+            };
+            self.occurrence_overrides.iter().any(|ov| {
+                ov.entity_id == styled_item_id
+                    && ov.nauo_path == nauo_path
+                    && ov.target_id == inst.solid_id
+                    && ov.encoding == StepOccurrenceStyleEncoding::XdePresentationContext
+            })
+        });
+        let definition_face = self.best_definition_style(face_id, true);
+        let inherited = if is_xde {
+            definition_face.or(solid)
+        } else {
+            solid.or(definition_face)
+        };
         Ok(self
             .best_occurrence_override(nauo_path, face_id, true)
-            .or_else(|| self.best_occurrence_override(nauo_path, inst.solid_id, false))
-            .or_else(|| self.best_definition_style(face_id, true))
+            .or(inherited)
             .or_else(|| self.best_definition_style(inst.solid_id, false)))
     }
 }
@@ -313,6 +339,7 @@ struct OccEdge {
     parent_pd: u64,
     child_pd: u64,
     local_placement: Placement,
+    target_axis_id: u64,
 }
 
 impl StepFile {
@@ -338,6 +365,205 @@ impl StepFile {
             faces.push(fid);
         }
         Ok(faces)
+    }
+
+    // Explicit SHUO higher-usage chain, not name-based inference. OCCT
+    // writes nested SHUO links recursively via their upper_usage field.
+    fn occurrence_usage_path(
+        &self,
+        id: u64,
+        nauos: &BTreeMap<u64, OccEdge>,
+        active: &mut BTreeSet<u64>,
+    ) -> Result<Vec<u64>, StepError> {
+        if nauos.contains_key(&id) {
+            return Ok(vec![id]);
+        }
+        if active.len() >= MAX_OCCURRENCE_DEPTH {
+            return Err(StepError::Limit);
+        }
+        if !active.insert(id) {
+            return Err(StepError::CyclicReference(id));
+        }
+        let a = self
+            .entity(id)?
+            .simple("SPECIFIED_HIGHER_USAGE_OCCURRENCE", 8)?;
+        let parent = reference(&a[3], id)?;
+        let child = reference(&a[4], id)?;
+        let upper = reference(&a[6], id)?;
+        let next = reference(&a[7], id)?;
+        let mut p = self.occurrence_usage_path(upper, nauos, active)?;
+        let last = nauos.get(p.last().ok_or(invalid(id))?).ok_or(invalid(id))?;
+        let edge = nauos.get(&next).ok_or(invalid(id))?;
+        if nauos[&p[0]].parent_pd != parent
+            || last.child_pd != edge.parent_pd
+            || edge.child_pd != child
+            || p.contains(&next)
+            || p.len() >= MAX_OCCURRENCE_DEPTH
+        {
+            return Err(invalid(id));
+        }
+        p.push(next);
+        active.remove(&id);
+        Ok(p)
+    }
+
+    fn occurrence_context_paths(
+        &self,
+        links: &BTreeMap<u64, u64>,
+        nauos: &BTreeMap<u64, OccEdge>,
+        root: u64,
+        parts: &BTreeMap<u64, PartDefInfo>,
+    ) -> Result<BTreeMap<u64, Vec<u64>>, StepError> {
+        let mut higher = Vec::new();
+        for entity in self.entities.values() {
+            if entity
+                .component("SPECIFIED_HIGHER_USAGE_OCCURRENCE")
+                .is_some()
+            {
+                let path = self.occurrence_usage_path(entity.id, nauos, &mut BTreeSet::new())?;
+                higher.push(path);
+            }
+        }
+        let mut contexts = BTreeMap::new();
+        for (&rep_id, &usage) in links {
+            let a = self.entity(rep_id)?.simple("SHAPE_REPRESENTATION", 3)?;
+            let [axis] = list(&a[1], rep_id)? else {
+                return Err(invalid(rep_id));
+            };
+            let axis = reference(axis, rep_id)?;
+            self.entity(axis)?.simple("AXIS2_PLACEMENT_3D", 4)?;
+            let cid = reference(&a[2], rep_id)?;
+            let prefix = self.occurrence_usage_path(usage, nauos, &mut BTreeSet::new())?;
+            if nauos[&prefix[0]].parent_pd != root {
+                return Err(invalid(rep_id));
+            }
+            // OCCT's depth>=3 layout links the context to an initial
+            // SHUO prefix and uses the terminal occurrence's local axis.
+            // Only a unique explicitly linked terminal path can qualify.
+            let mut candidates = BTreeSet::new();
+            for p in
+                std::iter::once(&prefix).chain(higher.iter().filter(|p| p.starts_with(&prefix)))
+            {
+                let edge = &nauos[p.last().ok_or(invalid(rep_id))?];
+                if edge.target_axis_id != axis {
+                    continue;
+                }
+                let Some(part) = parts.get(&edge.child_pd) else {
+                    continue;
+                };
+                let rep = self
+                    .entity(part.rep_id)?
+                    .simple("ADVANCED_BREP_SHAPE_REPRESENTATION", 3)?;
+                if reference(&rep[2], part.rep_id)? != cid {
+                    continue;
+                }
+                candidates.insert(p.clone());
+            }
+            let mut it = candidates.into_iter();
+            let path = it.next().ok_or(invalid(rep_id))?;
+            if it.next().is_some() {
+                return Err(invalid(rep_id));
+            }
+            contexts.insert(rep_id, path);
+        }
+        Ok(contexts)
+    }
+
+    fn validate_base_style_target(
+        &self,
+        base_id: u64,
+        target: u64,
+        part: &PartDefInfo,
+        id: u64,
+    ) -> Result<(), StepError> {
+        let entity = self.entity(base_id)?;
+        let a = if entity.component("STYLED_ITEM").is_some() {
+            entity.simple("STYLED_ITEM", 3)?
+        } else {
+            entity.simple("OVER_RIDING_STYLED_ITEM", 4)?
+        };
+        let base_target = reference(&a[2], base_id)?;
+        if base_target != target && base_target != part.solid_id {
+            return Err(invalid(id));
+        }
+        // An occurrence-contextual item cannot serve as a definition base.
+        for v in list(&a[1], base_id)? {
+            if self
+                .entity(reference(v, base_id)?)?
+                .component("PRESENTATION_STYLE_BY_CONTEXT")
+                .is_some()
+            {
+                return Err(invalid(id));
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_contextual_xde_override(
+        &self,
+        id: u64,
+        contexts: &BTreeMap<u64, Vec<u64>>,
+        nauos: &BTreeMap<u64, OccEdge>,
+        parts: &BTreeMap<u64, PartDefInfo>,
+    ) -> Result<Option<Vec<StepOccurrenceStyleOverride>>, StepError> {
+        let entity = self.entity(id)?;
+        if entity.component("OVER_RIDING_STYLED_ITEM").is_none() {
+            return Ok(None);
+        }
+        let a = entity.simple("OVER_RIDING_STYLED_ITEM", 4)?;
+        let refs = list(&a[1], id)?;
+        let mut style_ids = Vec::new();
+        let mut contextual = false;
+        for v in refs {
+            let sid = reference(v, id)?;
+            contextual |= self
+                .entity(sid)?
+                .component("PRESENTATION_STYLE_BY_CONTEXT")
+                .is_some();
+            style_ids.push(sid);
+        }
+        if !contextual {
+            return Ok(None);
+        }
+        let target = reference(&a[2], id)?;
+        let kind = classify_target(self.entity(target)?)?;
+        let base = reference(&a[3], id)?;
+        let label = text_value(&a[0], id)?;
+        let mut out = Vec::new();
+        for sid in style_ids {
+            let ps = self
+                .entity(sid)?
+                .simple("PRESENTATION_STYLE_BY_CONTEXT", 2)?;
+            let ctx = reference(&ps[1], sid)?;
+            let path = contexts.get(&ctx).ok_or(invalid(id))?;
+            let leaf = nauos[path.last().ok_or(invalid(id))?].child_pd;
+            let part = parts.get(&leaf).ok_or(invalid(id))?;
+            // Only externally verified XDE whole-component style is admitted.
+            // A SHUO face input is interpreted as whole-component by OCCT.
+            if target != part.solid_id {
+                return Err(StepError::UnsupportedEntity(id));
+            }
+            self.validate_base_style_target(base, target, part, id)?;
+            let styles = list(&ps[0], sid)?;
+            if styles.is_empty() {
+                return Err(invalid(id));
+            }
+            for v in styles {
+                let (side, color) = self.parse_surface_style_usage(reference(v, sid)?)?;
+                out.push(StepOccurrenceStyleOverride {
+                    encoding: StepOccurrenceStyleEncoding::XdePresentationContext,
+                    entity_id: id,
+                    name: label.clone(),
+                    nauo_path: path.clone(),
+                    target_id: target,
+                    target_kind: kind,
+                    side,
+                    color,
+                    overridden_style_id: base,
+                });
+            }
+        }
+        Ok(Some(out))
     }
 
     fn parse_occurrence_override(
@@ -412,6 +638,7 @@ impl StepFile {
         if !owns_target {
             return Err(invalid(id));
         }
+        self.validate_base_style_target(overridden_style_id, target_id, part, id)?;
 
         let mut results = Vec::new();
         for style_ref in style_refs {
@@ -430,6 +657,7 @@ impl StepFile {
                     let ssu_id = reference(item, style_id)?;
                     let (side, color) = self.parse_surface_style_usage(ssu_id)?;
                     results.push(StepOccurrenceStyleOverride {
+                        encoding: StepOccurrenceStyleEncoding::ExplicitOccurrencePath,
                         entity_id: id,
                         name: label.clone(),
                         nauo_path: nauo_path.clone(),
@@ -445,6 +673,7 @@ impl StepFile {
             {
                 let (side, color) = self.parse_surface_style_usage(style_id)?;
                 results.push(StepOccurrenceStyleOverride {
+                    encoding: StepOccurrenceStyleEncoding::ExplicitOccurrencePath,
                     entity_id: id,
                     name: label.clone(),
                     nauo_path: nauo_path.clone(),
@@ -478,6 +707,7 @@ impl StepFile {
         let mut pd_to_rep: BTreeMap<u64, u64> = BTreeMap::new();
         let mut parts_by_pd: BTreeMap<u64, PartDefInfo> = BTreeMap::new();
         let mut assembly_pds: BTreeSet<u64> = BTreeSet::new();
+        let mut context_links = BTreeMap::new();
 
         for e in self.entities.values() {
             if e.component("SHAPE_DEFINITION_REPRESENTATION").is_none() {
@@ -489,7 +719,20 @@ impl StepFile {
             let rep_id = reference(&link[1], e.id)?;
             let pds = self.entity(pds_id)?.simple("PRODUCT_DEFINITION_SHAPE", 3)?;
             let pd_id = reference(&pds[2], pds_id)?;
-            let pd = self.entity(pd_id)?.simple("PRODUCT_DEFINITION", 4)?;
+            let associated = self.entity(pd_id)?;
+            if associated
+                .component("NEXT_ASSEMBLY_USAGE_OCCURRENCE")
+                .is_some()
+                || associated
+                    .component("SPECIFIED_HIGHER_USAGE_OCCURRENCE")
+                    .is_some()
+            {
+                if context_links.insert(rep_id, pd_id).is_some() {
+                    return Err(invalid(e.id));
+                }
+                continue;
+            }
+            let pd = associated.simple("PRODUCT_DEFINITION", 4)?;
             let pf_id = reference(&pd[2], pd_id)?;
             let pf_ent = self.entity(pf_id)?;
             let pf = if pf_ent
@@ -597,8 +840,21 @@ impl StepFile {
             let idt = self
                 .entity(tr_id)?
                 .simple("ITEM_DEFINED_TRANSFORMATION", 4)?;
-            let orig_ax = self.placement(reference(&idt[2], tr_id)?)?;
-            let targ_ax = self.placement(reference(&idt[3], tr_id)?)?;
+            let orig_id = reference(&idt[2], tr_id)?;
+            let target_axis_id = reference(&idt[3], tr_id)?;
+            for (rep_id, axis) in [(child_rep, orig_id), (parent_rep, target_axis_id)] {
+                let re = self.entity(rep_id)?;
+                let a = if re.component("SHAPE_REPRESENTATION").is_some() {
+                    re.simple("SHAPE_REPRESENTATION", 3)?
+                } else {
+                    re.simple("ADVANCED_BREP_SHAPE_REPRESENTATION", 3)?
+                };
+                if !list(&a[1], rep_id)?.contains(&Value::Ref(axis)) {
+                    return Err(invalid(srr_id));
+                }
+            }
+            let orig_ax = self.placement(orig_id)?;
+            let targ_ax = self.placement(target_axis_id)?;
             let local_placement = relative_placement(&orig_ax, &targ_ax)?;
 
             if nauo_map
@@ -611,15 +867,28 @@ impl StepFile {
                         parent_pd,
                         child_pd,
                         local_placement,
+                        target_axis_id,
                     },
                 )
                 .is_some()
             {
                 return Err(invalid(nauo_id));
             }
-            step_to_nauo.insert(e.id, nauo_id);
-            step_to_nauo.insert(srr_id, nauo_id);
-            step_to_nauo.insert(nauo_id, nauo_id);
+            for key in [e.id, srr_id, nauo_id] {
+                if step_to_nauo.insert(key, nauo_id).is_some() {
+                    return Err(invalid(key));
+                }
+            }
+            if !assembly_pds.contains(&parent_pd) {
+                return Err(invalid(nauo_id));
+            }
+            if outgoing.get(&parent_pd).is_some_and(|edges| {
+                edges
+                    .iter()
+                    .any(|edge| nauo_map[edge].identifier == nauo_map[&nauo_id].identifier)
+            }) {
+                return Err(invalid(nauo_id));
+            }
             if let Some(cnt) = incoming.get_mut(&child_pd) {
                 *cnt += 1;
             }
@@ -723,6 +992,15 @@ impl StepFile {
         if instances.is_empty() {
             return Err(Error::InvalidInput.into());
         }
+        let reached: BTreeSet<_> = instances
+            .iter()
+            .flat_map(|i| i.key.nauo_ids.iter().copied())
+            .collect();
+        if reached.len() != nauo_map.len() {
+            return Err(Error::InvalidInput.into());
+        }
+        let context_paths =
+            self.occurrence_context_paths(&context_links, &nauo_map, root_pd, &parts_by_pd)?;
 
         // 4. Parse MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION items
         //    (both definition STYLED_ITEM/OVER_RIDING_STYLED_ITEM and
@@ -731,7 +1009,8 @@ impl StepFile {
         let mut definition_styles = Vec::new();
         let mut occurrence_overrides = Vec::new();
         let mut seen_def_keys = BTreeSet::new();
-        let mut seen_occ_keys = BTreeSet::new();
+        let mut seen_occ_keys =
+            BTreeMap::<(Vec<u64>, u64, StepSurfaceSide), StepOccurrenceStyleOverride>::new();
 
         for entity in self.entities.values() {
             if entity
@@ -776,9 +1055,32 @@ impl StepFile {
                         &parts_by_pd,
                     )? {
                         let key = (ov.nauo_path.clone(), ov.target_id, ov.side);
-                        if !seen_occ_keys.insert(key) {
+                        if seen_occ_keys.insert(key, ov.clone()).is_some() {
                             return Err(invalid(ov.entity_id));
                         }
+                        occurrence_overrides.push(ov);
+                    }
+                } else if let Some(ovs) = self.parse_contextual_xde_override(
+                    item_id,
+                    &context_paths,
+                    &nauo_map,
+                    &parts_by_pd,
+                )? {
+                    for ov in ovs {
+                        let key = (ov.nauo_path.clone(), ov.target_id, ov.side);
+                        if let Some(old) = seen_occ_keys.get(&key) {
+                            // OCCT emits duplicate direct-instance styles.
+                            // Deduplicate only exact equal semantics, never conflicts.
+                            if old.encoding != ov.encoding
+                                || old.color != ov.color
+                                || old.overridden_style_id != ov.overridden_style_id
+                                || old.name != ov.name
+                            {
+                                return Err(invalid(ov.entity_id));
+                            }
+                            continue;
+                        }
+                        seen_occ_keys.insert(key, ov.clone());
                         occurrence_overrides.push(ov);
                     }
                 } else {
@@ -953,6 +1255,9 @@ pub fn export_styled_rigid_nested_edited_assembly(
             let &step_fid = face_map
                 .get(&fc.native_face_id)
                 .ok_or(Error::InvalidInput)?;
+            if face_def_style_id.contains_key(&step_fid) {
+                return Err(Error::InvalidInput.into());
+            }
             let fsi = emit_styled_item(
                 &mut text,
                 &mut next,
@@ -967,6 +1272,13 @@ pub fn export_styled_rigid_nested_edited_assembly(
     }
 
     let mut occurrence_override_ids = Vec::new();
+    let mut context_by_path = BTreeMap::<Vec<u64>, u64>::new();
+    fn append(out: &mut String, next: &mut u64, body: String) -> u64 {
+        *next += 1;
+        let id = *next;
+        let _ = writeln!(out, "#{id}={body};");
+        id
+    }
     for ov in style.occurrence_overrides {
         if !valid_text(ov.color_name, true) {
             return Err(Error::InvalidInput.into());
@@ -998,20 +1310,98 @@ pub fn export_styled_rigid_nested_edited_assembly(
                 (step_fid, base_si)
             }
         };
-        let psa = emit_style_assignment(&mut text, &mut next, ov.color_name, ov.rgb, ov.side);
-        let cdsr_list = inst
-            .key
-            .cdsr_ids
-            .iter()
-            .map(|id| format!("#{id}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        next += 1;
-        let ov_id = next;
-        let _ = writeln!(
-            text,
-            "#{ov_id}=CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM({},(#{psa}),#{target_id},#{base_style_id},({cdsr_list}));",
-            quote(ov.color_name)
+        if matches!(ov.target, OccurrenceOverrideTarget::NativeFace(_)) {
+            // OCCT reads a SHUO face style as a whole component style. Preserve
+            // the explicit face path rather than silently recoloring the solid.
+            let psa = emit_style_assignment(&mut text, &mut next, ov.color_name, ov.rgb, ov.side);
+            let cdsr_list = inst
+                .key
+                .cdsr_ids
+                .iter()
+                .map(|id| format!("#{id}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            next += 1;
+            let ov_id = next;
+            let _ = writeln!(text, "#{ov_id}=CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM({},(#{psa}),#{target_id},#{base_style_id},({cdsr_list}));", quote(ov.color_name));
+            occurrence_override_ids.push(ov_id);
+            continue;
+        }
+        let context = if let Some(&ctx) = context_by_path.get(&inst.key.nauo_ids) {
+            ctx
+        } else {
+            let leaf_cdsr = *inst.key.cdsr_ids.last().ok_or(Error::InvalidInput)?;
+            let cdsr = parsed_base
+                .entity(leaf_cdsr)?
+                .simple("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION", 2)?;
+            let pds_id = reference(&cdsr[1], leaf_cdsr)?;
+            let srr = parsed_base.entity(reference(&cdsr[0], leaf_cdsr)?)?;
+            let [tr] = srr
+                .component("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION")
+                .ok_or(Error::InvalidInput)?
+            else {
+                return Err(Error::InvalidInput.into());
+            };
+            let tr_id = reference(tr, srr.id)?;
+            let tr = parsed_base
+                .entity(tr_id)?
+                .simple("ITEM_DEFINED_TRANSFORMATION", 4)?;
+            let axis = reference(&tr[3], tr_id)?;
+            let rep = parsed_base
+                .entity(inst.part_representation_id)?
+                .simple("ADVANCED_BREP_SHAPE_REPRESENTATION", 3)?;
+            let context_id = reference(&rep[2], inst.part_representation_id)?;
+            let context_pds = if inst.key.nauo_ids.len() == 1 {
+                pds_id
+            } else {
+                let mut upper = inst.key.nauo_ids[0];
+                let mut first = None;
+                for &nauo in &inst.key.nauo_ids[1..] {
+                    let e = parsed_base
+                        .entity(nauo)?
+                        .simple("NEXT_ASSEMBLY_USAGE_OCCURRENCE", 6)?;
+                    let child = reference(&e[4], nauo)?;
+                    upper=append(&mut text,&mut next,format!("SPECIFIED_HIGHER_USAGE_OCCURRENCE('','',$,#{},#{child},$,#{upper},#{nauo})",base_pres.root_product_definition_id));
+                    if first.is_none() {
+                        first = Some(upper);
+                    }
+                }
+                // OCCT uses the first SHUO as context anchor even for deeper paths.
+                append(
+                    &mut text,
+                    &mut next,
+                    format!(
+                        "PRODUCT_DEFINITION_SHAPE('SHUO',$,#{})",
+                        first.ok_or(Error::InvalidInput)?
+                    ),
+                )
+            };
+            let ctx = append(
+                &mut text,
+                &mut next,
+                format!("SHAPE_REPRESENTATION('',(#{axis}),#{context_id})"),
+            );
+            append(
+                &mut text,
+                &mut next,
+                format!("SHAPE_DEFINITION_REPRESENTATION(#{context_pds},#{ctx})"),
+            );
+            context_by_path.insert(inst.key.nauo_ids.clone(), ctx);
+            ctx
+        };
+        let ssu = emit_surface_style_usage(&mut text, &mut next, ov.color_name, ov.rgb, ov.side);
+        let psa = append(
+            &mut text,
+            &mut next,
+            format!("PRESENTATION_STYLE_BY_CONTEXT((#{ssu}),#{context})"),
+        );
+        let ov_id = append(
+            &mut text,
+            &mut next,
+            format!(
+                "OVER_RIDING_STYLED_ITEM({},(#{psa}),#{target_id},#{base_style_id})",
+                quote(ov.color_name)
+            ),
         );
         occurrence_override_ids.push(ov_id);
     }

@@ -1,0 +1,6 @@
+# Preserve exact independent STEPCAFControl_Writer bytes, including its
+# wrapped AP242 header OID, CR/LF and writer-origin trailing spaces.
+fixtures/occt-xde-presentation-ap214.step -text -diff
+fixtures/occt-xde-presentation-ap242.step -text -diff
+# Actual nested XDE writer fixtures preserve original bytes verbatim.
+fixtures/occurrence_actual/*.step -text -diff

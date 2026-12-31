@@ -504,6 +504,15 @@ fn export_and_reread_styled_rigid_nested_edited_assembly() {
     let exported =
         export_styled_rigid_nested_edited_assembly(&parts, &assemblies, &occurrences, &style)
             .unwrap();
+    if let Some(dir) = std::env::var_os("WX_OCCURRENCE_EVIDENCE") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("styled.step"), &exported.text).unwrap();
+        let plain =
+            witness_x::step::export_rigid_nested_edited_assembly(&parts, &assemblies, &occurrences)
+                .unwrap();
+        std::fs::write(dir.join("unstyled.step"), plain).unwrap();
+    }
     assert_eq!(exported.definition_styled_item_ids.len(), 3);
     assert_eq!(exported.occurrence_override_ids.len(), 2);
 
@@ -524,6 +533,13 @@ fn export_and_reread_styled_rigid_nested_edited_assembly() {
             .unwrap()
             .rgb,
         accent_red
+    );
+    assert_eq!(
+        pres.resolve_face_color(&mod_l_a.key.nauo_ids, mod_l_a.face_ids[1])
+            .unwrap()
+            .unwrap()
+            .rgb,
+        primer
     );
     // [MOD_R, PANEL_A] solid stays silver, face #2 (index 1) overridden to accent_blue
     assert_eq!(

@@ -18,6 +18,8 @@ pub(super) const PRESENTATION_KNOWN: &[&str] = &[
     "STYLED_ITEM",
     "OVER_RIDING_STYLED_ITEM",
     "CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM",
+    "PRESENTATION_STYLE_BY_CONTEXT",
+    "SPECIFIED_HIGHER_USAGE_OCCURRENCE",
     "PRESENTATION_STYLE_ASSIGNMENT",
     "SURFACE_STYLE_USAGE",
     "SURFACE_SIDE_STYLE",
@@ -588,7 +590,7 @@ fn validate_color_rgb(rgb: StepColorRgb) -> Result<(), StepError> {
     StepColorRgb::new(rgb.red, rgb.green, rgb.blue).map(|_| ())
 }
 
-pub(super) fn emit_style_assignment(
+pub(super) fn emit_surface_style_usage(
     out: &mut String,
     next: &mut u64,
     color_name: &str,
@@ -612,11 +614,23 @@ pub(super) fn emit_style_assignment(
     let fas = add(format!("FILL_AREA_STYLE('',(#{fasc}))"));
     let ssfa = add(format!("SURFACE_STYLE_FILL_AREA(#{fas})"));
     let sss = add(format!("SURFACE_SIDE_STYLE('',(#{ssfa}))"));
-    let ssu = add(format!(
+    add(format!(
         "SURFACE_STYLE_USAGE({},#{sss})",
         side.as_step_enum()
-    ));
-    add(format!("PRESENTATION_STYLE_ASSIGNMENT((#{ssu}))"))
+    ))
+}
+pub(super) fn emit_style_assignment(
+    out: &mut String,
+    next: &mut u64,
+    color_name: &str,
+    rgb: StepColorRgb,
+    side: StepSurfaceSide,
+) -> u64 {
+    let ssu = emit_surface_style_usage(out, next, color_name, rgb, side);
+    *next += 1;
+    let id = *next;
+    let _ = writeln!(out, "#{id}=PRESENTATION_STYLE_ASSIGNMENT((#{ssu}));");
+    id
 }
 
 pub(super) fn emit_styled_item(
@@ -654,12 +668,15 @@ pub fn export_styled_edited_shell(
         }
     }
     let valid_faces: BTreeSet<u64> = shell.faces().iter().map(|f| f.id).collect();
-    let mut seen_face_sides = BTreeSet::new();
+    let mut seen_faces = BTreeSet::new();
     for fc in spec.face_colors {
         validate_color_rgb(fc.rgb)?;
         if !valid_text(fc.color_name, true)
             || !valid_faces.contains(&fc.native_face_id)
-            || !seen_face_sides.insert((fc.native_face_id, fc.side))
+            // The public export map identifies one styled item per face.
+            // Distinct side styles for the same face cannot be reported
+            // faithfully by that map; explicitly refuse rather than overwrite.
+            || !seen_faces.insert(fc.native_face_id)
         {
             return Err(Error::InvalidInput.into());
         }

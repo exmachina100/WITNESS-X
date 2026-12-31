@@ -1,0 +1,29 @@
+name: Independent STEP occurrence presentation XDE
+on:
+  push:
+    branches:
+      - recovery/post44-step-occurrence-xde
+      - experiment/x04-integration
+  workflow_dispatch:
+jobs:
+  independent-step-occurrence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - run: mkdir -p /tmp/wx-occurrence
+      - run: |
+          set -o pipefail
+          WX_OCCURRENCE_EVIDENCE=/tmp/wx-occurrence cargo +1.101.0 test --release --test step_occurrence_presentation --test step_occurrence_actual_xde -- --nocapture | tee /tmp/wx-occurrence/native.txt
+      - run: python tools/occt_step_occurrence_reference.py verify fixtures/occurrence_actual /tmp/wx-occurrence/styled.step /tmp/wx-occurrence/unstyled.step > /tmp/wx-occurrence/xde.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-step-occurrence-xde
+          path: /tmp/wx-occurrence
+          if-no-files-found: ignore

@@ -234,6 +234,11 @@ fn industrial_rational_styled_shell_roundtrip() {
     };
 
     let exported = export_styled_edited_shell(shell, &spec).unwrap();
+    if let Some(path) = std::env::var_os("WX_STYLED_STEP_PATH") {
+        std::fs::write(path, &exported.text).unwrap();
+        let m = measure_shell(shell).unwrap();
+        println!("native mass V={:.12} A={:.12}", m.volume_mm3, m.area_mm2);
+    }
     assert!(exported.presentation_representation_id.is_some());
     assert!(exported.solid_styled_item_id.is_some());
     assert_eq!(exported.face_styled_item_ids.len(), 2);
@@ -356,6 +361,25 @@ fn industrial_rational_styled_shell_roundtrip() {
         layers: &[],
     };
     assert!(export_styled_edited_shell(shell, &bad_face_spec).is_err());
+    let two_sides = [
+        FaceColorSpec {
+            native_face_id: upper_face_id,
+            color_name: "positive",
+            rgb: skin_rgb,
+            side: StepSurfaceSide::Positive,
+        },
+        FaceColorSpec {
+            native_face_id: upper_face_id,
+            color_name: "negative",
+            rgb: primer_rgb,
+            side: StepSurfaceSide::Negative,
+        },
+    ];
+    let ambiguous_map = StyledShellSpec {
+        face_colors: &two_sides,
+        ..empty_spec
+    };
+    assert!(export_styled_edited_shell(shell, &ambiguous_map).is_err());
 
     // Verify presentation metadata round-trip.
     let meta = parsed.presentation_metadata().unwrap();
@@ -592,4 +616,58 @@ fn strict_refusals_for_schema_range_unsupported_and_conflicts() {
     let empty_layer = "#40=PRESENTATION_LAYER_ASSIGNMENT('','',(#13));";
     let f = StepFile::parse(&wrap_step(AP242, &format!("{base_geom}\n{empty_layer}"))).unwrap();
     assert_eq!(f.presentation_metadata(), Err(StepError::InvalidEntity(40)));
+}
+
+/// Genuine unmodified STEPCAFControl_Writer files with 20×12×7 mm box,
+/// explicit solid and two face styles, and real layer labels. AP242
+/// intentionally retains the writer's dotted and line-wrapped OID.
+#[test]
+fn actual_occt_xde_color_layer_import_both_schemas() {
+    for (txt, schema) in [
+        (
+            include_str!("../fixtures/occt-xde-presentation-ap214.step"),
+            Schema::Ap214,
+        ),
+        (
+            include_str!("../fixtures/occt-xde-presentation-ap242.step"),
+            Schema::Ap242,
+        ),
+    ] {
+        let p = StepFile::parse(txt).unwrap();
+        assert_eq!(p.schema(), schema);
+        let m = p.presentation_metadata().unwrap();
+        assert_eq!(m.styled_items.len(), 3);
+        assert_eq!(m.layers.len(), 2);
+        let near = |rgb: StepColorRgb, expected: [f64; 3]| {
+            for (a, b) in [rgb.red, rgb.green, rgb.blue].into_iter().zip(expected) {
+                assert!((a - b).abs() < 2e-8);
+            }
+        };
+        near(
+            m.effective_color_for_target(15, None).unwrap(),
+            [0.72, 0.74, 0.78],
+        );
+        near(
+            m.effective_color_for_target(17, Some(15)).unwrap(),
+            [0.85, 0.12, 0.15],
+        );
+        near(
+            m.effective_color_for_target(137, Some(15)).unwrap(),
+            [0.18, 0.20, 0.24],
+        );
+        assert_eq!(
+            m.styled_items
+                .iter()
+                .filter(|x| x.overridden_style_id == Some(354))
+                .count(),
+            2
+        );
+        assert_eq!(m.layers_for_target(15), vec!["BODY"]);
+        assert_eq!(m.layers_for_target(17), vec!["EXTERIOR"]);
+        assert_eq!(m.layers_for_target(137), Vec::<&str>::new());
+        // Do not broaden DATA string admission while accepting the header.
+        assert!(
+            StepFile::parse(&txt.replace("STYLED_ITEM('color'", "STYLED_ITEM('co\nlor'")).is_err()
+        );
+    }
 }

@@ -58,8 +58,8 @@ mod occurrence_presentation;
 pub use occurrence_presentation::{
     export_styled_rigid_nested_edited_assembly, OccurrenceOverrideSpec, OccurrenceOverrideTarget,
     PartDefinitionStyleSpec, StepAssemblyInstance, StepAssemblyPresentation, StepColorSource,
-    StepOccurrenceKey, StepOccurrenceStyleOverride, StepResolvedColor, StyledRigidAssemblyExport,
-    StyledRigidAssemblySpec,
+    StepOccurrenceKey, StepOccurrenceStyleEncoding, StepOccurrenceStyleOverride, StepResolvedColor,
+    StyledRigidAssemblyExport, StyledRigidAssemblySpec,
 };
 mod presentation;
 pub use presentation::{
@@ -184,6 +184,7 @@ struct Parser<'a> {
     pos: usize,
     values: usize,
     max_args: usize,
+    schema_text: bool,
 }
 
 impl Parser<'_> {
@@ -285,10 +286,17 @@ impl Parser<'_> {
             } else {
                 // Preserve ASCII escape sequences literally; no Unicode
                 // code-page interpretation or metadata translation is claimed.
-                if !(32..=126).contains(&b) {
-                    return Err(self.syntax());
+                // OCCT wraps its FILE_SCHEMA OID across a physical line.
+                // Header schema text alone may contain CR/LF; do not relax
+                // DATA string validation or the ordinary header fields.
+                if self.schema_text && matches!(b, b'\r' | b'\n') {
+                    out.push(' ');
+                } else {
+                    if !(32..=126).contains(&b) {
+                        return Err(self.syntax());
+                    }
+                    out.push(char::from(b));
                 }
-                out.push(char::from(b));
             }
         }
     }
@@ -461,7 +469,9 @@ fn schema_of(args: &[Value]) -> Result<(Schema, String), StepError> {
         .next()
         .ok_or(StepError::UnsupportedSchema)?;
     let schema = match base {
-        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF" => Ok(Schema::Ap242),
+        // OCCT 7.8 emits the dotted identifier with its ISO OID.
+        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF"
+        | "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF." => Ok(Schema::Ap242),
         "CONFIG_CONTROL_DESIGN"
         | "AP203_CONFIGURATION_CONTROLLED_3D_DESIGN_OF_MECHANICAL_PARTS_AND_ASSEMBLIES_MIM_LF" => {
             Ok(Schema::Ap203)
@@ -489,6 +499,7 @@ impl StepFile {
             pos: 0,
             values: 0,
             max_args: 0,
+            schema_text: false,
         };
         p.keyword("ISO-10303-21")?;
         p.keyword("HEADER")?;
@@ -505,7 +516,9 @@ impl StepFile {
                 return Err(p.syntax());
             }
             header_order.push(name.clone());
+            p.schema_text = name == "FILE_SCHEMA";
             let args = p.args(0)?;
+            p.schema_text = false;
             p.expect(b';')?;
             match name.as_str() {
                 "FILE_SCHEMA" => schema = Some(schema_of(&args)?),

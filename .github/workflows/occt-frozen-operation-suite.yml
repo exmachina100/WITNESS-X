@@ -4,6 +4,8 @@ on:
     branches:
       - recovery/c38-expanded-operation-suite
       - recovery/post41-rail-monotonicity
+      - recovery/post43-step-presentation-xde
+      - recovery/post44-step-occurrence-xde
       - experiment/x04-*-capability-candidate
       - experiment/x04-claude-general-geometry-candidate
       - experiment/x04-curved-fillets-capability-candidate
