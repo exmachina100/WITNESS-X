@@ -3,7 +3,7 @@
 //! original supports, UV charts and physical tolerance are unchanged.
 //! Unsupported or ambiguous/tangent cases leave discovery unchanged.
 use crate::{
-    intersection::{validate_paired_pcurves, PairedPcurveSegment},
+    intersection::{validate_paired_pcurves_with_proof, LiftProof, PairedPcurveSegment},
     nurbs::{Axis, Surface},
     trim::UvCurve,
     Point,
@@ -110,9 +110,10 @@ fn segment(
     cb: UvCurve,
     tol: f64,
 ) -> Option<PairedPcurveSegment> {
-    let evidence = validate_paired_pcurves(a, b, &ca, &cb, tol)
-        .ok()
-        .or_else(|| interval::bound(a, b, &ca, &cb, tol))?;
+    let evidence =
+        validate_paired_pcurves_with_proof(a, b, &ca, &cb, tol, LiftProof::BooleanInterval)
+            .ok()
+            .or_else(|| interval::bound(a, b, &ca, &cb, tol))?;
     Some(PairedPcurveSegment {
         a: ca,
         b: cb,

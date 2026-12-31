@@ -1,0 +1,35 @@
+Pinned Rust 1.101.0 true-scale scope correction (exact public source tree 64751b9d926ca009e02936d7160865a6941084f1 before correction).
+Historical graph_ellipse_intersection.rs source blob unchanged: 99b81bf46ce59e6e796e3f7028899a93ab51d1d3.
+
+Before correction (same production source blobs as true-scale source):
+Ok segments=4 bound=8.03130301544633933e-14
+After correction (same historical graph fixture and tolerance):
+Err Pcurve(Tolerance { lift_gap_bound_mm: 1.34576112195534e-7, max_sample_gap_mm: 2.830524433501838e-16, target_mm: 1e-7 })
+
+Final pinned release integration tests:
+     Running tests/c43_raw_scale.rs
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.31s
+     Running tests/graph_ellipse_document.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.06s
+     Running tests/graph_ellipse_intersection.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/graph_ellipse_lens.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/graph_ellipse_multicell.rs
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/graph_ellipse_slab_boolean.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/step_graph_ellipse_lens.rs
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+     Running tests/step_graph_ellipse_slab_boolean.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.57s
+
+Final explicit internal BooleanInterval unit:
+large world rational pair verified physical lift 1.4800572663620137e-12, interval width 2.959327242028381e-12
+test intersection::pcurves::scoped_proof_tests::scoped_boolean_interval_large_world_exact_pair_and_real_gap ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+
+Fresh native U/D/I records on all 21 first-stage and 9 refined synthetic operations independently compared to regenerated OCCT7.8.1.1 results; both complete verified comparison reports byte-identical:
+daea47690650c2086b8d670122b151d5ccaeda89b2a90f71d6def18262b94d8b  c43-raw-scale-verified-v1.json
+b4cdbb20b7cd8d1194ffbb71819dfe50cf39c170eeadcc1bedf252b8851e2234  c43-raw-scale-refined-verified-v1.json
+Pinned strict Clippy production library and changed raw-scale integration test passed; cargo fmt --check passed; git diff --check passed.

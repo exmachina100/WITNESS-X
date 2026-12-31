@@ -3,7 +3,10 @@
 //! does not certify embedding, outward orientation, or enclosed volume.
 use crate::{
     cross, distance,
-    intersection::{validate_paired_pcurves, PcurveError, PcurveEvidence},
+    intersection::{
+        validate_paired_pcurves, validate_paired_pcurves_with_proof, LiftProof, PcurveError,
+        PcurveEvidence,
+    },
     norm,
     trim::{FreeTrimRegion, UvCurve},
     Point,
@@ -736,10 +739,29 @@ pub fn sew_closed_native_region_shell(
     .map(NativeHoledTrimShell)
 }
 
+// The Boolean operation explicitly opts into the interval seam certificate.
+// Public sewing and direct SSI retain the legacy certificate.
+pub(crate) fn sew_closed_native_boolean_region_shell(
+    faces: &[NativeSewFace],
+    tolerance_mm: f64,
+) -> Result<NativeHoledTrimShell, NativeSewError> {
+    sew_impl(
+        faces,
+        tolerance_mm,
+        false,
+        false,
+        0,
+        false,
+        SewBoundaryProfile::BooleanRegion,
+    )
+    .map(NativeHoledTrimShell)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SewBoundaryProfile {
     Disk,
     Region,
+    BooleanRegion,
     MulticellRectangle,
 }
 
@@ -845,7 +867,10 @@ fn sew_impl(
     allow_rectangular_hole: bool,
     boundary_profile: SewBoundaryProfile,
 ) -> Result<NativeTrimShell, NativeSewError> {
-    let allow_any_holes = boundary_profile == SewBoundaryProfile::Region;
+    let allow_any_holes = matches!(
+        boundary_profile,
+        SewBoundaryProfile::Region | SewBoundaryProfile::BooleanRegion
+    );
     if !tolerance_mm.is_finite()
         || !(0. < tolerance_mm && tolerance_mm <= 0.01)
         || !(2..=256).contains(&faces.len())
@@ -1007,18 +1032,22 @@ fn sew_impl(
                 })?;
             &reversed
         };
-        let validator = if boundary_profile == SewBoundaryProfile::MulticellRectangle {
-            validate_rectangular_multicell
-        } else {
-            validate_paired_pcurves
-        };
-        let evidence = validator(
-            fa.region.surface(),
-            fb.region.surface(),
-            ca,
-            cb,
-            tolerance_mm,
-        )
+        let sa = fa.region.surface();
+        let sb = fb.region.surface();
+        let evidence = match boundary_profile {
+            SewBoundaryProfile::MulticellRectangle => {
+                validate_rectangular_multicell(sa, sb, ca, cb, tolerance_mm)
+            }
+            SewBoundaryProfile::BooleanRegion => validate_paired_pcurves_with_proof(
+                sa,
+                sb,
+                ca,
+                cb,
+                tolerance_mm,
+                LiftProof::BooleanInterval,
+            ),
+            _ => validate_paired_pcurves(sa, sb, ca, cb, tolerance_mm),
+        }
         .map_err(|source| NativeSewError::Seam {
             edge_id: id,
             source,

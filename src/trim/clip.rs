@@ -6,12 +6,10 @@
 //! only a starting guess. Outlines of both faces meeting the branch at one
 //! point are joined only at rounding level, never by a tolerance.
 use super::{
-    arc_box, arrange_free_region,
-    arrangement::on_domain_side,
-    boxes_separated,
-    partition::{validate_pair, validate_pair_with_proof},
-    ArrangementCut, ArrangementError, CutEnd, Error, FaceArrangement, FreeTrimRegion,
-    OutlineContact, PairedFreeTrimPartitionError, TrimLocation, TrimSegment, Uv, UvCurve,
+    arc_box, arrange_free_region, arrangement::on_domain_side, boxes_separated,
+    partition::validate_pair_with_proof, ArrangementCut, ArrangementError, CutEnd, Error,
+    FaceArrangement, FreeTrimRegion, OutlineContact, PairedFreeTrimPartitionError, TrimLocation,
+    TrimSegment, Uv, UvCurve,
 };
 use crate::intersection::LiftProof;
 use crate::{cross, distance, intersection::PairedPcurveSegment, norm, nurbs::Axis, Point};
@@ -107,8 +105,17 @@ impl ClippedBranch {
         p[near] = std::array::from_fn(|k| p[near][k] + (uv[k] - old[k]));
         *c = UvCurve::new(c.axis().clone(), p, c.weights().to_vec())?;
         let curves = [0, 1].map(|k| out.cut(k).curves);
-        let evidence = validate_pair(regions[0], regions[1], &curves[0], &curves[1], tolerance_mm)
-            .map_err(ClipError::Pair)?;
+        // This endpoint repair is internal to native shell Boolean. Keep the
+        // original Boolean interval certificate on the repaired full spans.
+        let evidence = validate_pair_with_proof(
+            regions[0],
+            regions[1],
+            &curves[0],
+            &curves[1],
+            tolerance_mm,
+            LiftProof::BooleanInterval,
+        )
+        .map_err(ClipError::Pair)?;
         for (s, e) in out.segments.iter_mut().zip(evidence) {
             s.evidence = e;
         }

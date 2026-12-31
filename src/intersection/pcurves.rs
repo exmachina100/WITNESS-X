@@ -193,6 +193,7 @@ pub fn validate_paired_pcurves(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LiftProof {
     Legacy,
+    BooleanInterval,
     Refined,
 }
 
@@ -260,7 +261,7 @@ pub(crate) fn validate_paired_pcurves_with_proof(
         // Bezier cells retry with outward arithmetic on the stored
         // homogeneous controls. Both paths use the same physical bound;
         // no sampled-only acceptance, changed support or relaxed budget.
-        if sample <= tolerance_mm {
+        if proof != LiftProof::Legacy && sample <= tolerance_mm {
             if let Some(evidence) =
                 interval::bound(a, b, ca, cb, (origin, sample), tolerance_mm, proof)
             {
@@ -484,4 +485,71 @@ pub fn construct_paired_closed_pcurves(
         normalized_closure_adjustment: normalized,
         max_join_derivative_gap,
     })
+}
+
+#[cfg(test)]
+mod scoped_proof_tests {
+    #[test]
+    fn scoped_boolean_interval_large_world_exact_pair_and_real_gap() {
+        use super::{
+            validate_paired_pcurves, validate_paired_pcurves_with_proof, LiftProof, PcurveError,
+        };
+        use crate::{
+            nurbs::{Axis, Surface},
+            trim::UvCurve,
+        };
+        let axis = |d| Axis::new(d, [vec![0.; d + 1], vec![1.; d + 1]].concat()).unwrap();
+        let s = Surface::new(
+            axis(1),
+            axis(1),
+            vec![
+                [1024., 2048., -1024.],
+                [1124., 2048., -1024.],
+                [1024., 2148., -1024.],
+                [1124., 2148., -1024.],
+            ],
+            vec![1.; 4],
+        )
+        .unwrap();
+        let c = UvCurve::new(
+            axis(3),
+            vec![[0.1, 0.5], [0.3, 0.5], [0.7, 0.5], [0.9, 0.5]],
+            vec![1., 0.75, 0.8, 1.],
+        )
+        .unwrap();
+        assert!(matches!(
+            validate_paired_pcurves(&s, &s, &c, &c, 1e-7),
+            Err(PcurveError::Tolerance { .. })
+        ));
+        let e =
+            validate_paired_pcurves_with_proof(&s, &s, &c, &c, 1e-7, LiftProof::BooleanInterval)
+                .unwrap();
+        assert!(matches!(
+            validate_paired_pcurves(&s, &s, &c, &c, 1e-7),
+            Err(PcurveError::Tolerance { .. })
+        ));
+        assert!(e.lift_gap_bound_mm <= 1e-7 && e.denominator_lower_bound > 0.);
+        assert_eq!(e.max_sample_gap_mm, 0.);
+        println!(
+            "large world rational pair verified physical lift {:e}, interval width {:e}",
+            e.lift_gap_bound_mm, e.floating_margin_mm
+        );
+        let shifted = UvCurve::new(
+            c.axis().clone(),
+            c.poles().iter().map(|p| [p[0], p[1] + 2e-9]).collect(),
+            c.weights().to_vec(),
+        )
+        .unwrap();
+        assert!(matches!(
+            validate_paired_pcurves_with_proof(
+                &s,
+                &s,
+                &c,
+                &shifted,
+                1e-7,
+                LiftProof::BooleanInterval
+            ),
+            Err(PcurveError::Tolerance { .. })
+        ));
+    }
 }

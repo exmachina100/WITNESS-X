@@ -299,8 +299,8 @@ fn actual_app_any_way_raw_reproduces() {
     }
 }
 #[test]
-fn actual_large_world_exact_pair_and_real_gap() {
-    use witness_x::intersection::validate_paired_pcurves;
+fn public_direct_large_world_pair_retains_legacy_guard() {
+    use witness_x::intersection::{validate_paired_pcurves, PcurveError};
     let s = Surface::new(
         axis(1, 0., &[], 1.),
         axis(1, 0., &[], 1.),
@@ -319,13 +319,10 @@ fn actual_large_world_exact_pair_and_real_gap() {
         vec![1., 0.75, 0.8, 1.],
     )
     .unwrap();
-    let e = validate_paired_pcurves(&s, &s, &c, &c, 1e-7).unwrap();
-    assert!(e.lift_gap_bound_mm <= 1e-7 && e.denominator_lower_bound > 0.);
-    assert_eq!(e.max_sample_gap_mm, 0.);
-    println!(
-        "large world rational pair verified physical lift {:e}, interval width {:e}",
-        e.lift_gap_bound_mm, e.floating_margin_mm
-    );
+    assert!(matches!(
+        validate_paired_pcurves(&s, &s, &c, &c, 1e-7),
+        Err(PcurveError::Tolerance { .. })
+    ));
     let shifted = UvCurve::new(
         c.axis().clone(),
         c.poles().iter().map(|p| [p[0], p[1] + 2e-9]).collect(),

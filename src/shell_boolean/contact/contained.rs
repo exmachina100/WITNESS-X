@@ -259,8 +259,8 @@ fn sew_partition(
             faces.push(generated);
         }
     }
-    let shell =
-        sew_closed_native_region_shell(&faces, tolerance).map_err(ShellBooleanError::Sewing)?;
+    let shell = sew_closed_native_boolean_region_shell(&faces, tolerance)
+        .map_err(ShellBooleanError::Sewing)?;
     NativeSolid::new(vec![(shell, sources)])
 }
 

@@ -1135,3 +1135,7 @@ are unchanged. Pinned1.101 root+adapter all-target strict and fmt, 339/339
 retained native tests and proof unit pass. See
 docs/c43-raw-scale-refined-lift-certificate.md. No broader parity or score
 claim.
+
+### True-scale candidate scope correction (no benchmark criterion change)
+
+The initial outward interval fallback unintentionally affected generic public paired-lift validation, causing the historical direct graph ellipse at 1e-7 mm to be admitted. Restore the original typed refusal on the unchanged direct API/SSI/trim/public sewing path. Explicit native Boolean-only interval mode retains outward single-cell evidence, and the existing typed arrangement retry retains its refined proof. Native Boolean result sewing and endpoint repair opt into that local certificate. The same synthetic positive/negative interval fixture remains, now tested at its intended internal scope, with a separate public legacy refusal. No API, geometry tolerance, arc cap or frozen criterion changes.

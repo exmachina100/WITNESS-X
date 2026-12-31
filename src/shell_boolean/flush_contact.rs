@@ -23,7 +23,7 @@ use crate::{
     intersection::{pullback, validate_paired_pcurves_with_proof, LiftProof, PairedPcurveSegment},
     norm,
     nurbs::{Axis, Surface},
-    sewing::{sew_closed_native_region_shell, NativeSewArc, NativeSewFace},
+    sewing::{sew_closed_native_boolean_region_shell, NativeSewArc, NativeSewFace},
     trim::{
         arrange_edges, crossings, lift_jet, ArrangementError, ClipError, FreeTrimRegion,
         TrimLocation, TrimSegment, UvCurve,
@@ -597,7 +597,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
             corners: BTreeMap::new(),
             analytic: false,
             used_analytic: false,
-            proof: LiftProof::Legacy,
+            proof: LiftProof::BooleanInterval,
         };
         for (operand, op) in ops.iter().enumerate() {
             let mut names: BTreeMap<u64, usize> = BTreeMap::new();
@@ -2122,7 +2122,7 @@ impl<'a, 'b> Fuse<'a, 'b> {
                     )
                 })
                 .collect();
-            let sewn = sew_closed_native_region_shell(&group, self.o.tolerance_mm)
+            let sewn = sew_closed_native_boolean_region_shell(&group, self.o.tolerance_mm)
                 .map_err(ShellBooleanError::Sewing)?;
             shells.push((sewn, sources));
         }

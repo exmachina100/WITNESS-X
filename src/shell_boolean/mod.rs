@@ -24,7 +24,7 @@ use crate::{
     nurbs::Surface,
     refine::restrict_surface,
     sewing::{
-        sew_closed_native_region_shell, NativeHoledTrimShell, NativeSewArc, NativeSewError,
+        sew_closed_native_boolean_region_shell, NativeHoledTrimShell, NativeSewArc, NativeSewError,
         NativeSewFace,
     },
     trim::{
@@ -351,7 +351,7 @@ fn face_pair(
     j: usize,
     o: &ShellBooleanOptions,
 ) -> R<Vec<ClippedBranch>> {
-    face_pair_with_proof(x, y, i, j, o, LiftProof::Legacy)
+    face_pair_with_proof(x, y, i, j, o, LiftProof::BooleanInterval)
 }
 
 fn face_pair_with_proof(
@@ -934,7 +934,7 @@ fn flipped(s: &NativeHoledTrimShell, tolerance_mm: f64) -> R<NativeHoledTrimShel
     for f in &mut faces {
         f.reversed = !f.reversed;
     }
-    sew_closed_native_region_shell(&faces, tolerance_mm).map_err(ShellBooleanError::Sewing)
+    sew_closed_native_boolean_region_shell(&faces, tolerance_mm).map_err(ShellBooleanError::Sewing)
 }
 
 /// Bodies whose surfaces are certified apart: disjoint or nested.
@@ -989,7 +989,7 @@ pub fn boolean_shells(
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
 ) -> R<NativeSolid> {
-    boolean_shells_with_proof(a, b, operation, options, LiftProof::Legacy)
+    boolean_shells_with_proof(a, b, operation, options, LiftProof::BooleanInterval)
 }
 
 fn boolean_shells_with_proof(
@@ -1072,7 +1072,8 @@ pub fn boolean_shells_flush(
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
 ) -> R<NativeSolid> {
-    let first = boolean_shells_flush_with_proof(a, b, operation, options, LiftProof::Legacy);
+    let first =
+        boolean_shells_flush_with_proof(a, b, operation, options, LiftProof::BooleanInterval);
     // Do not replace an already accepted result (including the original
     // analytic fallback). Retry only a typed invalid face arrangement.
     // Each call's proof mode is a local Copy value, not global/TLS state.
@@ -1279,7 +1280,7 @@ fn assemble(
                 }
             }
         }
-        let shell = sew_closed_native_region_shell(&group, tolerance_mm)
+        let shell = sew_closed_native_boolean_region_shell(&group, tolerance_mm)
             .map_err(ShellBooleanError::Sewing)?;
         let own = group.iter().map(|f| (f.id, sources[&f.id])).collect();
         shells.push((shell, own));
