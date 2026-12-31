@@ -21,6 +21,7 @@ on:
       - experiment/x04-perf-rolling-capability-candidate
       - experiment/x04-photon-light-path-capability-candidate
       - experiment/x04-photon-saddle-shoulder-capability-candidate
+      - experiment/x04-near-bore-containment-capability-candidate
     paths:
       - STATUS.md
       - src/open_trim_mesh.rs

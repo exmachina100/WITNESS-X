@@ -45,6 +45,7 @@ on:
       - experiment/x04-perf-rolling-capability-candidate
       - experiment/x04-photon-light-path-capability-candidate
       - experiment/x04-photon-saddle-shoulder-capability-candidate
+      - experiment/x04-near-bore-containment-capability-candidate
   workflow_dispatch:
 jobs:
   actual-matched-boolean:
