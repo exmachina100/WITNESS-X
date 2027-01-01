@@ -1,0 +1,67 @@
+name: Native heterogeneous adjacent-top miter and independent OCCT
+on:
+  push:
+    branches:
+      - experiment/x04-wk99-02-heterogeneous-top-miter-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-native-and-occt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6 mpmath==1.3.0
+      - name: Actual native closed unequal-radius and retained fillet proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-wk99-02
+          cargo +1.101.0 test --release --test native_heterogeneous_top_miter --test native_top_chain_fillet --test native_parallel_edge_fillet --test native_box_corner_fillet --test native_solid_fillet --test native_solid_fillet_step -- --nocapture 2>&1 | tee /tmp/wx-wk99-02/native.log
+      - name: Actual same-input independent OCCT and physical section oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/wk99_02_top_miter_reference.py | tee /tmp/wx-wk99-02/analytic.txt
+          python tools/wk99_02_occt_top_miter_reference.py | tee /tmp/wx-wk99-02/occt.json
+          python - <<'PY'
+          import json, math, pathlib, re
+          p = pathlib.Path('/tmp/wx-wk99-02')
+          rows = [line.split() for line in (p/'analytic.txt').read_text().splitlines()]
+          assert [tuple(map(int, row[:2])) for row in rows] == [(2,3),(3,2),(2,2)]
+          assert all(len(row)==4 and all(math.isfinite(float(x)) for x in row) for row in rows)
+          native = (p/'native.log').read_text()
+          cases = re.findall(r'^Miter rs=.*$',native,re.MULTILINE)
+          assert len(cases)==3, cases
+          assert not re.search(r'^test result: FAILED',native,re.MULTILINE)
+          report = json.loads((p/'occt.json').read_text())
+          assert report['provider_version']=='7.8.1.1'
+          expected = [([0,0,0],2,3),([0,0,0],3,2),([17.25,-11.5,5.75],2,3)]
+          actual = [(c['origin'],c['south_radius_mm'],c['east_radius_mm']) for c in report['cases']]
+          assert actual==expected, actual
+          for c in report['cases']:
+              assert c['done'] is True and c['valid_one_solid'] is True, c
+              assert c['analytic_miter_stations']==65
+              assert c['same_law_evidence_only'] is True, c
+              for key,limit in [('volume_difference_mm3',1e-6),('area_difference_mm2',1e-6),('max_analytic_miter_distance_mm',1e-7)]:
+                  value=c[key]
+                  assert math.isfinite(value) and 0<=value<=limit,(key,value,limit)
+          print('Verified three actual native cases and three actual same-input independent OCCT solids; original physical/tolerance scope retained.')
+          PY
+      - run: cargo +1.101.0 clippy --release --lib --test native_heterogeneous_top_miter -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wk99-02-heterogeneous-top-miter
+          path: /tmp/wx-wk99-02/
+          if-no-files-found: ignore

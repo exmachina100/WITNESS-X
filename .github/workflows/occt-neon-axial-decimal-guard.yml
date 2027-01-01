@@ -5,6 +5,7 @@ on:
       - experiment/x04-integration
       - experiment/x04-neon-directed-axial-source-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-capability-candidate
+      - experiment/x04-wk99-02-heterogeneous-top-miter-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
