@@ -1542,3 +1542,64 @@ pub fn audit_surface_offset_global(
     }
     Ok(report)
 }
+
+#[cfg(test)]
+mod conforming_refit_tests {
+    use super::*;
+fn source() -> Surface {
+    let mut poles = Vec::new();
+    for y in [0., 1., 3., 4.] {
+        for x in [0., 1.25, 3.75, 5.] {
+            poles.push([
+                17. + x,
+                -9. + y,
+                3. + 0.02 * x * x + 0.01 * y * y + 0.015 * x * y,
+            ]);
+        }
+    }
+    Surface::new(
+        Axis::new(2, vec![-2., -2., -2., 0.5, 3., 3., 3.]).unwrap(),
+        Axis::new(2, vec![4., 4., 4., 6., 8., 8., 8.]).unwrap(),
+        poles,
+        vec![
+            1., 0.95, 1.1, 0.9, 1.05, 1.08, 0.94, 1., 0.96, 1.12, 1.02, 0.97, 1.09, 0.98, 1.06,
+            1.03,
+        ],
+    )
+    .unwrap()
+}
+fn spec(distance_mm: f64) -> OffsetHealthSpec {
+    OffsetHealthSpec {
+        distance_mm,
+        uv: Some([[0.3, 0.7], [5.8, 6.2]]),
+        max_boxes: 16_384,
+        max_depth: 20,
+    }
+}
+
+#[test]
+fn asymmetric_accepted_tiles_expose_curved_t_junction() {
+    let s = source();
+    let original = refit_surface_normal_offset(&s, spec(0.3), 0.01).unwrap();
+    let mut gaps = Vec::new();
+    for a in &original.tiles {
+        for b in &original.tiles {
+            if a.uv[0][1] != b.uv[0][0] || a.uv[1] != b.uv[1] { continue; }
+            let mid = midpoint(b.uv[1]).unwrap();
+            let mut node = region_nodes(&s, b.uv)[0];
+            node.uv[1][1] = mid;
+            let lo = native_tile(&s, node, 0.3).unwrap().unwrap();
+            node.uv[1] = [mid, b.uv[1][1]];
+            let hi = native_tile(&s, node, 0.3).unwrap().unwrap();
+            if lo.max_deviation_mm > 0.01 || hi.max_deviation_mm > 0.01 { continue; }
+            let x = a.surface.jet(a.uv[0][1], mid).unwrap()[0][0];
+            let y = lo.surface.jet(b.uv[0][0], mid).unwrap()[0][0];
+            let gap = x.into_iter().zip(y).map(|(x,y)| (x-y).powi(2)).sum::<f64>().sqrt();
+            gaps.push(gap);
+        }
+    }
+    let max_gap = gaps.into_iter().reduce(f64::max).unwrap();
+    eprintln!("legacy accepted coarse/fine max T-junction gap {max_gap:.12e} mm");
+    assert_eq!(max_gap, 0.0);
+}
+}
