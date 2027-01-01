@@ -158,6 +158,7 @@ impl StepFile {
             let simple = [u, v, uv.axis()].iter().all(|a| span_count(a) == 1)
                 && match &edge.curve {
                     EdgeGeometry::Line(_) => true,
+                    EdgeGeometry::Circle { .. } => false,
                     EdgeGeometry::Spline(c) => span_count(c.axis()) == 1,
                 };
             let PiecewiseBound {
@@ -226,6 +227,7 @@ fn full_domain_affine_side(s: &Surface, c: &UvCurve, edge: &StepEdge) -> bool {
     }
     match &edge.curve {
         EdgeGeometry::Line(_) => true,
+        EdgeGeometry::Circle { .. } => false,
         EdgeGeometry::Spline(c) => c.axis().degree() <= 6 && span_count(c.axis()) == 1,
     }
 }
@@ -258,6 +260,7 @@ fn partial_ruled_affine_side(s: &Surface, c: &UvCurve, edge: &StepEdge) -> bool 
     }
     match &edge.curve {
         EdgeGeometry::Line(_) => true,
+        EdgeGeometry::Circle { .. } => false,
         EdgeGeometry::Spline(c) => c.axis().degree() <= 2 && span_count(c.axis()) == 1,
     }
 }
@@ -518,6 +521,7 @@ fn edge_coefficients(edge: &StepEdge, origin: Point) -> Result<Homogeneous, Step
             vec![edge.jet(0.0, 0)?[0], edge.jet(1.0, 0)?[0]],
             vec![1.0; 2],
         ),
+        EdgeGeometry::Circle { .. } => return Err(StepError::UnsupportedEntity(edge.curve_id)),
         EdgeGeometry::Spline(c) => {
             if c.axis().pole_count() != c.axis().degree() + 1 {
                 return Err(Error::InvalidInput.into());
