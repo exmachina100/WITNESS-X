@@ -1886,7 +1886,7 @@ mod conforming_refit_tests {
     #[test]
     fn original_j13_conforming_g0_sheet_has_real_tangent_seam_jump() {
         let s = source();
-        let mut all_g1 = true;
+
         for d in [-0.3, 0.3] {
             let old = refit_surface_normal_offset_conforming(&s, spec(d), 0.01).unwrap();
             let mut max_normal = 0.0_f64;
@@ -1913,10 +1913,115 @@ mod conforming_refit_tests {
             }
             assert!(count > 0);
             eprintln!("old J13 offset {d}: {count} shared edge station comparisons, max unit-normal difference {max_normal:.12e}, native first-derivative difference {max_derivative:.12e}");
-            // Test-first diagnostic: old accepted G0 sheet is deliberately
-            // challenged for exact G1. Retain this historical red if real.
-            all_g1 &= max_normal < 1e-10 && max_derivative < 1e-10;
+            // Preserve the actual old C0 diagnostic; the new profile is
+            // deliberately not substituted for the old result.
+            assert!(max_normal > 1e-8 && max_derivative > 1e-8);
         }
-        assert!(all_g1);
+    }
+    #[test]
+    fn cubic_g1_offset_has_exact_shared_edge_control_and_transverse_incidence() {
+        let s = source();
+        let before = s.clone();
+        for d in [-0.3, 0.3] {
+            let sheet = refit_surface_normal_offset_g1(&s, spec(d), 0.01).unwrap();
+            assert_eq!(s, before);
+            assert!(sheet.max_deviation_mm <= 0.01 && sheet.projected_margin_lower > 0.);
+            assert_eq!(
+                sheet.vertices.len() + sheet.faces.len(),
+                sheet.edges.len() + 1
+            );
+            let mut uses = vec![Vec::new(); sheet.edges.len()];
+            let mut area = 0.0;
+            for f in &sheet.faces {
+                assert!(f.focal_factor_lower > 1e-10);
+                assert!(f.max_deviation_mm <= 0.01);
+                let [u, v] = f.uv;
+                assert!(u[1] <= 0.5 || u[0] >= 0.5);
+                assert!(v[1] <= 6. || v[0] >= 6.);
+                area += (u[1] - u[0]) * (v[1] - v[0]);
+                let p = f.surface.poles();
+                let (u, v) = f.surface.axes();
+                assert_eq!([u.degree(), v.degree()], [3, 3]);
+                for (e, (outer, inner)) in f.boundary.iter().zip([
+                    ([0, 1, 2, 3], [4, 5, 6, 7]),
+                    ([3, 7, 11, 15], [2, 6, 10, 14]),
+                    ([15, 14, 13, 12], [11, 10, 9, 8]),
+                    ([12, 8, 4, 0], [13, 9, 5, 1]),
+                ]) {
+                    let mut edge = outer.map(|k| p[k]);
+                    let mut cross = std::array::from_fn::<_, 4, _>(|i| {
+                        std::array::from_fn::<_, 3, _>(|k| p[inner[i]][k] - p[outer[i]][k])
+                    });
+                    if e.reversed {
+                        edge.reverse();
+                        cross.reverse();
+                    }
+                    assert_eq!(edge, sheet.edges[e.edge].controls);
+                    uses[e.edge].push((e.reversed, cross));
+                }
+                for i in 0..=4 {
+                    for j in 0..=4 {
+                        let [u, v] = f.uv;
+                        let at = |r: [f64; 2], k| {
+                            if k == 4 {
+                                r[1]
+                            } else {
+                                r[0] + (r[1] - r[0]) * f64::from(k) / 4.
+                            }
+                        };
+                        let (u, v) = (at(u, i), at(v, j));
+                        let target = offset_sample(&s.jet(u, v).unwrap(), d).unwrap().point;
+                        let p = f.surface.jet(u, v).unwrap()[0][0];
+                        let error = p
+                            .into_iter()
+                            .zip(target)
+                            .map(|(a, b)| (a - b).powi(2))
+                            .sum::<f64>()
+                            .sqrt();
+                        assert!(error <= f.max_deviation_mm + 1e-10);
+                    }
+                }
+            }
+            assert!((area - 0.16).abs() < 1e-12);
+            let mut interior = 0;
+            for u in &uses {
+                match u.as_slice() {
+                    [(_, _)] => {}
+                    [(a, p), (b, q)] => {
+                        interior += 1;
+                        assert_ne!(a, b);
+                        assert_eq!(*p, q.map(|x| x.map(|v| -v)));
+                    }
+                    _ => panic!("bad exact edge incidence"),
+                }
+            }
+            assert!(interior > 0);
+            let mut max_normal = 0.0_f64;
+            for a in &sheet.faces {
+                for b in &sheet.faces {
+                    let [au, av] = a.uv;
+                    let [bu, bv] = b.uv;
+                    let station = if au[1] == bu[0] && av == bv {
+                        Some([au[1], midpoint(av).unwrap()])
+                    } else if av[1] == bv[0] && au == bu {
+                        Some([midpoint(au).unwrap(), av[1]])
+                    } else {
+                        None
+                    };
+                    if let Some(uv) = station {
+                        max_normal =
+                            max_normal.max(seam_normal_distance(&a.surface, &b.surface, uv).0);
+                    }
+                }
+            }
+            assert!(max_normal < 1e-10);
+            eprintln!("G1 {d}: {} V {} E {} F, interior exact derivative rows {interior}, diagnostic max normal {max_normal:.12e}, residual {:.12e}, projected {:.12e}",sheet.vertices.len(),sheet.edges.len(),sheet.faces.len(),sheet.max_deviation_mm,sheet.projected_margin_lower);
+        }
     }
 }
+
+mod g1;
+pub use g1::{
+    refit_surface_normal_offset_g1, ConformingG1OffsetEdge, ConformingG1OffsetFace,
+    ConformingG1OffsetSheet,
+};
