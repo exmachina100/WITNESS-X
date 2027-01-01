@@ -13,6 +13,8 @@ no kernel code. Segments, interior lines and whole boundaries are judged as in
 - weights: the homogeneous weight of patch and candidate are compared as
   polynomials on every cell, not at samples.
 - budgets: spans and normal pairs are counted again on the stored knots.
+- line_spreads: the edge fraction of every knot and order change is found on
+  the original faces, and the largest distance of any two on one line is taken.
 - segments are also sampled at 2^-42 and 2^-40 of the edge beside every line.
 """
 import argparse
@@ -281,6 +283,58 @@ def budget(case):
     }
 
 
+def crossings(e):
+    """Edge fractions at which a segment meets inner knots of its own face."""
+    a, b = ref.vec(e["interval"])
+    lo, hi = ref.vec(e["span"])
+    arc = ref.vec(e["arc_knots"])
+    phi, arc_data = [[ref.vec(e[k]) for k in n] for n in (("phi", "phi_weights"), ("arc_poles", "arc_weights"))]
+
+    def place(t):
+        y = rational(*phi, {(0, 0): t})[0][0, 0]
+        y = lo + (hi - lo) * (1 - y if e["reverse"] else y)
+        y = (y - arc[0]) / (arc[-1] - arc[0])
+        return [x[0, 0] for x in rational(*arc_data, {(0, 0): y})]
+
+    out, ends = [], (place(F(0)), place(F(1)))
+    for d, k in enumerate(("U", "V")):
+        s = e["support"][k]
+        for z in sorted({z for z in s if s[0] < z < s[-1]}):
+            left = ends[0][d] < z
+            if ends[0][d] == z or ends[1][d] == z or left == (ends[1][d] < z):
+                continue
+            x, y = F(0), F(1)
+            for _ in range(64):
+                m = (x + y) / 2
+                x, y = (m, y) if (place(m)[d] < z) == left else (x, m)
+            out.append(a + (b - a) * (x + y) / 2)
+    return out
+
+
+def line_spread(case):
+    """Distance between any two sources of one line, from the given data."""
+    records = []
+    for cut, along in (("U", "V"), ("V", "U")):
+        edges = [e for e in case["edges"] if e.get("edge", "V") == along]
+        found = [f for f in uref.fractions(case["candidate"][cut]) if 0 < f < 1]
+        for e in edges:
+            found += crossings(e) + [f for f in ref.vec(e["interval"]) if 0 < f < 1]
+        for n in case["lines"]:
+            if n["cut"] == cut:
+                name = ref.vec(n["fraction"])[0]
+                near = [f for f in set(found) if abs(f - name) <= F(1, 10**12)]
+                records.append((max(near) - min(near), max(abs(f - name) for f in near), len(near)))
+    worst = max(records)
+    return {
+        "case": case["name"],
+        "distinct_positions": worst[2],
+        "spread": float(worst[0]),
+        "native_spread": case["line_spread"],
+        "from_line_name": float(worst[1]),
+        "ok": abs(F(case["line_spread"]) - worst[0]) <= F(1, 10**15),
+    }
+
+
 def beside(case, e):
     """Local fractions of an edge record at and close to all interior lines."""
     a, b = ref.vec(e["interval"])
@@ -336,7 +390,7 @@ def audit(case, points):
     for s in [case["candidate"]] + [e["support"] for e in case["edges"]] + [case[k] for k in ["surface"] if k in case]:
         ref.load(s)
     if "refused" in case:
-        return [], [], [], [], [], [], [refusal(case)]
+        return [], [], [], [], [], [], [], [refusal(case)]
     return (
         [{"edge": e.get("edge", "V"), **ref.audit(case, {**e, "extra_points": beside(case, e)}, points)} for e in case["edges"]],
         [{"cut": n["cut"], **ref.audit_line({**case, "cut": n["cut"]}, n, 16)} for n in case["lines"]],
@@ -344,11 +398,12 @@ def audit(case, points):
         [corner(case, [i, j]) for j in (0, 1) for i in (0, 1)],
         [weights(case)],
         [budget(case)],
+        [line_spread(case)],
         [],
     )
 
 
-NAMES = ["edges", "lines", "rails", "corners", "weights", "budgets", "refusals"]
+NAMES = ["edges", "lines", "rails", "corners", "weights", "budgets", "line_spreads", "refusals"]
 
 
 def report(cases, points):

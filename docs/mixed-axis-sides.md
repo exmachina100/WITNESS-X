@@ -100,10 +100,11 @@ Knots:
   listed in `eliminated`. If two that remain are at most 1e-12 of the edge
   apart, the call is refused as `NearKnots`.
 - Fractions of knots on different surfaces are computed numbers, so equal
-  knots can differ in the last bits. Within 1e-12 they share one line of the
-  patch and `line_spread` reports the largest distance. This is not a claim
-  that they are equal. No surface is changed, and the proof splits each
-  segment at the actual knots of both surfaces.
+  knots can differ in the last bits. Within 1e-12 of a line they share it, and
+  `line_spread` reports the largest distance between any two of them, which
+  can be up to 2e-12. This is not a claim that they are equal. No surface is
+  changed, and the proof splits each segment at the actual knots of both
+  surfaces.
 - A candidate knot one unit in the last place beside a junction of two orders
   is refused by that proof.
 

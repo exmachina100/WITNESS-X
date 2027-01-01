@@ -245,19 +245,20 @@ class Retained(unittest.TestCase):
 
     def test_mixed_axis_dump_and_its_alterations(self):
         folder = ROOT / "docs/evidence/mixed-axis-dump-v1"
-        names = ["compatible", "exchanged", "lower_offsets", "near_gate", "near_knots", "orders", "redundant", "refused"]
+        names = ["compatible", "exchanged", "lower_offsets", "near_gate", "near_knots", "orders", "redundant", "refused", "three_sources"]
         self.assertEqual(sorted(p.stem for p in folder.iterdir()), names)
         report = json.loads((ROOT / "docs/evidence/mixed-axis-reference-v1.json").read_text())
         self.assertTrue(report["ok"])
         counts = {k: len(v) for k, v in report.items() if isinstance(v, list)}
         self.assertEqual(
             counts, {
-                "edges": 64,
-                "lines": 32,
-                "rails": 8,
-                "corners": 32,
-                "weights": 8,
-                "budgets": 8,
+                "edges": 80,
+                "lines": 40,
+                "rails": 10,
+                "corners": 40,
+                "weights": 10,
+                "budgets": 10,
+                "line_spreads": 10,
                 "refusals": 7,
             },
 
@@ -303,6 +304,17 @@ class Retained(unittest.TestCase):
         k[10] = struct.pack(">d", math.nextafter(value, 9.0)).hex()
         ref_report = mref.report(case, 2)
         self.assertFalse(ref_report["budgets"][0]["ok"])
+        # The distance from the line's name, as reported before, is half of it.
+        case = fresh("three_sources")
+        for c, x in zip(case, [r for r in report["line_spreads"] if r["spread"] > 1e-12]):
+            self.assertEqual(c["name"], x["case"])
+            self.assertAlmostEqual(x["spread"], 1.6e-12, delta=1e-15)
+            self.assertAlmostEqual(x["from_line_name"], 0.8e-12, delta=1e-15)
+            for s in [c["candidate"]] + [e["support"] for e in c["edges"]]:
+                ref.load(s)
+            self.assertTrue(mref.line_spread(c)["ok"])
+            c["line_spread"] = x["from_line_name"]
+            self.assertFalse(mref.line_spread(c)["ok"])
         # A refusal without its contradiction is not accepted.
         case = fresh("refused")[1]
         case["edges"] = [e for e in case["edges"] if e.get("edge") != "U"]

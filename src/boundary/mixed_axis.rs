@@ -145,9 +145,10 @@ pub struct CertifiedMixedAxisSides {
     pub spans: [usize; 2],
     /// Coefficient pairs the normal guard evaluated on those spans.
     pub normal_pairs: usize,
-    /// Largest distance, in edge fractions, between knots of different
-    /// surfaces that share one line of the patch. No knot is moved. The
-    /// proofs use every surface with its own knots.
+    /// Largest distance, in edge fractions, between any two of the knots and
+    /// order changes that share one line of the patch. Each is within 1e-12
+    /// of the line, so two of them can be up to 2e-12 apart. No knot is
+    /// moved. The proofs use every surface with its own knots.
     pub line_spread: f64,
 }
 
@@ -538,6 +539,27 @@ fn refine(base: Surface, cuts: &[f64], orders: &[usize]) -> Result<Surface, Erro
     Ok(s)
 }
 
+/// Sorted lines, each named by its first event, and the largest distance
+/// between any two events of one line. An event joins the nearest line within
+/// `SAME_CUT`.
+fn name_lines(events: impl Iterator<Item = f64>) -> (Vec<f64>, f64) {
+    // Name, least and greatest event.
+    let mut lines: Vec<[f64; 3]> = vec![];
+    for f in events {
+        let near = lines
+            .iter_mut()
+            .filter(|l| (l[0] - f).abs() <= SAME_CUT)
+            .min_by(|a, b| (a[0] - f).abs().total_cmp(&(b[0] - f).abs()));
+        match near {
+            Some(l) => *l = [l[0], l[1].min(f), l[2].max(f)],
+            None => lines.push([f; 3]),
+        }
+    }
+    lines.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let spread = lines.iter().map(|l| l[2] - l[1]).fold(0., f64::max);
+    (lines.iter().map(|l| l[0]).collect(), spread)
+}
+
 /// Nonempty spans of the stored knots, however short.
 fn spans(axis: &Axis) -> usize {
     axis.knots().windows(2).filter(|w| w[0] < w[1]).count()
@@ -668,7 +690,6 @@ pub fn match_certified_mixed_axis_sides(
         for r in &runs[axis] {
             distinct(r.strip.axes().0, Some(r.side), direction)?;
         }
-        let mut cuts: Vec<f64> = vec![];
         let [lo, hi] = own.axes().0.domain();
         let changes = stated
             .iter()
@@ -683,16 +704,8 @@ pub fn match_certified_mixed_axis_sides(
         let faces = runs[axis]
             .iter()
             .flat_map(|r| inner_knots(r.strip.axes().0));
-        for f in changes.chain(knots).chain(faces) {
-            let near = cuts.iter().map(|c| (c - f).abs());
-            let near = near.fold(f64::INFINITY, f64::min);
-            if near > SAME_CUT {
-                cuts.push(f);
-            } else {
-                line_spread = line_spread.max(near);
-            }
-        }
-        cuts.sort_by(f64::total_cmp);
+        let (cuts, spread) = name_lines(changes.chain(knots).chain(faces));
+        line_spread = line_spread.max(spread);
         if cuts.len() + 1 > MAX_CELLS {
             return Err(KnottedSideError::CellLimit {
                 cells: cuts.len() + 1,
@@ -1166,6 +1179,20 @@ mod tests {
             cuts: vec![],
             orders: vec![],
         }
+    }
+
+    #[test]
+    fn spread_is_taken_over_all_pairs_of_a_line() {
+        let d = 0.8e-12;
+        let (a, b, c) = (0.5 - d, 0.5, 0.5 + d);
+        for order in [[b, a, c], [b, c, a]] {
+            let (lines, spread) = name_lines(order.into_iter().chain([0.75]));
+            assert_eq!((lines, spread), (vec![b, 0.75], c - a));
+        }
+        // A line keeps the name of its first event, as before.
+        let (lines, spread) = name_lines([a, b, c].into_iter());
+        assert_eq!((lines, spread), (vec![a, c], c - b));
+        assert_eq!(name_lines([b, 0.25].into_iter()), (vec![0.25, b], 0.));
     }
 
     /// End derivatives of a spline with simple and unequal first knots, from

@@ -240,12 +240,13 @@ pub fn mixed_axis(
                 l.collect::<Vec<_>>().join(",")
             });
             format!(
-                "\"surface\":{},\"lines\":[{}],\"rail_mm\":{:e},\"spans\":{:?},\"normal_pairs\":{}",
+                "\"surface\":{},\"lines\":[{}],\"rail_mm\":{:e},\"spans\":{:?},\"normal_pairs\":{},\"line_spread\":{:e}",
                 patch(&r.boundary.patch.surface),
                 lines.join(","),
                 r.boundary.max_protected_edge_gap_mm,
                 r.spans,
-                r.normal_pairs
+                r.normal_pairs,
+                r.line_spread
             )
         }
         Err((corner, derivative, gap)) => format!(
