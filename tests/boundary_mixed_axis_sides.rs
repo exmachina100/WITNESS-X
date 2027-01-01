@@ -490,6 +490,24 @@ fn knots_of_different_faces_on_one_line_are_reported() {
     dump::write_mixed_axis("near_knots.json", &[case]);
 }
 
+/// The candidate's knot at 0.25, one face 8e-13 before it and one 8e-13 after
+/// it. The two faces are 1.6e-12 apart, twice the distance to the candidate.
+#[test]
+fn line_spread_is_the_largest_distance_of_any_two_sources() {
+    let c = start(&SOURCE);
+    let mut cases = vec![];
+    for (name, d) in [("before and after", 8e-13), ("after and before", -8e-13)] {
+        let mut s = SOURCE;
+        s.knot[0] = [0.25 - d, 0.25 + d];
+        let f = Faces::new(&s);
+        let r = match_certified_mixed_axis_sides(&c, &sides(&f.segments(), 1), UP).unwrap();
+        check(&SOURCE, &r);
+        assert!((r.line_spread - 1.6e-12).abs() < 1e-14, "{}", r.line_spread);
+        cases.push(dump::mixed_axis(name, &c, &sides(&f.segments(), 1), Ok(&r)));
+    }
+    dump::write_mixed_axis("three_sources.json", &cases);
+}
+
 /// A wrong speed keeps the geometry and contradicts the crossing boundary.
 #[test]
 fn a_wrong_speed_is_a_parametrization_conflict() {
