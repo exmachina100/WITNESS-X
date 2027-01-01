@@ -35,6 +35,7 @@ on:
       - research/gemini-neon-countersunk-only-physical-proof-candidate
       - research/gemini-neon-c39-eight-bore-step-closure-candidate
       - experiment/x04-class-a-step-closure-capability-candidate
+      - experiment/x04-neon-stepped-pocket-reconciliation-capability-candidate
     paths:
       - STATUS.md
       - src/mass_properties.rs

@@ -5,6 +5,8 @@ on:
       - research/gemini-neon-occt-stepped-pocket-plate-candidate
       - research/gemini-neon-occt-stepped-pocket-plate-disjointness
       - research/gemini-neon-occt-stepped-pocket-3d-axial-disjointness
+      - experiment/x04-neon-stepped-pocket-reconciliation-capability-candidate
+      - experiment/x04-integration
   workflow_dispatch:
 permissions:
   contents: read

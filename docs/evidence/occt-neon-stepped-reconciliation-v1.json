@@ -1,0 +1,690 @@
+{
+  "occt_version": "7.8.1.1",
+  "positive_count": 7,
+  "negative_count": 6,
+  "positives": {
+    "blind_pocket_ap214_mm": {
+      "schema": "AP214IS",
+      "unit": "MM",
+      "xde": false,
+      "source_sha256": "d2cec5c3b33bff5a06cf86f59ee8742c044e0fc9fedaec4c36fb2d812b841b2c",
+      "occt_source": {
+        "valid": true,
+        "topology": [
+          1,
+          8,
+          15,
+          10
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "volume_mm3": 114571.32789458528,
+        "area_mm2": 19304.778684232286,
+        "centroid_mm": [
+          64.9247943234053,
+          22.008787868957285,
+          22.706640403424533
+        ]
+      },
+      "witness_x": {
+        "admitted": true,
+        "kind": "PlanarSteppedPocketPrism",
+        "solid_id": 15,
+        "length_scale_mm": 1.0,
+        "face_count": 8,
+        "edge_count": 15,
+        "vertex_count": 10,
+        "euler_characteristic": 2,
+        "validated_pcurve_count": 30,
+        "max_boundary_gap_mm": 2.1385944063868287e-11,
+        "volume_mm3": 114571.32789458455,
+        "area_mm2": 19304.778684232726,
+        "centroid_mm": [
+          64.92479432340917,
+          22.008787868954016,
+          22.706640403423634
+        ],
+        "native_face_count": 15,
+        "native_edge_count": 36,
+        "native_vertex_count": 24,
+        "native_genus": 0,
+        "native_volume_mm3": 114571.3278945849,
+        "native_area_mm2": 19304.778684232744,
+        "native_centroid_mm": [
+          64.92479432340632,
+          22.00878786895509,
+          22.706640403424462
+        ],
+        "native_max_support_deviation_mm": 2.041922186890588e-11,
+        "reread_edited_volume_mm3": 114571.32789458489,
+        "reread_edited_genus": 0,
+        "provenance": {
+          "exact_faces": 7,
+          "split_faces": 8,
+          "exact_edges": 13,
+          "exact_vertices": 10
+        }
+      },
+      "analytic_reexport_residuals": {
+        "volume_gap_mm3": 1.8917489796876907e-09,
+        "area_gap_mm2": 4.94765117764473e-10,
+        "centroid_gap_mm": 2.5089227778283088e-12,
+        "bidirectional_7x7_support_gap_mm": 8.881784197001252e-15
+      },
+      "edited_shell_reexport_residuals": {
+        "volume_gap_mm3": 2.2846506908535957e-09,
+        "area_gap_mm2": 5.129550117999315e-10,
+        "centroid_gap_mm": 2.4467082825290755e-12,
+        "nurbs_to_analytic_7x7_support_gap_mm": 2.6645352591003757e-14,
+        "occt_valid": true,
+        "occt_topology": [
+          1,
+          15,
+          36,
+          24
+        ]
+      }
+    },
+    "counterbore_ap214_mm": {
+      "schema": "AP214IS",
+      "unit": "MM",
+      "xde": false,
+      "source_sha256": "4c712064466fcdc8be1d85264ddde8e4ee72bb127ea59e30b7a317d2dd870cd4",
+      "occt_source": {
+        "valid": true,
+        "topology": [
+          1,
+          9,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 113905.31025202415,
+        "area_mm2": 19273.362757696388,
+        "centroid_mm": [
+          64.70786326612595,
+          21.93988900440241,
+          22.779177611809203
+        ]
+      },
+      "witness_x": {
+        "admitted": true,
+        "kind": "PlanarSteppedPocketPrism",
+        "solid_id": 15,
+        "length_scale_mm": 1.0,
+        "face_count": 9,
+        "edge_count": 18,
+        "vertex_count": 12,
+        "euler_characteristic": 0,
+        "validated_pcurve_count": 36,
+        "max_boundary_gap_mm": 2.1385944063868287e-11,
+        "volume_mm3": 113905.3102520235,
+        "area_mm2": 19273.362757696843,
+        "centroid_mm": [
+          64.7078632661299,
+          21.93988900439903,
+          22.779177611808247
+        ],
+        "native_face_count": 23,
+        "native_edge_count": 60,
+        "native_vertex_count": 40,
+        "native_genus": 1,
+        "native_volume_mm3": 113905.31025202395,
+        "native_area_mm2": 19273.362757696857,
+        "native_centroid_mm": [
+          64.70786326612692,
+          21.93988900440015,
+          22.779177611809093
+        ],
+        "native_max_support_deviation_mm": 2.041922186890588e-11,
+        "reread_edited_volume_mm3": 113905.3102520239,
+        "reread_edited_genus": 1,
+        "provenance": {
+          "exact_faces": 7,
+          "split_faces": 16,
+          "exact_edges": 14,
+          "exact_vertices": 12
+        }
+      },
+      "analytic_reexport_residuals": {
+        "volume_gap_mm3": 1.9354047253727913e-09,
+        "area_gap_mm2": 5.093170329928398e-10,
+        "centroid_gap_mm": 2.523442283388092e-12,
+        "bidirectional_7x7_support_gap_mm": 6.554756737386924e-13
+      },
+      "edited_shell_reexport_residuals": {
+        "volume_gap_mm3": 2.0954757928848267e-09,
+        "area_gap_mm2": 5.275069270282984e-10,
+        "centroid_gap_mm": 2.5510883914469554e-12,
+        "nurbs_to_analytic_7x7_support_gap_mm": 6.812328479099961e-13,
+        "occt_valid": true,
+        "occt_topology": [
+          1,
+          23,
+          60,
+          40
+        ]
+      }
+    },
+    "concave_l_mixed_pocket_cbore_ap242_mm": {
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "xde": false,
+      "source_sha256": "854e4c614ea9f3518bb3d375a2d33d8f40a7bbb5931dc722db5213dc943138d5",
+      "occt_source": {
+        "valid": true,
+        "topology": [
+          1,
+          13,
+          27,
+          18
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ],
+        "volume_mm3": 147988.31937474495,
+        "area_mm2": 24576.460032937986,
+        "centroid_mm": [
+          19.90116960709982,
+          67.13057171436763,
+          -10.624134509930903
+        ]
+      },
+      "witness_x": {
+        "admitted": true,
+        "kind": "PlanarSteppedPocketPrism",
+        "solid_id": 15,
+        "length_scale_mm": 1.0,
+        "face_count": 13,
+        "edge_count": 27,
+        "vertex_count": 18,
+        "euler_characteristic": 0,
+        "validated_pcurve_count": 54,
+        "max_boundary_gap_mm": 3.0100605656768784e-11,
+        "volume_mm3": 147988.31937473195,
+        "area_mm2": 24576.460032936797,
+        "centroid_mm": [
+          19.901169607097327,
+          67.13057171437323,
+          -10.624134509932407
+        ],
+        "native_face_count": 34,
+        "native_edge_count": 90,
+        "native_vertex_count": 60,
+        "native_genus": 1,
+        "native_volume_mm3": 147988.31937473253,
+        "native_area_mm2": 24576.46003293682,
+        "native_centroid_mm": [
+          19.90116960709753,
+          67.13057171437627,
+          -10.624134509932524
+        ],
+        "native_max_support_deviation_mm": 2.5054625041320833e-11,
+        "reread_edited_volume_mm3": 147988.31937473247,
+        "reread_edited_genus": 1,
+        "provenance": {
+          "exact_faces": 10,
+          "split_faces": 24,
+          "exact_edges": 21,
+          "exact_vertices": 18
+        }
+      },
+      "analytic_reexport_residuals": {
+        "volume_gap_mm3": 9.167706593871117e-09,
+        "area_gap_mm2": 1.3751559890806675e-09,
+        "centroid_gap_mm": 2.98131742545241e-13,
+        "bidirectional_7x7_support_gap_mm": 5.437428285404167e-12
+      },
+      "edited_shell_reexport_residuals": {
+        "volume_gap_mm3": 7.363269105553627e-09,
+        "area_gap_mm2": 1.1968950275331736e-09,
+        "centroid_gap_mm": 3.6197606615358615e-12,
+        "nurbs_to_analytic_7x7_support_gap_mm": 5.444533712761768e-12,
+        "occt_valid": true,
+        "occt_topology": [
+          1,
+          34,
+          90,
+          60
+        ]
+      }
+    },
+    "bottom_pocket_top_cbore_ap242_inch": {
+      "schema": "AP242DIS",
+      "unit": "INCH",
+      "xde": false,
+      "source_sha256": "362cae63f19e385c36dedb822e27cea3480964de3b7d492dcecb683568f225c8",
+      "occt_source": {
+        "valid": true,
+        "topology": [
+          1,
+          11,
+          21,
+          14
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ],
+        "volume_mm3": 232105.45116789936,
+        "area_mm2": 31754.860664298245,
+        "centroid_mm": [
+          79.68720667167761,
+          18.468504561959502,
+          11.537628158276075
+        ]
+      },
+      "witness_x": {
+        "admitted": true,
+        "kind": "PlanarSteppedPocketPrism",
+        "solid_id": 15,
+        "length_scale_mm": 25.4,
+        "face_count": 11,
+        "edge_count": 21,
+        "vertex_count": 14,
+        "euler_characteristic": 0,
+        "validated_pcurve_count": 42,
+        "max_boundary_gap_mm": 1.4242118595575448e-10,
+        "volume_mm3": 232105.45116787968,
+        "area_mm2": 31754.860664297943,
+        "centroid_mm": [
+          79.6872066716728,
+          18.46850456194712,
+          11.537628158252334
+        ],
+        "native_face_count": 32,
+        "native_edge_count": 84,
+        "native_vertex_count": 56,
+        "native_genus": 1,
+        "native_volume_mm3": 232105.45116783804,
+        "native_area_mm2": 31754.86066429799,
+        "native_centroid_mm": [
+          79.68720667168313,
+          18.468504561957936,
+          11.537628158279517
+        ],
+        "native_max_support_deviation_mm": 7.009166025932137e-11,
+        "reread_edited_volume_mm3": 232105.45116783792,
+        "reread_edited_genus": 1,
+        "provenance": {
+          "exact_faces": 8,
+          "split_faces": 24,
+          "exact_edges": 15,
+          "exact_vertices": 14
+        }
+      },
+      "analytic_reexport_residuals": {
+        "volume_gap_mm3": 6.577465683221817e-09,
+        "area_gap_mm2": 5.4569682106375694e-11,
+        "centroid_gap_mm": 6.535418634848199e-12,
+        "bidirectional_7x7_support_gap_mm": 1.2404299809531949e-11
+      },
+      "edited_shell_reexport_residuals": {
+        "volume_gap_mm3": 6.781192496418953e-09,
+        "area_gap_mm2": 2.473825588822365e-10,
+        "centroid_gap_mm": 6.704180633133067e-12,
+        "nurbs_to_analytic_7x7_support_gap_mm": 1.4017231819707376e-11,
+        "occt_valid": true,
+        "occt_topology": [
+          1,
+          32,
+          84,
+          56
+        ]
+      }
+    },
+    "xde_counterbore_ap242_mm": {
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "xde": true,
+      "source_sha256": "c82584a7678d144f068a128e6c620b092b0ac5c2c8e90272f8f6854cc0bc626b",
+      "occt_source": {
+        "valid": true,
+        "topology": [
+          1,
+          9,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 85195.0003315723,
+        "area_mm2": 15792.30082786683,
+        "centroid_mm": [
+          59.98241343160726,
+          18.974332163797758,
+          21.75415378658823
+        ]
+      },
+      "witness_x": {
+        "admitted": true,
+        "kind": "PlanarSteppedPocketPrism",
+        "solid_id": 33,
+        "length_scale_mm": 1.0,
+        "face_count": 9,
+        "edge_count": 18,
+        "vertex_count": 12,
+        "euler_characteristic": 0,
+        "validated_pcurve_count": 36,
+        "max_boundary_gap_mm": 1.9337773769888437e-11,
+        "volume_mm3": 85195.00033156604,
+        "area_mm2": 15792.300827866935,
+        "centroid_mm": [
+          59.98241343161038,
+          18.97433216379483,
+          21.754153786587192
+        ],
+        "native_face_count": 23,
+        "native_edge_count": 60,
+        "native_vertex_count": 40,
+        "native_genus": 1,
+        "native_volume_mm3": 85195.00033157508,
+        "native_area_mm2": 15792.30082786696,
+        "native_centroid_mm": [
+          59.98241343160816,
+          18.974332163794895,
+          21.75415378658777
+        ],
+        "native_max_support_deviation_mm": 1.8246737454319373e-11,
+        "reread_edited_volume_mm3": 85195.00033157504,
+        "reread_edited_genus": 1,
+        "provenance": {
+          "exact_faces": 7,
+          "split_faces": 16,
+          "exact_edges": 14,
+          "exact_vertices": 12
+        }
+      },
+      "analytic_reexport_residuals": {
+        "volume_gap_mm3": 3.6088749766349792e-09,
+        "area_gap_mm2": 3.092281986027956e-10,
+        "centroid_gap_mm": 2.01517799315778e-12,
+        "bidirectional_7x7_support_gap_mm": 4.583000645652646e-13
+      },
+      "edited_shell_reexport_residuals": {
+        "volume_gap_mm3": 3.2887328416109085e-09,
+        "area_gap_mm2": 1.2187229003757238e-10,
+        "centroid_gap_mm": 1.966294632442272e-12,
+        "nurbs_to_analytic_7x7_support_gap_mm": 4.778399897986674e-13,
+        "occt_valid": true,
+        "occt_topology": [
+          1,
+          23,
+          60,
+          40
+        ]
+      }
+    },
+    "xde_opposite_face_coaxial_pockets_ap242_mm": {
+      "schema": "AP242DIS",
+      "unit": "MM",
+      "xde": true,
+      "source_sha256": "18c9a585d4b7c1563d135aa370100a6a650711cff5eeea200b648ab2cbb9b30a",
+      "occt_source": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 112975.39882656139,
+        "area_mm2": 19468.14150221901,
+        "centroid_mm": [
+          64.73006140927994,
+          21.906591789671417,
+          22.847357622925244
+        ]
+      },
+      "witness_x": {
+        "admitted": true,
+        "kind": "PlanarSteppedPocketPrism",
+        "solid_id": 33,
+        "length_scale_mm": 1.0,
+        "face_count": 10,
+        "edge_count": 18,
+        "vertex_count": 12,
+        "euler_characteristic": 2,
+        "validated_pcurve_count": 36,
+        "max_boundary_gap_mm": 2.1385944063868287e-11,
+        "volume_mm3": 112975.3988265611,
+        "area_mm2": 19468.141502219376,
+        "centroid_mm": [
+          64.73006140928393,
+          21.906591789667964,
+          22.847357622924257
+        ],
+        "native_face_count": 24,
+        "native_edge_count": 60,
+        "native_vertex_count": 40,
+        "native_genus": 0,
+        "native_volume_mm3": 112975.39882656155,
+        "native_area_mm2": 19468.14150221943,
+        "native_centroid_mm": [
+          64.73006140928098,
+          21.90659178966907,
+          22.84735762292511
+        ],
+        "native_max_support_deviation_mm": 2.041922186890588e-11,
+        "reread_edited_volume_mm3": 112975.39882656153,
+        "reread_edited_genus": 0,
+        "provenance": {
+          "exact_faces": 8,
+          "split_faces": 16,
+          "exact_edges": 14,
+          "exact_vertices": 12
+        }
+      },
+      "analytic_reexport_residuals": {
+        "volume_gap_mm3": 2.270098775625229e-09,
+        "area_gap_mm2": 4.220055416226387e-10,
+        "centroid_gap_mm": 2.544440044147553e-12,
+        "bidirectional_7x7_support_gap_mm": 7.744915819785092e-13
+      },
+      "edited_shell_reexport_residuals": {
+        "volume_gap_mm3": 2.4010660126805305e-09,
+        "area_gap_mm2": 4.547473508864641e-10,
+        "centroid_gap_mm": 2.441109873134774e-12,
+        "nurbs_to_analytic_7x7_support_gap_mm": 8.455458555545192e-13,
+        "occt_valid": true,
+        "occt_topology": [
+          1,
+          24,
+          60,
+          40
+        ]
+      }
+    },
+    "opposite_face_partial_xy_overlap_pockets_ap214_mm": {
+      "schema": "AP214IS",
+      "unit": "MM",
+      "xde": false,
+      "source_sha256": "be023f733a477d3f75c0ed4c728896b90ab0d74584e0e346bc48af925d223a84",
+      "occt_source": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 112761.77052612603,
+        "area_mm2": 19606.371578977287,
+        "centroid_mm": [
+          25.305350607737918,
+          63.321991098691804,
+          -8.259859652706496
+        ]
+      },
+      "witness_x": {
+        "admitted": true,
+        "kind": "PlanarSteppedPocketPrism",
+        "solid_id": 15,
+        "length_scale_mm": 1.0,
+        "face_count": 10,
+        "edge_count": 18,
+        "vertex_count": 12,
+        "euler_characteristic": 2,
+        "validated_pcurve_count": 36,
+        "max_boundary_gap_mm": 3.2412673857392667e-11,
+        "volume_mm3": 112761.77052610673,
+        "area_mm2": 19606.37157897728,
+        "centroid_mm": [
+          25.305350607740653,
+          63.3219910986949,
+          -8.259859652713514
+        ],
+        "native_face_count": 24,
+        "native_edge_count": 60,
+        "native_vertex_count": 40,
+        "native_genus": 0,
+        "native_volume_mm3": 112761.77052611235,
+        "native_area_mm2": 19606.371578977316,
+        "native_centroid_mm": [
+          25.305350607733196,
+          63.32199109869494,
+          -8.259859652706677
+        ],
+        "native_max_support_deviation_mm": 2.6632474003918105e-11,
+        "reread_edited_volume_mm3": 112761.77052611265,
+        "reread_edited_genus": 0,
+        "provenance": {
+          "exact_faces": 8,
+          "split_faces": 16,
+          "exact_edges": 14,
+          "exact_vertices": 12
+        }
+      },
+      "analytic_reexport_residuals": {
+        "volume_gap_mm3": 8.003553375601768e-09,
+        "area_gap_mm2": 1.2005330063402653e-10,
+        "centroid_gap_mm": 4.220568899624745e-12,
+        "bidirectional_7x7_support_gap_mm": 3.1814550993658486e-12
+      },
+      "edited_shell_reexport_residuals": {
+        "volume_gap_mm3": 8.207280188798904e-09,
+        "area_gap_mm2": 9.458744898438454e-11,
+        "centroid_gap_mm": 4.60513136190771e-12,
+        "nurbs_to_analytic_7x7_support_gap_mm": 3.3359981443936704e-12,
+        "occt_valid": true,
+        "occt_topology": [
+          1,
+          24,
+          60,
+          40
+        ]
+      }
+    }
+  },
+  "negatives": {
+    "invalid_pure_through_hole": {
+      "rejected": true,
+      "error": "admit:UnsupportedEntity(213)",
+      "source_sha256": "9e8f79e51f38db815015d74d6ed0e09b95c6770d1240fb7bd18a54baa3dcfadf"
+    },
+    "invalid_oblique_pocket": {
+      "rejected": true,
+      "error": "admit:UnsupportedEntity(276)",
+      "source_sha256": "8eb7cf1ebadcfa4d538ec3452d7383262a747298a3f997616b803760f03468e6"
+    },
+    "invalid_overlapping_cavities": {
+      "rejected": true,
+      "error": "admit:UnsupportedEntity(265)",
+      "source_sha256": "801663734f8fc52b1b89993a7531596d0b9db3c181c45535c7ebed04a97429dc"
+    },
+    "invalid_three_step_counterbore": {
+      "rejected": true,
+      "error": "admit:InvalidEntity(582)",
+      "source_sha256": "62f14ac5c332cf2e4be7853109aaf2c05a70ee8296493c62dd3c8ea1782a89d8"
+    },
+    "invalid_filleted_pocket_plate": {
+      "rejected": true,
+      "error": "admit:UnsupportedEntity(56)",
+      "source_sha256": "f056befb16e3b8a2a342f79876e6a8c21c0fc29ef0b6bc077902320cad2ec04e"
+    },
+    "invalid_opposite_face_z_overlapping_pockets": {
+      "rejected": true,
+      "error": "admit:UnsupportedEntity(436)",
+      "source_sha256": "829d4b25de604628f83515d86d671ff742bcc87eadc02b17967a6fb188934053"
+    }
+  }
+}
