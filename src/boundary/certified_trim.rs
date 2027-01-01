@@ -7,7 +7,7 @@
 //! stations are not inputs of that proof.
 use super::{
     match_trimmed_neighbors, segmented_trim, validate_trim_inward, SegmentContinuityBound,
-    TrimEdgeMatch, TrimMatchError, TrimMatchedBoundary, TrimStripIssue,
+    TrimCorrespondence, TrimEdgeMatch, TrimMatchError, TrimMatchedBoundary, TrimStripIssue,
 };
 use crate::{network::NetworkError, nurbs::Surface, Point};
 
@@ -37,9 +37,10 @@ pub struct CertifiedTrimmedBoundary {
     pub proved: Vec<SegmentContinuityBound>,
 }
 
-fn prove(
+pub(super) fn prove(
     surface: &Surface,
     m: &TrimEdgeMatch<'_>,
+    phi: Option<&TrimCorrespondence>,
     edge: usize,
 ) -> Result<SegmentContinuityBound, CertifiedTrimError> {
     let arc = m.neighbor.loops().get(m.ring).and_then(|r| r.get(m.arc));
@@ -57,7 +58,7 @@ fn prove(
     validate_trim_inward(*m)?;
     // The certifier proves the retained side again, over the entire arc and
     // from the trim ring itself.
-    segmented_trim::certify_single_arc(surface, m).map_err(|e| match e {
+    segmented_trim::certify_single_arc(surface, m, phi).map_err(|e| match e {
         segmented_trim::Refusal::Side => {
             TrimMatchError::Unsupported(TrimStripIssue::TransverseSide).into()
         }
@@ -77,7 +78,7 @@ pub fn certify_trimmed_continuity(
     surface: &Surface,
     m: &TrimEdgeMatch<'_>,
 ) -> Result<SegmentContinuityBound, CertifiedTrimError> {
-    prove(surface, m, 0)
+    prove(surface, m, None, 0)
 }
 
 /// [`match_trimmed_neighbors`] followed by the whole-edge proof of every
@@ -92,7 +93,7 @@ pub fn match_certified_trimmed_neighbors(
     let proved = matches
         .iter()
         .enumerate()
-        .map(|(edge, m)| prove(&boundary.patch.surface, m, edge))
+        .map(|(edge, m)| prove(&boundary.patch.surface, m, None, edge))
         .collect::<Result<_, _>>()?;
     Ok(CertifiedTrimmedBoundary { boundary, proved })
 }

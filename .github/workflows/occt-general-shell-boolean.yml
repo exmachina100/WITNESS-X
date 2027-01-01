@@ -48,6 +48,8 @@ on:
       - experiment/x04-strict-rational-step-capability-candidate
       - experiment/x04-native-edited-material-void-step-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-closure-capability-candidate
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
+      - experiment/x04-x55-protected-rail-proof-capability-candidate
   workflow_dispatch:
 jobs:
   independent-general-shell-boolean:

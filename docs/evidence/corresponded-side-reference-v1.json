@@ -1,0 +1,907 @@
+{
+ "schema": 3,
+ "ok": true,
+ "edges": [
+  {
+   "case": "line and parabola G1/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.475203984021609e-14",
+   "angle_upper_deg": "7.140203113007546e-14",
+   "shape_gap_upper_per_mm": "0.010198740164573275",
+   "proved": [
+    1.0120617267245664e-12,
+    6.476924850336819e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "line and parabola G1/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "2.4813959623991735e-14",
+   "angle_upper_deg": "1.928086686489883e-13",
+   "shape_gap_upper_per_mm": "0.016270083927473762",
+   "proved": [
+    2.360106475807539e-12,
+    3.502897303286255e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "line and parabola G1/G1",
+   "interval": [
+    0.0,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.422483002959299e-14",
+   "angle_upper_deg": "6.553724921645854e-14",
+   "shape_gap_upper_per_mm": "0.09553251240400616",
+   "proved": [
+    3.4124727064684408e-12,
+    3.6659685910799415e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 quadratic maps G1/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.6400580989117668e-14",
+   "angle_upper_deg": "1.3510316169455036e-13",
+   "shape_gap_upper_per_mm": "0.009259334145868062",
+   "proved": [
+    1.8456655896902216e-12,
+    3.5113603321842233e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 quadratic maps G1/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.4007701367238568e-14",
+   "angle_upper_deg": "2.9322116045301627e-13",
+   "shape_gap_upper_per_mm": "0.015234007455380432",
+   "proved": [
+    3.3213798210358557e-12,
+    1.0380627576549543e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 quadratic maps G1/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.2461867733819216e-14",
+   "angle_upper_deg": "1.0568560808777283e-13",
+   "shape_gap_upper_per_mm": "0.09153248160508304",
+   "proved": [
+    3.669741257024085e-12,
+    3.388236409094444e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 quadratic maps G1/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.9161818681741876e-14",
+   "angle_upper_deg": "1.6797807156471504e-13",
+   "shape_gap_upper_per_mm": "0.09553251240400647",
+   "proved": [
+    4.845526069970682e-12,
+    1.0272258295312814e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 quadratic maps G0/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 0,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.2645730875441623e-14",
+   "angle_upper_deg": "5.290784022447807",
+   "shape_gap_upper_per_mm": "0.058823830139832986",
+   "proved": [
+    1.8456655896902216e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 quadratic maps G0/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 0,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.994334268589565e-14",
+   "angle_upper_deg": "6.855706710174075",
+   "shape_gap_upper_per_mm": "0.0902800806134593",
+   "proved": [
+    3.3245928728015948e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 quadratic maps G0/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.2461867733819216e-14",
+   "angle_upper_deg": "1.0568560808777283e-13",
+   "shape_gap_upper_per_mm": "0.09153248160508304",
+   "proved": [
+    3.669741257024085e-12,
+    3.388236409094444e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 quadratic maps G0/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.9161818681741876e-14",
+   "angle_upper_deg": "1.6797807156471504e-13",
+   "shape_gap_upper_per_mm": "0.09553251240400647",
+   "proved": [
+    4.845526069970682e-12,
+    1.0272258295312814e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 rational maps G1/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.0639448041617098e-14",
+   "angle_upper_deg": "2.950407093151271e-13",
+   "shape_gap_upper_per_mm": "0.009397117665323376",
+   "proved": [
+    2.3446983650479426e-12,
+    3.661941963103739e-07
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 rational maps G1/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.4208754144098036e-13",
+   "angle_upper_deg": "1.8586808882850263e-12",
+   "shape_gap_upper_per_mm": "0.014160923469305612",
+   "proved": [
+    3.2706518040877107e-12,
+    9.726037844165095e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 rational maps G1/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.9347116609162466e-14",
+   "angle_upper_deg": "1.0382408177762607e-13",
+   "shape_gap_upper_per_mm": "0.11974521850443665",
+   "proved": [
+    3.9237994235518e-12,
+    3.371444089431878e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C1 rational maps G1/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.788373553589422e-14",
+   "angle_upper_deg": "1.3684008012039533e-13",
+   "shape_gap_upper_per_mm": "0.25140759817460706",
+   "proved": [
+    4.909647777198247e-12,
+    1.08404244816443e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted restrictions G2/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.0876038426544838e-14",
+   "angle_upper_deg": "1.3674252190025713e-13",
+   "shape_gap_upper_per_mm": "2.7179050946930433e-15",
+   "proved": [
+    1.972279606531761e-12,
+    1.3196491134303983e-09,
+    9.317600885906179e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted restrictions G2/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "5.7527060896722375e-11",
+   "shape_gap_upper_per_mm": "6.403842785360798e-13",
+   "proved": [
+    4.6631820498534734e-12,
+    1.2226091752419305e-08,
+    1.247905037917544e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted restrictions G2/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "5.139409945051898e-14",
+   "angle_upper_deg": "2.348480276371835e-13",
+   "shape_gap_upper_per_mm": "0.09153248160508279",
+   "proved": [
+    5.410634055563794e-12,
+    4.5349140033800345e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted restrictions G2/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.8247675437731518e-11",
+   "angle_upper_deg": "1.0596937747710332e-10",
+   "shape_gap_upper_per_mm": "0.09553251240369598",
+   "proved": [
+    2.211925198980627e-11,
+    1.2651356000583426e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted restrictions G1/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "9.982298732795452e-15",
+   "angle_upper_deg": "1.3674252190025713e-13",
+   "shape_gap_upper_per_mm": "0.009240587872948075",
+   "proved": [
+    2.2256316240076404e-12,
+    1.3895268759700234e-07
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted restrictions G1/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "5.7666658971558354e-11",
+   "shape_gap_upper_per_mm": "0.014935466526599212",
+   "proved": [
+    6.712817315068073e-12,
+    7.787270037361474e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted restrictions G1/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "5.139409945051898e-14",
+   "angle_upper_deg": "2.348480276371835e-13",
+   "shape_gap_upper_per_mm": "0.09153248160508279",
+   "proved": [
+    5.396789345112731e-12,
+    4.532823739607359e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted restrictions G1/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.8247675437731518e-11",
+   "angle_upper_deg": "1.0596937747710332e-10",
+   "shape_gap_upper_per_mm": "0.09553251240369598",
+   "proved": [
+    2.2124173224712718e-11,
+    1.2653028981314941e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic maps G2/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.2661080428262237e-14",
+   "angle_upper_deg": "1.052577931386587e-13",
+   "shape_gap_upper_per_mm": "8.538454113849844e-16",
+   "proved": [
+    1.3422623176053395e-12,
+    2.0417038859504558e-10,
+    2.5052360247101468e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic maps G2/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.4458886252903774e-14",
+   "angle_upper_deg": "3.101199155458026e-13",
+   "shape_gap_upper_per_mm": "2.6547949686106785e-15",
+   "proved": [
+    2.5969133967110007e-12,
+    4.986865644787017e-10,
+    9.64005028339668e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic maps G2/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.9130435178062356e-14",
+   "angle_upper_deg": "1.352377132186835e-13",
+   "shape_gap_upper_per_mm": "0.06856719615583755",
+   "proved": [
+    3.4028960217412154e-12,
+    1.932667871367442e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic maps G2/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.7530999169804185e-14",
+   "angle_upper_deg": "2.642107977695643e-13",
+   "shape_gap_upper_per_mm": "0.06856719615583855",
+   "proved": [
+    3.728250812066744e-12,
+    5.034194973002502e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic maps G1/G0",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.653225664860056e-14",
+   "angle_upper_deg": "9.269031277909668e-14",
+   "shape_gap_upper_per_mm": "0.010268196807215704",
+   "proved": [
+    1.3404020611510233e-12,
+    2.0416071642468282e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic maps G1/G0",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.734983171718515e-14",
+   "angle_upper_deg": "3.101199155458026e-13",
+   "shape_gap_upper_per_mm": "0.011401575920499925",
+   "proved": [
+    2.597105969532574e-12,
+    4.986733405917262e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic maps G1/G0",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 0,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.9080540758900088e-14",
+   "angle_upper_deg": "5.478448219978944",
+   "shape_gap_upper_per_mm": "0.09381378694137524",
+   "proved": [
+    3.4028960217412154e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic maps G1/G0",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 0,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.6160953761509534e-14",
+   "angle_upper_deg": "5.998386003962799",
+   "shape_gap_upper_per_mm": "0.0906524745890899",
+   "proved": [
+    3.7284001015328305e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic and affine G2/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.2661080428262237e-14",
+   "angle_upper_deg": "1.052577931386587e-13",
+   "shape_gap_upper_per_mm": "8.538454113849844e-16",
+   "proved": [
+    1.3422623176053395e-12,
+    2.0417038859504558e-10,
+    2.5052360247101468e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic and affine G2/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.4458886252903774e-14",
+   "angle_upper_deg": "3.101199155458026e-13",
+   "shape_gap_upper_per_mm": "2.6547949686106785e-15",
+   "proved": [
+    2.5969133967110007e-12,
+    4.986865644787017e-10,
+    9.64005028339668e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic and affine G2/G1",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.2567923765114484e-14",
+   "angle_upper_deg": "5.047095741732187e-14",
+   "shape_gap_upper_per_mm": "0.06856719615583791",
+   "proved": [
+    2.7700797536958443e-12,
+    9.562304724645872e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "C2 cubic and affine G2/G1",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.7589179364980773e-14",
+   "angle_upper_deg": "3.276219290760035e-13",
+   "shape_gap_upper_per_mm": "0.06856719615583806",
+   "proved": [
+    3.0283796952753058e-12,
+    2.79852207021369e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans G2/G1",
+   "interval": [
+    0.0,
+    0.25
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.2927979874648706e-14",
+   "angle_upper_deg": "1.309901018615398e-13",
+   "shape_gap_upper_per_mm": "8.7530844507870495e-16",
+   "proved": [
+    1.81279825388679e-12,
+    6.795491163378174e-10,
+    7.319202458169707e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans G2/G1",
+   "interval": [
+    0.25,
+    0.625
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.2927979874648706e-14",
+   "angle_upper_deg": "2.1981934715049933e-13",
+   "shape_gap_upper_per_mm": "5.031207398400714e-16",
+   "proved": [
+    2.4559802041865036e-12,
+    1.5518965130646032e-09,
+    9.696144171593281e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans G2/G1",
+   "interval": [
+    0.625,
+    1.0
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.1691265383939453e-14",
+   "angle_upper_deg": "2.2095262206773824e-13",
+   "shape_gap_upper_per_mm": "2.3807506428017225e-15",
+   "proved": [
+    2.518757264275629e-12,
+    1.336097373951565e-09,
+    9.425529908276003e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans G2/G1",
+   "interval": [
+    0.0,
+    0.25
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.0834138385753159e-14",
+   "angle_upper_deg": "1.3364078941339785e-13",
+   "shape_gap_upper_per_mm": "0.09153248160508275",
+   "proved": [
+    4.249299325905617e-12,
+    3.315398919784673e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans G2/G1",
+   "interval": [
+    0.25,
+    0.625
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.8547034409965435e-14",
+   "angle_upper_deg": "1.3093723843557034e-13",
+   "shape_gap_upper_per_mm": "0.059074051203428186",
+   "proved": [
+    5.43901446479332e-12,
+    5.23592432377127e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans G2/G1",
+   "interval": [
+    0.625,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "3.110272190164281e-14",
+   "angle_upper_deg": "2.221954030087366e-13",
+   "shape_gap_upper_per_mm": "0.09553251240400677",
+   "proved": [
+    5.1618976986799845e-12,
+    2.609947946233081e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans, chart 16..24",
+   "interval": [
+    0.0,
+    0.25
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.2927979874648706e-14",
+   "angle_upper_deg": "1.309901018615398e-13",
+   "shape_gap_upper_per_mm": "8.7530844507870495e-16",
+   "proved": [
+    1.81279825388679e-12,
+    6.795491163378174e-10,
+    7.319202458169707e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans, chart 16..24",
+   "interval": [
+    0.25,
+    0.625
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.2927979874648706e-14",
+   "angle_upper_deg": "2.1981934715049933e-13",
+   "shape_gap_upper_per_mm": "5.031207398400714e-16",
+   "proved": [
+    2.4559802041865036e-12,
+    1.5518965130646032e-09,
+    9.696144171593281e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans, chart 16..24",
+   "interval": [
+    0.625,
+    1.0
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.1691265383939453e-14",
+   "angle_upper_deg": "2.2095262206773824e-13",
+   "shape_gap_upper_per_mm": "2.3807506428017225e-15",
+   "proved": [
+    2.518757264275629e-12,
+    1.336097373951565e-09,
+    9.425529908276003e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans, chart 16..24",
+   "interval": [
+    0.0,
+    0.25
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.0834138385753159e-14",
+   "angle_upper_deg": "1.3364078941339785e-13",
+   "shape_gap_upper_per_mm": "0.09153248160508275",
+   "proved": [
+    4.249299325905617e-12,
+    3.315398919784673e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans, chart 16..24",
+   "interval": [
+    0.25,
+    0.625
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.8547034409965435e-14",
+   "angle_upper_deg": "1.3093723843557034e-13",
+   "shape_gap_upper_per_mm": "0.059074051203428186",
+   "proved": [
+    5.43901446479332e-12,
+    5.23592432377127e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "three partial spans, chart 16..24",
+   "interval": [
+    0.625,
+    1.0
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "3.110272190164281e-14",
+   "angle_upper_deg": "2.221954030087366e-13",
+   "shape_gap_upper_per_mm": "0.09553251240400677",
+   "proved": [
+    5.1618976986799845e-12,
+    2.609947946233081e-06
+   ],
+   "bounds_dominate": true
+  }
+ ]
+}

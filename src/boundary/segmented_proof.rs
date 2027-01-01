@@ -17,6 +17,7 @@
 //! Every operation is rounded outward. Overflow and invalid operations
 //! widen to the whole line, which no gate accepts.
 use super::{SegmentParameterMap, SegmentedTrimMatch, TrimSideSegment};
+use crate::boundary::TrimCorrespondence;
 use crate::{
     network::Edge,
     nurbs::{Axis, Surface},
@@ -30,7 +31,7 @@ const ANGLE_DEG: f64 = 0.1;
 const SHAPE: f64 = 1e-7;
 const MAX_NODES: usize = 4096;
 const MAX_DEPTH: usize = 48;
-/// Binomial coefficients up to this degree are exact in f64.
+/// Largest Bernstein degree formed anywhere in the proof.
 const MAX_DEGREE: usize = 52;
 
 #[derive(Clone, Copy, Debug)]
@@ -375,13 +376,35 @@ fn halves(p: &[I]) -> (Poly, Poly) {
     right.reverse();
     (left, right)
 }
-fn binomial(n: usize, k: usize) -> f64 {
-    let k = k.min(n - k);
-    let mut r = 1_u128;
-    for i in 0..k {
-        r = r * (n - i) as u128 / (i + 1) as u128;
+/// Exact integer binomial coefficient, or `None` on overflow. After i
+/// steps the value is C(n, i), so every division is exact.
+fn binomial(n: usize, k: usize) -> Option<u128> {
+    let k = k.min(n.checked_sub(k)?);
+    (0..k).try_fold(1_u128, |r, i| {
+        Some(r.checked_mul((n - i) as u128)? / (i + 1) as u128)
+    })
+}
+/// Outward conversion: a point only if the integer is exactly a binary64.
+fn integer(x: Option<u128>) -> I {
+    let Some(x) = x else {
+        return WHOLE;
+    };
+    let f = x as f64;
+    // Below 2^127 the cast back is exact, so equality decides exactness.
+    if x < 1 << 127 && f as u128 == x {
+        I::point(f)
+    } else {
+        I::out(f, f)
     }
-    r as f64
+}
+/// Degree of e*w_T - t*w_E: the edge degree `edge` plus the degree
+/// arc * map * (p + q) of the support composed with the mapped arc. It is
+/// the largest degree the proof forms: chart rows keep the composed degree,
+/// shear raises it by one only after a derivative lowered it, and later
+/// steps only differentiate or restrict. `None` above the unchanged limit.
+fn proof_degree(edge: usize, arc: usize, map: usize, [p, q]: [usize; 2]) -> Option<usize> {
+    let composed = arc.checked_mul(map)?.checked_mul(p.checked_add(q)?)?;
+    edge.checked_add(composed).filter(|d| *d <= MAX_DEGREE)
 }
 fn product(a: &[I], b: &[I]) -> Poly {
     let (m, n) = (a.len() - 1, b.len() - 1);
@@ -391,7 +414,7 @@ fn product(a: &[I], b: &[I]) -> Poly {
     if n == 0 {
         return a.iter().map(|x| b[0] * *x).collect();
     }
-    let rows = |d: usize| -> Vec<I> { (0..=d).map(|i| I::point(binomial(d, i))).collect() };
+    let rows = |d: usize| -> Vec<I> { (0..=d).map(|i| integer(binomial(d, i))).collect() };
     let (x, y, z) = (rows(m), rows(n), rows(m + n));
     let mut out = vec![ZERO; m + n + 1];
     for i in 0..=m {
@@ -474,6 +497,151 @@ fn homogeneous(s: &Surface, origin: Point) -> Vec<[I; 4]> {
             })
         })
         .collect()
+}
+
+// ---- whole-domain protected rail position certificate ----
+//
+// Work on the exact stored homogeneous controls of the ORIGINAL surfaces.
+// The overlap of every nonempty pair of native knot spans covers their
+// common normalized parameter. Equal native domains use exact knot
+// comparisons; for different domains the normalized endpoints are enclosed
+// outward, including every possible overlap. No near knots are merged.
+// The rational distance numerator is A_xyz B_w - B_xyz A_w.  Its Bernstein
+// coefficients and those of the positive denominator A_w B_w are enclosed
+// before division. Subdivision never changes the underlying polynomial.
+pub(in crate::boundary) fn protected_rail_gap(a: &Surface, b: &Surface) -> Option<f64> {
+    let origin = a.poles()[0];
+    let ha = homogeneous(a, origin);
+    let hb = homogeneous(b, origin);
+    let mut budget = MAX_NODES;
+    let mut worst: f64 = 0.;
+    for (edge, x, y) in [
+        (Edge::UMin, a.axes().1, b.axes().1),
+        (Edge::UMax, a.axes().1, b.axes().1),
+        (Edge::VMin, a.axes().0, b.axes().0),
+        (Edge::VMax, a.axes().0, b.axes().0),
+    ] {
+        let xa = edge_rows(a, &ha, edge, 1., 0).pop()?;
+        let yb = edge_rows(b, &hb, edge, 1., 0).pop()?;
+        let xd = x.domain();
+        let yd = y.domain();
+        let same = xd == yd;
+        let fractions = |domain: [f64; 2], lo, hi| {
+            [
+                tight_ratio(lo, domain[0], domain[1]),
+                tight_ratio(hi, domain[0], domain[1]),
+            ]
+        };
+        // Clamping to the exact spline evaluation interval is valid only
+        // because any real overlap lies inside both selected native spans.
+        let normalized_ratio = |f: I, domain: [f64; 2], lo, hi| {
+            let r = if f.lo == 0. && f.hi == 0. {
+                tight_ratio(domain[0], lo, hi)
+            } else if f.lo == 1. && f.hi == 1. {
+                tight_ratio(domain[1], lo, hi)
+            } else {
+                (exact_diff(domain[0], lo) + f * exact_diff(domain[1], domain[0]))
+                    .div(exact_diff(hi, lo))
+            };
+            if !r.lo.is_finite() || !r.hi.is_finite() || r.lo.max(0.) > r.hi.min(1.) {
+                WHOLE
+            } else {
+                I {
+                    lo: r.lo.max(0.),
+                    hi: r.hi.min(1.),
+                }
+            }
+        };
+        for (i, xl, xr) in spans(x) {
+            for (j, yl, yr) in spans(y) {
+                let (p, q) = if same {
+                    let l = xl.max(yl);
+                    let r = xr.min(yr);
+                    if l >= r {
+                        continue;
+                    }
+                    let piece = |axis, row: &[[I; 4]], span| {
+                        spline_piece_by(axis, row, span, |end, lo, hi| {
+                            tight_ratio(if end { r } else { l }, lo, hi)
+                        })
+                    };
+                    (piece(x, &xa, i), piece(y, &yb, j))
+                } else {
+                    let [xl, xr] = fractions(xd, xl, xr);
+                    let [yl, yr] = fractions(yd, yl, yr);
+                    let l = I {
+                        lo: xl.lo.max(yl.lo),
+                        hi: xl.hi.max(yl.hi),
+                    };
+                    let r = I {
+                        lo: xr.lo.min(yr.lo),
+                        hi: xr.hi.min(yr.hi),
+                    };
+                    if l.lo > r.hi {
+                        continue;
+                    }
+                    // A possibly zero-length overlap is harmless: bound the
+                    // enclosing endpoint intervals rather than dropping a
+                    // possibly nonempty tiny span.
+                    let piece = |axis, row: &[[I; 4]], span, domain| {
+                        spline_piece_by(axis, row, span, |end, lo, hi| {
+                            normalized_ratio(if end { r } else { l }, domain, lo, hi)
+                        })
+                    };
+                    (piece(x, &xa, i, xd), piece(y, &yb, j, yd))
+                };
+                let coord = |row: &[[I; 4]], k: usize| row.iter().map(|v| v[k]).collect::<Poly>();
+                let (pw, qw) = (coord(&p, 3), coord(&q, 3));
+                let cross: [Poly; 4] = std::array::from_fn(|k| {
+                    if k == 3 {
+                        product(&pw, &qw)
+                    } else {
+                        product(&coord(&p, k), &qw)
+                            .into_iter()
+                            .zip(product(&coord(&q, k), &pw))
+                            .map(|(u, v)| u - v)
+                            .collect()
+                    }
+                });
+                // Positive original weights ensure denominator positivity
+                // everywhere, but only a directed positive lower bound can
+                // authorize a result. Wide or unresolved intervals refuse.
+                let mut stack = vec![(cross, 0)];
+                while let Some((n, depth)) = stack.pop() {
+                    budget = budget.checked_sub(1)?;
+                    let d = hull(&n[3]);
+                    let upper = if d.lo > 0. && d.hi.is_finite() {
+                        norm(n[..3].iter().map(|v| hull(v).div(d)))
+                    } else {
+                        f64::INFINITY
+                    };
+                    if upper.is_finite() && upper <= POSITION_MM {
+                        worst = worst.max(upper);
+                        continue;
+                    }
+                    if depth == MAX_DEPTH {
+                        return None;
+                    }
+                    let [(a0, b0), (a1, b1), (a2, b2), (a3, b3)] = n.map(|p| halves(&p));
+                    // A certified midpoint excursion alone is sufficient
+                    // for refusal (not required for a budget refusal).
+                    let m = |p: &Poly| *p.last().unwrap_or(&WHOLE);
+                    let dmid = m(&a3);
+                    let lower = [m(&a0), m(&a1), m(&a2)]
+                        .iter()
+                        .fold(ZERO, |s, v| s + v.div(dmid).sqr())
+                        .sqrt()
+                        .lo;
+                    if dmid.lo > 0. && lower > POSITION_MM {
+                        return None;
+                    }
+                    stack.push(([a0, a1, a2, a3], depth + 1));
+                    stack.push(([b0, b1, b2, b3], depth + 1));
+                }
+            }
+        }
+    }
+    Some(worst)
 }
 
 /// Homogeneous net of one native Bezier cell, U index fastest.
@@ -575,6 +743,29 @@ fn arc_net(arc: &UvCurve, m: &SegmentParameterMap, base: [f64; 2], size: [f64; 2
             .zip(&factor)
             .map(|(x, f)| x * *f)
             .collect()
+    })
+}
+
+/// The same homogeneous arc in a nonuniform side fraction f, y = phi(f).
+/// `lower` and `upper` are phi's homogeneous barycentric coordinates 1 - y
+/// and y, so the composition is one outward de Casteljau scheme.
+fn corresponded(net: [Poly; 3], phi: Option<&TrimCorrespondence>) -> [Poly; 3] {
+    let Some(phi) = phi else {
+        return net;
+    };
+    let pairs = || phi.ordinates().iter().zip(phi.weights());
+    let upper: Poly = pairs().map(|(&y, &w)| I::point(y) * I::point(w)).collect();
+    let lower: Poly = pairs()
+        .map(|(&y, &w)| (ONE - I::point(y)) * I::point(w))
+        .collect();
+    net.map(|p| {
+        let mut work: Vec<Poly> = p.into_iter().map(|x| vec![x]).collect();
+        for level in (1..work.len()).rev() {
+            for i in 0..level {
+                work[i] = sum(&product(&lower, &work[i]), &product(&upper, &work[i + 1]));
+            }
+        }
+        work.swap_remove(0)
     })
 }
 
@@ -962,6 +1153,7 @@ struct Context<'a> {
 struct Block<'a> {
     arc: &'a UvCurve,
     map: &'a SegmentParameterMap,
+    phi: Option<&'a TrimCorrespondence>,
     /// Block ends in the segment's local parameter.
     local: [I; 2],
     global: [I; 2],
@@ -972,7 +1164,7 @@ struct Block<'a> {
 fn piece(c: &Context<'_>, b: &Block<'_>, cell: &Cell, cover: [f64; 2]) -> Option<Piece> {
     let size = cell.bounds.map(|[a, b]| b - a);
     let arc_from = |base: [f64; 2]| {
-        arc_net(b.arc, b.map, base, size)
+        corresponded(arc_net(b.arc, b.map, base, size), b.phi)
             .map(|p| restrict(&p, b.local[0], b.local[1]))
             .map(|p| restrict(&p, I::point(cover[0]), I::point(cover[1])))
     };
@@ -989,12 +1181,12 @@ fn piece(c: &Context<'_>, b: &Block<'_>, cell: &Cell, cover: [f64; 2]) -> Option
     let weight = &low[2];
     let sides: Vec<Poly> = bary.iter().flatten().cloned().collect();
 
-    let [p, q] = cell.degree;
-    let n = (weight.len() - 1) * (p + q);
-    let m = b.edge[0][0].len() - 1;
-    if m + n > MAX_DEGREE {
+    // The mapped arc's denominator must be proved positive as it stands.
+    if weight.iter().any(|w| w.lo <= 0.) {
         return None;
     }
+    let [p, q] = cell.degree;
+    let n = (weight.len() - 1) * (p + q);
     // G(t,s) = W^(p+q) S_h(C(t) + s d), with s-derivatives at s = 0.
     let direction: [I; 2] = std::array::from_fn(|k| {
         let [a, z] = cell.bounds[k];
@@ -1083,7 +1275,7 @@ fn piece(c: &Context<'_>, b: &Block<'_>, cell: &Cell, cover: [f64; 2]) -> Option
         (0..=c.order)
             .map(|k| {
                 (0..=k)
-                    .map(|i| scale(&product(&x(i), &y(k - i)), I::point(binomial(k, i))))
+                    .map(|i| scale(&product(&x(i), &y(k - i)), integer(binomial(k, i))))
                     .reduce(|a, b| sum(&a, &b))
                     .unwrap_or_default()
             })
@@ -1263,7 +1455,8 @@ pub(in crate::boundary) enum Refusal {
 }
 
 /// Prove one segment within the gates for `order`, or return why the first
-/// failing subinterval was refused. `native` must be a nonempty part of the
+/// failing subinterval was refused. `phi` replaces the affine
+/// correspondence between the segment's own side fraction and its arc. `native` must be a nonempty part of the
 /// along-edge domain; it is covered without omission or the proof fails.
 pub(super) fn certify_segment(
     surface: &Surface,
@@ -1271,18 +1464,27 @@ pub(super) fn certify_segment(
     segment: &TrimSideSegment<'_>,
     map: &SegmentParameterMap,
     native: [f64; 2],
+    phi: Option<&TrimCorrespondence>,
     order: usize,
 ) -> Result<SegmentContinuityBound, Refusal> {
     let unproved = Refusal::Bound(SegmentContinuityBound::unproved(order));
     let source = segment.neighbor.surface();
     let arc = &segment.neighbor.loops()[segment.ring][segment.arc];
-    let origin = surface.poles()[0];
-    let net = homogeneous(surface, origin);
-    let rows = edge_rows(surface, &net, m.candidate_edge, m.widths[0], order);
     let along = match m.candidate_edge {
         Edge::UMin | Edge::UMax => surface.axes().1,
         _ => surface.axes().0,
     };
+    // Decided from degrees alone, before any coefficient is formed.
+    proof_degree(
+        along.degree(),
+        arc.axis().degree(),
+        phi.map_or(1, |phi| phi.ordinates().len() - 1),
+        [source.axes().0.degree(), source.axes().1.degree()],
+    )
+    .ok_or(unproved)?;
+    let origin = surface.poles()[0];
+    let net = homogeneous(surface, origin);
+    let rows = edge_rows(surface, &net, m.candidate_edge, m.widths[0], order);
     let context = Context {
         source,
         source_net: homogeneous(source, origin),
@@ -1331,6 +1533,7 @@ pub(super) fn certify_segment(
         let block = Block {
             arc,
             map,
+            phi,
             local: ends.map(|x| x.local(fractions)),
             global: ends.map(|x| x.fraction),
             edge: rows
@@ -1357,8 +1560,8 @@ pub(super) fn certify_segment(
                 let sides: Vec<Poly> = {
                     let base = |k: usize| [cell.bounds[0][k], cell.bounds[1][k]];
                     let one = [1.; 2];
-                    let low = arc_net(arc, map, base(0), one);
-                    let high = arc_net(arc, map, base(1), one);
+                    let low = corresponded(arc_net(arc, map, base(0), one), phi);
+                    let high = corresponded(arc_net(arc, map, base(1), one), phi);
                     (0..2)
                         .flat_map(|k| [low[k].clone(), scale(&high[k], -ONE)])
                         .map(|p| restrict(&p, block.local[0], block.local[1]))
@@ -1429,6 +1632,64 @@ mod tests {
             ..SegmentContinuityBound::new(0)
         };
         assert!(!failed.within_gates());
+    }
+
+    #[test]
+    fn binomials_are_exact_integers_with_outward_conversion() {
+        assert_eq!(binomial(52, 26), Some(495_918_532_948_104));
+        assert_eq!(binomial(5, 6), None);
+        for n in [51, 52, 53, 60] {
+            for k in 1..n {
+                let c = binomial(n, k).unwrap();
+                // Pascal's rule, exact in integers.
+                let p = binomial(n - 1, k - 1).unwrap() + binomial(n - 1, k).unwrap();
+                assert_eq!(c, p);
+                let i = integer(Some(c));
+                if c < 1 << 53 {
+                    assert!(i.lo == i.hi && i.lo as u128 == c);
+                }
+                assert!(i.lo as u128 <= c && c <= i.hi as u128);
+            }
+        }
+        // A binomial that no binary64 represents is enclosed strictly.
+        let c = binomial(61, 30).unwrap();
+        assert!(c > 1 << 53 && c as f64 as u128 != c);
+        let i = integer(Some(c));
+        assert!((i.lo as u128) < c && c < i.hi as u128);
+        assert_eq!(binomial(400, 200), None);
+        assert!(integer(None).hi.is_infinite() && integer(Some(u128::MAX)).hi >= 2_f64.powi(128));
+    }
+
+    #[test]
+    fn proof_degree_is_checked_at_its_limit_and_on_overflow() {
+        // 3 + 7*7 = 52: arc 7, identity, support (3, 4).
+        assert_eq!(proof_degree(2, 7, 1, [3, 4]), Some(51));
+        assert_eq!(proof_degree(3, 7, 1, [3, 4]), Some(52));
+        assert_eq!(proof_degree(4, 7, 1, [3, 4]), None);
+        // Worst curved case that is provable: edge 12, arc 2, map 6 or 2.
+        assert_eq!(proof_degree(12, 2, 2, [2, 1]), Some(24));
+        assert_eq!(proof_degree(12, 2, 6, [2, 1]), Some(48));
+        assert_eq!(proof_degree(12, 12, 6, [6, 6]), None);
+        for huge in [
+            proof_degree(1, usize::MAX, 2, [1, 1]),
+            proof_degree(1, 1, 1, [usize::MAX, 1]),
+            proof_degree(usize::MAX, 1, 1, [1, 1]),
+        ] {
+            assert_eq!(huge, None);
+        }
+    }
+
+    #[test]
+    fn bernstein_product_at_the_limit_encloses_a_closed_form() {
+        // t^26 * (1 - t)^26 has one nonzero coefficient, 1 / C(52, 26).
+        let mut a = vec![ZERO; 27];
+        let mut b = vec![ZERO; 27];
+        a[26] = ONE;
+        b[0] = ONE;
+        let p = product(&a, &b);
+        let c = 1. / 495_918_532_948_104.;
+        assert!(p[26].lo <= c && c <= p[26].hi && p[26].hi - p[26].lo < 1e-14 * c);
+        assert!(p.iter().enumerate().all(|(i, x)| i == 26 || x.is_zero()));
     }
 
     #[test]

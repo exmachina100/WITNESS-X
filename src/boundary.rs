@@ -436,6 +436,18 @@ pub use guides::{
 
 mod trim_matching;
 pub use trim_matching::{
+    certify_corresponded_continuity, match_certified_corresponded_trims, CorrespondedTrimMatch,
+    TrimCorrespondence,
+};
+pub use trim_matching::{
+    certify_corresponded_side, match_certified_corresponded_sides, CertifiedSideReport,
+    CertifiedSidesBoundary, CorrespondedSegment, CorrespondedSideError, CorrespondedSideMatch,
+};
+pub use trim_matching::{
+    certify_neighbor_side, match_certified_neighbor_sides, CertifiedNeighborSides, JunctionMeasure,
+    NeighborSegment, NeighborSideError, NeighborSideMatch, NeighborSideReport,
+};
+pub use trim_matching::{
     certify_segmented_continuity, certify_trim_side, match_segmented_neighbors, CertifiedTrimSide,
     SegmentContinuityBound, SegmentMatchReport, SegmentParameterMap, SegmentedMatchError,
     SegmentedMatchedBoundary, SegmentedSideIssue, SegmentedSideReport, SegmentedTrimMatch,
@@ -444,6 +456,10 @@ pub use trim_matching::{
 pub use trim_matching::{
     certify_trimmed_continuity, match_certified_trimmed_neighbors, CertifiedTrimError,
     CertifiedTrimmedBoundary,
+};
+pub use trim_matching::{
+    match_certified_knotted_sides, CertifiedKnottedSides, EliminatedKnots, InteriorLine,
+    KnottedSideError, NETWORK_POLES,
 };
 pub use trim_matching::{
     match_mixed_neighbors, match_ruled_bridge_neighbors, match_trimmed_neighbors,

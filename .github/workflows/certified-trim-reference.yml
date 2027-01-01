@@ -1,0 +1,62 @@
+name: Certified trim reference audit
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/x52-composed-normal-budget
+      - claude/x53-corresponded-segmented-sides
+      - claude/x54-mixed-neighbor-sides
+      - claude/x55-knotted-neighbor-network
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
+      - experiment/x04-x55-protected-rail-proof-capability-candidate
+      - experiment/x04-integration
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit the retained exact dumps and printed upper bounds
+        run: python -m unittest discover -s tests -p "test_curved_trim_reference.py" -v
+  regenerate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Solve again on this machine and audit the fresh surfaces exactly
+        run: |
+          mkdir "$RUNNER_TEMP/dump" "$RUNNER_TEMP/sides" "$RUNNER_TEMP/neighbors" "$RUNNER_TEMP/knotted"
+          export WITNESS_KNOTTED_SIDE_DUMP_DIR="$RUNNER_TEMP/knotted"
+          export WITNESS_NEIGHBOR_SIDE_DUMP_DIR="$RUNNER_TEMP/neighbors"
+          export WITNESS_CORRESPONDED_SIDE_DUMP_DIR="$RUNNER_TEMP/sides"
+          export WITNESS_CORRESPONDENCE_DUMP_DIR="$RUNNER_TEMP/dump"
+          export WITNESS_CURVED_TRIM_DUMP="$RUNNER_TEMP/dump/transition.json"
+          cargo +1.101.0 test --test boundary_correspondence_adversary --test boundary_curved_cylinder_transition --test boundary_mixed_neighbor_sides --test boundary_knotted_neighbor_sides
+          test "$(ls "$RUNNER_TEMP/dump")" = "$(ls docs/evidence/curved-trim-correspondence-dump-v3)"
+          # Native last bits may differ between machines, so the fresh
+          # surfaces are judged by their own exact residuals and bounds.
+          test "$(ls "$RUNNER_TEMP/sides")" = "$(ls docs/evidence/corresponded-side-dump-v1)"
+          python3 tools/curved_trim_transition_reference.py --points 64 "$RUNNER_TEMP"/dump/*.json
+          python3 tools/curved_trim_transition_reference.py --points 64 "$RUNNER_TEMP"/sides/*.json
+          test "$(ls "$RUNNER_TEMP/neighbors")" = "$(ls docs/evidence/neighbor-side-dump-v1)"
+          python3 tools/curved_trim_transition_reference.py --points 64 "$RUNNER_TEMP"/neighbors/*.json
+          test "$(ls "$RUNNER_TEMP/knotted")" = "$(ls docs/evidence/knotted-side-dump-v1)"
+          python3 tools/curved_trim_transition_reference.py --points 64 "$RUNNER_TEMP"/knotted/*.json
+      - name: Rebuild the published report from the retained dumps
+        run: |
+          python3 tools/curved_trim_transition_reference.py --points 64 docs/evidence/curved-trim-correspondence-dump-v3/*.json > "$RUNNER_TEMP/report.json"
+          diff "$RUNNER_TEMP/report.json" docs/evidence/curved-trim-correspondence-reference-v3.json
+          python3 tools/curved_trim_transition_reference.py --points 64 docs/evidence/corresponded-side-dump-v1/*.json > "$RUNNER_TEMP/sides.json"
+          diff "$RUNNER_TEMP/sides.json" docs/evidence/corresponded-side-reference-v1.json
+          python3 tools/curved_trim_transition_reference.py --points 64 docs/evidence/neighbor-side-dump-v1/*.json > "$RUNNER_TEMP/neighbors.json"
+          diff "$RUNNER_TEMP/neighbors.json" docs/evidence/neighbor-side-reference-v1.json
+          python3 tools/curved_trim_transition_reference.py --points 64 docs/evidence/knotted-side-dump-v1/*.json > "$RUNNER_TEMP/knotted.json"
+          diff "$RUNNER_TEMP/knotted.json" docs/evidence/knotted-side-reference-v1.json

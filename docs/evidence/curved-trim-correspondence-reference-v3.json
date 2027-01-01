@@ -1,0 +1,618 @@
+{
+ "schema": 3,
+ "ok": true,
+ "edges": [
+  {
+   "case": "weighted oblique cylinder G1/G1",
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.952708590129e-13",
+   "angle_upper_deg": "5.753010577826056e-13",
+   "shape_gap_upper_per_mm": "0.01084944389520713",
+   "proved": [
+    4.56661459221168e-12,
+    3.2256131957117594e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted oblique cylinder G1/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.6489549990444447e-13",
+   "angle_upper_deg": "1.278166688554652e-12",
+   "shape_gap_upper_per_mm": "0.06856719615584497",
+   "proved": [
+    4.771658163785962e-12,
+    4.43409507747074e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted oblique cylinder G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.885072801141707e-13",
+   "angle_upper_deg": "6.041712093108616e-13",
+   "shape_gap_upper_per_mm": "6.637977635339664e-16",
+   "proved": [
+    2.3620765793442177e-12,
+    6.545038016462026e-10,
+    9.091062339156708e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted oblique cylinder G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.6489549990444447e-13",
+   "angle_upper_deg": "1.278166688554652e-12",
+   "shape_gap_upper_per_mm": "0.06856719615584497",
+   "proved": [
+    4.771658163785962e-12,
+    4.43409507747074e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted curved cylinder, proof only",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "1.4482753282686458e-11",
+   "shape_gap_upper_per_mm": "7.915135524375296e-14",
+   "proved": [
+    4.960631569673397e-12,
+    2.132013500754926e-08,
+    9.11621635612804e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted curved cylinder, proof only",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.823365186943222e-11",
+   "angle_upper_deg": "3.683876043401277e-11",
+   "shape_gap_upper_per_mm": "0.09553251240404026",
+   "proved": [
+    2.3620505913002335e-11,
+    9.119338139405246e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 polynomial quadratic G1/G1",
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "4.983362346952043e-14",
+   "angle_upper_deg": "2.106495643555588e-13",
+   "shape_gap_upper_per_mm": "0.013797698220733175",
+   "proved": [
+    3.3230301746379226e-12,
+    1.1943359531308234e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 polynomial quadratic G1/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.973991330713381e-14",
+   "angle_upper_deg": "1.6922553385114526e-13",
+   "shape_gap_upper_per_mm": "0.09553251240400572",
+   "proved": [
+    5.0347598847918755e-12,
+    9.494663692215045e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 polynomial quadratic G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "4.983362346952043e-14",
+   "angle_upper_deg": "1.978032630936829e-13",
+   "shape_gap_upper_per_mm": "5.252172349901102e-15",
+   "proved": [
+    3.323278523144861e-12,
+    1.1943278428401712e-09,
+    3.839657453286809e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 polynomial quadratic G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.973991330713381e-14",
+   "angle_upper_deg": "1.6922553385114526e-13",
+   "shape_gap_upper_per_mm": "0.09553251240400572",
+   "proved": [
+    5.0347598847918755e-12,
+    9.494663692215045e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 polynomial quadratic G0/G1",
+   "end": 0,
+   "order": 0,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "4.983362346952043e-14",
+   "angle_upper_deg": "6.021292593031045",
+   "shape_gap_upper_per_mm": "0.10201048831061883",
+   "proved": [
+    3.323139909412628e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 polynomial quadratic G0/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.973991330713381e-14",
+   "angle_upper_deg": "1.6922553385114526e-13",
+   "shape_gap_upper_per_mm": "0.09553251240400572",
+   "proved": [
+    5.0347598847918755e-12,
+    9.494663692215045e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 weighted quadratic G1/G1",
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "1.4552776520206165e-11",
+   "shape_gap_upper_per_mm": "0.012301295917235298",
+   "proved": [
+    7.091974098546021e-12,
+    5.292463930687945e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 weighted quadratic G1/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.8219628591365173e-11",
+   "angle_upper_deg": "3.676540400681192e-11",
+   "shape_gap_upper_per_mm": "0.0955325124040318",
+   "proved": [
+    2.3627353366524208e-11,
+    9.180803781198525e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 weighted quadratic G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "1.4482753282686458e-11",
+   "shape_gap_upper_per_mm": "9.706294790899422e-14",
+   "proved": [
+    4.961580785081031e-12,
+    2.141365205496207e-08,
+    9.148384316170245e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 weighted quadratic G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.8219628591365173e-11",
+   "angle_upper_deg": "3.676540400681192e-11",
+   "shape_gap_upper_per_mm": "0.0955325124040318",
+   "proved": [
+    2.3618547797566564e-11,
+    9.185805508460364e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 weighted quadratic G0/G1",
+   "end": 0,
+   "order": 0,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "6.009133586476461",
+   "shape_gap_upper_per_mm": "0.04825032266970781",
+   "proved": [
+    8.637336721953129e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 weighted quadratic G0/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "1.8219628591365173e-11",
+   "angle_upper_deg": "3.676540400681192e-11",
+   "shape_gap_upper_per_mm": "0.0955325124040318",
+   "proved": [
+    2.361794019363439e-11,
+    9.173851816278722e-06
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 mixed G1/G1",
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "1.4552776520206165e-11",
+   "shape_gap_upper_per_mm": "0.012301295917235298",
+   "proved": [
+    7.091974098546021e-12,
+    5.292463930687945e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 mixed G1/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.333847445315634e-14",
+   "angle_upper_deg": "1.3889367641726377e-13",
+   "shape_gap_upper_per_mm": "0.6751038513207608",
+   "proved": [
+    4.5031613268404485e-12,
+    5.58008856082944e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 mixed G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "1.4482753282686458e-11",
+   "shape_gap_upper_per_mm": "9.706294790899422e-14",
+   "proved": [
+    4.961580785081031e-12,
+    2.141365205496207e-08,
+    9.148384316170245e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 mixed G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.333847445315634e-14",
+   "angle_upper_deg": "1.3889367641726377e-13",
+   "shape_gap_upper_per_mm": "0.6751038513207608",
+   "proved": [
+    4.5004926350970535e-12,
+    5.5794382978236e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 mixed G0/G1",
+   "end": 0,
+   "order": 0,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.5239464041500412e-12",
+   "angle_upper_deg": "6.009133586476461",
+   "shape_gap_upper_per_mm": "0.04825032266970781",
+   "proved": [
+    8.637336721953129e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "solved degree 12 mixed G0/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.333847445315634e-14",
+   "angle_upper_deg": "1.3889367641726377e-13",
+   "shape_gap_upper_per_mm": "0.6751038513207608",
+   "proved": [
+    4.5004926350970535e-12,
+    5.58660082098828e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "partial curved cylinder G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "8.161143961398702e-15",
+   "angle_upper_deg": "7.955130953782722e-14",
+   "shape_gap_upper_per_mm": "2.942528305510943e-16",
+   "proved": [
+    1.8405743730590572e-12,
+    9.906456656867414e-10,
+    8.715033490707994e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "partial curved cylinder G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.2793779367266863e-13",
+   "angle_upper_deg": "9.313977493390308e-13",
+   "shape_gap_upper_per_mm": "4.0294804689686705",
+   "proved": [
+    7.726310125699558e-12,
+    3.981843078017956e-07
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted plane y=0.3",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "6.547363383546318e-15",
+   "angle_upper_deg": "1.484258851349641e-15",
+   "shape_gap_upper_per_mm": "5.256633212361418e-17",
+   "proved": [
+    2.831000393920778e-12,
+    1.4702974699019706e-08,
+    9.330003848161396e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "partial reversed plane y=0.3",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.552713678800501e-15",
+   "angle_upper_deg": "2.968517702699281e-15",
+   "shape_gap_upper_per_mm": "5.270565203191025e-17",
+   "proved": [
+    1.85591228411106e-12,
+    1.9178505669344877e-08,
+    9.345357484279843e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "knotted plane y=0.3",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.185764325254992e-14",
+   "angle_upper_deg": "1.484258851349641e-15",
+   "shape_gap_upper_per_mm": "5.256633212361418e-17",
+   "proved": [
+    4.364526305927325e-12,
+    8.550698448411068e-08,
+    2.510615767918581e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "weighted plane y=0.375",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "5.0029172424245555e-15",
+   "angle_upper_deg": "1.3884773514184296e-15",
+   "shape_gap_upper_per_mm": "5.256326021028385e-17",
+   "proved": [
+    2.9128655326888903e-12,
+    2.9526133202596012e-08,
+    2.3942582322824583e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "partial reversed plane y=0.375",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.552713678800501e-15",
+   "angle_upper_deg": "2.3748141621594275e-15",
+   "shape_gap_upper_per_mm": "5.2690021217896617e-17",
+   "proved": [
+    1.898551458686866e-12,
+    3.659921323988533e-08,
+    2.522833857503466e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "knotted plane y=0.375",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "9.870229832262932e-15",
+   "angle_upper_deg": "1.3884773514184296e-15",
+   "shape_gap_upper_per_mm": "5.256326021028385e-17",
+   "proved": [
+    4.6393293626640885e-12,
+    1.4920179637592626e-07,
+    7.621935045292857e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved affine G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "2.9083505742904104e-14",
+   "angle_upper_deg": "7.367871774650822e-14",
+   "shape_gap_upper_per_mm": "4.086560412400892e-16",
+   "proved": [
+    2.4380216577388985e-12,
+    2.7795027658958796e-10,
+    4.699728610040431e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved affine G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.4184872305642625e-14",
+   "angle_upper_deg": "3.293162923955037e-14",
+   "shape_gap_upper_per_mm": "0.09553251240400608",
+   "proved": [
+    3.609257265328414e-12,
+    2.9300639032767607e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved projective G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "8.04623874505758e-15",
+   "angle_upper_deg": "6.659801320632343e-14",
+   "shape_gap_upper_per_mm": "3.7165069032043235e-16",
+   "proved": [
+    2.464675109540944e-12,
+    1.3208641320068364e-09,
+    1.8963159305702364e-10
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved projective G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "3.465296766297992e-13",
+   "angle_upper_deg": "1.2627993069153548e-12",
+   "shape_gap_upper_per_mm": "19.60001878379735",
+   "proved": [
+    8.20275254958144e-12,
+    5.606780902427299e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved projective G1/G1",
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "6.495946409470957e-15",
+   "angle_upper_deg": "5.961092695448741e-14",
+   "shape_gap_upper_per_mm": "0.009875428418761382",
+   "proved": [
+    4.451117448019998e-12,
+    2.703116188447577e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "curved projective G1/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "3.465296766297992e-13",
+   "angle_upper_deg": "1.2627993069153548e-12",
+   "shape_gap_upper_per_mm": "19.60001878379735",
+   "proved": [
+    8.20275254958144e-12,
+    5.606780902427299e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "oblique quadratic G2/G1",
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "2.0871395952718904e-14",
+   "angle_upper_deg": "8.972312397080239e-14",
+   "shape_gap_upper_per_mm": "3.511491346792923e-16",
+   "proved": [
+    2.136812513560587e-12,
+    3.1994143322544583e-10,
+    6.88810599200637e-12
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "case": "oblique quadratic G2/G1",
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.412123387067006e-14",
+   "angle_upper_deg": "6.25286413810905e-14",
+   "shape_gap_upper_per_mm": "0.0685671961558378",
+   "proved": [
+    3.2412469374615365e-12,
+    4.101229467766556e-10
+   ],
+   "bounds_dominate": true
+  }
+ ]
+}

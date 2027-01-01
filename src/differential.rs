@@ -478,6 +478,86 @@ fn rational_bezier_derivative_controls(
     Ok(out)
 }
 
+/// The same numerator W*dQ - Q*dW in its true degree. Write a homogeneous
+/// Bezier direction as h = (1-t) a + t b with a = h[..n], b = h[1..]. Then
+/// h' = n (b - a), all terms in (1-t) and t cancel, and
+///   W Q' - Q W' = n (a_w b_q - a_q b_w),
+/// of degree 2n-2, not the 2n-1 of the expanded products above. This is an
+/// identity, not an approximation. Its hull is no tighter, only smaller.
+fn minimal_derivative_controls(
+    h: &[[f64; 4]],
+    degrees: [usize; 2],
+    extent: f64,
+    axis: usize,
+) -> Result<Vec<Point>, Error> {
+    let p = degrees[0];
+    let mut d = degrees;
+    d[axis] -= 1;
+    let [dp, dq] = d;
+    let step = if axis == 0 { 1 } else { p + 1 };
+    let scale = degrees[axis] as f64 / extent;
+    let nu = 2 * dp + 1;
+    let mut out = vec![[0.0; 3]; nu * (2 * dq + 1)];
+    for j in 0..=dq {
+        for i in 0..=dp {
+            let a = h[j * (p + 1) + i];
+            for l in 0..=dq {
+                for k in 0..=dp {
+                    let b = h[l * (p + 1) + k + step];
+                    let coefficient = scale
+                        * bernstein_product_weight(dp, i, dp, k)
+                        * bernstein_product_weight(dq, j, dq, l);
+                    let point = &mut out[(j + l) * nu + i + k];
+                    for (v, x) in point.iter_mut().enumerate() {
+                        *x += coefficient * (a[3] * b[v] - a[v] * b[3]);
+                    }
+                }
+            }
+        }
+    }
+    if !out.iter().flatten().all(|x| x.is_finite()) {
+        return Err(Error::Singular);
+    }
+    Ok(out)
+}
+
+/// Coefficient pairs one rational Bezier cell may cost. Fixed budget.
+const MAX_CELL_PAIRS: usize = 65_536;
+
+/// Which exact representation of the two derivative numerators to pair.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DerivativeNets {
+    /// 2p(2q+1) by (2p+1)2q controls. Always used if it fits the budget.
+    Expanded,
+    /// (2p-1)(2q+1) by (2p+1)(2q-1) controls.
+    Minimal,
+}
+fn cell_pairs(p: usize, q: usize, nets: DerivativeNets) -> Option<usize> {
+    let r = usize::from(nets == DerivativeNets::Minimal);
+    let (p2, q2) = (p.checked_mul(2)?, q.checked_mul(2)?);
+    [
+        p2.checked_sub(r)?,
+        q2.checked_add(1)?,
+        p2.checked_add(1)?,
+        q2.checked_sub(r)?,
+    ]
+    .into_iter()
+    .try_fold(1_usize, usize::checked_mul)
+}
+/// Representation and pair count for one cell within the fixed budget.
+/// Only composed trim surfaces may fall back to the minimal nets, so every
+/// other guard keeps its admission unchanged.
+fn admitted_nets(p: usize, q: usize, composed: bool) -> Option<(DerivativeNets, usize)> {
+    [DerivativeNets::Expanded, DerivativeNets::Minimal]
+        .into_iter()
+        .take(1 + usize::from(composed))
+        .find_map(|nets| {
+            cell_pairs(p, q, nets)
+                .filter(|n| *n <= MAX_CELL_PAIRS)
+                .map(|n| (nets, n))
+        })
+}
+
 /// Sufficient global projected normal bound for fixed positive rational
 /// Bezier surfaces, in native parameter units. Uses the exact homogeneous
 /// numerator derivative control nets and positive denominator W <= 1.
@@ -486,13 +566,14 @@ pub fn certify_rational_bezier_normal(
     surface: &crate::nurbs::Surface,
     direction: Point,
 ) -> Result<NormalCertificate, Error> {
-    certify_bezier_normal_with_limit(surface, direction, 6)
+    certify_bezier_normal_with_limit(surface, direction, 6, false)
 }
 
 fn certify_bezier_normal_with_limit(
     surface: &crate::nurbs::Surface,
     direction: Point,
     degree_limit: usize,
+    composed: bool,
 ) -> Result<NormalCertificate, Error> {
     let (u, v) = surface.axes();
     let degrees = [u.degree(), v.degree()];
@@ -526,11 +607,17 @@ fn certify_bezier_normal_with_limit(
     }
     let [a, b] = u.domain();
     let [c, d] = v.domain();
-    let du = rational_bezier_derivative_controls(&h, degrees, b - a, 0)?;
-    let dv = rational_bezier_derivative_controls(&h, degrees, d - c, 1)?;
-    let pairs = du.len().checked_mul(dv.len()).ok_or(Error::InvalidInput)?;
-    if pairs > 65_536 {
-        return Err(Error::InvalidInput);
+    let (nets, expected) =
+        admitted_nets(degrees[0], degrees[1], composed).ok_or(Error::InvalidInput)?;
+    let controls = match nets {
+        DerivativeNets::Expanded => rational_bezier_derivative_controls,
+        DerivativeNets::Minimal => minimal_derivative_controls,
+    };
+    let du = controls(&h, degrees, b - a, 0)?;
+    let dv = controls(&h, degrees, d - c, 1)?;
+    let pairs = du.len() * dv.len();
+    if pairs != expected {
+        return Err(Error::ConstraintViolation);
     }
     let mut lower = f64::INFINITY;
     for &a in &du {
@@ -559,7 +646,7 @@ pub fn certify_rational_surface_normal(
     surface: &crate::nurbs::Surface,
     direction: Point,
 ) -> Result<NormalCertificate, Error> {
-    certify_surface_normal_with_limit(surface, direction, 6)
+    certify_surface_normal_with_limit(surface, direction, 6, false)
 }
 
 /// Septic endpoint-Hermite transitions need degree seven. Keep the
@@ -568,7 +655,7 @@ pub(crate) fn certify_septic_transition_normal(
     surface: &crate::nurbs::Surface,
     direction: Point,
 ) -> Result<NormalCertificate, Error> {
-    certify_surface_normal_with_limit(surface, direction, 7)
+    certify_surface_normal_with_limit(surface, direction, 7, false)
 }
 
 /// The interior-guide correction requires one additional transverse
@@ -578,7 +665,7 @@ pub(crate) fn certify_guided_transition_normal(
     surface: &crate::nurbs::Surface,
     direction: Point,
 ) -> Result<NormalCertificate, Error> {
-    certify_surface_normal_with_limit(surface, direction, 8)
+    certify_surface_normal_with_limit(surface, direction, 8, false)
 }
 
 /// Two or three independently stationed G3 guides use transverse
@@ -588,7 +675,19 @@ pub(crate) fn certify_multiguide_transition_normal(
     surface: &crate::nurbs::Surface,
     direction: Point,
 ) -> Result<NormalCertificate, Error> {
-    certify_surface_normal_with_limit(surface, direction, 10)
+    certify_surface_normal_with_limit(surface, direction, 10, false)
+}
+
+/// Whether one cell of these degrees is beyond the unchanged coefficient
+/// pair budget in every exact representation, so that a trim solve can
+/// refuse beforehand.
+pub(crate) fn exceeds_normal_pair_budget(p: usize, q: usize) -> bool {
+    admitted_nets(p, q, true).is_none()
+}
+
+/// Pairs one cell costs `certify_composed_trim_normal`, if it is admitted.
+pub(crate) fn composed_normal_pairs(p: usize, q: usize) -> Option<usize> {
+    admitted_nets(p, q, true).map(|(_, pairs)| pairs)
 }
 
 /// Exact higher-degree composition can exceed the public native guard's
@@ -598,13 +697,14 @@ pub(crate) fn certify_composed_trim_normal(
     surface: &crate::nurbs::Surface,
     direction: Point,
 ) -> Result<NormalCertificate, Error> {
-    certify_surface_normal_with_limit(surface, direction, 12)
+    certify_surface_normal_with_limit(surface, direction, 12, true)
 }
 
 fn certify_surface_normal_with_limit(
     surface: &crate::nurbs::Surface,
     direction: Point,
     degree_limit: usize,
+    composed: bool,
 ) -> Result<NormalCertificate, Error> {
     use crate::nurbs::{Axis, Surface};
     use crate::refine::{insert_knot, Direction};
@@ -624,8 +724,8 @@ fn certify_surface_normal_with_limit(
     let us = spans(u);
     let vs = spans(v);
     let cells = us.len().checked_mul(vs.len()).ok_or(Error::InvalidInput)?;
-    // Derivative net pair count: 2p*(2q+1) by (2p+1)*2q per cell.
-    let pairs_per_cell = 2 * p * (2 * q + 1) * (2 * p + 1) * 2 * q;
+    // Derivative net pair count per cell, at most MAX_CELL_PAIRS.
+    let (_, pairs_per_cell) = admitted_nets(p, q, composed).ok_or(Error::InvalidInput)?;
     let total_pairs = cells
         .checked_mul(pairs_per_cell)
         .ok_or(Error::InvalidInput)?;
@@ -666,7 +766,8 @@ fn certify_surface_normal_with_limit(
                 }
             }
             let cell = Surface::new(bezier_axis(p, ur)?, bezier_axis(q, vr)?, poles, weights)?;
-            let certificate = certify_bezier_normal_with_limit(&cell, direction, degree_limit)?;
+            let certificate =
+                certify_bezier_normal_with_limit(&cell, direction, degree_limit, composed)?;
             lower = lower.min(certificate.lower_bound);
             pairs += certificate.pairs;
         }
@@ -895,3 +996,110 @@ pub fn projected_height_gradient_bounds(
 
 /// Outward interval native-cell conditioning and constant offset focal safety.
 pub mod offset_health;
+
+#[cfg(test)]
+mod minimal_net_tests {
+    use super::*;
+    use crate::nurbs::{Axis, Surface};
+
+    fn net(p: usize, q: usize) -> Vec<[f64; 4]> {
+        // Fixed irregular rational net, no symmetry to hide index errors.
+        (0..(p + 1) * (q + 1))
+            .map(|k| {
+                let x = |m: usize| ((k * m + 7) % 23) as f64 / 23.;
+                let w = 0.4 + 0.6 * x(5);
+                [w * 10. * x(11), w * 10. * x(13), w * 10. * x(17), w]
+            })
+            .collect()
+    }
+    fn elevate(net: &[Point], [m, n]: [usize; 2], axis: usize) -> Vec<Point> {
+        let (nu, nv) = (
+            m + 1 + usize::from(axis == 0),
+            n + 1 + usize::from(axis == 1),
+        );
+        let d = [m, n][axis] + 1;
+        let mut out = vec![];
+        for j in 0..nv {
+            for i in 0..nu {
+                let k = [i, j][axis];
+                let at = |k: usize| {
+                    let (i, j) = if axis == 0 { (k, j) } else { (i, k) };
+                    net[j * (m + 1) + i]
+                };
+                let t = k as f64 / d as f64;
+                out.push(std::array::from_fn(|c| {
+                    let a = if k > 0 { t * at(k - 1)[c] } else { 0. };
+                    let b = if k < d { (1. - t) * at(k)[c] } else { 0. };
+                    a + b
+                }));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn minimal_nets_are_the_same_polynomials_one_degree_lower() {
+        for (p, q) in [(1, 1), (2, 3), (5, 5), (12, 5), (7, 12)] {
+            let h = net(p, q);
+            for axis in 0..2 {
+                let full = rational_bezier_derivative_controls(&h, [p, q], 1.7, axis).unwrap();
+                let small = minimal_derivative_controls(&h, [p, q], 1.7, axis).unwrap();
+                let mut degrees = [2 * p, 2 * q];
+                degrees[axis] -= 2;
+                assert_eq!(small.len(), (degrees[0] + 1) * (degrees[1] + 1));
+                let raised = elevate(&small, degrees, axis);
+                assert_eq!(raised.len(), full.len());
+                let size = full.iter().flatten().fold(0_f64, |m, x| m.max(x.abs()));
+                for (x, y) in raised.iter().flatten().zip(full.iter().flatten()) {
+                    assert!((x - y).abs() <= 1e-13 * size, "({p},{q}) {axis}: {x} {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn budget_is_unchanged_and_the_fallback_is_only_for_composed_trims() {
+        use DerivativeNets::*;
+        assert_eq!(MAX_CELL_PAIRS, 65_536);
+        assert_eq!(cell_pairs(12, 5, Expanded), Some(66_000));
+        assert_eq!(cell_pairs(12, 5, Minimal), Some(56_925));
+        assert_eq!(admitted_nets(12, 5, false), None);
+        assert_eq!(admitted_nets(12, 5, true), Some((Minimal, 56_925)));
+        assert_eq!(cell_pairs(12, 6, Minimal), Some(82_225));
+        assert_eq!(admitted_nets(12, 6, true), None);
+        // Whatever fitted before keeps its representation and its count.
+        for p in 1..=12 {
+            for q in 1..=12 {
+                let old = 2 * p * (2 * q + 1) * (2 * p + 1) * 2 * q;
+                if old <= MAX_CELL_PAIRS {
+                    assert_eq!(admitted_nets(p, q, true), Some((Expanded, old)));
+                    assert_eq!(admitted_nets(p, q, false), Some((Expanded, old)));
+                }
+            }
+        }
+        assert_eq!(cell_pairs(usize::MAX, 5, Minimal), None);
+    }
+
+    #[test]
+    fn minimal_nets_bound_a_known_normal_and_refuse_a_fold() {
+        // x = 10u, y = 20v, z = 3x/10: N.z = 200 before the W^4 factor.
+        let axis = |d: usize| Axis::new(d, [vec![0.; d + 1], vec![1.; d + 1]].concat()).unwrap();
+        let plane = |fold: f64| {
+            let mut q = vec![];
+            for j in 0..=5 {
+                for i in 0..=12 {
+                    let y = 4. * j as f64 + if j == 3 { fold } else { 0. };
+                    let x = 10. * i as f64 / 12.;
+                    q.push([x, y, 0.3 * x]);
+                }
+            }
+            Surface::new(axis(12), axis(5), q, vec![1.; 78]).unwrap()
+        };
+        let c = certify_composed_trim_normal(&plane(0.), [0., 0., 1.]).unwrap();
+        assert_eq!(c.pairs, 56_925);
+        assert!(c.lower_bound <= 200. && c.lower_bound > 199.999);
+        assert!(certify_composed_trim_normal(&plane(0.), [0., 0., -1.]).is_err());
+        assert!(certify_composed_trim_normal(&plane(30.), [0., 0., 1.]).is_err());
+        assert!(certify_rational_surface_normal(&plane(0.), [0., 0., 1.]).is_err());
+    }
+}
