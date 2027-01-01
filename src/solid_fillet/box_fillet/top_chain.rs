@@ -255,3 +255,6 @@ impl OrthogonalBoxSolid {
         })
     }
 }
+
+#[path = "heterogeneous_miter.rs"]
+mod heterogeneous_miter;

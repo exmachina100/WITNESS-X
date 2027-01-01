@@ -253,3 +253,411 @@ fn multispan_grazing_exact_boundary_nonaffine_and_source_coincidence_refuse() {
         Err(LightPathError::UnsupportedSupport { .. })
     ));
 }
+
+// PHOTON-023 test-first proposal: explicit per-source ordered coordinate
+// projection. These tests intentionally name the as-yet-absent new opt-in
+// API; the historical single XY API remains unchanged.
+use witness_x::photon::{
+    certify_light_segment_with_coordinate_projections, CameraStrokeError,
+    SecondaryCoordinateProjection, TrimmedStrokeError,
+};
+type Projection = SecondaryCoordinateProjection;
+
+fn ordered_planes() -> [(Projection, [usize; 3]); 6] {
+    [
+        (Projection::Xy, [0, 1, 2]),
+        (Projection::Xz, [0, 2, 1]),
+        (Projection::Yx, [1, 0, 2]),
+        (Projection::Yz, [1, 2, 0]),
+        (Projection::Zx, [2, 0, 1]),
+        (Projection::Zy, [2, 1, 0]),
+    ]
+}
+
+fn to_world(p: [f64; 3], axes: [usize; 3]) -> [f64; 3] {
+    let mut out = [0.; 3];
+    for i in 0..3 {
+        out[axes[i]] = p[i];
+    }
+    out
+}
+
+fn permuted_panel(old: &NativeTrimmedPhotonPanel, axes: [usize; 3]) -> NativeTrimmedPhotonPanel {
+    let s = old.region.surface();
+    let q = Surface::new(
+        s.axes().0.clone(),
+        s.axes().1.clone(),
+        s.poles().iter().map(|&p| to_world(p, axes)).collect(),
+        s.weights().to_vec(),
+    )
+    .unwrap();
+    let rings = old.region.loops();
+    NativeTrimmedPhotonPanel {
+        source_id: old.source_id.clone(),
+        region: FreeTrimRegion::new(q, rings[0].clone(), rings[1..].to_vec()).unwrap(),
+    }
+}
+
+fn permuted_hit(
+    result: LightPathVisibility,
+    hole: bool,
+) -> witness_x::photon::LightPathIntersection {
+    match result {
+        LightPathVisibility::Blocked { blocker } if !hole => blocker,
+        LightPathVisibility::Clear { through_apertures }
+            if hole && through_apertures.len() == 1 =>
+        {
+            through_apertures[0].clone()
+        }
+        x => panic!("wrong rotated original source result {x:?}"),
+    }
+}
+
+fn stored_bits(panel: &NativeTrimmedPhotonPanel) -> ([Vec<u64>; 2], Vec<[u64; 4]>) {
+    let s = panel.region.surface();
+    let knots = [
+        s.axes().0.knots().iter().map(|x| x.to_bits()).collect(),
+        s.axes().1.knots().iter().map(|x| x.to_bits()).collect(),
+    ];
+    let poles = s
+        .poles()
+        .iter()
+        .zip(s.weights())
+        .map(|(p, w)| [p[0].to_bits(), p[1].to_bits(), p[2].to_bits(), w.to_bits()])
+        .collect();
+    (knots, poles)
+}
+fn stored_trim_bits(panel: &NativeTrimmedPhotonPanel) -> Vec<Vec<Vec<u64>>> {
+    panel
+        .region
+        .loops()
+        .iter()
+        .map(|ring| {
+            ring.iter()
+                .map(|curve| {
+                    let mut bits = vec![
+                        curve.axis().degree() as u64,
+                        curve.axis().knots().len() as u64,
+                    ];
+                    bits.extend(curve.axis().knots().iter().map(|x| x.to_bits()));
+                    bits.push(curve.poles().len() as u64);
+                    for (p, w) in curve.poles().iter().zip(curve.weights()) {
+                        bits.extend([p[0].to_bits(), p[1].to_bits(), w.to_bits()]);
+                    }
+                    bits
+                })
+                .collect()
+        })
+        .collect()
+}
+fn emit_ordered_projection(
+    source_axes: [usize; 3],
+    axes: [usize; 3],
+    panels: &[NativeTrimmedPhotonPanel],
+    rational: bool,
+    hole: bool,
+    light: [f64; 3],
+    hit: &witness_x::photon::LightPathIntersection,
+) {
+    let case = if source_axes == axes {
+        "global"
+    } else {
+        "mixed"
+    };
+    let (knots, poles) = stored_bits(&panels[1]);
+    let (source_knots, source_poles) = stored_bits(&panels[0]);
+    let trim = stored_trim_bits(&panels[1]);
+    let source_trim = stored_trim_bits(&panels[0]);
+    let light = light.map(f64::to_bits);
+    println!("[PHOTON023] {{\"case\":\"{case}\",\"source_axes\":{source_axes:?},\"axes\":{axes:?},\"rational\":{rational},\"hole\":{hole},\"knots\":{knots:?},\"poles\":{poles:?},\"source_knots\":{source_knots:?},\"source_poles\":{source_poles:?},\"trim\":{trim:?},\"source_trim\":{source_trim:?},\"light\":{light:?},\"segment\":{:?},\"uv\":{:?},\"world\":{:?}}}",hit.segment_fraction,hit.native_uv_box,hit.world_box_mm);
+}
+
+#[test]
+fn secondary_all_six_ordered_coordinate_planes_exact_original_four_cells() {
+    for (projection, axes) in ordered_planes() {
+        for rational in [false, true] {
+            for hole in [false, true] {
+                let original = [mirror(0.), screen(rational, hole)];
+                let panels = original
+                    .iter()
+                    .map(|p| permuted_panel(p, axes))
+                    .collect::<Vec<_>>();
+                let before = panels.clone();
+                let hit = permuted_hit(
+                    certify_light_segment_with_coordinate_projections(
+                        &panels,
+                        &[("mirror", projection), ("screen", projection)],
+                        "mirror",
+                        [0.5, 0.5],
+                        to_world([2., 0., 2.], axes),
+                    )
+                    .unwrap(),
+                    hole,
+                );
+                assert_eq!(hit.source_id, "screen");
+                assert!(hit.segment_fraction[0] < 0.5 && hit.segment_fraction[1] > 0.5);
+                assert!(4. * (hit.segment_fraction[1] - hit.segment_fraction[0]) <= 1e-7);
+                for uv in hit.native_uv_box {
+                    assert!(uv[0] < 0.5 && uv[1] > 0.5);
+                }
+                for (range, root) in hit
+                    .world_box_mm
+                    .into_iter()
+                    .zip(to_world([1., 0., 1.], axes))
+                {
+                    assert!(
+                        range[0] <= root && root <= range[1],
+                        "world coordinate projection box not mapped back"
+                    );
+                }
+                assert_eq!(panels, before);
+                if projection == Projection::Xy {
+                    let old = permuted_hit(
+                        certify_light_segment(&panels, "mirror", [0.5, 0.5], [2., 0., 2.]).unwrap(),
+                        hole,
+                    );
+                    assert_eq!(old, hit);
+                }
+                emit_ordered_projection(
+                    axes,
+                    axes,
+                    &before,
+                    rational,
+                    hole,
+                    to_world([2., 0., 2.], axes),
+                    &hit,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn secondary_original_rational_selected_source_in_every_ordered_plane() {
+    let source = multispan("mirror", [-3., 3.], [0.; 4], true, false);
+    for (projection, axes) in ordered_planes() {
+        let panels = [
+            permuted_panel(&source, axes),
+            permuted_panel(&screen(true, false), axes),
+        ];
+        let before = panels.clone();
+        let end = to_world([2., 0., 2.], axes);
+        let hit = permuted_hit(
+            certify_light_segment_with_coordinate_projections(
+                &panels,
+                &[("mirror", projection), ("screen", projection)],
+                "mirror",
+                [0.5, 0.5],
+                end,
+            )
+            .unwrap(),
+            false,
+        );
+        assert!(hit.segment_fraction[0] < 0.5 && hit.segment_fraction[1] > 0.5);
+        for (r, p) in hit
+            .world_box_mm
+            .into_iter()
+            .zip(to_world([1., 0., 1.], axes))
+        {
+            assert!(r[0] <= p && p <= r[1]);
+        }
+        assert_eq!(panels, before);
+        emit_ordered_projection(axes, axes, &before, true, false, end, &hit);
+    }
+}
+
+#[test]
+fn secondary_mixed_xy_mirror_zy_occluder_is_not_a_common_global_frame() {
+    for hole in [false, true] {
+        // Swapping world X/Z leaves the true root (1,0,1) and emitter
+        // (2,0,2) fixed; only the actual screen's chart changes.
+        let panels = [mirror(0.), permuted_panel(&screen(true, hole), [2, 1, 0])];
+        assert!(matches!(
+            certify_light_segment(&panels,"mirror",[0.5,0.5],[2.,0.,2.]),
+            Err(LightPathError::UnsupportedSupport{source_id}) if source_id=="screen"
+        ));
+        let hit = permuted_hit(
+            certify_light_segment_with_coordinate_projections(
+                &panels,
+                &[("mirror", Projection::Xy), ("screen", Projection::Zy)],
+                "mirror",
+                [0.5, 0.5],
+                [2., 0., 2.],
+            )
+            .unwrap(),
+            hole,
+        );
+        assert!(hit.segment_fraction[0] < 0.5 && hit.segment_fraction[1] > 0.5);
+        for (r, p) in hit.world_box_mm.into_iter().zip([1., 0., 1.]) {
+            assert!(r[0] <= p && p <= r[1]);
+        }
+        emit_ordered_projection(
+            [0, 1, 2],
+            [2, 1, 0],
+            &panels,
+            true,
+            hole,
+            [2., 0., 2.],
+            &hit,
+        );
+        // The existing primary camera still correctly refuses the unsupported
+        // rotated panel, even when it is not on the selected camera ray.
+        // No old audit or G2/G3 wrapper may skip it.
+        assert!(matches!(
+            audit_light_paths(&panels, &request()),
+            Err(LightPathError::Primary(TrimmedStrokeError::Camera(
+                CameraStrokeError::UnsupportedPanel { panel: 1 }
+            )))
+        ));
+    }
+}
+
+#[test]
+fn secondary_rotated_native_boundary_grazing_and_missing_projection_refuse() {
+    for (proj, axes) in ordered_planes() {
+        let panels = [
+            permuted_panel(&mirror(0.), axes),
+            permuted_panel(&screen(true, true), axes),
+        ];
+        let map = [("mirror", proj), ("screen", proj)];
+        let uv = [0.5, 0.5];
+        let end = |p| to_world(p, axes);
+        assert!(matches!(
+            certify_light_segment_with_coordinate_projections(
+                &panels,
+                &map,
+                "mirror",
+                uv,
+                end([2.5, 0., 2.03125])
+            ),
+            Err(LightPathError::Unresolved { .. })
+        ));
+        let light = end([2.5, 0., 2.03125]).map(f64::to_bits);
+        println!("[PHOTON023-BOUNDARY] {{\"axes\":{axes:?},\"light\":{light:?},\"result\":\"unresolved\"}}");
+        for (dx, blocked) in [(-2e-10, false), (2e-10, true)] {
+            let r = certify_light_segment_with_coordinate_projections(
+                &panels,
+                &map,
+                "mirror",
+                uv,
+                end([2.5 + dx, 0., 2.03125]),
+            )
+            .unwrap();
+            assert_eq!(matches!(r, LightPathVisibility::Blocked { .. }), blocked);
+            if !blocked {
+                assert!(
+                    matches!(r,LightPathVisibility::Clear{through_apertures} if through_apertures.len()==1)
+                );
+            }
+            let light = end([2.5 + dx, 0., 2.03125]).map(f64::to_bits);
+            let result = if blocked { "blocked" } else { "clear" };
+            println!("[PHOTON023-BOUNDARY] {{\"axes\":{axes:?},\"light\":{light:?},\"result\":\"{result}\"}}");
+        }
+        let grazing = permuted_panel(
+            &multispan(
+                "grazing",
+                [0.5, 1.5],
+                [0.5625, 0.75, 1.25, 1.5625],
+                true,
+                false,
+            ),
+            axes,
+        );
+        let scene = [panels[0].clone(), grazing];
+        let (knots, poles) = stored_bits(&scene[1]);
+        let light = end([2., 0., 2.]).map(f64::to_bits);
+        assert!(matches!(
+            certify_light_segment_with_coordinate_projections(
+                &scene,
+                &[("mirror", proj), ("grazing", proj)],
+                "mirror",
+                uv,
+                end([2., 0., 2.])
+            ),
+            Err(LightPathError::Unresolved { .. })
+        ));
+        println!("[PHOTON023-GRAZING] {{\"axes\":{axes:?},\"knots\":{knots:?},\"poles\":{poles:?},\"light\":{light:?},\"result\":\"unresolved\"}}");
+        assert!(matches!(
+            certify_light_segment_with_coordinate_projections(
+                &panels[..1],
+                &[("mirror", proj)],
+                "mirror",
+                uv,
+                end([2., 0., 0.])
+            ),
+            Err(LightPathError::Unresolved { .. })
+        ));
+    }
+    let panels = [mirror(0.), permuted_panel(&screen(true, false), [2, 1, 0])];
+    for map in [
+        vec![("mirror", Projection::Xy)],
+        vec![("mirror", Projection::Xy), ("mirror", Projection::Zy)],
+        vec![("mirror", Projection::Xy), ("unknown", Projection::Zy)],
+        vec![
+            ("mirror", Projection::Xy),
+            ("screen", Projection::Zy),
+            ("extra", Projection::Xy),
+        ],
+    ] {
+        assert!(matches!(
+            certify_light_segment_with_coordinate_projections(
+                &panels,
+                &map,
+                "mirror",
+                [0.5, 0.5],
+                [2., 0., 2.]
+            ),
+            Err(LightPathError::InvalidRequest)
+        ));
+    }
+    assert!(matches!(certify_light_segment_with_coordinate_projections(
+        &panels,&[("mirror",Projection::Xy),("screen",Projection::Xy)],
+        "mirror",[0.5,0.5],[2.,0.,2.]),Err(LightPathError::UnsupportedSupport{source_id}) if source_id=="screen"));
+}
+
+#[test]
+fn secondary_admits_every_original_projection_before_early_blocker() {
+    // This original third support retains separable rational monotonic
+    // coordinates but violates the exact affine homogeneous identity.
+    let bad = screen(true, false);
+    let original = bad.region.surface();
+    let mut poles = original.poles().to_vec();
+    for p in &mut poles[4..8] {
+        p[1] += 0.125;
+    }
+    let changed = Surface::new(
+        original.axes().0.clone(),
+        original.axes().1.clone(),
+        poles,
+        original.weights().to_vec(),
+    )
+    .unwrap();
+    let nonaffine = NativeTrimmedPhotonPanel {
+        source_id: "nonaffine".into(),
+        region: FreeTrimRegion::new(changed, outer(), vec![]).unwrap(),
+    };
+    let panels = [
+        mirror(0.),
+        permuted_panel(&screen(true, false), [2, 1, 0]),
+        permuted_panel(&nonaffine, [2, 1, 0]),
+    ];
+    let before = panels.clone();
+    assert!(matches!(certify_light_segment_with_coordinate_projections(
+        &panels,&[("mirror",Projection::Xy),("screen",Projection::Zy),("nonaffine",Projection::Zy)],
+        "mirror",[0.5,0.5],[2.,0.,2.]),Err(LightPathError::UnsupportedSupport{source_id}) if source_id=="nonaffine"));
+    assert_eq!(panels, before);
+    assert!(matches!(
+        certify_light_segment_with_coordinate_projections(
+            &panels,
+            &[
+                ("mirror", Projection::Xy),
+                ("screen", Projection::Zy),
+                ("nonaffine", Projection::Zy)
+            ],
+            "unknown",
+            [0.5, 0.5],
+            [2., 0., 2.]
+        ),
+        Err(LightPathError::InvalidRequest)
+    ));
+}

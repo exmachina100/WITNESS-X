@@ -11,6 +11,9 @@ on:
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-c07-capability-candidate
       - experiment/x04-neon-directed-axial-source-capability-candidate
       - experiment/x04-integration
+      - experiment/x04-wk99-02-heterogeneous-top-miter-capability-candidate
+      - experiment/x04-wk99-05-c27-same-law-reference-candidate
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-c07-p23-wk99-02-c27-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
