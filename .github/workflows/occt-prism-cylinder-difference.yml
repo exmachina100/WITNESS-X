@@ -42,6 +42,7 @@ on:
       - experiment/x04-native-edited-material-void-step-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-closure-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
+      - experiment/x04-c07-shared-support-free-trim-capability-candidate
   workflow_dispatch:
 jobs:
   actual-prism-and-difference:

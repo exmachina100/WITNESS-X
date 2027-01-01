@@ -4,6 +4,7 @@ on:
     branches:
       - experiment/x04-x55-protected-rail-proof-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
+      - experiment/x04-c07-shared-support-free-trim-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:

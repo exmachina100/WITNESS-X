@@ -178,6 +178,20 @@ def main(path):
             assert a["arcs"]==b["arcs"],"original rational trim maps changed"
             assert a["poles"]==orig["poles"] and b["poles"]==changed["poles"]
             assert a["axes"]==b["axes"]==orig["axes"]
+        # Shared interface uses the same exact rational control polygon in
+        # opposite traversal, with the same native span and weights. Together
+        # with identical support data this proves equality over the entire
+        # cutter, not merely at the diagnostic stations.
+        for phase in ("original","edited"):
+            first=records[case,phase,"first"]["arcs"]
+            second=records[case,phase,"second"]["arcs"]
+            shared=0
+            for a in first.values():
+                for b in second.values():
+                    if a["axis"]==b["axis"] and list(a["poles"].values())==list(reversed(list(b["poles"].values()))):
+                        shared+=1
+            assert shared==(4 if case=="closed" else 2), (case,phase,shared)
+            print(f"{case} {phase}: {shared} exact reversed rational seam control polygons over full native spans")
     max_uv=max_xyz=max_jet=max_fraction=0.
     stations=members=0
     areas={}

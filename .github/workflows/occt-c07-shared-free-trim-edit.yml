@@ -1,0 +1,32 @@
+name: Independent OCCT native C07 shared-support free trim edit
+on:
+  push:
+    branches:
+      - experiment/x04-c07-shared-support-free-trim-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-rational-free-trim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - name: Actual original partition and atomic shared-support tests
+        run: cargo +1.101.0 test --release --test shared_support_free_trim_edit --test free_trim_partition --test free_trim -- --nocapture
+      - name: Actual native source bits and independent exact Fraction and OCCT rational trimmed surfaces
+        run: |
+          mkdir "$RUNNER_TEMP/c07"
+          cargo +1.101.0 run --release --example occt_shared_free_trim_edit > "$RUNNER_TEMP/c07/actual.csv"
+          python tools/c07_shared_free_trim_reference.py "$RUNNER_TEMP/c07/actual.csv" | tee "$RUNNER_TEMP/c07/independent.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-c07-shared-free-trim
+          path: ${{ runner.temp }}/c07/
+          if-no-files-found: error
