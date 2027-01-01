@@ -56,20 +56,6 @@ def main():
         floors,decimal,binary=floor_gap(p,shift);above=decimal>Fraction('0.000001');assert above==(i%3==2)
         src=read_step(p);sm=metric(src);assert sm['valid'] and sm['topology'][0]==1;witnesses(src,shift)
         an=out/f'analytic-{i}.step';ed=out/f'edited-{i}.step'
-        if i==5:
-            # Existing verified predecessor refuses the editable bridge at
-            # this large world translation; the CLI prints a quoted Debug
-            # error, not valid JSON. Do not hide or relax that physical gate.
-            proc=subprocess.run([str(cli),str(p),'--reexport-analytic',str(an),'--reexport-edited',str(ed)],capture_output=True,text=True,check=False)
-            msg=proc.stdout.strip();assert proc.returncode!=0 and 'bridge:Sewing' in msg and 'edge_id: 39' in msg,msg
-            gaps=re.search(r'lift_gap_bound_mm: ([0-9.eE+-]+), max_sample_gap_mm: ([0-9.eE+-]+), target_mm: ([0-9.eE+-]+)',msg);assert gaps,msg
-            lift,sampled,target=map(float,gaps.groups());assert target==1e-6 and lift>target and sampled<target,msg
-            assert an.exists() and not ed.exists()
-            a=read_step(an);am=metric(a);assert am['valid'] and am['topology']==sm['topology'] and am['face_kinds']==sm['face_kinds'];witnesses(a,shift)
-            av=abs(am['volume_mm3']-sm['volume_mm3']);aa=abs(am['area_mm2']-sm['area_mm2']);ac=dist(am['centroid_mm'],sm['centroid_mm']);ag=max(sampled_support_gap_analytic(src,a),sampled_support_gap_analytic(a,src))
-            assert av<=1e-5 and aa<=1e-4 and ac<=1e-5 and ag<=1e-6,(av,aa,ac,ag)
-            rows.append(dict(case=i,source_sha256=hashlib.sha256(p.read_bytes()).hexdigest(),source=sm,floor_entities=floors,exact_decimal_gap=str(decimal),exact_binary_gap=str(binary),analytic_admitted=True,edited_admitted=False,edited_refusal=msg,analytic_gaps=[av,aa,ac,ag],analytic=am,predecessor_same_refusal=True))
-            continue
         rc,n=run_cli(cli,p,an,ed)
         row=dict(case=i,source_sha256=hashlib.sha256(p.read_bytes()).hexdigest(),source=sm,floor_entities=floors,exact_decimal_gap=str(decimal),exact_binary_gap=str(binary),accepted=n.get('admitted'),native=n)
         if not above:

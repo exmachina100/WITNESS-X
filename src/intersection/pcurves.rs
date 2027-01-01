@@ -4,7 +4,7 @@
 //! topology or a Hausdorff bound to every true intersection component.
 use super::{LoopTraceReport, LoopTraceStatus};
 use crate::{
-    bernstein_pullback::{choose, compose_bezier_homogeneous},
+    bernstein_pullback::compose_bezier_homogeneous,
     distance, norm,
     nurbs::{Axis, Surface},
     refine::restrict_surface,
@@ -169,14 +169,378 @@ pub(crate) fn pullback(
     Ok(h)
 }
 
+/// Outward-rounded IEEE 754 closed interval `[lo, hi]` with finite endpoints.
+#[derive(Clone, Copy, Debug)]
+struct Iv {
+    lo: f64,
+    hi: f64,
+}
+
+impl Iv {
+    fn checked(lo: f64, hi: f64) -> Result<Self, PcurveError> {
+        if !lo.is_finite() || !hi.is_finite() || lo > hi {
+            return Err(PcurveError::Geometry(Error::Singular));
+        }
+        Ok(Self { lo, hi })
+    }
+    fn exact(x: f64) -> Result<Self, PcurveError> {
+        Self::checked(x, x)
+    }
+    fn sub_f64(a: f64, b: f64) -> Result<Self, PcurveError> {
+        let d = a - b;
+        Self::checked(d.next_down(), d.next_up())
+    }
+    fn add(self, b: Self) -> Result<Self, PcurveError> {
+        Self::checked((self.lo + b.lo).next_down(), (self.hi + b.hi).next_up())
+    }
+    fn sub(self, b: Self) -> Result<Self, PcurveError> {
+        Self::checked((self.lo - b.hi).next_down(), (self.hi - b.lo).next_up())
+    }
+    fn mul(self, b: Self) -> Result<Self, PcurveError> {
+        let p = [
+            self.lo * b.lo,
+            self.lo * b.hi,
+            self.hi * b.lo,
+            self.hi * b.hi,
+        ];
+        let lo = p.iter().copied().fold(f64::INFINITY, f64::min).next_down();
+        let hi = p
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max)
+            .next_up();
+        Self::checked(lo, hi)
+    }
+    fn div_pos(self, b: Self) -> Result<Self, PcurveError> {
+        if !b.lo.is_finite() || b.lo <= 0.0 || !b.hi.is_finite() {
+            return Err(PcurveError::Geometry(Error::Singular));
+        }
+        let q = [
+            self.lo / b.lo,
+            self.lo / b.hi,
+            self.hi / b.lo,
+            self.hi / b.hi,
+        ];
+        let lo = q.iter().copied().fold(f64::INFINITY, f64::min).next_down();
+        let hi = q
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max)
+            .next_up();
+        Self::checked(lo, hi)
+    }
+    fn abs_max(self) -> f64 {
+        self.lo.abs().max(self.hi.abs())
+    }
+    fn mid(self) -> f64 {
+        0.5 * (self.lo + self.hi)
+    }
+    fn norm3_hi(v: [Self; 3]) -> f64 {
+        let [x, y, z] = v.map(Self::abs_max);
+        let s = (((x * x).next_up() + (y * y).next_up()).next_up() + (z * z).next_up()).next_up();
+        s.sqrt().next_up()
+    }
+}
+
+fn choose_iv(n: usize, k: usize) -> Result<Iv, PcurveError> {
+    let mut v = Iv::exact(1.0)?;
+    for j in 0..k {
+        v = v.mul(Iv::exact((n - j) as f64)?)?;
+        v = v.div_pos(Iv::exact((j + 1) as f64)?)?;
+    }
+    Ok(v)
+}
+
+#[derive(Clone)]
+struct Bernstein1Iv {
+    deg: usize,
+    coeffs: Vec<Iv>,
+}
+
+impl Bernstein1Iv {
+    fn scalar(v: Iv) -> Self {
+        Self {
+            deg: 0,
+            coeffs: vec![v],
+        }
+    }
+    fn multiply(&self, b: &Self) -> Result<Self, PcurveError> {
+        let deg = self.deg + b.deg;
+        let zero = Iv::exact(0.0)?;
+        let mut coeffs = vec![zero; deg + 1];
+        for (i, &a) in self.coeffs.iter().enumerate() {
+            let ca = choose_iv(self.deg, i)?;
+            for (j, &bc) in b.coeffs.iter().enumerate() {
+                let cb = choose_iv(b.deg, j)?;
+                let cd = choose_iv(deg, i + j)?;
+                let factor = ca.mul(cb)?.div_pos(cd)?;
+                coeffs[i + j] = coeffs[i + j].add(a.mul(bc)?.mul(factor)?)?;
+            }
+        }
+        Ok(Self { deg, coeffs })
+    }
+    fn pow(&self, n: usize) -> Result<Self, PcurveError> {
+        let mut acc = Self::scalar(Iv::exact(1.0)?);
+        for _ in 0..n {
+            acc = acc.multiply(self)?;
+        }
+        Ok(acc)
+    }
+}
+
+fn insert_h_iv(
+    knots: &[f64],
+    degree: usize,
+    points: &[[Iv; 4]],
+    t: f64,
+) -> Result<Vec<[Iv; 4]>, PcurveError> {
+    let span = knots.partition_point(|k| *k <= t).saturating_sub(1);
+    let multiplicity = knots.iter().filter(|&&k| k == t).count();
+    let one = Iv::exact(1.0)?;
+    let mut out = Vec::with_capacity(points.len() + 1);
+    for i in 0..=points.len() {
+        let pt = if i <= span.saturating_sub(degree) {
+            points[i]
+        } else if i > span.saturating_sub(multiplicity) {
+            points[i - 1]
+        } else {
+            let num = Iv::sub_f64(t, knots[i])?;
+            let den = Iv::sub_f64(knots[i + degree], knots[i])?;
+            let a = num.div_pos(den)?;
+            if a.lo < -1e-12 || a.hi > 1.0 + 1e-12 {
+                return Err(PcurveError::Geometry(Error::Singular));
+            }
+            let a = Iv::checked(a.lo.max(0.0), a.hi.min(1.0))?;
+            let om = one.sub(a)?;
+            let mut q = [Iv { lo: 0.0, hi: 0.0 }; 4];
+            for k in 0..4 {
+                q[k] = om.mul(points[i - 1][k])?.add(a.mul(points[i][k])?)?;
+            }
+            q
+        };
+        out.push(pt);
+    }
+    Ok(out)
+}
+
+fn restrict_line_iv(
+    knots: &[f64],
+    degree: usize,
+    points: &[[Iv; 4]],
+    lo: f64,
+    hi: f64,
+) -> Result<(Vec<f64>, Vec<[Iv; 4]>), PcurveError> {
+    let mut ks = knots.to_vec();
+    let mut pts = points.to_vec();
+    let a = ks[degree];
+    let b = ks[ks.len() - degree - 1];
+    if lo > a {
+        let m = ks.iter().filter(|&&k| k == lo).count();
+        for _ in m..degree {
+            pts = insert_h_iv(&ks, degree, &pts, lo)?;
+            let pos = ks.partition_point(|&x| x <= lo);
+            ks.insert(pos, lo);
+        }
+        let first = ks.partition_point(|&x| x < lo);
+        let last = ks.partition_point(|&x| x <= lo);
+        let left_poles = last - degree;
+        let offset = left_poles - 1;
+        let mut rk = vec![lo];
+        rk.extend_from_slice(&ks[first..]);
+        ks = rk;
+        pts = pts[offset..].to_vec();
+    }
+    if hi < b {
+        let m = ks.iter().filter(|&&k| k == hi).count();
+        for _ in m..degree {
+            pts = insert_h_iv(&ks, degree, &pts, hi)?;
+            let pos = ks.partition_point(|&x| x <= hi);
+            ks.insert(pos, hi);
+        }
+        let last = ks.partition_point(|&x| x <= hi);
+        let left_poles = last - degree;
+        let mut lk = ks[..last].to_vec();
+        lk.push(hi);
+        ks = lk;
+        pts = pts[..left_poles].to_vec();
+    }
+    if pts.len() != degree + 1 {
+        return Err(PcurveError::Geometry(Error::ConstraintViolation));
+    }
+    Ok((ks, pts))
+}
+
+fn restrict_surface_local_iv(
+    s: &Surface,
+    bounds: [[f64; 2]; 2],
+    origin: [f64; 3],
+) -> Result<Vec<[Iv; 4]>, PcurveError> {
+    let (u_ax, v_ax) = s.axes();
+    let (p, q) = (u_ax.degree(), v_ax.degree());
+    let (nu, nv) = (u_ax.pole_count(), v_ax.pole_count());
+    let mut grid = Vec::with_capacity(nu * nv);
+    for (pole, &w_raw) in s.poles().iter().zip(s.weights()) {
+        if !w_raw.is_finite() || w_raw <= 0.0 || pole.iter().any(|x| !x.is_finite()) {
+            return Err(PcurveError::Geometry(Error::Singular));
+        }
+        let w = Iv::exact(w_raw)?;
+        grid.push([
+            Iv::sub_f64(pole[0], origin[0])?.mul(w)?,
+            Iv::sub_f64(pole[1], origin[1])?.mul(w)?,
+            Iv::sub_f64(pole[2], origin[2])?.mul(w)?,
+            w,
+        ]);
+    }
+    let u_dom = u_ax.domain();
+    let v_dom = v_ax.domain();
+    if nu == p + 1
+        && nv == q + 1
+        && bounds[0][0] == u_dom[0]
+        && bounds[0][1] == u_dom[1]
+        && bounds[1][0] == v_dom[0]
+        && bounds[1][1] == v_dom[1]
+    {
+        return Ok(grid);
+    }
+
+    // Restrict along U for each V row.
+    let mut u_restricted = Vec::with_capacity((p + 1) * nv);
+    for j in 0..nv {
+        let row = &grid[j * nu..(j + 1) * nu];
+        let (_, r_row) = restrict_line_iv(u_ax.knots(), p, row, bounds[0][0], bounds[0][1])?;
+        u_restricted.extend_from_slice(&r_row);
+    }
+    // Restrict along V for each U column.
+    let mut cell = vec![[Iv { lo: 0.0, hi: 0.0 }; 4]; (p + 1) * (q + 1)];
+    for i in 0..=p {
+        let col: Vec<[Iv; 4]> = (0..nv).map(|j| u_restricted[j * (p + 1) + i]).collect();
+        let (_, r_col) = restrict_line_iv(v_ax.knots(), q, &col, bounds[1][0], bounds[1][1])?;
+        for j in 0..=q {
+            cell[j * (p + 1) + i] = r_col[j];
+        }
+    }
+    Ok(cell)
+}
+
+/// Outward-certified local-frame homogeneous Bernstein pullback of `s(c(t)) - origin`.
+fn pullback_interval(
+    s: &Surface,
+    c: &UvCurve,
+    side: usize,
+    origin: [f64; 3],
+) -> Result<Vec<[Iv; 4]>, PcurveError> {
+    if !(1..=3).contains(&c.axis().degree()) || c.poles().len() != c.axis().degree() + 1 {
+        return Err(PcurveError::UnsupportedDegree);
+    }
+    let axes = [s.axes().0, s.axes().1];
+    if axes.iter().any(|a| a.degree() > 6) {
+        return Err(PcurveError::UnsupportedDegree);
+    }
+    let mut cell_bounds = [[0.; 2]; 2];
+    for (i, axis) in axes.iter().enumerate() {
+        let min = c.poles().iter().map(|p| p[i]).fold(f64::INFINITY, f64::min);
+        let max = c
+            .poles()
+            .iter()
+            .map(|p| p[i])
+            .fold(-f64::INFINITY, f64::max);
+        cell_bounds[i] = axis
+            .knots()
+            .windows(2)
+            .find(|w| w[0] < w[1] && w[0] <= min && max <= w[1])
+            .map(|w| [w[0], w[1]])
+            .ok_or(PcurveError::UnsupportedCell { side })?;
+    }
+    let cell = restrict_surface_local_iv(s, cell_bounds, origin)?;
+    let p = axes[0].degree();
+    let q = axes[1].degree();
+    let d = c.poles().len() - 1;
+    let u_degree = d * (p + q);
+    if u_degree > 36 {
+        return Err(PcurveError::Geometry(Error::InvalidInput));
+    }
+
+    let one = Iv::exact(1.0)?;
+    let build_coord = |k: usize| -> Result<(Bernstein1Iv, Bernstein1Iv), PcurveError> {
+        let du = Iv::sub_f64(cell_bounds[k][1], cell_bounds[k][0])?;
+        let mut num = Vec::with_capacity(d + 1);
+        let mut comp = Vec::with_capacity(d + 1);
+        for (pt, &w_raw) in c.poles().iter().zip(c.weights()) {
+            if !w_raw.is_finite() || w_raw <= 0.0 || !pt[k].is_finite() {
+                return Err(PcurveError::Geometry(Error::InvalidInput));
+            }
+            let w = Iv::exact(w_raw)?;
+            let x = Iv::sub_f64(pt[k], cell_bounds[k][0])?.div_pos(du)?;
+            num.push(x.mul(w)?);
+            comp.push(one.sub(x)?.mul(w)?);
+        }
+        Ok((
+            Bernstein1Iv {
+                deg: d,
+                coeffs: num,
+            },
+            Bernstein1Iv {
+                deg: d,
+                coeffs: comp,
+            },
+        ))
+    };
+    let build_basis =
+        |n: usize, a: &Bernstein1Iv, ac: &Bernstein1Iv| -> Result<Vec<Bernstein1Iv>, PcurveError> {
+            let mut out = Vec::with_capacity(n + 1);
+            for i in 0..=n {
+                let mut val = a.pow(i)?.multiply(&ac.pow(n - i)?)?;
+                let k = choose_iv(n, i)?;
+                for c in &mut val.coeffs {
+                    *c = c.mul(k)?;
+                }
+                out.push(val);
+            }
+            Ok(out)
+        };
+
+    let (a_num, a_comp) = build_coord(0)?;
+    let (b_num, b_comp) = build_coord(1)?;
+    let u_basis = build_basis(p, &a_num, &a_comp)?;
+    let v_basis = build_basis(q, &b_num, &b_comp)?;
+
+    let zero = Iv::exact(0.0)?;
+    let mut homogeneous = vec![[zero; 4]; u_degree + 1];
+    for (j, vb) in v_basis.iter().enumerate() {
+        for (i, ub) in u_basis.iter().enumerate() {
+            let prod = ub.multiply(vb)?;
+            let pole_h = cell[j * (p + 1) + i];
+            for (h, &c_iv) in homogeneous.iter_mut().zip(&prod.coeffs) {
+                for k in 0..4 {
+                    h[k] = h[k].add(c_iv.mul(pole_h[k])?)?;
+                }
+            }
+        }
+    }
+    let max_w = homogeneous.iter().map(|h| h[3].hi).fold(0.0_f64, f64::max);
+    if !max_w.is_finite() || max_w <= 0.0 {
+        return Err(PcurveError::Geometry(Error::Singular));
+    }
+    let scale_w = Iv::exact(max_w)?;
+    for h in &mut homogeneous {
+        for x in h.iter_mut() {
+            *x = x.div_pos(scale_w)?;
+        }
+        if h[3].lo <= 0.0 {
+            return Err(PcurveError::Geometry(Error::Singular));
+        }
+    }
+    Ok(homogeneous)
+}
+
 /// Validate two native positive-weight rational Bezier UV paths over
 /// their respective (possibly different) native domains with a shared
 /// normalized parameter. For admitted single source knot cells, compute
-/// exact homogeneous Bernstein lift polynomials A=(Xa,Wa), B=(Xb,Wb).
-/// Their difference is rational (Xa*Wb-Xb*Wa)/(Wa*Wb); the maximum norm
-/// of its positive-weight Euclidean coefficients bounds every station
-/// in real arithmetic. Include a conservative floating-point guard
-/// and independent original-surface evaluations. Not interval arithmetic.
+/// outward-certified local-frame homogeneous Bernstein lift enclosures
+/// A=(Xa,Wa), B=(Xb,Wb) relative to a common reference point near the curve.
+/// Their difference is rational (Xa*Wb-Xb*Wa)/(Wa*Wb); the outward-rounded
+/// maximum norm of its positive-weight Euclidean interval coefficients
+/// bounds every station in real arithmetic without world-scale drift.
 pub fn validate_paired_pcurves(
     a: &Surface,
     b: &Surface,
@@ -188,44 +552,38 @@ pub fn validate_paired_pcurves(
         return Err(PcurveError::InvalidInput);
     }
     let origin = lift(a, ca, 0.)?;
-    let h = pullback(a, ca, 0, origin)?;
-    let g = pullback(b, cb, 1, origin)?;
+    let h = pullback_interval(a, ca, 0, origin)?;
+    let g = pullback_interval(b, cb, 1, origin)?;
     let m = h.len() - 1;
     let n = g.len() - 1;
-    let mut num = vec![[0.; 3]; m + n + 1];
-    let mut den = vec![0.; m + n + 1];
+    let zero = Iv::exact(0.0)?;
+    let mut num = vec![[zero; 3]; m + n + 1];
+    let mut den = vec![zero; m + n + 1];
     for (i, x) in h.iter().enumerate() {
+        let ci = choose_iv(m, i)?;
         for (j, y) in g.iter().enumerate() {
-            let c = choose(m, i) * choose(n, j) / choose(m + n, i + j);
-            den[i + j] += c * x[3] * y[3];
+            let cj = choose_iv(n, j)?;
+            let cd = choose_iv(m + n, i + j)?;
+            let c = ci.mul(cj)?.div_pos(cd)?;
+            den[i + j] = den[i + j].add(c.mul(x[3].mul(y[3])?)?)?;
             for k in 0..3 {
-                num[i + j][k] += c * (x[k] * y[3] - y[k] * x[3]);
+                let diff = x[k].mul(y[3])?.sub(y[k].mul(x[3])?)?;
+                num[i + j][k] = num[i + j][k].add(c.mul(diff)?)?;
             }
         }
     }
-    let dmin = den.iter().copied().fold(f64::INFINITY, f64::min);
-    if !dmin.is_finite() || dmin <= 0. || num.iter().flatten().any(|x| !x.is_finite()) {
+    let dmin = den.iter().map(|d| d.lo).fold(f64::INFINITY, f64::min);
+    if !dmin.is_finite() || dmin <= 0.0 {
         return Err(PcurveError::Geometry(Error::Singular));
     }
-    let hull = num
-        .iter()
-        .zip(&den)
-        .map(|(p, w)| norm(p.map(|x| x / w)))
-        .fold(0., f64::max);
-    // Explicit finite-precision margin scales with original world poles,
-    // product degree and the smallest homogeneous denominator coefficient.
-    // No interval-rounding theorem is assumed for the underlying knot
-    // restriction or cancellation. Near-degenerate denominators fail closed.
-    let scale = a
-        .poles()
-        .iter()
-        .chain(b.poles())
-        .flatten()
-        .map(|x| x.abs())
-        .fold(1., f64::max);
-    let margin = (4096. * f64::EPSILON * ((m + n + 1) as f64).powi(2) * scale / dmin).next_up();
-    let bound = (hull + margin).next_up();
-    if !bound.is_finite() {
+    let mut bound = 0.0_f64;
+    let mut mid_hull = 0.0_f64;
+    for (p, &w) in num.iter().zip(&den) {
+        let q = [p[0].div_pos(w)?, p[1].div_pos(w)?, p[2].div_pos(w)?];
+        bound = bound.max(Iv::norm3_hi(q));
+        mid_hull = mid_hull.max(norm(q.map(Iv::mid)));
+    }
+    if !bound.is_finite() || !mid_hull.is_finite() {
         return Err(PcurveError::Geometry(Error::ConstraintViolation));
     }
     let mut sample = 0.0_f64;
@@ -234,15 +592,33 @@ pub fn validate_paired_pcurves(
         let f = i as f64 / (STATIONS - 1) as f64;
         sample = sample.max(distance(lift(a, ca, f)?, lift(b, cb, f)?));
     }
-    if sample > bound || bound > tolerance_mm {
+    // Independent original-surface `lift` evaluates in world coordinates, which
+    // can introduce a few ULPs of evaluation rounding noise relative to the tight
+    // local-frame interval bound. Fail closed if the sample disagrees beyond that
+    // evaluation ULP allowance or if either bound or sample exceeds `tolerance_mm`.
+    let world_scale = a
+        .poles()
+        .iter()
+        .chain(b.poles())
+        .flatten()
+        .map(|x| x.abs())
+        .fold(1.0_f64, f64::max);
+    let eval_ulp = (32.0 * f64::EPSILON * world_scale).next_up();
+    if !sample.is_finite()
+        || sample > (bound + eval_ulp).next_up()
+        || bound > tolerance_mm
+        || sample > tolerance_mm
+    {
         return Err(PcurveError::Tolerance {
-            lift_gap_bound_mm: bound,
+            lift_gap_bound_mm: bound.max(sample),
             max_sample_gap_mm: sample,
             target_mm: tolerance_mm,
         });
     }
+    let reported_bound = bound.max(sample);
+    let margin = (reported_bound - mid_hull).max(0.0);
     Ok(PcurveEvidence {
-        lift_gap_bound_mm: bound,
+        lift_gap_bound_mm: reported_bound,
         max_sample_gap_mm: sample,
         denominator_lower_bound: dmin,
         floating_margin_mm: margin,
