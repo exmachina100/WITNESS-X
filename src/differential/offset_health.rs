@@ -1857,4 +1857,66 @@ mod conforming_refit_tests {
             );
         }
     }
+    fn seam_normal_distance(a: &Surface, b: &Surface, uv: [f64; 2]) -> (f64, f64) {
+        let j = a.jet_ordered(uv[0], uv[1], 1).unwrap();
+        let k = b.jet_ordered(uv[0], uv[1], 1).unwrap();
+        let norm = |j: &crate::Jet| {
+            let a = j[1][0];
+            let b = j[0][1];
+            let n = [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ];
+            let d = n.iter().map(|x| x * x).sum::<f64>().sqrt();
+            n.map(|x| x / d)
+        };
+        let distance = |a: Point, b: Point| {
+            a.into_iter()
+                .zip(b)
+                .map(|(x, y)| (x - y).powi(2))
+                .sum::<f64>()
+                .sqrt()
+        };
+        (
+            distance(norm(&j), norm(&k)),
+            distance(j[1][0], k[1][0]).max(distance(j[0][1], k[0][1])),
+        )
+    }
+    #[test]
+    fn original_j13_conforming_g0_sheet_has_real_tangent_seam_jump() {
+        let s = source();
+        let mut all_g1 = true;
+        for d in [-0.3, 0.3] {
+            let old = refit_surface_normal_offset_conforming(&s, spec(d), 0.01).unwrap();
+            let mut max_normal = 0.0_f64;
+            let mut max_derivative = 0.0_f64;
+            let mut count = 0;
+            for a in &old.faces {
+                for b in &old.faces {
+                    let [au, av] = a.tile.uv;
+                    let [bu, bv] = b.tile.uv;
+                    let station = if au[1] == bu[0] && av == bv {
+                        Some([au[1], midpoint(av).unwrap()])
+                    } else if av[1] == bv[0] && au == bu {
+                        Some([midpoint(au).unwrap(), av[1]])
+                    } else {
+                        None
+                    };
+                    if let Some(uv) = station {
+                        let (n, v) = seam_normal_distance(&a.tile.surface, &b.tile.surface, uv);
+                        max_normal = max_normal.max(n);
+                        max_derivative = max_derivative.max(v);
+                        count += 1;
+                    }
+                }
+            }
+            assert!(count > 0);
+            eprintln!("old J13 offset {d}: {count} shared edge station comparisons, max unit-normal difference {max_normal:.12e}, native first-derivative difference {max_derivative:.12e}");
+            // Test-first diagnostic: old accepted G0 sheet is deliberately
+            // challenged for exact G1. Retain this historical red if real.
+            all_g1 &= max_normal < 1e-10 && max_derivative < 1e-10;
+        }
+        assert!(all_g1);
+    }
 }
