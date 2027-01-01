@@ -830,42 +830,267 @@ fn certify_light_segment_impl(
         if c.panel.source_id == source_id {
             continue;
         }
-        let Some((outer, inner)) = clip(c, &s) else {
-            continue;
-        };
-        if c.monotone(s.d) {
-            if let Some(br) = inner {
-                let margin = (br[1] - br[0]) * 0.0625;
-                let modest = [br[0] + margin, br[1] - margin];
-                // Inner clipping endpoints may be within interval-rounding
-                // of a projection boundary. A second interior bracket is
-                // only an existence probe; it never excludes omitted roots.
-                if let Some((br, a)) = [br, modest].into_iter().find_map(|q| {
-                    let a = strict_sign_inside(c, &s, q[0])?;
-                    let b = strict_sign_inside(c, &s, q[1])?;
-                    (a != b).then_some((q, a))
-                }) {
-                    let (location, hit) = refine(c, &s, br, a)?;
-                    match location {
-                        TrimBox::Material => {
-                            return Ok(LightPathVisibility::Blocked { blocker: hit })
-                        }
-                        TrimBox::Aperture => {
-                            through_apertures.push(hit);
-                            continue;
-                        }
-                        TrimBox::Boundary => return Err(unresolved(c, br)),
-                    }
-                }
+        match trace_occluder(c, &s)? {
+            OccluderOutcome::Clear => {}
+            OccluderOutcome::Blocked(blocker) => {
+                return Ok(LightPathVisibility::Blocked { blocker })
             }
+            OccluderOutcome::Aperture(hit) => through_apertures.push(hit),
         }
-        // Both children must prove absence. No approximate sign root,
-        // omitted endpoint or unsupported/grazing support is declared clear.
-        exclude(c, &s, outer)?;
     }
     through_apertures.sort_by(|a, b| a.segment_fraction[0].total_cmp(&b.segment_fraction[0]));
     Ok(LightPathVisibility::Clear { through_apertures })
 }
+// Shared unchanged single-occluder tracing proof. The caller supplies
+// the same finite physical segment in the chart's ordered coordinates.
+enum OccluderOutcome {
+    Clear,
+    Blocked(LightPathIntersection),
+    Aperture(LightPathIntersection),
+}
+fn trace_occluder(c: &Chart<'_>, s: &Segment) -> R<OccluderOutcome> {
+    let Some((outer, inner)) = clip(c, s) else {
+        return Ok(OccluderOutcome::Clear);
+    };
+    if c.monotone(s.d) {
+        if let Some(br) = inner {
+            let margin = (br[1] - br[0]) * 0.0625;
+            let modest = [br[0] + margin, br[1] - margin];
+            // Inner clipping endpoints may be within interval-rounding
+            // of a projection boundary. A second interior bracket is
+            // only an existence probe; it never excludes omitted roots.
+            if let Some((br, a)) = [br, modest].into_iter().find_map(|q| {
+                let a = strict_sign_inside(c, s, q[0])?;
+                let b = strict_sign_inside(c, s, q[1])?;
+                (a != b).then_some((q, a))
+            }) {
+                let (location, hit) = refine(c, s, br, a)?;
+                match location {
+                    TrimBox::Material => return Ok(OccluderOutcome::Blocked(hit)),
+                    TrimBox::Aperture => {
+                        return Ok(OccluderOutcome::Aperture(hit));
+                    }
+                    TrimBox::Boundary => return Err(unresolved(c, br)),
+                }
+            }
+        }
+    }
+    // Both children must prove absence. No approximate sign root,
+    // omitted endpoint or unsupported/grazing support is declared clear.
+    exclude(c, s, outer)?;
+    Ok(OccluderOutcome::Clear)
+}
+
+/// The ordered world axes of the exact native-U and native-V affine
+/// projections, followed by the remaining height axis. This is a coordinate
+/// index permutation, not a geometric transform or an inferred chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecondaryCoordinateProjection {
+    Xy,
+    Xz,
+    Yx,
+    Yz,
+    Zx,
+    Zy,
+}
+impl SecondaryCoordinateProjection {
+    fn axes(self) -> [usize; 3] {
+        match self {
+            Self::Xy => [0, 1, 2],
+            Self::Xz => [0, 2, 1],
+            Self::Yx => [1, 0, 2],
+            Self::Yz => [1, 2, 0],
+            Self::Zx => [2, 0, 1],
+            Self::Zy => [2, 1, 0],
+        }
+    }
+    fn local<T: Copy>(self, world: [T; 3]) -> [T; 3] {
+        self.axes().map(|axis| world[axis])
+    }
+    fn world<T: Copy>(self, local: [T; 3]) -> [T; 3] {
+        let mut world = local;
+        for (i, axis) in self.axes().into_iter().enumerate() {
+            world[axis] = local[i];
+        }
+        world
+    }
+    fn segment(self, world: &Segment) -> Segment {
+        Segment {
+            p: self.local(world.p),
+            d: self.local(world.d),
+            length_upper: world.length_upper,
+        }
+    }
+}
+
+fn bit_slice_equal(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+}
+
+/// Private read-only exact coordinate view. No fitting, translation,
+/// evaluation, or floating-point arithmetic is used to reorder the poles.
+/// By construction the original native trim curves and support chart
+/// are copied unchanged. Check the exact inverse before admission.
+fn projection_panel(
+    original: &NativeTrimmedPhotonPanel,
+    projection: SecondaryCoordinateProjection,
+) -> Option<NativeTrimmedPhotonPanel> {
+    if projection == SecondaryCoordinateProjection::Xy {
+        return Some(original.clone());
+    }
+    let s = original.region.surface();
+    let (u, v) = s.axes();
+    let local = crate::nurbs::Surface::new(
+        u.clone(),
+        v.clone(),
+        s.poles().iter().map(|&p| projection.local(p)).collect(),
+        s.weights().to_vec(),
+    )
+    .ok()?;
+    if !bit_slice_equal(local.axes().0.knots(), u.knots())
+        || !bit_slice_equal(local.axes().1.knots(), v.knots())
+        || local.axes().0.degree() != u.degree()
+        || local.axes().1.degree() != v.degree()
+        || !bit_slice_equal(local.weights(), s.weights())
+        || local.poles().len() != s.poles().len()
+        || local
+            .poles()
+            .iter()
+            .zip(s.poles())
+            .any(|(&p, q)| !bit_slice_equal(&projection.world(p), q))
+    {
+        return None;
+    }
+    let rings = original.region.loops();
+    let (outer, holes) = rings.split_first()?;
+    let region = FreeTrimRegion::new(local, outer.clone(), holes.to_vec()).ok()?;
+    if region.loops().len() != rings.len()
+        || region.loops().iter().zip(rings).any(|(a, b)| {
+            a.len() != b.len()
+                || a.iter().zip(b).any(|(x, y)| {
+                    x.axis().degree() != y.axis().degree()
+                        || !bit_slice_equal(x.axis().knots(), y.axis().knots())
+                        || !bit_slice_equal(x.weights(), y.weights())
+                        || x.poles().len() != y.poles().len()
+                        || x.poles()
+                            .iter()
+                            .zip(y.poles())
+                            .any(|(v, w)| !bit_slice_equal(v, w))
+                })
+        })
+    {
+        return None;
+    }
+    Some(NativeTrimmedPhotonPanel {
+        source_id: original.source_id.clone(),
+        region,
+    })
+}
+
+/// Secondary visibility only on explicitly mapped original native graphs.
+/// Every supplied source must have exactly one ordered projection. The
+/// selected point and emitter define one directed world segment; each
+/// chart sees only its exact reordered components. Returned coordinate
+/// boxes are mapped back to the original world axes. This does not change
+/// primary-camera visibility or any protected G2/G3 document contract.
+pub fn certify_light_segment_with_coordinate_projections(
+    panels: &[NativeTrimmedPhotonPanel],
+    projections: &[(&str, SecondaryCoordinateProjection)],
+    source_id: &str,
+    native_uv: [f64; 2],
+    light_mm: Point,
+) -> R<LightPathVisibility> {
+    if panels.is_empty()
+        || panels.len() > 8
+        || panels.len() != projections.len()
+        || !bounded(light_mm)
+        || native_uv
+            .iter()
+            .any(|q| !q.is_finite() || *q <= 0. || *q >= 1.)
+    {
+        return Err(LightPathError::InvalidRequest);
+    }
+    let mut mapping = std::collections::BTreeMap::new();
+    for &(id, projection) in projections {
+        if mapping.insert(id, projection).is_some() {
+            return Err(LightPathError::InvalidRequest);
+        }
+    }
+    let mut ids = BTreeSet::new();
+    let mut ordered = Vec::with_capacity(panels.len());
+    for p in panels {
+        if p.source_id.is_empty() || p.source_id.len() > 128 || !ids.insert(p.source_id.as_str()) {
+            return Err(LightPathError::InvalidRequest);
+        }
+        let projection = *mapping
+            .get(p.source_id.as_str())
+            .ok_or(LightPathError::InvalidRequest)?;
+        ordered.push(projection);
+    }
+    let source_index = panels
+        .iter()
+        .position(|p| p.source_id == source_id)
+        .ok_or(LightPathError::InvalidRequest)?;
+    let views = panels
+        .iter()
+        .zip(&ordered)
+        .map(|(p, &projection)| {
+            projection_panel(p, projection).ok_or_else(|| LightPathError::UnsupportedSupport {
+                source_id: p.source_id.clone(),
+            })
+        })
+        .collect::<R<Vec<_>>>()?;
+    // Admission of the complete scene must finish before reporting even
+    // an early material blocker; no unsupported panel may be skipped.
+    let charts = views
+        .iter()
+        .map(|p| {
+            Chart::new(p).ok_or_else(|| LightPathError::UnsupportedSupport {
+                source_id: p.source_id.clone(),
+            })
+        })
+        .collect::<R<Vec<_>>>()?;
+    let source = &charts[source_index];
+    let projection = ordered[source_index];
+    if source.trim(native_uv.map(I::exact)) != TrimBox::Material {
+        return Err(unresolved(source, [0., 0.]));
+    }
+    let world = Segment::new(
+        projection.world(
+            source
+                .origin(native_uv)
+                .ok_or_else(|| unresolved(source, [0., 0.]))?,
+        ),
+        light_mm,
+    )
+    .ok_or(LightPathError::InvalidRequest)?;
+    // This opt-in secondary API retains the ordinary strict source
+    // self-contact test; it does not generalize the previous G3-only lane.
+    if !source.monotone(projection.segment(&world).d) {
+        return Err(unresolved(source, [0., 1.]));
+    }
+    let mut through_apertures = Vec::new();
+    for (i, (c, projection)) in charts.iter().zip(ordered).enumerate() {
+        if i == source_index {
+            continue;
+        }
+        let segment = projection.segment(&world);
+        match trace_occluder(c, &segment)? {
+            OccluderOutcome::Clear => {}
+            OccluderOutcome::Blocked(mut blocker) => {
+                blocker.world_box_mm = projection.world(blocker.world_box_mm);
+                return Ok(LightPathVisibility::Blocked { blocker });
+            }
+            OccluderOutcome::Aperture(mut hit) => {
+                hit.world_box_mm = projection.world(hit.world_box_mm);
+                through_apertures.push(hit);
+            }
+        }
+    }
+    through_apertures.sort_by(|a, b| a.segment_fraction[0].total_cmp(&b.segment_fraction[0]));
+    Ok(LightPathVisibility::Clear { through_apertures })
+}
+
 /// Actual primary camera selection followed by both requested and closest
 /// bar emitter light-path certificates. No residual is waived if blocked.
 pub fn audit_light_paths(
