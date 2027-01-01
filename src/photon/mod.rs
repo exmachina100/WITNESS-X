@@ -1205,4 +1205,7 @@ pub use light_path::{
     PhotonShadowSafeG2Proposal, ShadowSafeG2Error,
 };
 
-pub use light_path::{PhotonShadowSafeG3Document, PhotonShadowSafeG3Proposal, ShadowSafeG3Error};
+pub use light_path::{
+    G3SourceDirectionalLeaf, G3SourceDirectionalProof, PhotonShadowSafeG3Document,
+    PhotonShadowSafeG3Proposal, ShadowSafeG3Error,
+};

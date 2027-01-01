@@ -31,6 +31,79 @@ def seam_row(net,j,order,left):
     return tuple(sum((-1)**(order-k)*comb(order,k)*net[j*11+start+k][c] for k in range(order+1)) for c in range(3))
 def contained(bounds,x):
     return all(a<=b for a,b in [tuple(map(F.from_float,bounds))]) and F.from_float(bounds[0])<=x<=F.from_float(bounds[1])
+def split_line(values,t):
+    row=list(values);left=[row[0]];right=[row[-1]]
+    while len(row)>1:
+        row=[(1-t)*a+t*b for a,b in zip(row,row[1:])]
+        left.append(row[0]);right.append(row[-1])
+    return left,list(reversed(right))
+def restrict_line(values,lo,hi):
+    if hi==0:return [values[0]]*len(values)
+    left,_=split_line(values,hi)
+    _,right=split_line(left,lo/hi)
+    return right
+def restrict_hull(values,nu,nv,uv):
+    rows=[restrict_line(values[j*nu:(j+1)*nu],*uv[0]) for j in range(nv)]
+    cols=[restrict_line([rows[j][i] for j in range(nv)],*uv[1]) for i in range(nu)]
+    flat=[v for c in cols for v in c]
+    return min(flat),max(flat)
+def mul_range(r,d):
+    a,b=(r[0]*d,r[1]*d)
+    return min(a,b),max(a,b)
+def source_proofs(log,nets):
+    count=0;leaves=0;minimum=None;stages=set()
+    for r in record(log,"PHOTON022-DIRECTION"):
+        stage=r["stage"];panel={"native-left":0,"native-right":1}[r["source"]]
+        stages.add(stage);net=nets[stage,panel]
+        u,v=map(q,r["uv"]);p=poly(net,11,13,u,v)
+        emitter=tuple(map(q,r["emitter"]));d=sub(emitter,p)
+        upward=r["upward"];assert d[2]>0 if upward else d[2]<0
+        xmin=F(panel*10);ymin=F(0)
+        assert p[0]==xmin+10*u and p[1]==3*v
+        assert all(net[j*11+i][0]==xmin+i and net[j*11+i][1]==F(j,4) for j in range(13) for i in range(11))
+        # Exact connected projected t interval, containing original t=0.
+        lo,hi=F(0),F(1)
+        for k,ends in enumerate([(xmin,xmin+10),(ymin,F(3))]):
+            if d[k]:
+                aa,bb=sorted(((ends[0]-p[k])/d[k],(ends[1]-p[k])/d[k]))
+                lo=max(lo,aa);hi=min(hi,bb)
+            else:assert ends[0]<=p[k]<=ends[1]
+        assert lo==0 and lo<=hi
+        outer=list(map(F.from_float,r["projected"]))
+        assert outer[0]<=lo<=hi<=outer[1]
+        du=[10*(net[j*11+i+1][2]-net[j*11+i][2]) for j in range(13) for i in range(10)]
+        dv=[12*(net[(j+1)*11+i][2]-net[j*11+i][2]) for j in range(12) for i in range(11)]
+        prev=outer[0]
+        for interval,margin in r["leaves"]:
+            a,b=map(F.from_float,interval)
+            assert a==prev and a<=b;prev=b
+            actual_lo=max(a,lo);actual_hi=min(b,hi)
+            if actual_lo>actual_hi:
+                continue
+            assert margin is not None and margin>0
+            # Exact Bernstein restriction hull. Independently subdivide
+            # any interval where this oracle's hull is wider than native.
+            stack=[(actual_lo,actual_hi,0)]
+            while stack:
+                t0,t1,depth=stack.pop()
+                uvbox=[sorted(((p[0]+d[0]*t0-xmin)/10,(p[0]+d[0]*t1-xmin)/10)),
+                       sorted(((p[1]+d[1]*t0)/3,(p[1]+d[1]*t1)/3))]
+                assert all(0<=x[0]<=x[1]<=1 for x in uvbox)
+                hu=mul_range(restrict_hull(du,10,13,uvbox),d[0]/10)
+                hv=mul_range(restrict_hull(dv,11,12,uvbox),d[1]/3)
+                rate=(hu[0]+hv[0]-d[2],hu[1]+hv[1]-d[2])
+                lower=-rate[1] if upward else rate[0]
+                if lower>0:
+                    minimum=lower if minimum is None else min(minimum,lower)
+                else:
+                    assert depth<16 and t0<t1,(r["source"],r["stage"],depth,float(lower))
+                    m=(t0+t1)/2
+                    stack.extend([(t0,m,depth+1),(m,t1,depth+1)])
+            leaves+=1
+        assert prev==outer[1]
+        count+=1
+    assert count>0 and "original" in stages and minimum is not None
+    return dict(source_directional_proofs=count,source_directional_leaves=leaves,independent_margin_lower=float(minimum),stages=sorted(stages))
 def main():
     parser=argparse.ArgumentParser();parser.add_argument("--native-log",required=True);args=parser.parse_args()
     log=open(args.native_log).read()
@@ -44,7 +117,7 @@ def main():
         for j in range(13):
             for order in range(4):
                 assert seam_row(nets[stage,0],j,order,True)==seam_row(nets[stage,1],j,order,False),(stage,j,order)
-    assert any(nets["original",0]!=nets["candidate",0] for _ in [0])
+    assert nets["original",0]!=nets["candidate",0]
     errs=[];station_count=0
     for r in record(log,"PHOTON022-OPTICAL"):
         y=F.from_float(float(r["y"]));camera=(F(0),y,F(1600));total=F(0);weights=F(0)
@@ -85,5 +158,5 @@ def main():
     # Entire grazing difference z_screen-z_ray=.25*(u-.5)^2,
     # nonnegative, exact zero at t=.5. No sign crossing.
     assert poly([tuple(map(q,p)) for p in g["poles"]],3,2,F(1,2),F(1,2))==(F(9,2),F(3,4),z+8)
-    print(json.dumps(dict(exact_third_order_row_checks=104,independent_optical_stations=station_count,max_rms_delta=max(errs),blocker_fraction=float(t),blocker_world_mm=list(map(float,world)),root_width_upper_mm=float(width),exact_grazing=True),indent=2))
+    print(json.dumps(dict(exact_third_order_row_checks=104,independent_optical_stations=station_count,max_rms_delta=max(errs),blocker_fraction=float(t),blocker_world_mm=list(map(float,world)),root_width_upper_mm=float(width),exact_grazing=True,**source_proofs(log,nets)),indent=2))
 if __name__=="__main__":main()

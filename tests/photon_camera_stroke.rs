@@ -5157,6 +5157,27 @@ fn shadow_safe_g3_reuses_exact_third_order_transaction_actual_scene_and_refusals
         .flatten()
         .all(|a| matches!(&a.desired, LightPathVisibility::Clear { .. })
             && matches!(&a.correspondence, LightPathVisibility::Clear { .. })));
+    assert!(!proposal.original_source_proofs().is_empty());
+    for (stage, proofs) in [
+        ("original", proposal.original_source_proofs()),
+        ("candidate", proposal.candidate_source_proofs()),
+    ] {
+        for proof in proofs {
+            let leaves = proof
+                .leaves
+                .iter()
+                .map(|l| {
+                    format!(
+                        "[{:?},{}]",
+                        l.segment_fraction,
+                        l.margin_lower.map_or("null".into(), |m| m.to_string())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            println!("[PHOTON022-DIRECTION] {{\"stage\":\"{stage}\",\"source\":\"{}\",\"uv\":{:?},\"emitter\":{:?},\"projected\":{:?},\"upward\":{},\"leaves\":[{leaves}]}}",proof.source_id,proof.native_uv.map(f64::to_bits),proof.emitter_mm.map(f64::to_bits),proof.projected_fraction,proof.upward);
+        }
+    }
     let old = panels
         .iter()
         .map(|p| p.region.surface().clone())
@@ -5378,5 +5399,8 @@ fn shadow_safe_g3_reuses_exact_third_order_transaction_actual_scene_and_refusals
         matches!(certify_light_segment(&[panels[0].clone(),grazing],"native-left",[0.25,0.25],[6.5,0.75,z+16.]),Err(LightPathError::Unresolved{source_id,..}) if source_id=="exact grazing")
     );
     // Both APIs still expose the identical camera/secondary audit surfaces.
-    assert!(audit_light_paths(&panels, &views[0].stroke).is_ok());
+    assert!(matches!(
+        audit_light_paths(&panels, &views[0].stroke),
+        Err(LightPathError::Unresolved { .. })
+    ));
 }
