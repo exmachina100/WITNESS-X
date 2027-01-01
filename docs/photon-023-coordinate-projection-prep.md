@@ -86,3 +86,44 @@ native controls/weights/knots and world root/UV boxes with Fraction; exact
 permutation insensitivity, physical bracket and original aperture conic
 classification are the proof. No general surface/ray/radiance or G3
 scene support claim.
+
+## Actual exact implementation and observed evidence
+
+- Historical test-only `a967d27bde8c6b4636fc3ccc556b2522ce8436a4` failed
+  with E0432 (missing opt-in public API) in a fresh checked-release Rust1.101
+  cache. A separate test probe linked against that exact untouched original
+  library executed the same mixed rotated screen and produced
+  `Err(UnsupportedSupport { source_id: "screen" })`, rather than the
+  requested material blocker, exit101. The new native test also retains the
+  actual historical API's typed refusal and the old unsupported primary
+  camera result.
+- Exact native successor `0e9f31c9ceb99212406edf310d0143f811c2bc71`:
+  focused 8/8 (all original three and five additional tests). The original
+  single-occluder tracing proof is factored unchanged and reused by both
+  entries. Private coordinate views are exact index permutations of the
+  stored original controls; inverse support bits and original trim storage
+  are checked. One world interval source/emitter segment supplies every
+  ordered chart. All panel IDs are validated, all charts admitted before
+  a blocker is returned, no unsupported geometry skipped.
+- Actual test records: 24 original globally permuted screen cases, two
+  genuinely mixed XY/ZY cases, six original rational selected-source cases,
+  18 exact/signed aperture boundary cases, six true grazing refusals,
+  coincident source paths, wrong/duplicate/missing/foreign mapping and
+  correctly mapped non-affine third support refused before an earlier
+  possible blocker. The ordinary XY opt-in case returns the exact old
+  result. Old primary and G2/G3 APIs and scope retained.
+- Independent actual binary64/Fraction verifier
+  `tools/photon_coordinate_projection_reference.py`: exact source chart
+  cell polynomial identities by tensor unisolvence, exact original
+  positive-weight circle conic polynomial and quadrant coverage, actual
+  selected native source and physical root, native/world directed boxes,
+  aperture-edge signs and tangential zero without crossing. 32 actual
+  positive records, 18 actual edge and six actual grazing records passed.
+  Maximum directed physical bracket 5.9604644331301415e-8 mm at unchanged
+  1e-7 mm threshold. The evidence-reader's original label-only assertion
+  failed for the additional rational selected-source fixture; classification
+  now uses actual stored source knots, keeping all numerical and geometry
+  checks unchanged. No general affine-matrix projection, arbitrary rotated
+  primary scene, protected G3 scene admission, radiance or score claim.
+- Full exact native, locked adapter, WASM, frozen and remote isolated CI
+  remain mandatory before promotion.

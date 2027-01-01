@@ -89,11 +89,13 @@ def verify(log):
     rows=records(log,"PHOTON023")
     orders=set(permutations(range(3)))
     global_cases={(tuple(r["axes"]),r["rational"],r["hole"])
-                  for r in rows if r["case"]=="global"}
+                  for r in rows if r["case"]=="global" and len(r["source_knots"][0])==4}
     assert len(rows)==32 and global_cases=={
         (a,r,h) for a in orders for r in (False,True) for h in (False,True)
     }
-    rational_sources=[r for r in rows if r["case"]=="global-rational-source"]
+    # Distinguish the actual source family using original stored knot bytes,
+    # not a name label. The same global projection label is valid for both.
+    rational_sources=[r for r in rows if r["case"]=="global" and len(r["source_knots"][0])==7]
     assert len(rational_sources)==6 and {tuple(r["axes"]) for r in rational_sources}==orders
     mixed=[r for r in rows if r["case"]=="mixed"]
     assert len(mixed)==2 and {r["hole"] for r in mixed}=={False,True}
@@ -101,7 +103,7 @@ def verify(log):
     for row in rows:
         axes, source_axes = tuple(row["axes"]), tuple(row["source_axes"])
         assert axes in orders and source_axes in orders
-        if row["case"] in ("global","global-rational-source"):
+        if row["case"]=="global":
             assert axes==source_axes
         else:
             assert axes==(2,1,0) and source_axes==(0,1,2) and row["rational"]
@@ -112,7 +114,7 @@ def verify(log):
         prove(net,ku,kv)
         source=net_from(row,"source_poles",source_axes)
         su,sv=knot_bits(row,"source_knots")
-        if row["case"]=="global-rational-source":
+        if len(su)==7:
             assert su==sv==knots and all(p[3]>0 for p in source)
             for a,b in [(F(0),F(1,2)),(F(1,2),F(1))]:
                 for c,d in [(F(0),F(1,2)),(F(1,2),F(1))]:

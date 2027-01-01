@@ -1,0 +1,29 @@
+name: PHOTON-023 exact per-source coordinate-plane secondary light-path evidence
+on:
+  push:
+    branches:
+      - experiment/x04-photon023-coordinate-projection-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-coordinate-projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-photon023
+          cargo +1.101.0 test --release --test photon_multispan_light_path -- --nocapture | tee /tmp/wx-photon023/native.log
+          python3 tools/photon_multispan_light_path_reference.py --native-log /tmp/wx-photon023/native.log | tee /tmp/wx-photon023/prior-independent.json
+          python3 tools/photon_coordinate_projection_reference.py --native-log /tmp/wx-photon023/native.log | tee /tmp/wx-photon023/independent.json
+      - run: cargo +1.101.0 clippy --test photon_multispan_light_path -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photon-023-coordinate-projection
+          path: /tmp/wx-photon023/
+          if-no-files-found: error

@@ -4,6 +4,7 @@ on:
     branches:
       - experiment/x04-photon021-multispan-light-path-capability-candidate
       - experiment/x04-photon022-g3-shadow-safe-capability-candidate
+      - experiment/x04-photon023-coordinate-projection-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
