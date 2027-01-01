@@ -1,0 +1,69 @@
+name: Native cap-aware cut-vertex Boolean and independent physical evidence
+on:
+  push:
+    branches:
+      - experiment/x04-cap-aware-cut-vertex-boolean-capability-candidate
+      - experiment/x04-integration
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-c07-p23-wk99-02-c27-multispan-loft-u-edge-cap-divider-direct-circle-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-cap-partition-and-occt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - name: Actual native bounded partition, strict positive cap diagnosis and noncap refusal
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cap-aware"
+          cargo +1.101.0 test --release --lib expanded_cap_partition_tests -- --nocapture 2>&1 | tee "$RUNNER_TEMP/cap-aware/native-unit.log"
+          cargo +1.101.0 test --release --test native_cap_aware_boolean_partition --test native_cap_aware_cut_vertex_partition -- --nocapture 2>&1 | tee "$RUNNER_TEMP/cap-aware/native-physical.log"
+      - name: Independent original physical OCCT and analytic solid evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/native_cap_aware_partition_reference.py | tee "$RUNNER_TEMP/cap-aware/occt-narrow.json"
+          python tools/native_cap_cut_vertex_reference.py | tee "$RUNNER_TEMP/cap-aware/occt-expanded.json"
+          python - <<'PY'
+          import json, math, os, pathlib, re
+          p = pathlib.Path(os.environ['RUNNER_TEMP']) / 'cap-aware'
+          def count(name, expected):
+              s = (p/name).read_text()
+              counts = sorted(map(int, re.findall(r'^test result: ok\. (\d+) passed; 0 failed; 0 ignored;', s, re.MULTILINE)))
+              assert counts == expected, (name, counts)
+              return s
+          units = count('native-unit.log', [2])
+          assert 'exact_864_cut_rail_requires_bounded_multiple_provisional_partitions ... ok' in units
+          assert 'strict_cap_signal_is_actual_count_and_generic_retry_requires_installed_divider ... ok' in units
+          physical = count('native-physical.log', [3, 6])
+          assert len(re.findall(r'Vgap [\d.e+-]+, Agap [\d.e+-]+', physical)) == 13
+          for name, n in [('occt-narrow.json', 7), ('occt-expanded.json', 6)]:
+              data = json.loads((p/name).read_text())
+              assert data['provider_version'] == '7.8.1.1'
+              cases = data['cases']
+              assert len(cases) == n and len({(c['fixture'], c['operation']) for c in cases}) == n
+              for c in cases:
+                  assert c['valid_one_solid'] is True
+                  assert math.isfinite(c['volume_gap_mm3']) and 0 <= c['volume_gap_mm3'] <= 1e-4
+                  assert math.isfinite(c['area_gap_mm2']) and 0 <= c['area_gap_mm2'] <= 1e-5
+          print('Verified two native cap guards, nine physical/retained native tests and 13 independent actual OCCT one-solid operations against analytic mass properties.')
+          PY
+      - run: cargo +1.101.0 clippy --release --lib --test native_cap_aware_boolean_partition --test native_cap_aware_cut_vertex_partition -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-cap-aware-cut-vertex-boolean
+          path: ${{ runner.temp }}/cap-aware/
+          if-no-files-found: error

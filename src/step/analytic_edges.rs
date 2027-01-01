@@ -3,11 +3,12 @@
 use super::{
     enumeration, invalid, list, name, number, reference, Placement, StepError, StepFile, Value,
 };
-use crate::nurbs::IsoCurve;
+use crate::nurbs::{Axis, IsoCurve};
 use crate::{distance, Error, Jet, Point};
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
+mod circle_certificate;
 mod mixed_shell;
 pub use mixed_shell::{
     StepFaceEdgeUse, StepSeamReport, StepShellEdge, StepShellFace, TopologicalStepShell,
@@ -202,6 +203,85 @@ impl AnalyticCurve {
         Ok(out)
     }
 
+    // Direct CIRCLE only. The ordered endpoints determine one directed
+    // sweep, with a shared vertex identity explicitly denoting one turn.
+    fn circle_parameter(&self, p: Point, id: u64) -> Result<f64, StepError> {
+        let CurveKind::Ellipse {
+            placement,
+            major,
+            minor,
+        } = self.kind
+        else {
+            return Err(StepError::UnsupportedEntity(id));
+        };
+        if major != minor || major <= ENDPOINT_MM {
+            return Err(StepError::UnsupportedEntity(id));
+        }
+        let d = std::array::from_fn(|k| p[k] - placement.origin[k]);
+        let xy = [dot(d, placement.x), dot(d, placement.y)];
+        if !xy.iter().all(|x| x.is_finite()) || xy[0].hypot(xy[1]) <= ENDPOINT_MM {
+            return Err(StepError::UnsupportedEntity(id));
+        }
+        let t = xy[1].atan2(xy[0]).rem_euclid(TAU);
+        let gap = distance(self.jet(t, 0)?[0], p);
+        if !gap.is_finite() || gap > ENDPOINT_MM {
+            // Keep the original unsupported direct-circle mismatch profile.
+            return Err(StepError::UnsupportedEntity(id));
+        }
+        Ok(t)
+    }
+
+    /// Exact rational quadratic geometric representation of the directed
+    /// arc, using at most four positive-weight conic spans. Its local spline
+    /// parameter is not the original analytic angle.
+    fn rational_circle(&self, [a, b]: [f64; 2], closed: bool) -> Result<IsoCurve, StepError> {
+        let CurveKind::Ellipse {
+            placement,
+            major,
+            minor,
+        } = self.kind
+        else {
+            return Err(Error::InvalidInput.into());
+        };
+        if major != minor {
+            return Err(Error::InvalidInput.into());
+        }
+        let dt = b - a;
+        let n = (dt.abs() / FRAC_PI_2).ceil().clamp(1., 4.) as usize;
+        let mut knots = vec![0.; 3];
+        let mut poles = vec![self.jet(a.rem_euclid(TAU), 0)?[0]];
+        let mut weights = vec![1.];
+        for i in 0..n {
+            let lo = a + dt * i as f64 / n as f64;
+            let hi = if i + 1 == n {
+                b
+            } else {
+                a + dt * (i + 1) as f64 / n as f64
+            };
+            let mid = lo + (hi - lo) / 2.;
+            let weight = ((hi - lo) / 2.).cos();
+            if !weight.is_finite() || weight <= 0. {
+                return Err(Error::Singular.into());
+            }
+            let (sin, cos) = mid.sin_cos();
+            poles.push(placement.transform([major * cos / weight, major * sin / weight, 0.])?);
+            weights.push(weight);
+            poles.push(if closed && i + 1 == n {
+                poles[0]
+            } else {
+                self.jet(hi.rem_euclid(TAU), 0)?[0]
+            });
+            weights.push(1.);
+            if i + 1 != n {
+                knots.extend([(i + 1) as f64 / n as f64; 2]);
+            }
+        }
+        knots.extend([1.; 3]);
+        let curve = IsoCurve::new(Axis::new(2, knots)?, poles, weights)?;
+        circle_certificate::certify(&curve, &placement, major, dt > 0.)?;
+        Ok(curve)
+    }
+
     fn line_parameter(&self, p: Point) -> Result<f64, StepError> {
         let CurveKind::Line {
             origin,
@@ -353,18 +433,22 @@ impl StepFile {
         })
     }
 
-    /// Admit only LINE and complete clamped spline support between
-    /// distinct vertices. No periodic branch guessing or endpoint snapping.
+    /// Admit LINE and complete clamped spline support between distinct
+    /// vertices, plus direct CIRCLE edges with directed analytic sweep.
+    /// A full turn requires one shared vertex identity. No arbitrary
+    /// periodic branch guessing, pcurve reconstruction or endpoint snapping.
     pub fn edge(&self, id: u64) -> Result<StepEdge, StepError> {
         let a = self.entity(id)?.simple("EDGE_CURVE", 5)?;
         name(&a[0], id)?;
         let start = self.vertex(reference(&a[1], id)?)?;
         let end = self.vertex(reference(&a[2], id)?)?;
         let gap = distance(start.point, end.point);
-        if start.id == end.id || !gap.is_finite() || gap <= ENDPOINT_MM {
+        let cid = reference(&a[3], id)?;
+        let direct_circle = self.entity(cid)?.component("CIRCLE").is_some();
+        let closed = start.id == end.id;
+        if !gap.is_finite() || (closed && !direct_circle) || (!closed && gap <= ENDPOINT_MM) {
             return Err(invalid(id));
         }
-        let cid = reference(&a[3], id)?;
         let sense = boolean(&a[4], id)?;
         let (geometry_id, pcurves) = if self.entity(cid)?.component("SURFACE_CURVE").is_some() {
             self.surface_curve_refs(cid)?
@@ -379,6 +463,33 @@ impl StepFile {
                 line.line_parameter(end.point)?,
             ];
             (EdgeGeometry::Line(line), params)
+        } else if direct_circle {
+            let circle = self.analytic_curve(geometry_id)?;
+            let a = circle.circle_parameter(start.point, cid)?;
+            let b = circle.circle_parameter(end.point, cid)?;
+            let sweep = if closed {
+                if sense {
+                    TAU
+                } else {
+                    -TAU
+                }
+            } else if sense {
+                (b - a).rem_euclid(TAU)
+            } else {
+                -(a - b).rem_euclid(TAU)
+            };
+            if !sweep.is_finite() || sweep == 0. || (!closed && sweep.abs() >= TAU) {
+                return Err(invalid(id));
+            }
+            let params = [a, a + sweep];
+            let rational = circle.rational_circle(params, closed)?;
+            (
+                EdgeGeometry::Circle {
+                    analytic: circle,
+                    rational,
+                },
+                params,
+            )
         } else if e.component("B_SPLINE_CURVE_WITH_KNOTS").is_some() {
             let spline = self.curve(geometry_id)?;
             let mut params = spline.axis().domain();
@@ -439,7 +550,7 @@ impl StepFile {
         let a = self.entity(id)?.simple("EDGE_LOOP", 2)?;
         name(&a[0], id)?;
         let refs = list(&a[1], id)?;
-        if !(3..=MAX_LOOP_EDGES).contains(&refs.len()) {
+        if !(1..=MAX_LOOP_EDGES).contains(&refs.len()) {
             return Err(invalid(id));
         }
         let mut edges = Vec::with_capacity(refs.len());
@@ -456,6 +567,32 @@ impl StepFile {
             if a.vertices()[1] != b.vertices()[0] {
                 return Err(Error::ConstraintViolation.into());
             }
+        }
+        // Short loops are admitted only when their geometry proves exactly
+        // one direct circle: one same-vertex full turn or two directed
+        // complementary arcs on the same native circle frame. The existing
+        // three-plus-edge combinatorial profile remains unchanged.
+        match edges.as_slice() {
+            [e] if !matches!(e.edge.curve, EdgeGeometry::Circle { .. })
+                || e.vertices()[0] != e.vertices()[1] =>
+            {
+                return Err(invalid(id))
+            }
+            [a, b] => {
+                let (
+                    EdgeGeometry::Circle { analytic: ca, .. },
+                    EdgeGeometry::Circle { analytic: cb, .. },
+                ) = (&a.edge.curve, &b.edge.curve)
+                else {
+                    return Err(invalid(id));
+                };
+                let positive =
+                    |e: &OrientedStepEdge| (e.edge.params[1] > e.edge.params[0]) == e.forward;
+                if ca != cb || a.vertices()[0] == a.vertices()[1] || positive(a) != positive(b) {
+                    return Err(invalid(id));
+                }
+            }
+            _ => {}
         }
         Ok(StepEdgeLoop { id, edges })
     }
@@ -479,6 +616,10 @@ impl StepVertex {
 enum EdgeGeometry {
     Line(AnalyticCurve),
     Spline(IsoCurve),
+    Circle {
+        analytic: AnalyticCurve,
+        rational: IsoCurve,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -503,6 +644,17 @@ impl StepEdge {
         self.params
     }
 
+    /// Native exact rational circular arc in the edge's direction and
+    /// local clamped spline parameter [0,1], if this is a direct CIRCLE.
+    /// `jet` retains analytic angle parameterization; their geometric loci
+    /// agree, not their equal-fraction parameters inside each conic span.
+    pub fn rational_circle(&self) -> Option<&IsoCurve> {
+        match &self.curve {
+            EdgeGeometry::Circle { rational, .. } => Some(rational),
+            _ => None,
+        }
+    }
+
     /// Normalized topological parameter s in [0,1]. Derivatives include
     /// the signed affine map to the underlying native curve parameter.
     pub fn jet(&self, s: f64, order: usize) -> Result<[Point; 4], StepError> {
@@ -521,6 +673,7 @@ impl StepEdge {
         let mut j = match &self.curve {
             EdgeGeometry::Line(line) => line.jet(t, order)?,
             EdgeGeometry::Spline(spline) => spline.jet_ordered(t, order)?,
+            EdgeGeometry::Circle { analytic, .. } => analytic.jet(t.rem_euclid(TAU), order)?,
         };
         for (k, p) in j.iter_mut().enumerate().take(order + 1).skip(1) {
             *p = p.map(|x| x * dt.powi(k as i32));
