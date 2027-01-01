@@ -117,3 +117,6 @@ finite points.
   Some proved bounds here are therefore close to the gates (9.8e-9 mm, 8.5e-8
   per mm) while the audited errors are below 2.5e-13 mm and 3.4e-14 per mm.
 - Patch corners, N-sided fans and free-rail bridges are not covered.
+
+Compatible knots or order changes on both axes are solved by a separate
+function, see [mixed-axis-sides.md](mixed-axis-sides.md).

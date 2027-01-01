@@ -2,8 +2,9 @@
 //! rational reference tool. Not a test target by itself.
 use witness_x::{
     boundary::{
-        CertifiedSideReport, CorrespondedSideMatch, CorrespondedTrimMatch, NeighborSideMatch,
-        NeighborSideReport, SegmentContinuityBound, TrimCorrespondence, TrimSideSegment,
+        CertifiedMixedAxisSides, CertifiedSideReport, CorrespondedSideMatch, CorrespondedTrimMatch,
+        NeighborSideMatch, NeighborSideReport, SegmentContinuityBound, TrimCorrespondence,
+        TrimSideSegment,
     },
     network::Edge,
     nurbs::{Axis, Surface},
@@ -191,6 +192,74 @@ pub fn u_edge(
         ",\"cut\":\"V\",\"candidate\":{},\"rail_mm\":{rail_mm:e}}}",
         patch(candidate)
     )
+}
+/// One patch with lines in both directions, or the reason of a refusal as
+/// (corner ends, derivative, gap). Offsets and speeds are those of the caller.
+#[allow(dead_code)]
+pub fn mixed_axis(
+    name: &str,
+    candidate: &Surface,
+    m: &[NeighborSideMatch<'_>],
+    result: Result<&CertifiedMixedAxisSides, ([usize; 2], [usize; 2], f64)>,
+) -> String {
+    let mut edges = vec![];
+    for (i, m) in m.iter().enumerate() {
+        for (k, c) in m.segments.iter().enumerate() {
+            let none = SegmentContinuityBound {
+                position_mm: 0.,
+                normal_angle_deg: None,
+                shape_operator_gap: None,
+            };
+            let proved = result.map_or(none, |r| r.sides[i].proved[k]);
+            let mut e = record(
+                m.candidate_edge,
+                &c.segment,
+                c.reverse,
+                c.correspondence,
+                Some(c.side_interval),
+                true,
+                c.segment.order,
+                &proved,
+            );
+            e.truncate(e.len() - 1);
+            let [a, b] = c.uv_offset;
+            edges.push(format!("{e},\"offset\":{}}}", bits(&[a, b, c.scale])));
+        }
+    }
+    let rest = match result {
+        Ok(r) => {
+            let lines = [0, 1].map(|d| {
+                let l = r.lines[d].iter().map(|l| {
+                    let f = bits(&[l.fraction]);
+                    format!(
+                        "{{\"cut\":\"{}\",\"fraction\":{f},\"continuity\":{}}}",
+                        ["U", "V"][d],
+                        l.continuity
+                    )
+                });
+                l.collect::<Vec<_>>().join(",")
+            });
+            format!(
+                "\"surface\":{},\"lines\":[{}],\"rail_mm\":{:e}",
+                patch(&r.boundary.patch.surface),
+                lines.join(","),
+                r.boundary.max_protected_edge_gap_mm
+            )
+        }
+        Err((corner, derivative, gap)) => format!(
+            "\"refused\":{{\"corner\":{corner:?},\"derivative\":{derivative:?},\"gap_mm\":{gap:e}}}"
+        ),
+    };
+    format!(
+        "{{\"name\":\"{name}\",\"candidate\":{},{rest},\"edges\":[{}]}}",
+        patch(candidate),
+        edges.join(",")
+    )
+}
+/// Writes only when `WITNESS_MIXED_AXIS_DUMP_DIR` is set.
+#[allow(dead_code)]
+pub fn write_mixed_axis(file: &str, cases: &[String]) {
+    write_in("WITNESS_MIXED_AXIS_DUMP_DIR", file, cases);
 }
 /// Writes only when `WITNESS_U_EDGE_DUMP_DIR` is set.
 #[allow(dead_code)]

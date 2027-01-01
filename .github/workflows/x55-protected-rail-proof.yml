@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - claude/wk99-03-u-edge-knotted-sides
+      - claude/wk99-04-mixed-axis-knotted-corners
       - experiment/x04-x55-protected-rail-proof-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-capability-candidate

@@ -26,14 +26,15 @@ pub struct Source {
     /// Third-derivative jump. Zero stores a redundant knot in the face.
     pub jump: [[f64; 2]; 2],
     pub orders: [[[usize; 2]; 2]; 2],
-    /// Twist added to one face, near the corner it shares with the next side.
-    pub twist: f64,
+    /// (a, b, c): c x^a y^b added to the first `UMin` face, near the corner
+    /// with `VMin`. All other data and the junctions keep their values.
+    pub defect: (usize, usize, f64),
 }
 pub const SOURCE: Source = Source {
     knot: [[0.25, 0.25], [0.75, 0.3125]],
     jump: [[6e-5, -4e-5], [-9e-5, 0.]],
     orders: [[[2, 1], [1, 2]], [[2, 1], [1, 2]]],
-    twist: 0.,
+    defect: (0, 0, 0.),
 };
 
 /// A cubic with one knot, c0 + c1 x + c2 x^2 + c3 x^3 + jump (x - knot)_+^3.
@@ -234,11 +235,17 @@ impl Source {
         let mut pair = [cubic([1., 0., 0., 0.]); 2];
         pair[1 - axis] = cubic(defect);
         terms.push((None, (2, pair)));
-        if [axis, end, k] == [0, 0, 0] {
-            // x y with its value at the edge and its x derivative kept.
-            let mut pair = [cubic([self.twist, 0., 0., 0.]); 2];
-            pair[1] = cubic([0., 1., 0., 0.]);
-            pair[0].c = [0., self.twist, 0., 0.];
+        let (a, b, c) = self.defect;
+        if [axis, end, k] == [1, 0, 0] && c != 0. {
+            let mut pair = [cubic([0.; 4]); 2];
+            pair[0].c[a] = c;
+            // Faded out to first order at the junction if it shares the row.
+            let fade = if a < 2 {
+                [1., -0.05, 6.25e-4]
+            } else {
+                [1., 0., 0.]
+            };
+            (b..4).zip(fade).for_each(|(i, f)| pair[1].c[i] = f);
             terms.push((None, (2, pair)));
         }
         for (owner, (x, term)) in terms {
@@ -286,7 +293,7 @@ impl Source {
 pub fn reversed(axis: usize, end: usize, k: usize) -> bool {
     (axis + end + k) % 2 == 1
 }
-fn segment(a: [f64; 2], b: [f64; 2]) -> UvCurve {
+pub fn segment(a: [f64; 2], b: [f64; 2]) -> UvCurve {
     UvCurve::new(
         Axis::new(1, vec![0., 0., 1., 1.]).unwrap(),
         vec![a, b],
