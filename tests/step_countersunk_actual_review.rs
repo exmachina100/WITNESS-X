@@ -70,9 +70,6 @@ fn unrelated_real_provider_families_remain_refused() {
             "../fixtures/external_analytic_actual/countersunk_scope_refusals/held_through_hole.stp"
         ),
         include_str!(
-            "../fixtures/external_analytic_actual/countersunk_scope_refusals/held_counterbore.stp"
-        ),
-        include_str!(
             "../fixtures/external_analytic_actual/countersunk_scope_refusals/held_torus.stp"
         ),
         include_str!(
@@ -85,6 +82,54 @@ fn unrelated_real_provider_families_remain_refused() {
             "an unrelated held external family was admitted"
         );
     }
+}
+
+// Exact formerly held input. The prior countersunk-only parser correctly
+// refused this family; the independently verified stepped lane now admits it.
+#[test]
+fn original_held_counterbore_is_verified_stepped_family() {
+    use witness_x::{
+        shell_boolean::measure_shell,
+        step::{export_edited_shell, export_external_analytic_solid},
+    };
+    let step = include_str!(
+        "../fixtures/external_analytic_actual/countersunk_scope_refusals/held_counterbore.stp"
+    );
+    let f = StepFile::parse(step).unwrap();
+    let s = f.external_analytic_solid(f.solid_ids()[0]).unwrap();
+    assert_eq!(
+        s.report().kind,
+        ExternalAnalyticSolidKind::PlanarSteppedPocketPrism
+    );
+    let v = 80. * 50. * 20. - std::f64::consts::PI * (5. * 5. * 15. + 9. * 9. * 5.);
+    let area = 2. * (80. * 50. + 80. * 20. + 50. * 20.)
+        + std::f64::consts::TAU * (5. * 15. + 9. * 5.)
+        - 2. * std::f64::consts::PI * 5. * 5.;
+    assert!((s.report().volume_mm3 - v).abs() < 1e-4);
+    assert!((s.report().area_mm2 - area).abs() < 1e-3);
+    assert!(s.report().max_boundary_gap_mm <= 1e-6);
+    let analytic = export_external_analytic_solid(&s).unwrap();
+    let ar = StepFile::parse(&analytic).unwrap();
+    assert_eq!(
+        ar.external_analytic_solid(ar.solid_ids()[0])
+            .unwrap()
+            .report()
+            .kind,
+        s.report().kind
+    );
+    let b = s.to_editable_native_shell().unwrap();
+    assert_eq!(b.shell.genus(), 1);
+    assert!(b.max_support_deviation_mm <= 1e-6);
+    let e = export_edited_shell(&b.shell).unwrap();
+    assert!(e.max_edge_bound_mm <= 1e-6);
+    let r = StepFile::parse(&e.text)
+        .unwrap()
+        .edited_native_shell(e.solid_id)
+        .unwrap();
+    let m = measure_shell(&r).unwrap();
+    assert_eq!(r.genus(), 1);
+    assert!((m.volume_mm3 - v).abs() < 1e-4);
+    assert!((m.area_mm2 - area).abs() < 1e-3);
 }
 
 #[test]

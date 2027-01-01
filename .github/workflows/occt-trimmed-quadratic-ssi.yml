@@ -23,6 +23,9 @@ on:
       - experiment/x04-class-a-step-boolean-strict-void-closure-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
       - experiment/x04-x55-protected-rail-proof-capability-candidate
+      - experiment/x04-neon-stepped-pocket-reconciliation-capability-candidate
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-capability-candidate
+      - experiment/x04-neon-directed-axial-source-capability-candidate
   workflow_dispatch:
 jobs:
   independent-trimmed-conic:

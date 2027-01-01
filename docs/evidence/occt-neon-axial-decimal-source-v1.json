@@ -1,0 +1,470 @@
+{
+  "scope": "six genuine unchanged OCCT/XDE opposed blind pockets at decimal threshold, no physical collision claim",
+  "cases": [
+    {
+      "case": 0,
+      "source_sha256": "2216dfb49a69be99827cf2e70210a211e18baf0422805a82ae0357fe43334057",
+      "source": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 110952.2135648118,
+        "area_mm2": 19907.964405864703,
+        "centroid_mm": [
+          50.0,
+          30.0,
+          10.000000000000004
+        ]
+      },
+      "floor_entities": [
+        [
+          522,
+          524,
+          "9.99999955"
+        ],
+        [
+          468,
+          470,
+          "10.00000045"
+        ]
+      ],
+      "exact_decimal_gap": "9/10000000",
+      "exact_binary_gap": "253327479/281474976710656",
+      "accepted": false,
+      "native": {
+        "admitted": false,
+        "error": "admit:InvalidEntity(34)"
+      }
+    },
+    {
+      "case": 1,
+      "source_sha256": "542187e26c4cbd5dc49c362c1612bd9ab8d2b642e39b44bb71fd261dc7db2a6d",
+      "source": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 110952.21361005073,
+        "area_mm2": 19907.964398324875,
+        "centroid_mm": [
+          50.00000000000001,
+          30.000000000000007,
+          10.000000000000004
+        ]
+      },
+      "floor_entities": [
+        [
+          522,
+          524,
+          "9.9999995"
+        ],
+        [
+          468,
+          470,
+          "10.0000005"
+        ]
+      ],
+      "exact_decimal_gap": "1/1000000",
+      "exact_binary_gap": "281474977/281474976710656",
+      "accepted": false,
+      "native": {
+        "admitted": false,
+        "error": "admit:InvalidEntity(34)"
+      }
+    },
+    {
+      "case": 2,
+      "source_sha256": "314a5655304a72b741737a8c868f744a24d0c9f2ac4534539e0a47490367b812",
+      "source": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 110952.2137005286,
+        "area_mm2": 19907.964383245235,
+        "centroid_mm": [
+          49.99999999999999,
+          30.000000000000007,
+          10.000000000000002
+        ]
+      },
+      "floor_entities": [
+        [
+          522,
+          524,
+          "9.9999994"
+        ],
+        [
+          468,
+          470,
+          "10.0000006"
+        ]
+      ],
+      "exact_decimal_gap": "3/2500000",
+      "exact_binary_gap": "84442493/70368744177664",
+      "accepted": true,
+      "native": {
+        "admitted": true,
+        "kind": "PlanarSteppedPocketPrism",
+        "solid_id": 33,
+        "length_scale_mm": 1.0,
+        "face_count": 10,
+        "edge_count": 18,
+        "vertex_count": 12,
+        "euler_characteristic": 2,
+        "validated_pcurve_count": 36,
+        "max_boundary_gap_mm": 4.9666937229631e-12,
+        "volume_mm3": 110952.2137005286,
+        "area_mm2": 19907.96438324523,
+        "centroid_mm": [
+          49.99999999999999,
+          29.999999999999996,
+          10.0
+        ],
+        "native_face_count": 24,
+        "native_edge_count": 60,
+        "native_vertex_count": 40,
+        "native_genus": 0,
+        "native_volume_mm3": 110952.2137005284,
+        "native_area_mm2": 19907.964383245257,
+        "native_centroid_mm": [
+          50.00000000000015,
+          29.9999999999999,
+          10.000000000000032
+        ],
+        "native_max_support_deviation_mm": 1.4210854715202004e-14,
+        "reread_edited_volume_mm3": 110952.21370052858,
+        "reread_edited_genus": 0,
+        "provenance": {
+          "exact_faces": 8,
+          "split_faces": 16,
+          "exact_edges": 14,
+          "exact_vertices": 12
+        }
+      },
+      "analytic_gaps": [
+        1.4551915228366852e-11,
+        3.637978807091713e-12,
+        1.432144669219779e-14,
+        5.329070518200751e-15
+      ],
+      "edited_gaps": [
+        8.731149137020111e-11,
+        2.1827872842550278e-11,
+        3.137671763769791e-14,
+        1.2434497875801753e-14
+      ],
+      "analytic": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 110952.21370052862,
+        "area_mm2": 19907.96438324523,
+        "centroid_mm": [
+          49.99999999999999,
+          29.999999999999993,
+          10.0
+        ]
+      },
+      "edited": {
+        "valid": true,
+        "topology": [
+          1,
+          24,
+          60,
+          40
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "volume_mm3": 110952.2137005287,
+        "area_mm2": 19907.964383245213,
+        "centroid_mm": [
+          49.999999999999986,
+          29.999999999999982,
+          9.999999999999984
+        ]
+      }
+    },
+    {
+      "case": 3,
+      "source_sha256": "dcdc6fcac3c6b6c6d97d5075c5a4ef13c0ee30b908995fd44913428b62540ba0",
+      "source": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 110952.21351958098,
+        "area_mm2": 19907.964413404065,
+        "centroid_mm": [
+          900049.9999999998,
+          900029.9999999998,
+          900009.9999999998
+        ]
+      },
+      "floor_entities": [
+        [
+          522,
+          524,
+          "9.000099999996E+05"
+        ],
+        [
+          468,
+          470,
+          "9.000100000004E+05"
+        ]
+      ],
+      "exact_decimal_gap": "1/1250000",
+      "exact_binary_gap": "859/1073741824",
+      "accepted": false,
+      "native": {
+        "admitted": false,
+        "error": "admit:InvalidEntity(34)"
+      }
+    },
+    {
+      "case": 4,
+      "source_sha256": "577b77868689fd910a23a9b87300817085ca3e10eba2ab293c965812bb9450b5",
+      "source": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 110952.21361005952,
+        "area_mm2": 19907.9643983243,
+        "centroid_mm": [
+          900050.0000000001,
+          900029.9999999998,
+          900010.0
+        ]
+      },
+      "floor_entities": [
+        [
+          522,
+          524,
+          "9.000099999995E+05"
+        ],
+        [
+          468,
+          470,
+          "9.000100000005E+05"
+        ]
+      ],
+      "exact_decimal_gap": "1/1000000",
+      "exact_binary_gap": "4295/4294967296",
+      "accepted": false,
+      "native": {
+        "admitted": false,
+        "error": "admit:InvalidEntity(34)"
+      }
+    },
+    {
+      "case": 5,
+      "source_sha256": "583cb0b0a3d41801be613cd05d0938860a44ea19cb04bbf057c5d463ed80740f",
+      "source": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 110952.2137005381,
+        "area_mm2": 19907.964383244544,
+        "centroid_mm": [
+          900050.0000000001,
+          900030.0,
+          900009.9999999999
+        ]
+      },
+      "floor_entities": [
+        [
+          522,
+          524,
+          "9.000099999994E+05"
+        ],
+        [
+          468,
+          470,
+          "9.000100000006E+05"
+        ]
+      ],
+      "exact_decimal_gap": "3/2500000",
+      "exact_binary_gap": "2577/2147483648",
+      "analytic_admitted": true,
+      "edited_admitted": false,
+      "edited_refusal": "{\"admitted\":false,\"error\":\"bridge:Sewing(\"Seam { edge_id: 39, source: Tolerance { lift_gap_bound_mm: 2.0465927271191195e-5, max_sample_gap_mm: 2.851581367178795e-10, target_mm: 1e-6 } }\")\"}",
+      "analytic_gaps": [
+        0.0,
+        0.0,
+        1.6463612699567982e-10,
+        2.2644996988674393e-11
+      ],
+      "analytic": {
+        "valid": true,
+        "topology": [
+          1,
+          10,
+          18,
+          12
+        ],
+        "degenerate_edges": 0,
+        "face_kinds": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "volume_mm3": 110952.2137005381,
+        "area_mm2": 19907.964383244544,
+        "centroid_mm": [
+          900050.0,
+          900030.0,
+          900010.0
+        ]
+      },
+      "predecessor_same_refusal": true
+    }
+  ]
+}

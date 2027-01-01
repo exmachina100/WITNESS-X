@@ -8,6 +8,9 @@ on:
       - experiment/x04-class-a-step-boolean-closure-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-closure-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
+      - experiment/x04-neon-stepped-pocket-reconciliation-capability-candidate
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-capability-candidate
+      - experiment/x04-neon-directed-axial-source-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,16 +43,22 @@ jobs:
           set -o pipefail
           python tools/occt_countersunk_prism_verify.py --out-dir /tmp/wx-countersunk-proof/actual --rust-bin target/release/examples/verify_countersunk_step | tee /tmp/wx-countersunk-proof/actual.log
           WITNESS_X_OCCT_COUNTERSUNK_MANIFEST=/tmp/wx-countersunk-proof/actual/manifest.json cargo +1.101.0 test --release --test step_external_countersunk_occt_manifest -- --nocapture | tee /tmp/wx-countersunk-proof/manifest.log
-      - name: Regenerate four genuine held-family provider shapes and require typed refusal
+      - name: Regenerate four original held-family shapes; verify newly admitted counterbore and retain other typed refusals
         run: |
           set -o pipefail
           python tools/occt_countersunk_scope_refusals.py --out-dir /tmp/wx-countersunk-proof/held | tee /tmp/wx-countersunk-proof/held.log
+          cargo +1.101.0 build --release --example verify_stepped_pocket_plate
+          python tools/occt_held_counterbore_transition.py target/release/examples/verify_stepped_pocket_plate fixtures/external_analytic_actual/countersunk_scope_refusals/held_counterbore.stp /tmp/wx-countersunk-proof/held-exact-counterbore | tee /tmp/wx-countersunk-proof/held-exact-counterbore.json
+          python tools/occt_held_counterbore_transition.py target/release/examples/verify_stepped_pocket_plate /tmp/wx-countersunk-proof/held/held_counterbore.stp /tmp/wx-countersunk-proof/held-regenerated-counterbore | tee /tmp/wx-countersunk-proof/held-regenerated-counterbore.json
           python - <<'PY'
           import json, pathlib, subprocess
           d = pathlib.Path("/tmp/wx-countersunk-proof/held")
           manifest = json.loads((d/"manifest.json").read_text())
           assert len(manifest["fixtures"]) == 4
           for entry in manifest["fixtures"]:
+              if entry["name"] == "held_counterbore":
+                  # This exact previously held family is now independently verified above.
+                  continue
               result = subprocess.run(["target/release/examples/verify_countersunk_step",str(d/(entry["name"]+".stp"))],capture_output=True,text=True,check=True)
               wx=json.loads(result.stdout)
               print(entry["name"],wx)
