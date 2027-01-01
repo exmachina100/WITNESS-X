@@ -13,6 +13,7 @@ on:
       - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-capability-candidate
+      - experiment/x04-wk99-05-common-multispan-loft-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
