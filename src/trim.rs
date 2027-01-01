@@ -3260,7 +3260,9 @@ pub use free::ArcHit;
 pub use free::{FreeTrimDocument, FreeTrimProposal};
 pub use free::{FreeTrimRegion, SegmentHit};
 mod arrangement;
-pub(crate) use arrangement::{arrange_edges, arrange_refined, Refinement, MAX_REFINEMENT};
+pub(crate) use arrangement::{
+    arrange_edges, arrange_refined, ArrangementDiagnostics, Refinement, MAX_REFINEMENT,
+};
 pub use arrangement::{
     arrange_free_region, ArrangementCut, ArrangementError, CutEnd, FaceArrangement, OutlineContact,
 };

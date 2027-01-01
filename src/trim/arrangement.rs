@@ -807,24 +807,40 @@ fn meet_only_at_vertex(
 /// One region per face with the edges of its rings in order.
 pub(crate) type TraversedFace = (FreeTrimRegion, Vec<Traversal>);
 
+#[derive(Default)]
+pub(crate) struct ArrangementDiagnostics {
+    pub(crate) pinched: Option<Traversal>,
+    pub(crate) over_cap: Option<Traversal>,
+}
+
 /// Divide a region along edges that already meet only at identical end
 /// poles. The first `boundary` edges are the complete outline and holes with
 /// material on their left; the others are cuts, which may also end at
 /// original outline vertices. Contact errors name the edge as `cut`.
 /// `pinched` receives a loop that passes one vertex twice, which no single
 /// region can represent; the result is then an error.
+/// `over_cap` identifies the actual outer traversal only when the unchanged
+/// region arc cap would be exceeded. It never substitutes for validation.
 pub(crate) fn arrange_edges(
     source: &FreeTrimRegion,
     edges: &[UvCurve],
     boundary: usize,
-    pinched: &mut Option<Traversal>,
+    diagnostic: &mut ArrangementDiagnostics,
 ) -> Result<Vec<TraversedFace>, ArrangementError> {
     let chart = Chart::new(source);
     let mut whole = 0.;
     for (i, ring) in source.loops().iter().enumerate() {
         whole += chart.area(ring)?.abs() * if i == 0 { 1. } else { -1. };
     }
-    traverse(source, &chart, edges, boundary, whole, &|e| (e, 0), pinched)
+    traverse(
+        source,
+        &chart,
+        edges,
+        boundary,
+        whole,
+        &|e| (e, 0),
+        diagnostic,
+    )
 }
 
 fn traverse(
@@ -834,7 +850,7 @@ fn traverse(
     boundary: usize,
     whole: f64,
     name: &dyn Fn(usize) -> (usize, usize),
-    pinched: &mut Option<Traversal>,
+    diagnostic: &mut ArrangementDiagnostics,
 ) -> Result<Vec<TraversedFace>, ArrangementError> {
     use ArrangementError::*;
     // Directions leaving each vertex: (edge, leaves along its own sense).
@@ -922,7 +938,7 @@ fn traverse(
     if let Some(cut) = slit {
         return Err(Slit { cut });
     }
-    *pinched = loops
+    diagnostic.pinched = loops
         .iter()
         .find(|ring| {
             let mut seen = std::collections::BTreeSet::new();
@@ -965,6 +981,9 @@ fn traverse(
         .iter()
         .enumerate()
         .map(|(face, o)| {
+            if o.1[0].0.len() > MAX_VERTICES {
+                diagnostic.over_cap = Some(o.1[0].0.clone());
+            }
             FreeTrimRegion::new(source.surface().clone(), o.1[0].1.clone(), vec![])
                 .map_err(|source| InvalidFace { face, source })
         })
@@ -987,6 +1006,15 @@ fn traverse(
         .enumerate()
         .map(|(face, (_, rings))| {
             let (used, mut curves): (Vec<_>, Vec<_>) = rings.into_iter().unzip();
+            if used
+                .iter()
+                .try_fold(0_usize, |n, r| {
+                    n.checked_add(r.len()).filter(|v| *v <= MAX_VERTICES)
+                })
+                .is_none()
+            {
+                diagnostic.over_cap = Some(used[0].clone());
+            }
             let holes = curves.split_off(1);
             let region =
                 FreeTrimRegion::new(source.surface().clone(), curves.swap_remove(0), holes)

@@ -25,8 +25,8 @@ use crate::{
     nurbs::{Axis, Surface},
     sewing::{sew_closed_native_region_shell, NativeSewArc, NativeSewFace},
     trim::{
-        arrange_edges, crossings, lift_jet, ArrangementError, ClipError, FreeTrimRegion,
-        TrimLocation, TrimSegment, UvCurve,
+        arrange_edges, crossings, lift_jet, ArrangementDiagnostics, ArrangementError, ClipError,
+        FreeTrimRegion, TrimLocation, TrimSegment, UvCurve, MAX_VERTICES,
     },
     Error, Point,
 };
@@ -1741,7 +1741,12 @@ impl<'a, 'b> Fuse<'a, 'b> {
             let mut all = curves.to_vec();
             all.push(curve.clone());
             if matches!(
-                arrange_edges(region, &all, boundary, &mut None),
+                arrange_edges(
+                    region,
+                    &all,
+                    boundary,
+                    &mut ArrangementDiagnostics::default()
+                ),
                 Ok(_) | Err(ArrangementError::InvalidFace { .. })
             ) {
                 return Ok(Some(Divider {
@@ -1755,8 +1760,154 @@ impl<'a, 'b> Fuse<'a, 'b> {
         Ok(None)
     }
 
+    /// Try one exact artificial seam on an affine axis-aligned rectangular
+    /// source after the actual arrangement exceeded its unchanged arc cap.
+    /// Only existing original perimeter vertices on opposite sides may be
+    /// joined. The full arrangement must then admit all resulting regions
+    /// within its original cap, contacts and area gates; no approximate
+    /// reduction, geometry modification or unproved retry is accepted.
+    fn cap_divider(
+        &self,
+        [operand, face]: [usize; 2],
+        ring: &[(usize, Uv)],
+        curves: &[UvCurve],
+        boundary: usize,
+    ) -> R<Option<Divider>> {
+        // One seam can leave at most two capped rings, and this route
+        // stays bounded even if the original traced arrangement is huge.
+        if ring.len() > 2 * MAX_VERTICES - 2
+            || curves.len() > 2 * MAX_VERTICES
+            || self
+                .dividers
+                .iter()
+                .any(|d| d.operand == operand && d.face == face)
+        {
+            return Ok(None);
+        }
+        let region = &self.ops[operand].face(face).region;
+        let s = region.surface();
+        let p = s.poles();
+        if s.axes().0.degree() != 1
+            || s.axes().1.degree() != 1
+            || p.len() != 4
+            || s.weights() != [1.; 4]
+            || region.loops().len() != 1
+        {
+            return Ok(None);
+        }
+        let changed = |a: Point, b: Point| {
+            let axes: Vec<_> = (0..3).filter(|&i| a[i] != b[i]).collect();
+            (axes.len() == 1).then(|| axes[0])
+        };
+        let (Some(a), Some(b)) = (changed(p[0], p[1]), changed(p[0], p[2])) else {
+            return Ok(None);
+        };
+        if a == b || p[3] != std::array::from_fn(|i| if i == a { p[1][i] } else { p[2][i] }) {
+            return Ok(None);
+        }
+        let bounds = [s.axes().0.domain(), s.axes().1.domain()];
+        let original = &region.loops()[0];
+        if original.iter().any(|c| {
+            c.axis().degree() != 1
+                || c.poles().len() != 2
+                || c.weights() != [1.; 2]
+                || !(0..2).any(|i| {
+                    c.poles()[0][i] == c.poles()[1][i] && bounds[i].contains(&c.poles()[0][i])
+                })
+        }) {
+            return Ok(None);
+        }
+        for u in bounds[0] {
+            for v in bounds[1] {
+                if !original.iter().any(|c| c.poles()[0] == [u, v]) {
+                    return Ok(None);
+                }
+            }
+        }
+        // The validated simple domain-perimeter ring is the full rectangle.
+        // Only coordinate-matched non-corner vertices can generate a chord.
+        // Try at most sixteen deterministic candidates, favoring quarter
+        // positions to avoid unnecessarily unbalanced partitions.
+        let original_vertex = |uv: Uv| original.iter().any(|c| c.poles()[0] == uv);
+        let mut candidates = Vec::new();
+        for axis in 0..2 {
+            let k = 1 - axis;
+            for &x in ring {
+                if x.1[axis] != bounds[axis][0]
+                    || !(bounds[k][0] < x.1[k] && x.1[k] < bounds[k][1])
+                    || !original_vertex(x.1)
+                {
+                    continue;
+                }
+                for &y in ring {
+                    if y.1[axis] != bounds[axis][1]
+                        || x.1[k] != y.1[k]
+                        || x.0 == y.0
+                        || !original_vertex(y.1)
+                    {
+                        continue;
+                    }
+                    let t = (x.1[k] - bounds[k][0]) / (bounds[k][1] - bounds[k][0]);
+                    let rank = (t - 0.25).abs().min((t - 0.75).abs());
+                    candidates.push((rank, axis, x, y));
+                }
+            }
+        }
+        candidates.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.2 .0.cmp(&b.2 .0))
+                .then(a.3 .0.cmp(&b.3 .0))
+        });
+        candidates.dedup_by_key(|x| (x.2 .0, x.3 .0));
+        for (_, _, x, y) in candidates.into_iter().take(16) {
+            let curve = UvCurve::new(
+                Axis::new(1, vec![0., 0., 1., 1.])?,
+                vec![x.1, y.1],
+                vec![1.; 2],
+            )?;
+            if place(region, curve.bezier_point(0.5)?) != TrimLocation::Inside
+                || validate_paired_pcurves(s, s, &curve, &curve, self.o.tolerance_mm).is_err()
+            {
+                continue;
+            }
+            let mut all = curves.to_vec();
+            all.push(curve.clone());
+            let Ok(parts) = arrange_edges(
+                region,
+                &all,
+                boundary,
+                &mut ArrangementDiagnostics::default(),
+            ) else {
+                continue;
+            };
+            // The artificial edge must actually separate two different
+            // validated regions with opposite uses, never a dangling slit.
+            let uses: Vec<_> = parts
+                .iter()
+                .enumerate()
+                .flat_map(|(i, (_, rings))| {
+                    rings
+                        .iter()
+                        .flatten()
+                        .filter(move |&&(e, _)| e == curves.len())
+                        .map(move |&(_, forward)| (i, forward))
+                })
+                .collect();
+            if uses.len() == 2 && uses[0].0 != uses[1].0 && uses[0].1 != uses[1].1 {
+                return Ok(Some(Divider {
+                    operand,
+                    face,
+                    ends: [x.0, y.0],
+                    curve,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
     /// Divide every face. Err names spans to halve for the region guards, or
-    /// a line that parts a pinched face.
+    /// a line that parts a pinched or over-cap face.
     fn divide(&self, spans: &mut [Span]) -> R<Result<Vec<Part>, Need>> {
         let mut parts = Vec::new();
         for (operand, op) in self.ops.iter().enumerate() {
@@ -1813,11 +1964,11 @@ impl<'a, 'b> Fuse<'a, 'b> {
                         }
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let mut pinched = None;
-                let made = match arrange_edges(&f.region, &curves, boundary, &mut pinched) {
+                let mut diagnostic = ArrangementDiagnostics::default();
+                let made = match arrange_edges(&f.region, &curves, boundary, &mut diagnostic) {
                     Ok(made) => made,
                     Err(source @ ArrangementError::InvalidFace { .. }) => {
-                        if let Some(ring) = pinched {
+                        if let Some(ring) = diagnostic.pinched {
                             let ring: Vec<_> = ring
                                 .into_iter()
                                 .map(|(e, forward)| {
@@ -1838,6 +1989,25 @@ impl<'a, 'b> Fuse<'a, 'b> {
                                     source,
                                 }),
                             };
+                        }
+                        if let Some(ring) = diagnostic.over_cap {
+                            let ring: Vec<_> = ring
+                                .into_iter()
+                                .map(|(e, forward)| {
+                                    let (i, k) = on[e];
+                                    let along = forward == (spans[i].uses[k].left != Some(false));
+                                    let c = curves[e].poles();
+                                    (
+                                        spans[i].ends[usize::from(!along)],
+                                        if forward { c[0] } else { c[c.len() - 1] },
+                                    )
+                                })
+                                .collect();
+                            if let Some(d) =
+                                self.cap_divider([operand, face], &ring, &curves, boundary)?
+                            {
+                                return Ok(Err(Need::Divide(d)));
+                            }
                         }
                         let joins = |i: usize| spans[i].ends.iter().any(|v| degree[v] > 2);
                         let mut list: Vec<usize> =
