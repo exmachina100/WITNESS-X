@@ -580,15 +580,16 @@ fn lateral_neighbors_close_the_first_and_last_cell() {
     assert!([1, 3]
         .iter()
         .all(|i| r.sides[*i].proved[0].normal_angle_deg.is_some()));
-    // With axes exchanged the knotted sides lie on U edges. Typed refusals.
+    // With axes exchanged the knotted sides lie on U edges. X55 refused this
+    // as `TransverseKnots`; it is now solved with cuts in V. See
+    // `boundary_knotted_u_edge_sides.rs`.
     let swap = UvAffineMap::new([[0., 1.]; 2], [[0., 1.]; 2], true, [false; 2]).unwrap();
     let turned = reparameterize(&bent(&e, 0.5), &swap).unwrap();
     let mut u = side(0, &s[0], 1);
     u.candidate_edge = Edge::UMin;
-    assert_eq!(
-        match_certified_knotted_sides(&turned, &[u], [0., 0., -1.]).unwrap_err(),
-        KnottedSideError::TransverseKnots { side: None }
-    );
+    let r = match_certified_knotted_sides(&turned, &[u], [0., 0., -1.]).unwrap();
+    assert_eq!(r.cut, Direction::V);
+    assert!(r.sides[0].proved.iter().all(|b| b.within_gates()));
 }
 
 #[test]
