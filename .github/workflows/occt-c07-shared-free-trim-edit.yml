@@ -21,6 +21,7 @@ jobs:
         run: cargo +1.101.0 test --release --test shared_support_free_trim_edit --test free_trim_partition --test free_trim -- --nocapture
       - name: Actual native source bits and independent exact Fraction and OCCT rational trimmed surfaces
         run: |
+          set -euo pipefail
           mkdir "$RUNNER_TEMP/c07"
           cargo +1.101.0 run --release --example occt_shared_free_trim_edit > "$RUNNER_TEMP/c07/actual.csv"
           python tools/c07_shared_free_trim_reference.py "$RUNNER_TEMP/c07/actual.csv" | tee "$RUNNER_TEMP/c07/independent.log"
