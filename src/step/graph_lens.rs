@@ -763,6 +763,11 @@ pub use edited_shell::{
     export_edited_shell, export_edited_shell_with_tolerance, export_edited_solid,
     EditedShellStepExport,
 };
+mod edited_voids;
+pub use edited_voids::{
+    export_edited_solid_with_voids, export_edited_solid_with_voids_with_tolerance,
+    EditedSolidWithVoidsExport, EditedVoidBoundaryMap, EditedVoidStepError,
+};
 mod clipped;
 pub use clipped::{
     export_variable_clipped_offset, VariableClippedStepExport, VariableClippedStepImport,

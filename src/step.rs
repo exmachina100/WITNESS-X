@@ -27,6 +27,10 @@ pub use graph_lens::{
     EditedShellStepExport,
 };
 pub use graph_lens::{
+    export_edited_solid_with_voids, export_edited_solid_with_voids_with_tolerance,
+    EditedSolidWithVoidsExport, EditedVoidBoundaryMap, EditedVoidStepError,
+};
+pub use graph_lens::{
     export_fused_graph_slab, export_graph_lens, export_graph_slab, FusedGraphSlabStepExport,
     FusedGraphSlabStepImport, GraphLensStepExport, SlabSourceStepId,
 };

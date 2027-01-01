@@ -40,6 +40,9 @@ on:
       - experiment/x04-partial-oblique-conic-capability-candidate
       - experiment/x04-root-free-oblique-conic-capability-candidate
       - experiment/x04-class-a-step-boolean-closure-capability-candidate
+      - experiment/x04-strict-rational-step-capability-candidate
+      - experiment/x04-native-edited-material-void-step-capability-candidate
+      - experiment/x04-class-a-step-boolean-strict-void-closure-capability-candidate
     paths:
       - STATUS.md
       - src/mesh_export.rs

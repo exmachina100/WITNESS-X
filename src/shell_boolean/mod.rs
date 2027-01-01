@@ -914,7 +914,7 @@ fn classify(
         .collect()
 }
 
-fn flipped(s: &NativeHoledTrimShell, tolerance_mm: f64) -> R<NativeHoledTrimShell> {
+pub(crate) fn flipped(s: &NativeHoledTrimShell, tolerance_mm: f64) -> R<NativeHoledTrimShell> {
     let mut faces = s.faces().to_vec();
     for f in &mut faces {
         f.reversed = !f.reversed;

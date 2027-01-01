@@ -35,8 +35,36 @@ fn explicit_part_size_tolerance_is_certified_and_default_stays_strict() {
     assert_eq!(old.text, explicit_default.text);
     assert_eq!(old.max_edge_bound_mm, explicit_default.max_edge_bound_mm);
     let s = part();
-    let b = export_edited_shell(&s);
-    assert!(b.is_err(), "fixture must expose existing fixed bound");
+    // The former fixed-budget cubic refusal is now genuinely admitted
+    // by an authentic original rational edge, not a tolerance increase.
+    let b = export_edited_shell(&s).unwrap();
+    let strict = export_edited_shell_with_tolerance(&s, 1e-6).unwrap();
+    assert_eq!(b.text, strict.text);
+    assert_eq!(b.max_edge_bound_mm, strict.max_edge_bound_mm);
+    assert!(b.max_edge_bound_mm <= 1e-6);
+    let strict_read = StepFile::parse(&b.text)
+        .unwrap()
+        .edited_native_shell(b.solid_id)
+        .unwrap();
+    assert_eq!(
+        (
+            strict_read.genus(),
+            strict_read.faces().len(),
+            strict_read.edges().len(),
+            strict_read.vertex_count()
+        ),
+        (0, 6, 12, 8)
+    );
+    for native in s.faces() {
+        let other = strict_read
+            .faces()
+            .iter()
+            .find(|x| x.id == b.faces[&native.id])
+            .unwrap();
+        assert_eq!(native.region.surface(), other.region.surface());
+    }
+    // The explicit looser serialized cubic profile still cannot be
+    // smuggled through the strict reader; its independent gate remains.
     let tol = 0.00002;
     let e = export_edited_shell_with_tolerance(&s, tol).unwrap();
     assert!(e.max_edge_bound_mm <= tol);
