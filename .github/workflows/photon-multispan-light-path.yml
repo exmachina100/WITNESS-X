@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/x04-photon021-multispan-light-path-capability-candidate
+      - experiment/x04-photon022-g3-shadow-safe-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
