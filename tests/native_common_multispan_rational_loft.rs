@@ -97,7 +97,9 @@ fn common_nonuniform_multispan_u_preserves_original_basis_and_exact_v_c2() {
         assert!(loft.certificate.nontranslational_source_shapes);
         // Original source rows and original rational weights stay bit-identical,
         // including the interior V station. No replacement with refined U cells.
-        for row in s.weights().chunks_exact(5) {
+        let (weight_rows, remainder) = s.weights().as_chunks::<5>();
+        assert!(remainder.is_empty());
+        for row in weight_rows {
             assert_eq!(row, original[0].curve.weights());
         }
         for (sec, row) in original.iter().zip([0, 5, 10]) {
