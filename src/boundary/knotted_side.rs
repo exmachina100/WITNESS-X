@@ -16,9 +16,18 @@
 //! solved together and only the first is kept. Degree 5 or more keeps the
 //! columns at both ends of a cell apart, so the next solve stays possible.
 //!
+//! Knotted sides may lie on both V edges or on both U edges. The second
+//! profile is the first one with the patch parameters exchanged, which only
+//! permutes stored numbers. All proofs run on the patch as the caller states
+//! it. Knotted sides in both directions at once are refused.
+//!
 //! The result is one solution of the stated constraints, not the joint
 //! least change solution over all cells.
 use super::*;
+#[path = "corner_conflict.rs"]
+mod corner_conflict;
+pub use corner_conflict::{measure_corner_conflict, CornerConflict};
+
 use crate::refine::{insert_knot, remove_knot, surface_deviation_bound};
 
 /// The unchanged pole limit of one aligned network.
@@ -55,8 +64,7 @@ pub enum KnottedSideError {
         cells: usize,
         limit: usize,
     },
-    /// Knots across the cut direction, from the candidate (`None`) or from a
-    /// side on `UMin` or `UMax`.
+    /// Knots in both directions, from the candidate (`None`) or a side.
     TransverseKnots {
         side: Option<usize>,
     },
@@ -82,7 +90,7 @@ pub struct EliminatedKnots {
     /// Bound on the world distance after inserting them again.
     pub deviation_mm: f64,
 }
-/// One interior line of the patch at a constant edge fraction.
+/// One interior line of the patch at a constant fraction of the cut direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InteriorLine {
     pub fraction: f64,
@@ -97,6 +105,19 @@ pub struct CertifiedKnottedSides {
     pub lines: Vec<InteriorLine>,
     /// Pole count of every network solved, each at most `NETWORK_POLES`.
     pub network_poles: Vec<usize>,
+}
+impl CertifiedKnottedSides {
+    /// The direction that is cut: `U` for knotted V edges, `V` for U edges.
+    /// Read from the knots of the patch, which has interior lines in one
+    /// direction at most. `None` if it has none.
+    pub fn cut_direction(&self) -> Option<Direction> {
+        let (u, v) = self.boundary.patch.surface.axes();
+        match [u, v].map(|a| !inner_knots(a).is_empty()) {
+            [true, false] => Some(Direction::U),
+            [false, true] => Some(Direction::V),
+            _ => None,
+        }
+    }
 }
 
 fn inner_knots(axis: &Axis) -> Vec<f64> {
@@ -285,24 +306,20 @@ fn line_order(
     Ok(if changes { required } else { available })
 }
 
-/// Solve one patch whose edges cross faces with independent inner knots.
-/// Conditions, orders and proofs are those of
-/// `match_certified_neighbor_sides`. No order is lowered and no limit raised.
-pub fn match_certified_knotted_sides(
+/// The patch before its proofs.
+struct Solved {
+    surface: Surface,
+    eliminated: Vec<EliminatedKnots>,
+    lines: Vec<InteriorLine>,
+    network_poles: Vec<usize>,
+}
+
+/// Cut in U and solve. Knotted sides are on V edges.
+fn solve_cells(
     candidate: &Surface,
     matches: &[NeighborSideMatch<'_>],
-    normal_direction: Point,
-) -> Result<CertifiedKnottedSides, KnottedSideError> {
-    let mut used = std::collections::BTreeSet::new();
-    if matches.is_empty() || !matches.iter().all(|m| used.insert(m.candidate_edge)) {
-        return Err(NetworkError::InvalidInput.into());
-    }
-    let prepared = matches
-        .iter()
-        .enumerate()
-        .map(|(side, m)| prepare(candidate, m, normal_direction, side))
-        .collect::<Result<Vec<_>, _>>()?;
-
+    prepared: &[Prepared],
+) -> Result<Solved, KnottedSideError> {
     let mut eliminated = vec![];
     let mut reduce = |side: Option<usize>, s: &Surface| -> Result<Surface, KnottedSideError> {
         let (reduced, count, deviation_mm) = eliminate(s)?;
@@ -320,7 +337,7 @@ pub fn match_certified_knotted_sides(
         return Err(KnottedSideError::TransverseKnots { side: None });
     }
     let (mut runs, mut ends) = (vec![], vec![]);
-    for (side, (m, p)) in matches.iter().zip(&prepared).enumerate() {
+    for (side, (m, p)) in matches.iter().zip(prepared).enumerate() {
         let on_v = matches!(m.candidate_edge, Edge::VMin | Edge::VMax);
         if !on_v && !m.changes().is_empty() {
             return Err(NeighborSideError::MixedOrderLayout { side }.into());
@@ -395,7 +412,7 @@ pub fn match_certified_knotted_sides(
     }
     let orders = cuts
         .iter()
-        .map(|f| line_order(&base, matches, &prepared, &runs, *f))
+        .map(|f| line_order(&base, matches, prepared, &runs, *f))
         .collect::<Result<Vec<_>, _>>()?;
     let breaks: Vec<f64> = std::iter::once(0.)
         .chain(cuts.iter().copied())
@@ -580,6 +597,93 @@ pub fn match_certified_knotted_sides(
             continuity,
         });
     }
+    Ok(Solved {
+        surface,
+        eliminated,
+        lines,
+        network_poles,
+    })
+}
+
+/// Exchange U and V. Permutes knots, poles and weights, without arithmetic.
+fn exchange(s: &Surface) -> Result<Surface, Error> {
+    let (u, v) = s.axes();
+    let (nu, nv) = (u.pole_count(), v.pole_count());
+    let (mut poles, mut weights) = (vec![], vec![]);
+    for k in (0..nu).flat_map(|i| (0..nv).map(move |j| j * nu + i)) {
+        poles.push(s.poles()[k]);
+        weights.push(s.weights()[k]);
+    }
+    Surface::new(v.clone(), u.clone(), poles, weights)
+}
+fn exchange_edge(edge: Edge) -> Edge {
+    match edge {
+        Edge::UMin => Edge::VMin,
+        Edge::UMax => Edge::VMax,
+        Edge::VMin => Edge::UMin,
+        Edge::VMax => Edge::UMax,
+    }
+}
+
+/// Check every side against its original faces. Each edge has one side.
+fn prepare_all(
+    candidate: &Surface,
+    matches: &[NeighborSideMatch<'_>],
+    normal_direction: Point,
+) -> Result<Vec<Prepared>, KnottedSideError> {
+    let mut used = std::collections::BTreeSet::new();
+    if matches.is_empty() || !matches.iter().all(|m| used.insert(m.candidate_edge)) {
+        return Err(NetworkError::InvalidInput.into());
+    }
+    let prepared = matches
+        .iter()
+        .enumerate()
+        .map(|(side, m)| prepare(candidate, m, normal_direction, side))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(prepared)
+}
+
+/// Solve one patch whose edges cross faces with independent inner knots.
+/// Conditions, orders and proofs are those of
+/// `match_certified_neighbor_sides`. No order is lowered and no limit raised.
+/// Sides with inner knots or several orders lie on V edges or on U edges.
+pub fn match_certified_knotted_sides(
+    candidate: &Surface,
+    matches: &[NeighborSideMatch<'_>],
+    normal_direction: Point,
+) -> Result<CertifiedKnottedSides, KnottedSideError> {
+    let prepared = prepare_all(candidate, matches, normal_direction)?;
+
+    // These two refusals state that the data need cuts in V.
+    let needs_v = |e: &KnottedSideError| {
+        matches!(
+            e,
+            KnottedSideError::TransverseKnots { .. }
+                | KnottedSideError::Neighbor(NeighborSideError::MixedOrderLayout { .. })
+        )
+    };
+    let solved = match solve_cells(candidate, matches, &prepared) {
+        Err(e) if needs_v(&e) => {
+            let turned: Vec<_> = matches
+                .iter()
+                .map(|m| NeighborSideMatch {
+                    candidate_edge: exchange_edge(m.candidate_edge),
+                    ..*m
+                })
+                .collect();
+            // The exact strips belong to edge fractions, which do not change.
+            match solve_cells(&exchange(candidate)?, &turned, &prepared) {
+                Err(other) if needs_v(&other) => return Err(e),
+                Ok(mut solved) => {
+                    solved.surface = exchange(&solved.surface)?;
+                    solved
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        other => other?,
+    };
+    let surface = solved.surface;
     let bound = certify_composed_trim_normal(&surface, normal_direction)?.lower_bound;
     let protected = protected_gap(candidate, &surface)?;
     let sides = matches
@@ -600,9 +704,9 @@ pub fn match_certified_knotted_sides(
             bridge_regularity: None,
         },
         sides,
-        eliminated,
-        lines,
-        network_poles,
+        eliminated: solved.eliminated,
+        lines: solved.lines,
+        network_poles: solved.network_poles,
     })
 }
 

@@ -69,6 +69,7 @@ impl std::fmt::Display for NativeRationalLoftError {
 }
 impl std::error::Error for NativeRationalLoftError {}
 type R<T> = Result<T, NativeRationalLoftError>;
+mod multispan;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NativeRationalLoftCertificate {
@@ -173,8 +174,12 @@ fn station_parameter([lo, hi]: [f64; 2], i: usize, last: usize, shift: f64) -> f
 /// all Δp_ij≥min_d, wi,wj≥min_w, denominator ≤2^(2n-2).
 /// Thus positive whole derivative bound min_d*min_w²/(2^(2n-2)*Uspan).
 /// Axial gauge uniquely recovers V and section projection recovers U;
-/// Jacobian area ≥ projected derivative/2. No generic mixed-weight,
-/// arbitrary oriented-section, closed, self-intersecting or solid loft.
+/// Jacobian area ≥ projected derivative/2. The bounded common multi-span
+/// extension uses certificate-only exact scalar homogeneous extraction at
+/// original C2 U knots with all pair determinants positive in every cell.
+/// It preserves the original output U basis and every rational weight.
+/// No generic mixed-weight, arbitrary oriented-section, closed,
+/// self-intersecting or solid loft.
 pub fn loft_native_rational_sections(
     sections: &[NativeLoftSection],
     spec: NativeRationalLoftSpec,
@@ -205,14 +210,23 @@ pub fn loft_native_rational_sections(
     let axis = first.axis();
     let degree = axis.degree();
     let nu = axis.pole_count();
-    if !(1..=6).contains(&degree) || nu != degree + 1 || !first.weights().contains(&1.) {
+    if !(1..=6).contains(&degree) || !first.weights().contains(&1.) {
         return Err(UnsupportedSection { index: 0 });
     }
+    // Retain the exact original single-cell route. The added profile only
+    // certifies a bounded common C2-or-better U axis; actual source basis and
+    // weights are never refined/replaced.
+    let multi_cells = if nu == degree + 1 {
+        None
+    } else {
+        Some(multispan::profile(axis)?)
+    };
     let gauge = spec.axial_gauge_axis;
     let sign = f64::from(spec.axial_gauge_sign);
     let origin_gauge = first.poles()[0][gauge];
     let v0 = sections[0].station;
     let mut min_diff = f64::INFINITY;
+    let mut multi_projection_bound = f64::INFINITY;
     let mut nontranslate = false;
     for (index, s) in sections.iter().enumerate() {
         let c = &s.curve;
@@ -242,6 +256,15 @@ pub fn loft_native_rational_sections(
             }
             min_diff = min_diff.min(d);
         }
+        if let Some(cells) = &multi_cells {
+            multi_projection_bound = multi_projection_bound.min(multispan::projection_lower(
+                axis,
+                cells,
+                &values,
+                c.weights(),
+                index,
+            )?);
+        }
         let offset = point_difference(c.poles()[0], first.poles()[0])?;
         for (&p, &q) in c.poles().iter().zip(first.poles()) {
             if point_difference(p, q)? != offset {
@@ -259,12 +282,16 @@ pub fn loft_native_rational_sections(
         .fold(f64::INFINITY, f64::min);
     let ud = axis.domain();
     let uspan = exact_sub(ud[1], ud[0]).ok_or(InexactArithmetic)?;
-    let projection_bound = Positive::exact(min_diff)
-        .mul(Positive::exact(wmin))
-        .mul(Positive::exact(wmin))
-        .div_exact((1_u32 << (2 * degree - 2)) as f64)
-        .div_exact(uspan)
-        .lo;
+    let projection_bound = if multi_cells.is_some() {
+        multi_projection_bound
+    } else {
+        Positive::exact(min_diff)
+            .mul(Positive::exact(wmin))
+            .mul(Positive::exact(wmin))
+            .div_exact((1_u32 << (2 * degree - 2)) as f64)
+            .div_exact(uspan)
+            .lo
+    };
     let area_bound = Positive::exact(projection_bound).div_exact(2.).lo;
     if !projection_bound.is_finite()
         || projection_bound <= 0.
@@ -348,11 +375,37 @@ pub fn loft_native_rational_sections(
         max_boundary_position_gap_mm: 0.,
         minimum_observed_jacobian_area_mm2_per_native_uv: f64::INFINITY,
     };
+    // Preserve the old single-cell diagnostic stations exactly. Check
+    // each actual new U cell, every original knot and both adjacent
+    // representable one-sided stations; analytic C2 follows independently
+    // from the native multiplicity restrictions and exact original axis.
+    let u_stations = if let Some(cells) = &multi_cells {
+        let mut q = Vec::new();
+        for (i, &cell) in cells.iter().enumerate() {
+            q.extend((0..=14).map(|j| station_parameter(cell, j, 14, 0.297)));
+            if i + 1 < cells.len() {
+                let knot = cell[1];
+                if knot.next_down() > cell[0] {
+                    q.push(knot.next_down());
+                }
+                if knot.next_up() < cells[i + 1][1] {
+                    q.push(knot.next_up());
+                }
+            }
+        }
+        q.sort_by(f64::total_cmp);
+        q.dedup();
+        q
+    } else {
+        (0..=14)
+            .map(|i| station_parameter(ud, i, 14, 0.297))
+            .collect()
+    };
+    // Existing callers use the exact same old order for a single U cell.
     for (k, pair) in sections.windows(2).enumerate() {
         let [a, b] = [&pair[0], &pair[1]];
         let span = b.station - a.station;
-        for i in 0..=14 {
-            let u = station_parameter(ud, i, 14, 0.297);
+        for &u in &u_stations {
             let x = a.curve.jet_ordered(u, 2)?;
             let y = b.curve.jet_ordered(u, 2)?;
             for j in 0..=12 {
@@ -424,8 +477,8 @@ pub fn loft_native_rational_sections(
                         &boundaries.terminal_section,
                         u,
                     ),
-                    (i == 0, &boundaries.section_start_rail, v),
-                    (i == 14, &boundaries.section_end_rail, v),
+                    (u == ud[0], &boundaries.section_start_rail, v),
+                    (u == ud[1], &boundaries.section_end_rail, v),
                 ] {
                     if on {
                         let gap = distance(c.jet_ordered(t, 0)?[0], s[0][0]);

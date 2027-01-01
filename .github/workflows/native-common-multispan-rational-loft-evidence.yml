@@ -1,0 +1,60 @@
+name: Native common multispan rational loft and independent exact jets
+on:
+  push:
+    branches:
+      - experiment/x04-wk99-05-common-multispan-loft-capability-candidate
+      - experiment/x04-integration
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-c07-p23-wk99-02-c27-multispan-loft-u-edge-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-native-and-fraction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Actual native multispan loft and retained section lofts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-wk99-05-common-u
+          export WX_WK99_05_MULTISPAN_LOFT=/tmp/wx-wk99-05-common-u/native.csv
+          cargo +1.101.0 test --release --test native_common_multispan_rational_loft --test native_mixed_rational_loft --test native_rational_loft -- --nocapture 2>&1 | tee /tmp/wx-wk99-05-common-u/native.log
+          test -s "$WX_WK99_05_MULTISPAN_LOFT"
+      - name: Independent original native basis, exact C2 limits and actual jet replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/wk99_05_common_multispan_loft_exact_reference.py /tmp/wx-wk99-05-common-u/native.csv | tee /tmp/wx-wk99-05-common-u/reference.json
+          python - <<'PY'
+          import json, math, pathlib, re
+          p = pathlib.Path('/tmp/wx-wk99-05-common-u')
+          result = json.loads((p/'reference.json').read_text())
+          assert result['native_evidence_status']=='actual native CSV verified'
+          assert result['native_rows_verified']==result['analytic_stations']==308
+          assert result['exact_homogeneous_extraction'] is True
+          assert result['global_projection_lower']=='1/64'
+          assert result['jacobian_area_lower']=='1/128'
+          assert result['exact_u_C2_limit_checks']==28 and result['exact_v_C2_limit_checks']==22
+          gap = result['max_native_component_gap']
+          assert math.isfinite(gap) and 0<=gap<=1e-8
+          summaries=re.findall(r'^test result: ok\. (\d+) passed; 0 failed; 0 ignored;', (p/'native.log').read_text(), re.MULTILINE)
+          assert sorted(map(int,summaries))==[2,2,3],summaries
+          print('Verified 308 native rows and 18 jet components per row with independent exact original-basis and C2 certificates; all seven native tests passed.')
+          PY
+      - run: cargo +1.101.0 clippy --release --lib --test native_common_multispan_rational_loft -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wk99-05-common-multispan-rational-loft
+          path: /tmp/wx-wk99-05-common-u/
+          if-no-files-found: error

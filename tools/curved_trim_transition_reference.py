@@ -141,6 +141,20 @@ def jets(s, u, v, left=False):
     return out
 
 
+def exchange(s):
+    """The same surface with U and V exchanged, a permutation of its data."""
+    nu, nv = len(s["U"]) - s["pu"] - 1, len(s["V"]) - s["pv"] - 1
+    order = [j * nu + i for i in range(nu) for j in range(nv)]
+    return {
+        "pu": s["pv"],
+        "pv": s["pu"],
+        "U": s["V"],
+        "V": s["U"],
+        "P": [x for k in order for x in s["P"][3 * k : 3 * k + 3]],
+        "W": [s["W"][k] for k in order],
+    }
+
+
 def shape(j):
     """World shape operator times |N| exactly, with N and |N|^2."""
     a, b = j[1, 0], j[0, 1]
@@ -207,7 +221,7 @@ def up(x):
 
 def residuals(case, e, count):
     """Exact rational upper bounds of the three residuals over the points."""
-    s = case["surface"]
+    s = exchange(case["surface"]) if e.get("edge") == "U" else case["surface"]
     arc, aw = vec(e["arc_poles"]), vec(e["arc_weights"])
     ak = vec(e["arc_knots"]) if "arc_knots" in e else unit_knots(len(aw))
     span = vec(e["span"]) if "span" in e else [F(0), F(1)]
@@ -260,9 +274,10 @@ def audit_line(case, line, count):
 
     Derivatives up to the claimed order must be equal as rational numbers.
     """
-    s = case["surface"]
-    u, order = vec(line["fraction"])[0], line["continuity"]
-    assert s["U"][0] == 0 and s["U"][-1] == 1 and u in s["U"]
+    s = exchange(case["surface"]) if case.get("cut") == "V" else case["surface"]
+    f, order = vec(line["fraction"])[0], line["continuity"]
+    u = s["U"][0] + (s["U"][-1] - s["U"][0]) * f
+    assert u in s["U"]
     equal, worst = True, [F(0)] * 3
     for i in range(count + 1):
         v = s["V"][0] + (s["V"][-1] - s["V"][0]) * F(i, count)
@@ -274,7 +289,7 @@ def audit_line(case, line, count):
         worst = [max(p, q) for p, q in zip(worst, point)]
     return {
         "case": case["name"],
-        "fraction": float(u),
+        "fraction": float(f),
         "continuity": order,
         "points": count + 1,
         "derivatives_equal": equal,

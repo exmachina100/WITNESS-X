@@ -40,8 +40,8 @@ use crate::{
 #[path = "knotted_side.rs"]
 mod knotted_side;
 pub use knotted_side::{
-    match_certified_knotted_sides, CertifiedKnottedSides, EliminatedKnots, InteriorLine,
-    KnottedSideError, NETWORK_POLES,
+    match_certified_knotted_sides, measure_corner_conflict, CertifiedKnottedSides, CornerConflict,
+    EliminatedKnots, InteriorLine, KnottedSideError, NETWORK_POLES,
 };
 
 const POSITION_MM: f64 = 1e-8;

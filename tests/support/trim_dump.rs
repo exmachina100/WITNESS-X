@@ -39,15 +39,17 @@ fn record(
     order: usize,
     p: &SegmentContinuityBound,
 ) -> String {
-    assert!(matches!(edge, Edge::VMin | Edge::VMax));
     let arc = &s.neighbor.loops()[s.ring][s.arc];
     let mut interval = interval.map_or(String::new(), |i| format!("\"interval\":{},", bits(&i)));
+    if matches!(edge, Edge::UMin | Edge::UMax) {
+        interval.push_str("\"edge\":\"U\",");
+    }
     if one_sided {
         interval.push_str("\"one_sided\":true,");
     }
     format!(
         "{{\"end\":{},\"order\":{},\"reverse\":{},{}\"support\":{},\"arc_knots\":{},\"arc_poles\":{},\"arc_weights\":{},\"span\":{},\"phi\":{},\"phi_weights\":{},\"proved\":[{:e},{:e},{:e}]}}",
-        usize::from(edge == Edge::VMax),
+        usize::from(matches!(edge, Edge::UMax | Edge::VMax)),
         order,
         reverse,
         interval,
@@ -170,6 +172,30 @@ pub fn knotted(
         .collect();
     out.truncate(out.len() - 1);
     out + &format!(",\"lines\":[{}]}}", lines.join(","))
+}
+/// As `knotted` for lines cut in V, with the candidate whose four boundaries
+/// are protected and the bound reported for them.
+#[allow(dead_code)]
+pub fn u_edge(
+    name: &str,
+    candidate: &Surface,
+    s: &Surface,
+    m: &[NeighborSideMatch<'_>],
+    reports: &[NeighborSideReport],
+    lines: &[(f64, usize)],
+    rail_mm: f64,
+) -> String {
+    let mut out = knotted(name, s, m, reports, lines);
+    out.truncate(out.len() - 1);
+    out + &format!(
+        ",\"cut\":\"V\",\"candidate\":{},\"rail_mm\":{rail_mm:e}}}",
+        patch(candidate)
+    )
+}
+/// Writes only when `WITNESS_U_EDGE_DUMP_DIR` is set.
+#[allow(dead_code)]
+pub fn write_u_edge(file: &str, cases: &[String]) {
+    write_in("WITNESS_U_EDGE_DUMP_DIR", file, cases);
 }
 /// Writes only when `WITNESS_KNOTTED_SIDE_DUMP_DIR` is set.
 #[allow(dead_code)]

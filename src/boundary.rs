@@ -458,8 +458,8 @@ pub use trim_matching::{
     CertifiedTrimmedBoundary,
 };
 pub use trim_matching::{
-    match_certified_knotted_sides, CertifiedKnottedSides, EliminatedKnots, InteriorLine,
-    KnottedSideError, NETWORK_POLES,
+    match_certified_knotted_sides, measure_corner_conflict, CertifiedKnottedSides, CornerConflict,
+    EliminatedKnots, InteriorLine, KnottedSideError, NETWORK_POLES,
 };
 pub use trim_matching::{
     match_mixed_neighbors, match_ruled_bridge_neighbors, match_trimmed_neighbors,

@@ -15,6 +15,8 @@ DUMPS = ROOT / "docs" / "evidence" / "curved-trim-correspondence-dump-v3"
 spec = importlib.util.spec_from_file_location("trim_reference", TOOL)
 ref = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ref)
+sys.path.insert(0, str(ROOT / "tools"))
+import u_edge_knotted_reference as uref  # noqa: E402
 
 
 class Angle(unittest.TestCase):
@@ -204,6 +206,41 @@ class Retained(unittest.TestCase):
         self.assertEqual(n["continuity"], 1)
         n["continuity"] = 2
         self.assertFalse(ref.audit_line(case, n, 4)["derivatives_equal"])
+
+    def test_u_edge_dump_and_its_alterations(self):
+        folder = DUMPS.parent / "u-edge-knotted-dump-v1"
+        report = json.loads((DUMPS.parent / "u-edge-knotted-reference-v1.json").read_text())
+        self.assertTrue(report["ok"])
+        cases = [c for p in sorted(folder.glob("*.json")) for c in json.loads(p.read_text())]
+        self.assertEqual(len(report["edges"]), sum(len(c["edges"]) for c in cases))
+        orders = {(e["edge"], e["order"]) for e in report["edges"]}
+        self.assertEqual(orders, {("U", 0), ("U", 1), ("U", 2), ("V", 1)})
+        # One case has asymmetric domains of the candidate and of every face.
+        case = next(c for c in cases if "asymmetric" in c["name"])
+        ref.load(case["candidate"])
+        ends = [[case["candidate"][k][i] for i in (0, -1)] for k in "UV"]
+        self.assertEqual(ends, [[3, F(7, 2)], [-2, 6]])
+        for e in case["edges"]:
+            ref.load(e["support"])
+            s = e["support"]
+            self.assertEqual([s["U"][0], s["U"][-1], s["V"][0], s["V"][-1]], [2, 6, -1, -F(3, 4)])
+        text = json.dumps(next(c for c in cases if c["name"].startswith("unequal [[")))
+        edges, lines, rails = uref.audit(json.loads(text), 4)
+        self.assertTrue(rails["ok"] and all(e["bounds_dominate"] for e in edges))
+        self.assertTrue(all(n["derivatives_equal"] for n in lines))
+        # Read as a V edge, the same record does not match its face.
+        case = json.loads(text)
+        del case["edges"][0]["edge"]
+        self.assertFalse(uref.audit(case, 4)[0][0]["bounds_dominate"])
+        # A locked boundary moved by 1e-6 mm, far from both corners.
+        case = json.loads(text)
+        s = case["candidate"]
+        ref.load(s)
+        nu = len(s["U"]) - s["pu"] - 1
+        k = 3 * (nu * ((len(s["V"]) - s["pv"] - 1) // 2)) + 2
+        z = struct.unpack(">d", bytes.fromhex(s["poles"][k]))[0]
+        s["poles"][k] = struct.pack(">d", z + 1e-6).hex()
+        self.assertFalse(uref.audit(case, 1)[2]["ok"])
 
     def test_a_shifted_break_in_a_dump_is_detected(self):
         path = DUMPS.parent / "corresponded-side-dump-v1" / "segments.json"

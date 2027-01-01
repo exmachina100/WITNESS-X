@@ -42,6 +42,43 @@ networks of 90 poles, or 180 at the junction. G1 neighbors at both ends can be
 added. The cylinder family refused in X54 is solved after its four inserted
 knots are proved redundant.
 
+## Knotted sides on U edges
+
+The same route solves faces on `UMin` and `UMax`. If the data need cuts in V,
+the candidate is stated with U and V exchanged. This permutes knots, poles and
+weights and does no arithmetic. The faces, arcs, maps, offsets and scales are
+not touched, because they belong to edge fractions. The solved patch is
+permuted back, and all proofs then run on the patch as the caller stated it:
+the normal guard, the four whole protected boundaries against the original
+candidate, and every segment on its own U edge. `cut_direction()`
+reads the direction of the interior lines from the patch.
+
+The X55 route refused this as `TransverseKnots`. For two knot layouts and five
+order combinations the patch on U edges equals the one on V edges bit for bit
+after exchanging parameters, and the limits give the same numbers. Exchanging
+the parameters turns the normal around, so the caller states the opposite
+direction.
+
+The separate call `measure_corner_conflict` explains a solver refusal. It gives
+the first derivative, through total order three, on which a face contradicts
+the locked boundary or the face across the corner, with the gap in mm and an
+angle. The solve never calls it: it cannot admit or refuse a patch, and the
+solver's own typed error stays. If a value is not finite the call returns an
+error and no number. The contact of two G2 sides at total order four is not
+compared, so `None` does not mean that a patch exists.
+
+Parameter domains may be asymmetric and differ from [0, 1], on the candidate
+and on every face. As before, the patch states its cut axis in edge fractions
+on [0, 1] and keeps the candidate's domain on the other axis. Boundaries are
+compared at equal edge fractions.
+
+Exact audit of 30 segments, 23 interior lines and 28 whole boundaries, with
+one case on asymmetric domains:
+[reference](evidence/u-edge-knotted-reference-v1.json),
+[dumps](evidence/u-edge-knotted-dump-v1). Segments and lines are finite
+points. The boundaries use the whole-domain certificate of
+[the X55 proof](x55-protected-rail-proof.md).
+
 ## Refusals
 
 | Refusal | Meaning |
@@ -50,7 +87,7 @@ knots are proved redundant.
 | `NormalBudget` | coefficient pairs of the final normal guard above 262,144 |
 | `CellLimit` | more than 17 cells, the limit of the exact join |
 | `InteriorContinuity` | candidate or face not smooth enough at an interior line |
-| `TransverseKnots` | knots across the cut direction |
+| `TransverseKnots` | knots in both directions, so no single cut direction |
 | `Neighbor` | every refusal of the X54 route, with its measured numbers |
 
 ## Independent evidence
@@ -70,9 +107,9 @@ finite points.
   order change at degree 12 by 5 needs 260 poles and is refused.
 - Closely spaced redundant knots may not be provable in f64. They are kept and
   count as genuine.
-- Knotted sides and mixed orders on `VMin` and `VMax` only. Sides on `UMin` and
-  `UMax` need one order and no inner knot. The candidate may have no inner
-  knot in V.
+- Knotted sides and mixed orders on both V edges or on both U edges, not in
+  both directions at once. The sides across them need one order and no inner
+  knot, and the candidate no inner knot along those.
 - At a junction with an order change the interior line has the smoothness the
   junction needs, not more. Beside a G0 segment it can be a crease unless
   `junction_order` is 1.

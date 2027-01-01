@@ -38,6 +38,8 @@ on:
       - experiment/x04-wk99-02-heterogeneous-top-miter-capability-candidate
       - experiment/x04-wk99-05-c27-same-law-reference-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-c07-p23-wk99-02-c27-capability-candidate
+      - experiment/x04-wk99-05-common-multispan-loft-capability-candidate
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-c07-p23-wk99-02-c27-multispan-loft-u-edge-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
