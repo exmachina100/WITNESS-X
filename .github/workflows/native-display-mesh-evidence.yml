@@ -53,6 +53,7 @@ on:
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-c07-capability-candidate
+      - experiment/x04-cap-aware-cut-vertex-boolean-capability-candidate
       - experiment/x04-neon-directed-axial-source-capability-candidate
     paths:
       - STATUS.md
