@@ -1485,3 +1485,7 @@ Full local retained/native/adapter/frozen gates required; no promotion.
   explicit occupancy witnesses agree, strict max seam ≤2.556e−8 mm. Old
   standalone inward API still refuses; no disconnected/island/general STEP
   parity or private input/score claim. See docs/x04-native-edited-material-void-step.md.
+
+### PHOTON-021 isolated multispan rational secondary light-path candidate
+- Exact initial local base f1b7e45; native red faf42258 0/3 (legacy secondary does not admit multispan graph), actual focused green37ef1cf 3/3 and protected G2 transaction1/1 in fresh unique target. Exact affine homogeneous coordinate identity per original native knot cell, positive rational/constant weights, directed homogeneous height union across all touched cells, existing strict secondary slope/trim/physical root-gap gates. Original primary and protected transaction retained.
+- Independent exact stored-binary64 Fraction replay four actual native records, original rational and polynomial screen opaque/exact aperture at both knot seams, directed physical root bound <5.961e-8 mm at unchanged1e-7 mm. Exact boundary/grazing/coincidence/non-affine typed refusals, native source audit and original real studio blocker/clear G2 transaction verified. No generic trim/rational visibility, illumination or score claim. Full gate requirements remain in docs/photon-021-multispan-light-path.md; isolated no production/app mutation.

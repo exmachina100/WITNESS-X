@@ -1,0 +1,30 @@
+name: PHOTON-021 exact multispan secondary light-path evidence
+on:
+  push:
+    branches:
+      - experiment/x04-photon021-multispan-light-path-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-multispan-light-path:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - run: rustc +1.101.0 -Vv
+      - run: |
+          set -o pipefail
+          mkdir -p /tmp/wx-photon021
+          cargo +1.101.0 test --release --test photon_multispan_light_path -- --nocapture | tee /tmp/wx-photon021/native.log
+          python3 tools/photon_multispan_light_path_reference.py --native-log /tmp/wx-photon021/native.log | tee /tmp/wx-photon021/exact.json
+          cargo +1.101.0 test --release --test photon_camera_stroke shadow_safe_g2_accepts_multispan_fixed_scene -- --nocapture | tee /tmp/wx-photon021/transaction.log
+      - run: cargo +1.101.0 clippy --test photon_multispan_light_path --test photon_camera_stroke -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photon-021-multispan-light-path
+          path: /tmp/wx-photon021/
+          if-no-files-found: ignore
