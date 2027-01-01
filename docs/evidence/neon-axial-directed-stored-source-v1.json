@@ -1,0 +1,1365 @@
+[
+  {
+    "case": 0,
+    "file": "case-0.stp",
+    "shift": 0,
+    "web": 0,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "0",
+      "0"
+    ],
+    "original_axial_gap_mm": [
+      0.0,
+      0.0
+    ],
+    "canonical_circle_center_gap_mm": 0.0,
+    "canonical_circle_center_gap_exact": "0",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": true,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 1,
+    "file": "case-1.stp",
+    "shift": 0,
+    "web": 9.999e-07,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "281446829/281474976710656",
+      "281446829/281474976710656"
+    ],
+    "original_axial_gap_mm": [
+      9.998999992433255e-07,
+      9.998999992433255e-07
+    ],
+    "canonical_circle_center_gap_mm": 9.998999992433255e-07,
+    "canonical_circle_center_gap_exact": "281446829/281474976710656",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 2,
+    "file": "case-2.stp",
+    "shift": 0,
+    "web": 1e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "281474977/281474976710656",
+      "281474977/281474976710656"
+    ],
+    "original_axial_gap_mm": [
+      1.0000000010279564e-06,
+      1.0000000010279564e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.0000000010279564e-06,
+    "canonical_circle_center_gap_exact": "281474977/281474976710656",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 3,
+    "file": "case-3.stp",
+    "shift": 0,
+    "web": 1.0001e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "70375781/70368744177664",
+      "70375781/70368744177664"
+    ],
+    "original_axial_gap_mm": [
+      1.0000999992598736e-06,
+      1.0000999992598736e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.0000999992598736e-06,
+    "canonical_circle_center_gap_exact": "70375781/70368744177664",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 4,
+    "file": "case-4.stp",
+    "shift": 0,
+    "web": 1.2e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "84442493/70368744177664",
+      "84442493/70368744177664"
+    ],
+    "original_axial_gap_mm": [
+      1.1999999998124622e-06,
+      1.1999999998124622e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.1999999998124622e-06,
+    "canonical_circle_center_gap_exact": "84442493/70368744177664",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 5,
+    "file": "case-5.stp",
+    "shift": 1000,
+    "web": 9.999e-07,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "4397607/4398046511104",
+      "4397607/4398046511104"
+    ],
+    "original_axial_gap_mm": [
+      9.999000667448854e-07,
+      9.999000667448854e-07
+    ],
+    "canonical_circle_center_gap_mm": 9.999000667448854e-07,
+    "canonical_circle_center_gap_exact": "4397607/4398046511104",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 6,
+    "file": "case-6.stp",
+    "shift": 1000,
+    "web": 1e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "4398047/4398046511104",
+      "4398047/4398046511104"
+    ],
+    "original_axial_gap_mm": [
+      1.0000001111620804e-06,
+      1.0000001111620804e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.0000001111620804e-06,
+    "canonical_circle_center_gap_exact": "4398047/4398046511104",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 7,
+    "file": "case-7.stp",
+    "shift": 1000,
+    "web": 1.0001e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 3.552713678800501e-14,
+    "original_axial_gap_exact": [
+      "2199243/2199023255552",
+      "2199243/2199023255552"
+    ],
+    "original_axial_gap_mm": [
+      1.0000999282056e-06,
+      1.0000999282056e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.0000999282056e-06,
+    "canonical_circle_center_gap_exact": "2199243/2199023255552",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 8,
+    "file": "case-8.stp",
+    "shift": 100000,
+    "web": 9.999e-07,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "8589/8589934592",
+      "8589/8589934592"
+    ],
+    "original_axial_gap_mm": [
+      9.998911991715431e-07,
+      9.998911991715431e-07
+    ],
+    "canonical_circle_center_gap_mm": 9.998911991715431e-07,
+    "canonical_circle_center_gap_exact": "8589/8589934592",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 9,
+    "file": "case-9.stp",
+    "shift": 100000,
+    "web": 1e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "4295/4294967296",
+      "4295/4294967296"
+    ],
+    "original_axial_gap_mm": [
+      1.00000761449337e-06,
+      1.00000761449337e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.00000761449337e-06,
+    "canonical_circle_center_gap_exact": "4295/4294967296",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 10,
+    "file": "case-10.stp",
+    "shift": 100000,
+    "web": 1.0001e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "34363/34359738368",
+      "34363/34359738368"
+    ],
+    "original_axial_gap_mm": [
+      1.0000949259847403e-06,
+      1.0000949259847403e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.0000949259847403e-06,
+    "canonical_circle_center_gap_exact": "34363/34359738368",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 11,
+    "file": "case-11.stp",
+    "shift": 900000,
+    "web": 9.999e-07,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "4295/4294967296",
+      "4295/4294967296"
+    ],
+    "original_axial_gap_mm": [
+      1.00000761449337e-06,
+      1.00000761449337e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.00000761449337e-06,
+    "canonical_circle_center_gap_exact": "4295/4294967296",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 12,
+    "file": "case-12.stp",
+    "shift": 900000,
+    "web": 1e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "4295/4294967296",
+      "4295/4294967296"
+    ],
+    "original_axial_gap_mm": [
+      1.00000761449337e-06,
+      1.00000761449337e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.00000761449337e-06,
+    "canonical_circle_center_gap_exact": "4295/4294967296",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 13,
+    "file": "case-13.stp",
+    "shift": 900000,
+    "web": 1.0001e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "4295/4294967296",
+      "4295/4294967296"
+    ],
+    "original_axial_gap_mm": [
+      1.00000761449337e-06,
+      1.00000761449337e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.00000761449337e-06,
+    "canonical_circle_center_gap_exact": "4295/4294967296",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 14,
+    "file": "case-14.stp",
+    "shift": 900000,
+    "web": 1.2e-06,
+    "dz": 0,
+    "tilt": 0,
+    "offset": 0,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 4.568789790937444e-12,
+    "original_axial_gap_exact": [
+      "2577/2147483648",
+      "2577/2147483648"
+    ],
+    "original_axial_gap_mm": [
+      1.200009137392044e-06,
+      1.200009137392044e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.200009137392044e-06,
+    "canonical_circle_center_gap_exact": "2577/2147483648",
+    "floor_circle_residual_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "source_support_exact": true,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 15,
+    "file": "case-15.stp",
+    "shift": 0,
+    "web": 1.19e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "42280083976705046827295454392391/42535295865117307932921825928971026432",
+      "42280083976705046827295454392391/42535295865117307932921825928971026432"
+    ],
+    "original_axial_gap_mm": [
+      9.93999997338174e-07,
+      9.93999997338174e-07
+    ],
+    "canonical_circle_center_gap_mm": 1.1899999989850585e-06,
+    "canonical_circle_center_gap_exact": "167477611/140737488355328",
+    "floor_circle_residual_mm": [
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ],
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.0000000233721948e-07,
+        2.0000000233721948e-07
+      ],
+      [
+        2.0000000233721948e-07,
+        2.0000000233721948e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 16,
+    "file": "case-16.stp",
+    "shift": 0,
+    "web": 1.196e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "42535295773012067637508270059591/42535295865117307932921825928971026432",
+      "42535295773012067637508270059591/42535295865117307932921825928971026432"
+    ],
+    "original_axial_gap_mm": [
+      9.999999978346161e-07,
+      9.999999978346161e-07
+    ],
+    "canonical_circle_center_gap_mm": 1.1959999994815007e-06,
+    "canonical_circle_center_gap_exact": "42080509/35184372088832",
+    "floor_circle_residual_mm": [
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ],
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.0000000233721948e-07,
+        2.0000000233721948e-07
+      ],
+      [
+        2.0000000233721948e-07,
+        2.0000000233721948e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 17,
+    "file": "case-17.stp",
+    "shift": 0,
+    "web": 1.196000001e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "42535295773012067637508270059591/42535295865117307932921825928971026432",
+      "42535295773012067637508270059591/42535295865117307932921825928971026432"
+    ],
+    "original_axial_gap_mm": [
+      9.999999978346161e-07,
+      9.999999978346161e-07
+    ],
+    "canonical_circle_center_gap_mm": 1.1959999994815007e-06,
+    "canonical_circle_center_gap_exact": "42080509/35184372088832",
+    "floor_circle_residual_mm": [
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ],
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.0000000233721948e-07,
+        2.0000000233721948e-07
+      ],
+      [
+        2.0000000233721948e-07,
+        2.0000000233721948e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 18,
+    "file": "case-18.stp",
+    "shift": 0,
+    "web": 1.2e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 2.0000000233721948e-07,
+    "original_axial_gap_exact": [
+      "42705436970550081510983480504391/42535295865117307932921825928971026432",
+      "42705436970550081510983480504391/42535295865117307932921825928971026432"
+    ],
+    "original_axial_gap_mm": [
+      1.0039999981655776e-06,
+      1.0039999981655776e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.1999999998124622e-06,
+    "canonical_circle_center_gap_exact": "84442493/70368744177664",
+    "floor_circle_residual_mm": [
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ],
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.0000000233721948e-07,
+        2.0000000233721948e-07
+      ],
+      [
+        2.0000000233721948e-07,
+        2.0000000233721948e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 19,
+    "file": "case-19.stp",
+    "shift": 0,
+    "web": 1.24e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 8e-07,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 8.000000022434506e-07,
+    "original_axial_gap_exact": [
+      "88813697181290145346503503665357/85070591730234615865843651857942052864",
+      "88813697181290145346503503665357/85070591730234615865843651857942052864"
+    ],
+    "original_axial_gap_mm": [
+      1.0439999931224788e-06,
+      1.0439999931224788e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.2399999995693634e-06,
+    "canonical_circle_center_gap_exact": "349028971/281474976710656",
+    "floor_circle_residual_mm": [
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ],
+      [
+        9.800000002344224e-08,
+        9.800000002344224e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        8.000000022434506e-07,
+        8.000000022434506e-07
+      ],
+      [
+        8.000000022434506e-07,
+        8.000000022434506e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 20,
+    "file": "case-20.stp",
+    "shift": 100000,
+    "web": 1.19e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "2580570766241403253495298569/2596148429267413814265248164610048",
+      "2580570766241403253495298569/2596148429267413814265248164610048"
+    ],
+    "original_axial_gap_mm": [
+      9.939997024629265e-07,
+      9.939997024629265e-07
+    ],
+    "canonical_circle_center_gap_mm": 1.1899974197149277e-06,
+    "canonical_circle_center_gap_exact": "5111/4294967296",
+    "floor_circle_residual_mm": [
+      [
+        9.79988578259945e-08,
+        9.79988578259945e-08
+      ],
+      [
+        9.79988578259945e-08,
+        9.79988578259945e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ],
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 21,
+    "file": "case-21.stp",
+    "shift": 100000,
+    "web": 1.196e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "2596135686168941604119640585/2596148429267413814265248164610048",
+      "2596135686168941604119640585/2596148429267413814265248164610048"
+    ],
+    "original_axial_gap_mm": [
+      9.999950915370136e-07,
+      9.999950915370136e-07
+    ],
+    "canonical_circle_center_gap_mm": 1.1959928087890148e-06,
+    "canonical_circle_center_gap_exact": "20547/17179869184",
+    "floor_circle_residual_mm": [
+      [
+        9.79988578259945e-08,
+        9.79988578259945e-08
+      ],
+      [
+        9.79988578259945e-08,
+        9.79988578259945e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ],
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 22,
+    "file": "case-22.stp",
+    "shift": 100000,
+    "web": 1.2e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 2.00001522898674e-07,
+    "original_axial_gap_exact": [
+      "2606562671363117780751481353/2596148429267413814265248164610048",
+      "2606562671363117780751481353/2596148429267413814265248164610048"
+    ],
+    "original_axial_gap_mm": [
+      1.0040114201400429e-06,
+      1.0040114201400429e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.200009137392044e-06,
+    "canonical_circle_center_gap_exact": "2577/2147483648",
+    "floor_circle_residual_mm": [
+      [
+        9.79988578259945e-08,
+        9.79988578259945e-08
+      ],
+      [
+        9.79988578259945e-08,
+        9.79988578259945e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ],
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 23,
+    "file": "case-23.stp",
+    "shift": 900000,
+    "web": 1.19e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "2580872997696306910788975113/2596148429267413814265248164610048",
+      "2580872997696306910788975113/2596148429267413814265248164610048"
+    ],
+    "original_axial_gap_mm": [
+      9.941161177847534e-07,
+      9.941161177847534e-07
+    ],
+    "canonical_circle_center_gap_mm": 1.1899974197149277e-06,
+    "canonical_circle_center_gap_exact": "5111/4294967296",
+    "floor_circle_residual_mm": [
+      [
+        9.794065016508103e-08,
+        9.794065016508103e-08
+      ],
+      [
+        9.794065016508103e-08,
+        9.794065016508103e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ],
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 24,
+    "file": "case-24.stp",
+    "shift": 900000,
+    "web": 1.196e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(483)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "2595984570441489775472802313/2596148429267413814265248164610048",
+      "2595984570441489775472802313/2596148429267413814265248164610048"
+    ],
+    "original_axial_gap_mm": [
+      9.999368838761002e-07,
+      9.999368838761002e-07
+    ],
+    "canonical_circle_center_gap_mm": 1.1960510164499283e-06,
+    "canonical_circle_center_gap_exact": "5137/4294967296",
+    "floor_circle_residual_mm": [
+      [
+        9.805706548690797e-08,
+        9.805706548690797e-08
+      ],
+      [
+        9.805706548690797e-08,
+        9.805706548690797e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ],
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 25,
+    "file": "case-25.stp",
+    "shift": 900000,
+    "web": 1.2e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 2e-07,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 2.00001522898674e-07,
+    "original_axial_gap_exact": [
+      "2606260439908214123457804809/2596148429267413814265248164610048",
+      "2606260439908214123457804809/2596148429267413814265248164610048"
+    ],
+    "original_axial_gap_mm": [
+      1.003895004818216e-06,
+      1.003895004818216e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.200009137392044e-06,
+    "canonical_circle_center_gap_exact": "2577/2147483648",
+    "floor_circle_residual_mm": [
+      [
+        9.805706548690797e-08,
+        9.805706548690797e-08
+      ],
+      [
+        9.805706548690797e-08,
+        9.805706548690797e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ],
+      [
+        2.00001522898674e-07,
+        2.00001522898674e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 26,
+    "file": "case-26.stp",
+    "shift": 900000,
+    "web": 1.24e-06,
+    "dz": 5e-08,
+    "tilt": 4e-09,
+    "offset": 8e-07,
+    "admitted": true,
+    "reason": "",
+    "native_gap_mm": 8.00006091594696e-07,
+    "original_axial_gap_exact": [
+      "677557011983366220973734409/649037107316853453566312041152512",
+      "677557011983366220973734409/649037107316853453566312041152512"
+    ],
+    "original_axial_gap_mm": [
+      1.043941870726645e-06,
+      1.043941870726645e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.2400560081005096e-06,
+    "canonical_circle_center_gap_exact": "2663/2147483648",
+    "floor_circle_residual_mm": [
+      [
+        9.805706548690797e-08,
+        9.805706548690797e-08
+      ],
+      [
+        9.805706548690797e-08,
+        9.805706548690797e-08
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        8.00006091594696e-07,
+        8.00006091594696e-07
+      ],
+      [
+        8.00006091594696e-07,
+        8.00006091594696e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": true,
+    "original_gap_disposition": "strict_above_gate",
+    "axial_envelope_overlap": false,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 27,
+    "file": "case-27.stp",
+    "shift": 0,
+    "web": 1.2e-06,
+    "dz": 8e-07,
+    "tilt": 6.7e-08,
+    "offset": 8e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(322)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "-751282034143329188506568957537649562533031207/374144419156710316292645951602947888152506055786496",
+      "-375641017071664594253284478765447081545987739/187072209578355158146322975801473944076253027893248"
+    ],
+    "original_axial_gap_mm": [
+      -2.008000108184575e-06,
+      -2.008000108184575e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.1999999998124622e-06,
+    "canonical_circle_center_gap_exact": "84442493/70368744177664",
+    "floor_circle_residual_mm": [
+      [
+        1.6040000003985146e-06,
+        1.6040000003985146e-06
+      ],
+      [
+        1.6040000003985146e-06,
+        1.6040000003985146e-06
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        8.000000022434506e-07,
+        8.000000022434506e-07
+      ],
+      [
+        8.000000022434506e-07,
+        8.000000022434506e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": false,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": true,
+    "gate_false_acceptance_candidate": false
+  },
+  {
+    "case": 28,
+    "file": "case-28.stp",
+    "shift": 900000,
+    "web": 1.2e-06,
+    "dz": 8e-07,
+    "tilt": 6.7e-08,
+    "offset": 8e-07,
+    "admitted": false,
+    "reason": "InvalidEntity(322)",
+    "native_gap_mm": 0,
+    "original_axial_gap_exact": [
+      "-250435880573657758874386700380826261201637133/124714806385570105430881983867649296050835351928832",
+      "-125217940286828879437193350189287230693975945/62357403192785052715440991933824648025417675964416"
+    ],
+    "original_axial_gap_mm": [
+      -2.0080685512144127e-06,
+      -2.0080685512144127e-06
+    ],
+    "canonical_circle_center_gap_mm": 1.200009137392044e-06,
+    "canonical_circle_center_gap_exact": "2577/2147483648",
+    "floor_circle_residual_mm": [
+      [
+        1.6040387907028166e-06,
+        1.6040387907028166e-06
+      ],
+      [
+        1.6040387907028166e-06,
+        1.6040387907028166e-06
+      ]
+    ],
+    "axis_circle_offset_mm": [
+      [
+        8.00006091594696e-07,
+        8.00006091594696e-07
+      ],
+      [
+        8.00006091594696e-07,
+        8.00006091594696e-07
+      ]
+    ],
+    "source_support_exact": false,
+    "support_tolerance_compatible": false,
+    "original_gap_disposition": "at_or_below_gate",
+    "axial_envelope_overlap": true,
+    "gate_false_acceptance_candidate": false
+  }
+]

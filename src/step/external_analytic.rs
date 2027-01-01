@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt::Write as _;
 
+#[path = "axial_source.rs"]
+mod axial_source;
+
 const MAX_GAP_MM: f64 = 1e-6;
 const ANGLE_TOL: f64 = 1e-9;
 const VERTEX_GUARD: f64 = 1e-8;
@@ -1096,7 +1099,14 @@ impl StepFile {
                     .map(|(_, u)| u.clone())
                     .unwrap_or_else(|| f.loops[0].1.clone());
             }
-            admit_planar_stepped_pocket_prism(solid_id, shell_id, scale, &stepped_faces, &edges)
+            admit_planar_stepped_pocket_prism(
+                self,
+                solid_id,
+                shell_id,
+                scale,
+                &stepped_faces,
+                &edges,
+            )
         } else {
             Err(StepError::UnsupportedEntity(solid_id))
         }?;
@@ -4052,6 +4062,7 @@ fn stepped_green_moments_2d(ring_ccw: &[[f64; 2]]) -> [f64; 6] {
 }
 
 fn admit_planar_stepped_pocket_prism(
+    file: &StepFile,
     solid_id: u64,
     shell_id: u64,
     scale: f64,
@@ -5276,7 +5287,9 @@ fn admit_planar_stepped_pocket_prism(
         z_can_floor: f64,
         orig_z_min: f64,
         orig_z_max: f64,
+        directed_source: Option<(f64, f64)>,
     }
+    let source_frame = axial_source::frame(file, bot_face, top_face).ok();
     let mut pocket_z_bounds = Vec::with_capacity(pockets.len());
     for (pi, pk) in pockets.iter().enumerate() {
         let cc = cyl_by_face[&pk.cyl_face_id];
@@ -5316,11 +5329,45 @@ fn admit_planar_stepped_pocket_prism(
         if !orig_z_min.is_finite() || !orig_z_max.is_finite() {
             return Err(invalid(pk.floor_face_id));
         }
+        let directed_source = source_frame.and_then(|source_frame| {
+            let cy = faces.iter().find(|f| f.id == pk.cyl_face_id)?.surface_id;
+            let fl = faces.iter().find(|f| f.id == pk.floor_face_id)?.surface_id;
+            let (cap, floor_edge, cap_edge, floor_vertex, cap_vertex) = if pk.from_top {
+                (
+                    top_face.surface_id,
+                    cc.bot_edge_id,
+                    cc.top_edge_id,
+                    cc.bot_vertex_id,
+                    cc.top_vertex_id,
+                )
+            } else {
+                (
+                    bot_face.surface_id,
+                    cc.top_edge_id,
+                    cc.bot_edge_id,
+                    cc.top_vertex_id,
+                    cc.bot_vertex_id,
+                )
+            };
+            axial_source::bounds(
+                file,
+                source_frame,
+                cy,
+                fl,
+                cap,
+                floor_edge,
+                cap_edge,
+                floor_vertex,
+                cap_vertex,
+                z_can_floor,
+            )
+        });
         pocket_z_bounds.push(BlindPocketZBounds {
             from_top: pk.from_top,
             z_can_floor,
             orig_z_min,
             orig_z_max,
+            directed_source,
         });
     }
 
@@ -5336,7 +5383,22 @@ fn admit_planar_stepped_pocket_prism(
         let (top_b, bot_b) = if bi.from_top { (bi, bj) } else { (bj, bi) };
         let can_sep = top_b.z_can_floor - bot_b.z_can_floor;
         let orig_sep = top_b.orig_z_min - bot_b.orig_z_max;
-        can_sep.is_finite() && orig_sep.is_finite() && can_sep > MAX_GAP_MM && orig_sep > MAX_GAP_MM
+        // Preserve the original admitted physical profile and require the
+        // new lower bound over exact decimal conversion plus directed source
+        // geometry. If unresolved, only the independent original XY guard
+        // may establish separation.
+        let directed = match (top_b.directed_source, bot_b.directed_source) {
+            (Some((top_lo, _)), Some((_, bot_hi))) => {
+                axial_source::strictly_separated(top_lo, bot_hi, MAX_GAP_MM)
+            }
+            _ => false,
+        };
+        can_sep.is_finite()
+            && orig_sep.is_finite()
+            && can_sep > MAX_GAP_MM
+            && orig_sep > MAX_GAP_MM
+            && axial_source::strictly_separated(top_b.z_can_floor, bot_b.z_can_floor, MAX_GAP_MM)
+            && directed
     };
 
     for i in 0..cavity_disks.len() {
