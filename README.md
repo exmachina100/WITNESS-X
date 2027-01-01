@@ -1,8 +1,53 @@
-# WITNESS X
-**Geometry that understands design.** Independent native Rust research project for automotive and product design.
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/header-still.svg"><img src="docs/readme/header.svg" width="100%" alt="Witness X. A geometry kernel written from the equations up. Rust. Research stage."></picture>
 
-Read [PLAN.md](PLAN.md), [AGENTS.md](AGENTS.md), [CONSTRAINTS.md](CONSTRAINTS.md) and [STATUS.md](STATUS.md) before editing. [Witness 3D inventory](docs/witness3d-interfaces.md) describes the future adapter.
+Witness X is the geometry kernel under Witness 3DX. It is native Rust, made for automotive and product design, and it does not use OpenCascade or Parasolid at run time.
 
-First restricted experiment: a rational bicubic surface evaluator and analytically coupled five-patch crown edit with locked perimeter and revision-safe proposals. Not a general NURBS/trimmed B-rep kernel or verified Class-A system. No runtime OCCT dependency. No production Witness 3D changes.
+> [!NOTE]
+> This is research, not a finished CAD kernel. It works inside stated limits and refuses cases outside them. It makes no verified Class-A claim.
 
-Run `cargo test --all-targets`, `cargo run --example living_panel`, and `python3 -m unittest discover -s tests -p 'test_reference.py' -v`. Python is independent mathematical evidence, not Rust execution.
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/works-still.svg"><img src="docs/readme/works.svg" width="100%" alt="What works now, in early form: cut and join curved solids, round edges with exact fillets, fill openings up to G3, write STEP and read it back."></picture>
+
+## Six experiments with code
+
+<p>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/living-still.svg"><img src="docs/readme/living.svg" width="49%" alt="Living. Pull one handle. The whole skin follows."></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/photon-still.svg"><img src="docs/readme/photon.svg" width="49%" alt="Photon. Paint the reflection. The surface solves for it."></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/genome-still.svg"><img src="docs/readme/genome.svg" width="49%" alt="Genome. Pass a character on to the next design."></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/multiverse-still.svg"><img src="docs/readme/multiverse.svg" width="49%" alt="Multiverse. Hold several valid versions at once."></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/immunity-still.svg"><img src="docs/readme/immunity.svg" width="49%" alt="Immunity. Find the flaw. Heal the surface."></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/chronos-still.svg"><img src="docs/readme/chronos.svg" width="49%" alt="Chronos. Rewind, branch and merge."></picture>
+</p>
+
+Each one is an early version with limits. Four more are ideas for now: Matter, Morph, Field and Sentience.
+
+## The core
+
+| | |
+|---|---|
+| Surfaces | Rational B-splines, degree 1 to 12, up to 256 control points per axis |
+| Derivatives | Analytic, to the third order |
+| Edits | Preview first, then commit. Old or broken proposals are refused |
+| Exchange | STEP, IGES and WXNS, inside stated limits |
+| Tests | 2,346 passed, 0 failed, on 2 January 2027 |
+
+## Run it
+
+```sh
+cargo test --all-targets
+cargo run --example living_panel
+```
+
+The Python reference is separate mathematical evidence:
+
+```sh
+python3 -m unittest discover -s tests -p 'test_reference.py' -v
+```
+
+## Read more
+
+- [STATUS.md](STATUS.md): what is verified, with the evidence and the limits
+- [PLAN.md](PLAN.md): the gates from X0 to X6. Work is at X0.4
+- [CONSTRAINTS.md](CONSTRAINTS.md): the rules that every change must pass
+- [ROADMAP.md](ROADMAP.md) and [DECISIONS.md](DECISIONS.md)
+
+**Before you edit, and for AI agents:** read [PLAN.md](PLAN.md), [AGENTS.md](AGENTS.md), [CONSTRAINTS.md](CONSTRAINTS.md) and [STATUS.md](STATUS.md) first. The [Witness 3D inventory](docs/witness3d-interfaces.md) describes the future adapter.
