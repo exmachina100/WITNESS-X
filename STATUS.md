@@ -1485,3 +1485,7 @@ Full local retained/native/adapter/frozen gates required; no promotion.
   explicit occupancy witnesses agree, strict max seam ≤2.556e−8 mm. Old
   standalone inward API still refuses; no disconnected/island/general STEP
   parity or private input/score claim. See docs/x04-native-edited-material-void-step.md.
+
+### Isolated J13/G29 conforming normal-offset sheet candidate
+- Test-first original four-cell rational asymmetric coarse/fine legacy offset gap 9.39226206353285e-6 mm despite independently admitted 0.01 mm native tile bounds; retained legacy route unchanged. Added opt-in exact shared native bilinear topology, original one-sided whole-cell re-certification, and independent fixed-projection positive margins on true field and actual candidate; no G1/G2 or general B-rep claim.
+- Both ±0.3 mm signed original offsets: 153 vertices / 280 edges / 128 native faces, exact shared endpoint controls and opposite internal edge uses, conservative residual bounds <0.006621 mm and candidate projected lower >0.9679. Independent OCCT identical source 6,400 stations, largest gap 5.281912839187621e-5 mm; original C0/focal/nonlocal/budget refusals and tests retained. See docs/j13-conforming-native-offset-sheet.md. No frozen score weights or historical fixture changes.

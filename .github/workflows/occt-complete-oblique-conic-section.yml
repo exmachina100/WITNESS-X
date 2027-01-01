@@ -10,6 +10,7 @@ on:
       - experiment/x04-integration
       - experiment/x04-class-a-step-boolean-closure-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-closure-capability-candidate
+      - experiment/x04-j13-conforming-offset-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
