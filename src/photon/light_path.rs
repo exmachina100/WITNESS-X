@@ -1,9 +1,12 @@
 //! PHOTON-020: bounded secondary light-leg visibility on actual native
-//! single-cell affine-projected polynomial graphs and exact trim profiles.
+//! single-cell polynomial fast path and bounded multispan exact affine
+//! rational projected graphs with exact trim profiles.
 use super::{
-    connected::polynomial_cell, evaluate_light_bar, map_trimmed_camera_stroke,
-    protected_trim_mode::conic_zero_coefficients, CameraStrokeRequest, NativeTrimmedPhotonPanel,
-    TrimmedStrokeError,
+    camera_rational_chart::{certify_secondary_affine_chart, SecondaryAffineChart},
+    connected::polynomial_cell,
+    evaluate_light_bar, map_trimmed_camera_stroke,
+    protected_trim_mode::conic_zero_coefficients,
+    CameraStrokeRequest, NativeTrimmedPhotonPanel, TrimmedStrokeError,
 };
 use crate::{trim::FreeTrimRegion, Error, Point};
 use std::collections::BTreeSet;
@@ -190,6 +193,7 @@ struct Chart<'a> {
     extent: [f64; 2],
     derivative_bound: [f64; 2],
     hole: bool,
+    secondary: Option<SecondaryAffineChart>,
 }
 fn outer_unit(region: &FreeTrimRegion) -> bool {
     let Some(outer) = region.loops().first() else {
@@ -267,6 +271,27 @@ enum TrimBox {
 }
 impl<'a> Chart<'a> {
     fn new(panel: &'a NativeTrimmedPhotonPanel) -> Option<Self> {
+        Self::new_single(panel).or_else(|| {
+            if !outer_unit(&panel.region) {
+                return None;
+            }
+            let hole = match panel.region.loops().len() {
+                1 => false,
+                2 if exact_hole(&panel.region) => true,
+                _ => return None,
+            };
+            let secondary = certify_secondary_affine_chart(panel.region.surface())?;
+            Some(Self {
+                panel,
+                xy: secondary.xy,
+                extent: secondary.extent,
+                derivative_bound: secondary.slope,
+                hole,
+                secondary: Some(secondary),
+            })
+        })
+    }
+    fn new_single(panel: &'a NativeTrimmedPhotonPanel) -> Option<Self> {
         let s = panel.region.surface();
         let (u, v) = s.axes();
         if !polynomial_cell(s)
@@ -331,9 +356,55 @@ impl<'a> Chart<'a> {
             extent: [ex, ey],
             derivative_bound: slope,
             hole,
+            secondary: None,
         })
     }
-    fn height(&self, uv: [I; 2]) -> I {
+    fn height(&self, uv: [I; 2]) -> Option<I> {
+        if let Some(chart) = &self.secondary {
+            // Directed intersection with every touched original native cell.
+            // A UV enclosure crossing a knot includes both sides; take the
+            // union hull. No rounded extracted substitute or nearest cell.
+            let mut hull: Option<I> = None;
+            for cell in &chart.cells {
+                if (0..2).any(|k| uv[k].hi < cell.uv[k][0] || uv[k].lo > cell.uv[k][1]) {
+                    continue;
+                }
+                let local = |k: usize| -> Option<I> {
+                    let p = I {
+                        lo: uv[k].lo.max(cell.uv[k][0]),
+                        hi: uv[k].hi.min(cell.uv[k][1]),
+                    };
+                    let width = I::exact(cell.uv[k][1]).sub(I::exact(cell.uv[k][0]));
+                    p.sub(I::exact(cell.uv[k][0])).div(width)?.clipped_unit()
+                };
+                let [u, v] = [local(0)?, local(1)?];
+                let n = cell.degree[0] + 1;
+                let eval = |values: &[I]| {
+                    let rows = values
+                        .chunks_exact(n)
+                        .map(|p| casteljau(p.to_vec(), u))
+                        .collect();
+                    casteljau(rows, v)
+                };
+                let hz = cell
+                    .hz
+                    .iter()
+                    .map(|x| I { lo: x[0], hi: x[1] })
+                    .collect::<Vec<_>>();
+                let w = cell
+                    .weights
+                    .iter()
+                    .copied()
+                    .map(I::exact)
+                    .collect::<Vec<_>>();
+                let q = eval(&hz).div(eval(&w))?;
+                hull = Some(hull.map_or(q, |p| I {
+                    lo: p.lo.min(q.lo),
+                    hi: p.hi.max(q.hi),
+                }));
+            }
+            return hull;
+        }
         let s = self.panel.region.surface();
         let nu = s.axes().0.pole_count();
         let rows = s
@@ -341,13 +412,13 @@ impl<'a> Chart<'a> {
             .chunks_exact(nu)
             .map(|p| casteljau(p.iter().map(|q| I::exact(q[2])).collect(), uv[0]))
             .collect();
-        casteljau(rows, uv[1])
+        Some(casteljau(rows, uv[1]))
     }
-    fn origin(&self, uv: [f64; 2]) -> [I; 3] {
+    fn origin(&self, uv: [f64; 2]) -> Option<[I; 3]> {
         let uv = uv.map(I::exact);
         let x = I::exact(self.xy[0][0]).add(I::exact(self.extent[0]).mul(uv[0]));
         let y = I::exact(self.xy[1][0]).add(I::exact(self.extent[1]).mul(uv[1]));
-        [x, y, self.height(uv)]
+        Some([x, y, self.height(uv)?])
     }
     fn normalized(&self, q: [I; 3]) -> Option<[I; 2]> {
         Some([
@@ -454,7 +525,8 @@ fn field(c: &Chart<'_>, s: &Segment, t: I) -> R<Option<(I, [I; 2])>> {
             .clipped_unit()
             .ok_or_else(|| unresolved(c, t.bound()))?,
     ];
-    Ok(Some((c.height(uv).sub(q[2]), uv)))
+    let h = c.height(uv).ok_or_else(|| unresolved(c, t.bound()))?;
+    Ok(Some((h.sub(q[2]), uv)))
 }
 // Only call on the inner, directed-proved guaranteed projection
 // interval (or its subinterval). The true UV is in the closed chart;
@@ -595,8 +667,13 @@ pub fn certify_light_segment(
     if source.trim(native_uv.map(I::exact)) != TrimBox::Material {
         return Err(unresolved(source, [0., 0.]));
     }
-    let s =
-        Segment::new(source.origin(native_uv), light_mm).ok_or(LightPathError::InvalidRequest)?;
+    let s = Segment::new(
+        source
+            .origin(native_uv)
+            .ok_or_else(|| unresolved(source, [0., 0.]))?,
+        light_mm,
+    )
+    .ok_or(LightPathError::InvalidRequest)?;
     // Starting point is defined by the exact original stored graph at
     // native UV. Strict global derivative sign rules out another root.
     if !source.monotone(s.d) {

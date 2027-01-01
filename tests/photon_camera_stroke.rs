@@ -5004,3 +5004,90 @@ fn shadow_safe_g2_reuses_exact_native_seam_transaction_and_separate_studio_occlu
     assert_eq!(doc.revision(), 0);
     assert_eq!(doc.panels().unwrap(), panels);
 }
+
+#[test]
+fn shadow_safe_g2_accepts_multispan_fixed_scene_and_refuses_original_studio_blocker() {
+    use witness_x::photon::{
+        LightPathPhase, LightPathVisibility, PhotonShadowSafeG2Document, ShadowSafeG2Error,
+    };
+    let panels = g2_moving_seam_panels(false);
+    let options = g2_moving_seam_options();
+    let ids = options.clone().map(|o| o.source_id);
+    let mut views = g2_moving_views();
+    for v in &mut views {
+        let pixels = v.stroke.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
+        let hits = map_trimmed_camera_stroke(&v.stroke.camera, &panels, &pixels).unwrap();
+        v.stroke.samples = v
+            .stroke
+            .samples
+            .iter()
+            .zip(hits)
+            .filter(|(_, h)| h.selected.source_id != "fixed-support")
+            .map(|(s, _)| *s)
+            .collect();
+    }
+    let fixed = |id: &str, x: [f64; 2]| {
+        let a = Axis::new(2, vec![0., 0., 0., 0.5, 1., 1., 1.]).unwrap();
+        let g = [0., 0.25, 0.75, 1.];
+        let mut p = Vec::new();
+        for y in [-1., 0., 2., 3.] {
+            for u in g {
+                p.push([x[0] + (x[1] - x[0]) * u, y, 800.]);
+            }
+        }
+        let s = Surface::new(a.clone(), a, p, vec![1.; 16]).unwrap();
+        NativeTrimmedPhotonPanel {
+            source_id: id.into(),
+            region: FreeTrimRegion::new(s, trim_rectangle(), vec![]).unwrap(),
+        }
+    };
+    let mut doc = PhotonShadowSafeG2Document::new(
+        panels.clone(),
+        g2_moving_seams(),
+        ids.clone(),
+        vec![fixed("out of scene", [10000., 10010.])],
+    )
+    .unwrap();
+    let proposal = doc.preview(&views, &options, 8.).unwrap();
+    assert_eq!(proposal.preview().normal_matrix_rank, 3);
+    assert!(proposal
+        .preview()
+        .source_view_audits
+        .iter()
+        .all(|a| a.optical_accepted));
+    assert!(proposal
+        .original_audits()
+        .iter()
+        .chain(proposal.candidate_audits())
+        .flatten()
+        .all(|a| matches!(&a.desired, LightPathVisibility::Clear { .. })
+            && matches!(&a.correspondence, LightPathVisibility::Clear { .. })));
+    let stale = doc.preview(&views, &options, 8.).unwrap();
+    let changed = proposal.preview().candidate_panels.clone();
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.panels().unwrap(), changed);
+    assert!(matches!(
+        doc.commit(stale),
+        Err(ShadowSafeG2Error::StaleProposal)
+    ));
+    doc.undo().unwrap();
+    assert_eq!(doc.panels().unwrap(), panels);
+    doc.redo().unwrap();
+    assert_eq!(doc.panels().unwrap(), changed);
+    let blocked = PhotonShadowSafeG2Document::new(
+        panels.clone(),
+        g2_moving_seams(),
+        ids,
+        vec![fixed("original studio blocker", [-250., -120.])],
+    )
+    .unwrap();
+    let Err(ShadowSafeG2Error::Blocked { phase, blocker, .. }) =
+        blocked.preview(&views, &options, 8.)
+    else {
+        panic!("expected real multispan studio blocker")
+    };
+    assert_eq!(phase, LightPathPhase::Original);
+    assert_eq!(blocker.source_id, "original studio blocker");
+    assert_eq!(blocked.revision(), 0);
+    assert_eq!(blocked.panels().unwrap(), panels);
+}
