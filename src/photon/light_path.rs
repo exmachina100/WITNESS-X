@@ -979,3 +979,203 @@ impl PhotonShadowSafeG2Document {
         Ok(self.inner.redo()?)
     }
 }
+
+/// PHOTON-022: bounded both-leg protected G3 transaction. Uses the existing
+/// native G3 solver, source templates and document identity; no new solver
+/// or weakened camera/material/seam acceptance. Fixed scene participates
+/// in both legs but is never part of the editable seam network.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ShadowSafeG3Error {
+    Native(Box<super::ProtectedTrimModeError>),
+    Path {
+        view_id: String,
+        phase: LightPathPhase,
+        cause: Box<LightPathError>,
+    },
+    PrimaryChanged {
+        view_id: String,
+        phase: LightPathPhase,
+        sample: usize,
+        original_source: String,
+        scene_source: String,
+    },
+    Blocked {
+        view_id: String,
+        phase: LightPathPhase,
+        sample: usize,
+        desired_target: bool,
+        blocker: Box<LightPathIntersection>,
+    },
+    StaleProposal,
+    ReplayMismatch,
+}
+impl std::fmt::Display for ShadowSafeG3Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PHOTON shadow-safe G3: {self:?}")
+    }
+}
+impl std::error::Error for ShadowSafeG3Error {}
+impl From<super::ProtectedTrimModeError> for ShadowSafeG3Error {
+    fn from(value: super::ProtectedTrimModeError) -> Self {
+        Self::Native(Box::new(value))
+    }
+}
+// Shared actual scene audit, with a G3-specific public typed diagnostic.
+// G2 API and behavior remain unchanged.
+impl From<ShadowSafeG2Error> for ShadowSafeG3Error {
+    fn from(value: ShadowSafeG2Error) -> Self {
+        match value {
+            ShadowSafeG2Error::Native(e) => Self::Native(e),
+            ShadowSafeG2Error::Path {
+                view_id,
+                phase,
+                cause,
+            } => Self::Path {
+                view_id,
+                phase,
+                cause,
+            },
+            ShadowSafeG2Error::PrimaryChanged {
+                view_id,
+                phase,
+                sample,
+                original_source,
+                scene_source,
+            } => Self::PrimaryChanged {
+                view_id,
+                phase,
+                sample,
+                original_source,
+                scene_source,
+            },
+            ShadowSafeG2Error::Blocked {
+                view_id,
+                phase,
+                sample,
+                desired_target,
+                blocker,
+            } => Self::Blocked {
+                view_id,
+                phase,
+                sample,
+                desired_target,
+                blocker,
+            },
+            ShadowSafeG2Error::StaleProposal => Self::StaleProposal,
+            ShadowSafeG2Error::ReplayMismatch => Self::ReplayMismatch,
+        }
+    }
+}
+type G3GuardR<T> = Result<T, ShadowSafeG3Error>;
+#[derive(Debug)]
+pub struct PhotonShadowSafeG3Document {
+    inner: super::PhotonProtectedG3MovingSeamModeDocument,
+    fixed_scene: Vec<NativeTrimmedPhotonPanel>,
+}
+#[derive(Debug)]
+pub struct PhotonShadowSafeG3Proposal {
+    revision: u64,
+    request: Vec<super::CameraStrokeView>,
+    native: super::PhotonProtectedG3MovingSeamModeProposal,
+    original_audits: Vec<Vec<LightPathAudit>>,
+    candidate_audits: Vec<Vec<LightPathAudit>>,
+}
+impl PhotonShadowSafeG3Proposal {
+    pub fn preview(&self) -> &super::ProtectedG3MovingSeamModePreview {
+        self.native.preview()
+    }
+    pub fn original_audits(&self) -> &[Vec<LightPathAudit>] {
+        &self.original_audits
+    }
+    pub fn candidate_audits(&self) -> &[Vec<LightPathAudit>] {
+        &self.candidate_audits
+    }
+}
+impl PhotonShadowSafeG3Document {
+    pub fn new(
+        panels: Vec<NativeTrimmedPhotonPanel>,
+        seams: Vec<crate::network::Seam>,
+        source_ids: [String; 2],
+        fixed_scene: Vec<NativeTrimmedPhotonPanel>,
+    ) -> G3GuardR<Self> {
+        let mut ids = BTreeSet::new();
+        if panels.len() + fixed_scene.len() > 8
+            || panels
+                .iter()
+                .chain(&fixed_scene)
+                .any(|p| !ids.insert(p.source_id.as_str()))
+        {
+            return Err(super::ProtectedTrimModeError::InvalidRequest.into());
+        }
+        Ok(Self {
+            inner: super::PhotonProtectedG3MovingSeamModeDocument::new(panels, seams, source_ids)?,
+            fixed_scene,
+        })
+    }
+    pub fn revision(&self) -> u64 {
+        self.inner.revision()
+    }
+    pub fn panels(&self) -> G3GuardR<Vec<NativeTrimmedPhotonPanel>> {
+        Ok(self.inner.panels()?)
+    }
+    pub fn preview(
+        &self,
+        request: &[super::CameraStrokeView],
+        options: &[super::ProtectedTrimModeOptions; 2],
+        max_seam_amplitude_mm: f64,
+    ) -> G3GuardR<PhotonShadowSafeG3Proposal> {
+        let panels = self.inner.panels()?;
+        let original_audits = guarded_views(
+            &panels,
+            &self.fixed_scene,
+            request,
+            LightPathPhase::Original,
+        )?;
+        let native = self
+            .inner
+            .preview(request, options, max_seam_amplitude_mm)?;
+        let candidate_audits = guarded_views(
+            &native.preview().candidate_panels,
+            &self.fixed_scene,
+            request,
+            LightPathPhase::Candidate,
+        )?;
+        Ok(PhotonShadowSafeG3Proposal {
+            revision: self.revision(),
+            request: request.to_vec(),
+            native,
+            original_audits,
+            candidate_audits,
+        })
+    }
+    pub fn commit(&mut self, proposal: PhotonShadowSafeG3Proposal) -> G3GuardR<()> {
+        if proposal.revision != self.revision() {
+            return Err(ShadowSafeG3Error::StaleProposal);
+        }
+        let original = guarded_views(
+            &self.inner.panels()?,
+            &self.fixed_scene,
+            &proposal.request,
+            LightPathPhase::Original,
+        )?;
+        let candidate = guarded_views(
+            &proposal.native.preview().candidate_panels,
+            &self.fixed_scene,
+            &proposal.request,
+            LightPathPhase::Candidate,
+        )?;
+        if original != proposal.original_audits || candidate != proposal.candidate_audits {
+            return Err(ShadowSafeG3Error::ReplayMismatch);
+        }
+        // Native protected G3 commit separately checks identity and revision,
+        // replays exact solver/third-order/no-sacrifice evidence, then mutates.
+        self.inner.commit(proposal.native)?;
+        Ok(())
+    }
+    pub fn undo(&mut self) -> G3GuardR<()> {
+        Ok(self.inner.undo()?)
+    }
+    pub fn redo(&mut self) -> G3GuardR<()> {
+        Ok(self.inner.redo()?)
+    }
+}
