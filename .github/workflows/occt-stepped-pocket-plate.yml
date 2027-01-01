@@ -1,0 +1,44 @@
+name: OCCT stepped-pocket plate verification
+on:
+  push:
+    branches:
+      - research/gemini-neon-occt-stepped-pocket-plate-candidate
+      - research/gemini-neon-occt-stepped-pocket-plate-disjointness
+      - research/gemini-neon-occt-stepped-pocket-3d-axial-disjointness
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  occt-stepped-pocket-plate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1
+      - run: cargo +1.101.0 fmt --check
+      - run: cargo +1.101.0 clippy --all-targets -- -D warnings
+      - run: mkdir -p /tmp/wx-stepped-pocket-plate/reexport
+      - run: |
+          set -o pipefail
+          WX_EXTERNAL_ANALYTIC_OUT=/tmp/wx-stepped-pocket-plate/reexport cargo +1.101.0 test --release \
+            --test step_external_analytic_actual \
+            --test step_external_analytic \
+            --test step_external_stepped_pocket_plate \
+            -- --nocapture | tee /tmp/wx-stepped-pocket-plate/native.txt
+      - run: python tools/occt_external_analytic_actual_reference.py verify fixtures/external_analytic_actual /tmp/wx-stepped-pocket-plate/reexport > /tmp/wx-stepped-pocket-plate/occt-c48-baseline.json
+      - run: cargo +1.101.0 build --release --example verify_stepped_pocket_plate
+      - run: |
+          set -o pipefail
+          python tools/occt_stepped_pocket_plate_verify.py \
+            target/release/examples/verify_stepped_pocket_plate \
+            /tmp/wx-stepped-pocket-plate/occt-stepped-plate | tee /tmp/wx-stepped-pocket-plate/occt-stepped-plate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: occt-stepped-pocket-plate
+          path: /tmp/wx-stepped-pocket-plate
+          if-no-files-found: ignore
