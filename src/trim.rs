@@ -3261,7 +3261,8 @@ pub use free::{FreeTrimDocument, FreeTrimProposal};
 pub use free::{FreeTrimRegion, SegmentHit};
 mod arrangement;
 pub(crate) use arrangement::{
-    arrange_edges, arrange_refined, ArrangementDiagnostics, Refinement, MAX_REFINEMENT,
+    arrange_edges, arrange_refined, ArrangementCapState, ArrangementDiagnostics, Refinement,
+    MAX_REFINEMENT,
 };
 pub use arrangement::{
     arrange_free_region, ArrangementCut, ArrangementError, CutEnd, FaceArrangement, OutlineContact,

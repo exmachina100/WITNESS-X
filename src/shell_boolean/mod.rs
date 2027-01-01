@@ -652,7 +652,7 @@ fn unify_vertices(ops: &[Operand<'_>; 2], pieces: &mut [Piece], tolerance_mm: f6
     Ok(())
 }
 
-fn divide(ops: &[Operand<'_>; 2], pieces: &[Piece]) -> R<Vec<Part>> {
+fn divide(ops: &[Operand<'_>; 2], pieces: &[Piece], cap_refused: &mut bool) -> R<Vec<Part>> {
     let mut level = 0;
     'level: loop {
         let mut parts = Vec::new();
@@ -691,15 +691,23 @@ fn divide(ops: &[Operand<'_>; 2], pieces: &[Piece]) -> R<Vec<Part>> {
                 let cuts: Vec<ArrangementCut> =
                     on.iter().map(|&i| pieces[i].branch.cut(operand)).collect();
                 let mode = Refinement { level, lines: true };
-                let made = match arrange_refined(&f.region, &cuts, mode) {
+                let mut cap_exceeded = false;
+                let made = match arrange_refined(&f.region, &cuts, mode, &mut cap_exceeded) {
                     Err(ArrangementError::InvalidFace { .. }) if level < MAX_REFINEMENT => {
                         level += 1;
                         continue 'level;
                     }
-                    other => other.map_err(|source| ShellBooleanError::Arrangement {
-                        operand,
-                        face_id: f.id,
-                        source,
+                    other => other.map_err(|source| {
+                        // Only the exact terminal region constructor count
+                        // can mark the strict path's cap refusal. Earlier
+                        // retries and all other InvalidInput errors remain
+                        // the original refusal.
+                        *cap_refused = cap_exceeded;
+                        ShellBooleanError::Arrangement {
+                            operand,
+                            face_id: f.id,
+                            source,
+                        }
                     })?,
                 };
                 for x in made.faces() {
@@ -974,6 +982,16 @@ pub fn boolean_shells(
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
 ) -> R<NativeSolid> {
+    boolean_shells_with_cap_diagnostic(a, b, operation, options, &mut false)
+}
+fn boolean_shells_with_cap_diagnostic(
+    a: &NativeHoledTrimShell,
+    b: &NativeHoledTrimShell,
+    operation: NativeBooleanOperation,
+    options: ShellBooleanOptions,
+    cap_refused: &mut bool,
+) -> R<NativeSolid> {
+    *cap_refused = false;
     if !options.tolerance_mm.is_finite()
         || !(options.intersection.trace.curves.tolerance_mm..=0.01).contains(&options.tolerance_mm)
         || !(1..=1 << 24).contains(&options.coverage_budget)
@@ -1006,7 +1024,7 @@ pub fn boolean_shells(
         return without_cuts(&ops, operation, options.tolerance_mm);
     }
     unify_vertices(&ops, &mut pieces, options.tolerance_mm)?;
-    let parts = divide(&ops, &pieces)?;
+    let parts = divide(&ops, &pieces, cap_refused)?;
     let names = name_arcs(&ops, &pieces, &parts)?;
     let inside = classify(&ops, &pieces, &parts, &names)?;
     let solid = assemble(
@@ -1047,7 +1065,19 @@ pub fn boolean_shells_flush(
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
 ) -> R<NativeSolid> {
-    let first = boolean_shells_flush_original(a, b, operation, options);
+    let mut strict_cap_refused = false;
+    let first = boolean_shells_flush_original(a, b, operation, options, &mut strict_cap_refused);
+    let cap_retry_eligible = strict_cap_refused
+        && matches!(
+            &first,
+            Err(ShellBooleanError::Arrangement {
+                source: ArrangementError::InvalidFace {
+                    source: Error::InvalidInput,
+                    ..
+                },
+                ..
+            })
+        );
     let peak = |shell: &NativeHoledTrimShell| {
         shell
             .faces()
@@ -1083,7 +1113,7 @@ pub fn boolean_shells_flush(
     // the source or relaxing millimetres.
     let ops = [Operand::new(a)?, Operand::new(b)?];
     let volumes = [measure_shell(a)?.volume_mm3, measure_shell(b)?.volume_mm3];
-    match flush_contact::boolean_analytic(&ops, operation, &options) {
+    let previous = match flush_contact::boolean_analytic(&ops, operation, &options) {
         Ok(Some(solid)) => {
             let exact = flush_sane(solid, volumes, operation);
             if let Ok(original) = &first {
@@ -1101,7 +1131,20 @@ pub fn boolean_shells_flush(
             }
         }
         _ => first,
+    };
+    // All earlier successful analytic or generic results win exactly as
+    // before. Only an actual terminal strict arc-count failure and failed
+    // old route can try this existing generic shared-contact arrangement.
+    // It must install a certified cap divider and pass every original
+    // coverage, classification, sewing and integral validation.
+    if cap_retry_eligible && previous.is_err() {
+        if let Ok(Some(solid)) = flush_contact::boolean_cap_retry(&ops, operation, &options) {
+            if let Ok(solid) = flush_sane(solid, volumes, operation) {
+                return Ok(solid);
+            }
+        }
     }
+    previous
 }
 
 /// A conservative veto on replacing an already valid original result:
@@ -1139,7 +1182,9 @@ fn boolean_shells_flush_original(
     b: &NativeHoledTrimShell,
     operation: NativeBooleanOperation,
     options: ShellBooleanOptions,
+    cap_refused: &mut bool,
 ) -> R<NativeSolid> {
+    *cap_refused = false;
     if !options.tolerance_mm.is_finite()
         || !(options.intersection.trace.curves.tolerance_mm..=0.01).contains(&options.tolerance_mm)
         || !(1..=1 << 24).contains(&options.coverage_budget)
@@ -1160,7 +1205,7 @@ fn boolean_shells_flush_original(
     if let Some(solid) = flush_contact::boolean(&ops, operation, &options, false)? {
         return flush_sane(solid, volumes, operation);
     }
-    match boolean_shells(a, b, operation, options) {
+    match boolean_shells_with_cap_diagnostic(a, b, operation, options, cap_refused) {
         // An edge in the extension of a face or mismatched independently
         // clipped edge fragments can require the shared contact arrangement
         // even without a detected initial contact. The alternative must

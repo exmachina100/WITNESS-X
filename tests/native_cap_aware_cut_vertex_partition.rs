@@ -172,3 +172,117 @@ fn asymmetric_unsaturated_stock_many_panel_contact_requires_cut_vertex_partition
     assert_eq!(&a, &source.0);
     assert_eq!(b, source.1);
 }
+
+fn physical_half_scale_saturated_stock() -> NativeHoledTrimShell {
+    // These are the actual physical source dimensions, not an application
+    // scaling wrapper. The 256 original top pcurves are exact dyadics.
+    let x = [320., 0., 0.];
+    let y = [0., 320., 0.];
+    let z = [0., 0., 32.];
+    let l = plane([0.; 3], x, y);
+    let u = plane(z, x, y);
+    let breaks = (1..64).map(|i| i as f64 / 64.).collect::<Vec<_>>();
+    let mut parts = vec![
+        (l.clone(), outline(&l, &[], &[])),
+        (u.clone(), outline(&u, &breaks, &breaks)),
+    ];
+    for (o, d) in [([0.; 3], x), (y, x), ([0.; 3], y), (x, y)] {
+        let s = plane(o, d, z);
+        let mut p = vec![[0., 0.], [1., 0.], [1., 1.]];
+        p.extend(breaks.iter().rev().map(|&u| [u, 1.]));
+        p.push([0., 1.]);
+        parts.push((s, ring(&p)));
+    }
+    sew(parts, [160., 160., 16.])
+}
+fn physical_skew_prism() -> NativeHoledTrimShell {
+    let u = [16., 8., 0.];
+    let v = [-8., 16., 0.];
+    let w = [4., 2., 32.];
+    let o = [156., 148., 16.];
+    let mut parts = Vec::new();
+    for (p, x, y) in [
+        (o, u, v),
+        (add(o, w), u, v),
+        (o, u, w),
+        (add(o, v), u, w),
+        (o, v, w),
+        (add(o, u), v, w),
+    ] {
+        let s = plane(p, x, y);
+        let r = outline(&s, &[], &[]);
+        parts.push((s, r));
+    }
+    sew(
+        parts,
+        add(
+            o,
+            add(
+                add(u.map(|x| x * 0.5), v.map(|x| x * 0.5)),
+                w.map(|x| x * 0.5),
+            ),
+        ),
+    )
+}
+#[test]
+fn strict_cap_skew_prism_requires_certified_generic_contact_retry() {
+    use witness_x::{
+        shell_boolean::{boolean_shells, ShellBooleanError},
+        trim::ArrangementError,
+    };
+    let a = physical_half_scale_saturated_stock();
+    let b = physical_skew_prism();
+    assert_eq!(a.faces()[1].arcs.len(), 256);
+    assert_eq!(a.genus(), 0);
+    assert_eq!(b.genus(), 0);
+    assert_eq!(a.euler_characteristic(), 2);
+    assert_eq!(b.euler_characteristic(), 2);
+    let source = (a.clone(), b.clone());
+    let v = 320. * 320. * 32.;
+    let area = 2. * (320. * 320. + 2. * 320. * 32.);
+    let overlap = 320. * 16.;
+    let extra = 256_f64.hypot(512.) + 512_f64.hypot(256.).hypot(80.);
+    for (op, ev, ea) in [
+        (Union, v + overlap, area + extra),
+        (Difference, v - overlap, area + extra),
+        (Intersection, overlap, 2. * 320. + extra),
+    ] {
+        let strict = boolean_shells(&a, &b, op, ShellBooleanOptions::default());
+        assert!(
+            matches!(
+                strict,
+                Err(ShellBooleanError::Arrangement {
+                    source: ArrangementError::InvalidFace {
+                        source: witness_x::Error::InvalidInput,
+                        ..
+                    },
+                    ..
+                })
+            ),
+            "strict case {op:?}: {strict:?}"
+        );
+        let r = boolean_shells_flush(&a, &b, op, ShellBooleanOptions::default())
+            .unwrap_or_else(|e| panic!("strict cap skew {op:?}: {e:?}"));
+        assert_eq!(r.shells().len(), 1);
+        assert_eq!(r.shells()[0].genus(), 0);
+        assert_all_supports(&r, &a, &b);
+        let m = r.measure();
+        assert!(
+            (m.volume_mm3 - ev).abs() <= 1e-4,
+            "{op:?} {m:?} expected {ev}"
+        );
+        assert!(
+            (m.area_mm2 - ea).abs() <= 1e-5,
+            "{op:?} {m:?} expected {ea}"
+        );
+        println!(
+            "strict cap skew {op:?}: {}F/{}E/{}V; Vgap {:.9e}, Agap {:.9e}",
+            r.shells()[0].faces().len(),
+            r.shells()[0].edges().len(),
+            r.shells()[0].vertex_count(),
+            (m.volume_mm3 - ev).abs(),
+            (m.area_mm2 - ea).abs()
+        );
+    }
+    assert_eq!((a, b), source);
+}

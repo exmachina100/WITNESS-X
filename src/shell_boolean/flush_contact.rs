@@ -25,8 +25,9 @@ use crate::{
     nurbs::{Axis, Surface},
     sewing::{sew_closed_native_region_shell, NativeSewArc, NativeSewFace},
     trim::{
-        arrange_edges, crossings, lift_jet, ArrangementDiagnostics, ArrangementError, ClipError,
-        FreeTrimRegion, TrimLocation, TrimSegment, UvCurve, MAX_VERTICES,
+        arrange_edges, crossings, lift_jet, ArrangementCapState, ArrangementDiagnostics,
+        ArrangementError, ClipError, FreeTrimRegion, TrimLocation, TrimSegment, UvCurve,
+        MAX_VERTICES,
     },
     Error, Point,
 };
@@ -488,6 +489,7 @@ struct Divider {
 enum Need {
     Halve(Vec<usize>),
     Divide(Divider),
+    CapDivide(Divider),
 }
 #[derive(Clone, Copy)]
 enum Origin {
@@ -1760,27 +1762,32 @@ impl<'a, 'b> Fuse<'a, 'b> {
         Ok(None)
     }
 
-    /// Try one exact artificial seam on an affine axis-aligned rectangular
-    /// source after the actual arrangement exceeded its unchanged arc cap.
-    /// Only existing original perimeter vertices on opposite sides may be
-    /// joined. The full arrangement must then admit all resulting regions
-    /// within its original cap, contacts and area gates; no approximate
-    /// reduction, geometry modification or unproved retry is accepted.
+    /// Retry an over-cap affine axis-aligned rectangular source using
+    /// existing exact traversal vertices, including cut-rail vertices.
+    /// A seam must either fully admit the arrangement or be proven to
+    /// split two distinct traversals and strictly reduce a compatible
+    /// arc-excess potential after the unchanged contact/area checks.
+    /// Provisional pieces cannot escape the final region constructor.
     fn cap_divider(
         &self,
         [operand, face]: [usize; 2],
         ring: &[(usize, Uv)],
         curves: &[UvCurve],
         boundary: usize,
+        original_cap: Option<&ArrangementCapState>,
     ) -> R<Option<Divider>> {
-        // One seam can leave at most two capped rings, and this route
-        // stays bounded even if the original traced arrangement is huge.
-        if ring.len() > 2 * MAX_VERTICES - 2
-            || curves.len() > 2 * MAX_VERTICES
+        // At most four original-cap units of traced arcs plus the bounded
+        // artificial seams. The original final per-face cap is unchanged.
+        const DIVIDER_LIMIT: usize = 8;
+        const CURVE_LIMIT: usize = 4 * MAX_VERTICES + 2 * DIVIDER_LIMIT;
+        if ring.len() > CURVE_LIMIT
+            || curves.len() > CURVE_LIMIT
             || self
                 .dividers
                 .iter()
-                .any(|d| d.operand == operand && d.face == face)
+                .filter(|d| d.operand == operand && d.face == face)
+                .count()
+                >= DIVIDER_LIMIT
         {
             return Ok(None);
         }
@@ -1860,7 +1867,74 @@ impl<'a, 'b> Fuse<'a, 'b> {
                 .then(a.3 .0.cmp(&b.3 .0))
         });
         candidates.dedup_by_key(|x| (x.2 .0, x.3 .0));
-        for (_, _, x, y) in candidates.into_iter().take(16) {
+        // Keep earlier perimeter quarter candidates first, so old accepted
+        // positive controls retain their exact topology and measure.
+        let mut pairs: Vec<_> = candidates
+            .into_iter()
+            .take(16)
+            .map(|(_, _, x, y)| (x, y))
+            .collect();
+        // The actual traced ring supplies the authoritative vertex IDs.
+        // Enumerate only bounded near-balanced cyclic offsets. Prefer
+        // chords pointing into both local polygon wedges (heuristic only;
+        // rational arc/contact/area validation below is authoritative).
+        let n = ring.len();
+        let cross2 = |a: Uv, b: Uv| a[0] * b[1] - a[1] * b[0];
+        let sub2 = |a: Uv, b: Uv| [a[0] - b[0], a[1] - b[1]];
+        let inward = |i: usize, j: usize| {
+            let v = ring[i].1;
+            let a = sub2(v, ring[(i + n - 1) % n].1);
+            let b = sub2(ring[(i + 1) % n].1, v);
+            let d = sub2(ring[j].1, v);
+            let (ac, bc) = (cross2(a, d) > 0., cross2(b, d) > 0.);
+            if cross2(a, b) >= 0. {
+                ac && bc
+            } else {
+                ac || bc
+            }
+        };
+        let mut diagonals = Vec::new();
+        for i in 0..n {
+            for step in [n / 2, 3 * n / 8, n / 4, n / 8]
+                .into_iter()
+                .filter(|d| *d >= 2 && *d + 1 < n)
+            {
+                let j = (i + step) % n;
+                let (x, y) = (ring[i], ring[j]);
+                if x.0 == y.0 || x.1 == y.1 {
+                    continue;
+                }
+                let d = sub2(x.1, y.1);
+                let length = d[0] * d[0] + d[1] * d[1];
+                if !length.is_finite() || length <= 0. {
+                    continue;
+                }
+                let bad = !(inward(i, j) && inward(j, i));
+                let imbalance = n - 2 * step.min(n - step);
+                diagonals.push((bad, imbalance, length, i, j));
+            }
+        }
+        diagonals.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
+                .then(a.3.cmp(&b.3))
+                .then(a.4.cmp(&b.4))
+        });
+        let mut seen: BTreeSet<_> = pairs
+            .iter()
+            .map(|(x, y)| (x.0.min(y.0), x.0.max(y.0)))
+            .collect();
+        for (_, _, _, i, j) in diagonals {
+            let (x, y) = (ring[i], ring[j]);
+            if seen.insert((x.0.min(y.0), x.0.max(y.0))) {
+                pairs.push((x, y));
+                if pairs.len() >= 48 {
+                    break;
+                }
+            }
+        }
+        for (x, y) in pairs {
             let curve = UvCurve::new(
                 Axis::new(1, vec![0., 0., 1., 1.])?,
                 vec![x.1, y.1],
@@ -1873,28 +1947,43 @@ impl<'a, 'b> Fuse<'a, 'b> {
             }
             let mut all = curves.to_vec();
             all.push(curve.clone());
-            let Ok(parts) = arrange_edges(
-                region,
-                &all,
-                boundary,
-                &mut ArrangementDiagnostics::default(),
-            ) else {
-                continue;
+            let mut diagnostic = ArrangementDiagnostics::default();
+            let separated = |rings: &[Vec<Vec<(usize, bool)>>]| {
+                let uses: Vec<_> = rings
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, rings)| {
+                        rings
+                            .iter()
+                            .flatten()
+                            .filter(move |&&(e, _)| e == curves.len())
+                            .map(move |&(_, forward)| (i, forward))
+                    })
+                    .collect();
+                uses.len() == 2 && uses[0].0 != uses[1].0 && uses[0].1 != uses[1].1
             };
-            // The artificial edge must actually separate two different
-            // validated regions with opposite uses, never a dangling slit.
-            let uses: Vec<_> = parts
-                .iter()
-                .enumerate()
-                .flat_map(|(i, (_, rings))| {
-                    rings
-                        .iter()
-                        .flatten()
-                        .filter(move |&&(e, _)| e == curves.len())
-                        .map(move |&(_, forward)| (i, forward))
-                })
-                .collect();
-            if uses.len() == 2 && uses[0].0 != uses[1].0 && uses[0].1 != uses[1].1 {
+            // Never use the provisional rings as returned material.
+            // Accept the retry only on strict integer cap progress with
+            // a compatible count (never subtract unknown hole arcs).
+            let accept = match arrange_edges(region, &all, boundary, &mut diagnostic) {
+                Ok(parts) => separated(&parts.into_iter().map(|(_, r)| r).collect::<Vec<_>>()),
+                Err(ArrangementError::InvalidFace {
+                    source: Error::InvalidInput,
+                    ..
+                }) if diagnostic.pinched.is_none() && diagnostic.over_cap.is_some() => {
+                    match (original_cap, diagnostic.cap_state.as_ref()) {
+                        (Some(old), Some(next))
+                            if next.excess < old.excess
+                                && (!old.owned_holes || next.owned_holes) =>
+                        {
+                            separated(&next.rings)
+                        }
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            if accept {
                 return Ok(Some(Divider {
                     operand,
                     face,
@@ -2003,10 +2092,14 @@ impl<'a, 'b> Fuse<'a, 'b> {
                                     )
                                 })
                                 .collect();
-                            if let Some(d) =
-                                self.cap_divider([operand, face], &ring, &curves, boundary)?
-                            {
-                                return Ok(Err(Need::Divide(d)));
+                            if let Some(d) = self.cap_divider(
+                                [operand, face],
+                                &ring,
+                                &curves,
+                                boundary,
+                                diagnostic.cap_state.as_ref(),
+                            )? {
+                                return Ok(Err(Need::CapDivide(d)));
                             }
                         }
                         let joins = |i: usize| spans[i].ends.iter().any(|v| degree[v] > 2);
@@ -2365,14 +2458,23 @@ pub(super) fn boolean(
     o: &ShellBooleanOptions,
     always: bool,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, always, false, false)
+    run(ops, operation, o, always, false, false, false)
 }
 pub(super) fn boolean_analytic(
     ops: &[Operand<'_>; 2],
     operation: NativeBooleanOperation,
     o: &ShellBooleanOptions,
 ) -> R<Option<NativeSolid>> {
-    run(ops, operation, o, true, true, true)
+    run(ops, operation, o, true, true, true, false)
+}
+/// Existing generic shared-contact route, only useful to its caller if
+/// it installs a positively diagnosed, certified cap divider.
+pub(super) fn boolean_cap_retry(
+    ops: &[Operand<'_>; 2],
+    operation: NativeBooleanOperation,
+    o: &ShellBooleanOptions,
+) -> R<Option<NativeSolid>> {
+    run(ops, operation, o, true, false, false, true)
 }
 fn run(
     ops: &[Operand<'_>; 2],
@@ -2381,6 +2483,7 @@ fn run(
     always: bool,
     analytic: bool,
     preflight: bool,
+    require_cap: bool,
 ) -> R<Option<NativeSolid>> {
     let mut fuse = Fuse::new(ops, o)?;
     fuse.analytic = analytic;
@@ -2399,6 +2502,7 @@ fn run(
     if analytic && !fuse.used_analytic {
         return Ok(None);
     }
+    let mut used_cap = false;
     for _ in 0..MAX_ROUNDS {
         fuse.corners.clear();
         let mut spans = match fuse.spans()? {
@@ -2414,6 +2518,11 @@ fn run(
                 fuse.dividers.push(d);
                 continue;
             }
+            Err(Need::CapDivide(d)) => {
+                fuse.dividers.push(d);
+                used_cap = true;
+                continue;
+            }
             Err(Need::Halve(list)) => {
                 for i in list.into_iter().collect::<BTreeSet<_>>() {
                     fuse.split(spans[i].origin, 0.5)?;
@@ -2421,6 +2530,9 @@ fn run(
                 continue;
             }
         };
+        if require_cap && !used_cap {
+            return Ok(None);
+        }
         let sides = fuse.classify(&spans, &parts)?;
         return fuse.assemble(&spans, &parts, &sides, operation).map(Some);
     }
@@ -2470,15 +2582,16 @@ mod analytic_retry_preflight_tests {
         let b = shear(b.shell());
         let opts = ShellBooleanOptions::default();
         let op = NativeBooleanOperation::Union;
-        let original = super::super::boolean_shells_flush_original(&a, &b, op, opts).unwrap();
+        let original =
+            super::super::boolean_shells_flush_original(&a, &b, op, opts, &mut false).unwrap();
         let before = (a.clone(), b.clone());
         let operands = [Operand::new(&a).unwrap(), Operand::new(&b).unwrap()];
         let mut fuse = Fuse::new(&operands, &opts).unwrap();
         assert!(fuse.prepare(true).unwrap());
         assert!(fuse.analytic_plan().unwrap().is_none());
         // Explicitly exercise old analytic retry without the preflight.
-        let old = run(&operands, op, &opts, true, true, false);
-        let new = run(&operands, op, &opts, true, true, true).unwrap();
+        let old = run(&operands, op, &opts, true, true, false, false);
+        let new = run(&operands, op, &opts, true, true, true, false).unwrap();
         assert!(
             !matches!(old, Ok(Some(_))),
             "unsupported oblique pair produced analytic solid"
@@ -2515,10 +2628,10 @@ mod analytic_retry_preflight_tests {
             .unwrap()
             .expect("positive source lost analytic pair");
         assert!(plan.values().any(|sections| !sections.is_empty()));
-        let old = run(&operands, op, &opts, true, true, false)
+        let old = run(&operands, op, &opts, true, true, false, false)
             .unwrap()
             .unwrap();
-        let new = run(&operands, op, &opts, true, true, true)
+        let new = run(&operands, op, &opts, true, true, true, false)
             .unwrap()
             .unwrap();
         assert_eq!(old, new);
@@ -2533,5 +2646,259 @@ mod analytic_retry_preflight_tests {
             ),
             (11, 24, 16)
         );
+    }
+}
+
+#[cfg(test)]
+mod expanded_cap_partition_tests {
+    use super::*;
+    use crate::solid_fillet::OrthogonalBoxSolid;
+
+    #[test]
+    fn strict_cap_signal_is_actual_count_and_generic_retry_requires_installed_divider() {
+        use crate::trim::{arrange_refined, ArrangementCut, Refinement};
+        let a = OrthogonalBoxSolid::new([0.; 3], [4., 3., 2.]).unwrap();
+        let b = OrthogonalBoxSolid::new([2., 1., 0.5], [6., 4., 2.5]).unwrap();
+        let opts = ShellBooleanOptions::default();
+        let ops = [
+            Operand::new(a.shell()).unwrap(),
+            Operand::new(b.shell()).unwrap(),
+        ];
+        let s = a
+            .shell()
+            .faces()
+            .iter()
+            .find(|f| f.region.surface().poles().iter().all(|p| p[2] == 2.))
+            .unwrap()
+            .region
+            .surface()
+            .clone();
+        let [u0, u1] = s.axes().0.domain();
+        let [v0, v1] = s.axes().1.domain();
+        let at = |i: usize, j: usize| {
+            [
+                u0 + (u1 - u0) * i as f64 / 64.,
+                v0 + (v1 - v0) * j as f64 / 64.,
+            ]
+        };
+        let line = |a, b| {
+            UvCurve::new(
+                Axis::new(1, vec![0., 0., 1., 1.]).unwrap(),
+                vec![a, b],
+                vec![1.; 2],
+            )
+            .unwrap()
+        };
+        let mut p = Vec::new();
+        for i in 0..64 {
+            p.push(at(i, 0));
+        }
+        for i in 0..64 {
+            p.push(at(64, i));
+        }
+        for i in (1..=64).rev() {
+            p.push(at(i, 64));
+        }
+        for i in (1..=64).rev() {
+            p.push(at(0, i));
+        }
+        let r = p
+            .iter()
+            .zip(p.iter().cycle().skip(1))
+            .map(|(&a, &b)| line(a, b))
+            .collect();
+        let source = FreeTrimRegion::new(s, r, vec![]).unwrap();
+        let q = [at(24, 24), at(40, 24), at(40, 40), at(24, 40)];
+        let cut = ArrangementCut {
+            curves: q
+                .iter()
+                .zip(q.iter().cycle().skip(1))
+                .map(|(&a, &b)| line(a, b))
+                .collect(),
+            ends: None,
+        };
+        let mut cap = false;
+        assert!(matches!(
+            arrange_refined(
+                &source,
+                &[cut],
+                Refinement {
+                    level: 0,
+                    lines: true
+                },
+                &mut cap
+            ),
+            Err(ArrangementError::InvalidFace {
+                source: Error::InvalidInput,
+                ..
+            })
+        ));
+        assert!(cap);
+        // Empty/malformed input has the same broad InvalidInput family but
+        // no constructor arc-count event. It cannot activate the retry.
+        assert!(matches!(
+            arrange_refined(
+                &source,
+                &[],
+                Refinement {
+                    level: 0,
+                    lines: true
+                },
+                &mut cap
+            ),
+            Err(ArrangementError::InvalidInput)
+        ));
+        assert!(!cap);
+        // Establish that the ordinary existing generic route actually
+        // succeeds. The cap-specific route must still decline it.
+        assert!(boolean(&ops, NativeBooleanOperation::Union, &opts, true)
+            .unwrap()
+            .is_some());
+        let generic = boolean_cap_retry(&ops, NativeBooleanOperation::Union, &opts).unwrap();
+        assert!(
+            generic.is_none(),
+            "generic retry may not admit a case without a cap divider"
+        );
+    }
+    #[test]
+    fn exact_864_cut_rail_requires_bounded_multiple_provisional_partitions() {
+        // This is a traversal proof, not a claim of a whole 864-edge
+        // Boolean shell. The public 192-panel test separately validates
+        // actual solids. All coordinates here are independent dyadics.
+        let a = OrthogonalBoxSolid::new([0.; 3], [640., 640., 64.]).unwrap();
+        let b = OrthogonalBoxSolid::new([800., 800., 80.], [900., 900., 120.]).unwrap();
+        let opts = ShellBooleanOptions::default();
+        let ops = [
+            Operand::new(a.shell()).unwrap(),
+            Operand::new(b.shell()).unwrap(),
+        ];
+        let face = ops[0]
+            .shell
+            .faces()
+            .iter()
+            .position(|f| f.region.surface().poles().iter().all(|p| p[2] == 64.))
+            .unwrap();
+        let source = &ops[0].face(face).region;
+        let surface = source.surface();
+        let [u0, u1] = surface.axes().0.domain();
+        let [v0, v1] = surface.axes().1.domain();
+        let at = |i: usize, j: usize| {
+            [
+                u0 + (u1 - u0) * i as f64 / 1024.,
+                v0 + (v1 - v0) * j as f64 / 1024.,
+            ]
+        };
+        let edge = |p: Uv, q: Uv| {
+            UvCurve::new(
+                Axis::new(1, vec![0., 0., 1., 1.]).unwrap(),
+                vec![p, q],
+                vec![1.; 2],
+            )
+            .unwrap()
+        };
+        let outline = [
+            at(0, 0),
+            at(1024, 0),
+            at(1024, 512),
+            at(1024, 1024),
+            at(0, 1024),
+            at(0, 512),
+        ];
+        let mut curves: Vec<_> = outline
+            .iter()
+            .zip(outline.iter().cycle().skip(1))
+            .map(|(&p, &q)| edge(p, q))
+            .collect();
+        let boundary = curves.len();
+        let stations: Vec<usize> = (0..=320).step_by(2).chain(321..=1024).collect();
+        assert_eq!(stations.len() - 1, 864);
+        curves.extend(
+            stations
+                .windows(2)
+                .map(|w| edge(at(w[0], 512), at(w[1], 512))),
+        );
+        let original = curves.clone();
+        let mut fuse = Fuse::new(&ops, &opts).unwrap();
+        let mut ids = BTreeMap::<[u64; 2], usize>::new();
+        for c in &curves {
+            for uv in c.poles() {
+                let next = ids.len();
+                ids.entry(uv.map(f64::to_bits)).or_insert(next);
+            }
+        }
+        let mut old_excess = usize::MAX;
+        let mut progress = Vec::new();
+        let parts = loop {
+            let mut diagnostic = ArrangementDiagnostics::default();
+            match arrange_edges(source, &curves, boundary, &mut diagnostic) {
+                Ok(parts) => break parts,
+                Err(ArrangementError::InvalidFace {
+                    source: Error::InvalidInput,
+                    ..
+                }) => {
+                    assert!(diagnostic.pinched.is_none());
+                    let cap = diagnostic.cap_state.as_ref().unwrap();
+                    assert!(cap.owned_holes);
+                    assert!(cap.excess < old_excess);
+                    old_excess = cap.excess;
+                    progress.push(cap.excess);
+                    let ring = diagnostic
+                        .over_cap
+                        .unwrap()
+                        .into_iter()
+                        .map(|(e, forward)| {
+                            let p = curves[e].poles();
+                            let uv = if forward { p[0] } else { p[p.len() - 1] };
+                            (ids[&uv.map(f64::to_bits)], uv)
+                        })
+                        .collect::<Vec<_>>();
+                    let d = fuse
+                        .cap_divider([0, face], &ring, &curves, boundary, Some(cap))
+                        .unwrap()
+                        .expect("proved cut-vertex partition");
+                    assert!(
+                        ids.values().any(|x| *x == d.ends[0])
+                            && ids.values().any(|x| *x == d.ends[1])
+                    );
+                    assert!(fuse.dividers.len() < 8);
+                    curves.push(d.curve.clone());
+                    fuse.dividers.push(d);
+                }
+                Err(e) => panic!("unexpected traversal refusal: {e:?}"),
+            }
+        };
+        assert_eq!(curves[..original.len()], original);
+        assert!(fuse.dividers.len() >= 6 && fuse.dividers.len() <= 8);
+        assert_eq!(parts.len(), 2 + fuse.dividers.len());
+        let mut uses = vec![[0usize; 2]; curves.len()];
+        let mut twice_area = 0_i64;
+        let grid = |uv: Uv| {
+            let c = [
+                (uv[0] - u0) / (u1 - u0) * 1024.,
+                (uv[1] - v0) / (v1 - v0) * 1024.,
+            ];
+            assert!(c.iter().all(|x| *x == x.round()));
+            [c[0] as i64, c[1] as i64]
+        };
+        for (region, rings) in &parts {
+            assert_eq!(region.surface(), surface);
+            assert_eq!(region.loops().len(), 1);
+            assert!(region.loops()[0].len() <= MAX_VERTICES);
+            for (c, &(i, forward)) in region.loops()[0].iter().zip(&rings[0]) {
+                let want = if forward {
+                    curves[i].clone()
+                } else {
+                    curves[i].reversed_bezier().unwrap()
+                };
+                assert_eq!(*c, want);
+                uses[i][usize::from(forward)] += 1;
+                let [p, q] = [grid(c.poles()[0]), grid(c.poles()[1])];
+                twice_area += p[0] * q[1] - p[1] * q[0];
+            }
+        }
+        assert_eq!(twice_area, 2 * 1024_i64 * 1024);
+        assert!(uses[..boundary].iter().all(|x| x == &[0, 1]));
+        assert!(uses[boundary..].iter().all(|x| x == &[1, 1]));
+        println!("864-arc original cut: strict excess progress {progress:?}, {} exact dividers, {} admitted original-support regions, exact grid area {twice_area}, every source/cut/divider use preserved",fuse.dividers.len(),parts.len());
     }
 }
