@@ -1,11 +1,11 @@
-# WK99-05 — additive C27 exact same-law OCCT comparator preparation
+# WK99-05 — additive C27 exact same-law OCCT comparator
 
 ## Basis and explicit scope
 
 Exact accepted integration `1236ead2d3f775addf35924c8bb53b5710438af9`,
-tree `f94cfc9a0a0069d5d11234711cbd19e8e37e1bf5`. This is a
-source-only preparation; no native compilation, actual OCCT run,
-publication, benchmark score or changed frozen result is claimed.
+tree `f94cfc9a0a0069d5d11234711cbd19e8e37e1bf5`. This is an additive independently executed comparator; no new native
+geometry algorithm, stock loft equivalence, benchmark score or changed
+frozen result is claimed.
 
 C27 already implements `loft_native_rational_sections` in
 `src/graph_lens/rational_loft.rs` (blob
@@ -109,7 +109,7 @@ jets 1e-8, original normal comparison 0.1 degrees, original native whole
 projection/area bound, original negative input decisions. No tolerance
 relaxations or spectral shape/fit substitution.
 
-## Planned fresh validation (not run yet)
+## Reproducible validation
 
 ```sh
 cargo +1.101.0 test --release --test native_rational_loft
@@ -144,4 +144,20 @@ control nets as the new red/green; original actual U/V one-sided jets,
 typed fold/weight/axis/continuity/budget refusals. Independent exact
 Fraction plus actual OCCT same-law construction can reuse this verifier's
 mathematical fixtures, extended explicitly to real original U cells.
-No work on that new native capability in this comparator preparation.
+No work on that new native capability in this comparator.
+
+## Actual focused local evidence
+
+Pinned Rust 1.101, original native rational loft tests 3/3. Actual
+independent OCCT 3 valid bounded faces, 1,449 surface jets, 230 original
+section jets, 92 one-sided join comparisons and four exact whole C2
+coefficient joins, 396 topological boundary samples, 75 membership
+classifications, six typed original-profile refusal controls. Max gap
+1.782e-14 mm; first jet 6.344e-15; second/mixed 6.007e-15; normal angle
+1.777e-13 degrees; actual edge gap 1.005e-14 mm. Original 1e-8 jet
+gates unchanged. Raw output SHA-256
+`60657955becdf918fc310d1e49a7630e1ccce622157a082222b89abae0a44c58`,
+independent report SHA-256
+`ff7e96e60ab48f71a7662542ed93fc2ff0da68dcdbe1f7064c3ad44234501d6e`.
+Dedicated workflow repeats actual original-input proof with pinned
+compiler and OCCT/Python packages, fail-closed shell and raw artifact.

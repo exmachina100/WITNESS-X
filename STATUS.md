@@ -1569,3 +1569,8 @@ Direct successor of `c9e947ace1064a7172404d86042db56ca3da338d` on `claude/x55-kn
 
 ### Conditional directed axial append and unit-label clarification
 - Exact decimal threshold strict source correction b503ca03 locally verified: native2240/2240, Photon5/5, surfacing108/108, independent OCCT genuine original source and retained provider suites; actual source57 workflows and prior X55 integrated/post all required green before composition. Exact numeric threshold remains 1e-6 mm (1 nm); text-only source labels corrected in this future composition, no geometric, code behavior, tolerance or criteria change. The translated editable bridge's predecessor-identical refusal remains explicit; no broad parity claim.
+
+### WK99-05 additive independent C27 same-law reconstruction
+- Existing native rational single-span U quintic station C2 law unchanged; three original public native tests pass, three actual independent original-input OCCT bounded faces, 1,449 actual surface jets, 230 source-curve jets, 92 one-sided join comparisons across four exact whole C2 joins, 396 boundary and 75 membership measurements. Six original typed profile refusals retained.
+- Independent Fraction Hermite-to-Bernstein controls from original inputs only, actual OCCT stored control/weight/knot and valid face verified, no native output used to construct reference. Max position 1.782e-14 mm, normal 1.777e-13 degrees, actual edge 1.005e-14 mm at unchanged original gates.
+- Dedicated fail-closed pinned workflow; no generic stock loft parity, new native capability, frozen suite modification, formal score, production or integration claim. [Scope and evidence](docs/wk99-05-c27-same-law-comparator-prep.md).
