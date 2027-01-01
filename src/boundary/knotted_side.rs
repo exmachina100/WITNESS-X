@@ -644,6 +644,25 @@ fn protected_gap(a: &Surface, b: &Surface) -> Result<f64, KnottedSideError> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn protected_rational_rail_cannot_hide_between_stations() {
+        let axis = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let make = |w| {
+            Surface::new(
+                axis.clone(),
+                axis.clone(),
+                vec![[0., 0., 0.], [1e-6, 0., 0.], [0., 1., 0.], [1e-6, 1., 0.]],
+                vec![w, 1., w, 1.],
+            )
+            .unwrap()
+        };
+        let (a, b) = (make(1e-8), make(2e-8));
+        let p = a.jet_ordered(1e-8, 0., 0).unwrap()[0][0];
+        let q = b.jet_ordered(1e-8, 0., 0).unwrap()[0][0];
+        assert!(crate::distance(p, q) > 1.6e-7);
+        assert!(protected_gap(&a, &b).is_err());
+    }
+
     /// Knots are removed only if they carry nothing. A change far below the
     /// position gate keeps them.
     #[test]
