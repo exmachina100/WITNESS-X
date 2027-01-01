@@ -5091,3 +5091,103 @@ fn shadow_safe_g2_accepts_multispan_fixed_scene_and_refuses_original_studio_bloc
     assert_eq!(blocked.revision(), 0);
     assert_eq!(blocked.panels().unwrap(), panels);
 }
+
+#[test]
+fn shadow_safe_g3_reuses_exact_third_order_transaction_actual_scene_and_refusals() {
+    use witness_x::photon::{
+        audit_light_paths,certify_light_segment,evaluate_light_bar,LightPathError,LightPathPhase,LightPathVisibility,
+        PhotonShadowSafeG3Document,ShadowSafeG3Error,ProtectedTrimModeError,
+    };
+    let panels=g3_moving_seam_panels(false);
+    let options=g3_moving_seam_options();
+    let ids=options.clone().map(|o|o.source_id);
+    let mut views=g3_moving_views();
+    // Same physical camera/light geometry; only original editable material
+    // samples, not the dark rear support exposed by an aperture.
+    for v in &mut views {
+        let pixels=v.stroke.samples.iter().map(|s|s.pixel).collect::<Vec<_>>();
+        let hits=map_trimmed_camera_stroke(&v.stroke.camera,&panels,&pixels).unwrap();
+        v.stroke.samples=v.stroke.samples.iter().zip(hits).filter(|(_,h)|h.selected.source_id!="fixed-support").map(|(s,_)|*s).collect();
+    }
+    let fixed=|id:&str,x:[f64;2],z:f64| {
+        let a=Axis::new(2,vec![0.,0.,0.,0.5,1.,1.,1.]).unwrap();
+        let mut p=Vec::new();
+        for y in [-1.,0.,2.,3.] {for u in [0.,0.25,0.75,1.] {p.push([x[0]+(x[1]-x[0])*u,y,z]);}}
+        let s=Surface::new(a.clone(),a,p,vec![1.;16]).unwrap();
+        NativeTrimmedPhotonPanel{source_id:id.into(),region:FreeTrimRegion::new(s,trim_rectangle(),vec![]).unwrap()}
+    };
+    let mut doc=PhotonShadowSafeG3Document::new(panels.clone(),g3_moving_seams(),ids.clone(),vec![fixed("outside physical studio",[20000.,20010.],800.)]).unwrap();
+    let proposal=doc.preview(&views,&options,8.).unwrap();
+    let native=proposal.preview();
+    assert_eq!(native.normal_matrix_rank,3);
+    assert_eq!(native.exact_canonical_third_jet_rows,13);
+    assert!(native.seam_center_displacement_mm>0.07);
+    assert!(native.seam_max_curvature_gradient_gap<1e-8);
+    assert!(native.seam_max_normal_gap_deg<1e-7 && native.seam_max_shape_operator_gap<1e-8);
+    assert!(native.seam_offcenter_curvature_gradient_change>1e-4);
+    assert!(native.max_hardpoint_gap_mm<1e-8);
+    assert_eq!(native.source_view_audits.len(),4);
+    assert!(native.source_view_audits.iter().all(|a|a.optical_accepted));
+    assert_eq!(native.candidate_panels[2],panels[2]);
+    assert!(proposal.original_audits().iter().chain(proposal.candidate_audits()).flatten().all(|a|
+        matches!(&a.desired,LightPathVisibility::Clear{..})&&matches!(&a.correspondence,LightPathVisibility::Clear{..})));
+    let old=panels.iter().map(|p|p.region.surface().clone()).collect::<Vec<_>>();
+    let new=native.candidate_panels.iter().map(|p|p.region.surface().clone()).collect::<Vec<_>>();
+    for ((view,report),y) in views.iter().zip(&native.views).zip([1.5,0.625]) {
+        let a=report.original_hits.iter().map(|h|h.selected.hit).collect::<Vec<_>>();
+        let b=report.candidate_hits.iter().map(|h|h.selected.hit).collect::<Vec<_>>();
+        assert!((oracle_multi_rms(&old,&a,&view.stroke,[0.,y,1600.],[-10000.,y,1600.],20000.)-report.audit.screen_rms_before).abs()<1e-12);
+        assert!((oracle_multi_rms(&new,&b,&view.stroke,[0.,y,1600.],[-10000.,y,1600.],20000.)-report.audit.screen_rms_after).abs()<1e-12);
+    }
+    for j in 0..13 { for i in 0..4 {
+        assert_eq!(new[0].poles()[j*11+10-i][2]-old[0].poles()[j*11+10-i][2],new[1].poles()[j*11+i][2]-old[1].poles()[j*11+i][2]);
+    }}
+    let bits=|s:&Surface|s.poles().iter().map(|p|p.map(f64::to_bits)).collect::<Vec<_>>();
+    for (stage,ss) in [("original",&old),("candidate",&new)] {
+        for (i,s) in ss.iter().take(2).enumerate() {
+            println!("[PHOTON022-SEAM] {{\"stage\":\"{stage}\",\"panel\":{i},\"poles\":{:?}}}",bits(s));
+        }
+    }
+    let changed=native.candidate_panels.clone();
+    let stale=doc.preview(&views,&options,8.).unwrap();
+    let other=PhotonShadowSafeG3Document::new(panels.clone(),g3_moving_seams(),ids.clone(),vec![fixed("outside physical studio",[20000.,20010.],800.)]).unwrap();
+    let foreign=other.preview(&views,&options,8.).unwrap();
+    assert!(matches!(doc.commit(foreign),Err(ShadowSafeG3Error::Native(ref e)) if matches!(**e,ProtectedTrimModeError::StaleProposal)));
+    assert_eq!(doc.revision(),0);
+    assert_eq!(doc.panels().unwrap(),panels);
+    doc.commit(proposal).unwrap();
+    assert_eq!(doc.panels().unwrap(),changed);
+    assert!(matches!(doc.commit(stale),Err(ShadowSafeG3Error::StaleProposal)));
+    doc.undo().unwrap();assert_eq!(doc.panels().unwrap(),panels);
+    doc.redo().unwrap();assert_eq!(doc.panels().unwrap(),changed);
+
+    let blocker=fixed("actual studio blocker",[-250.,-120.],800.);
+    let blocked=PhotonShadowSafeG3Document::new(panels.clone(),g3_moving_seams(),ids.clone(),vec![blocker]).unwrap();
+    let Err(ShadowSafeG3Error::Blocked{view_id,phase,sample,desired_target,blocker})=blocked.preview(&views,&options,8.) else {panic!("expected actual G3 emitter obstruction")};
+    assert_eq!(phase,LightPathPhase::Original);
+    assert_eq!(blocker.source_id,"actual studio blocker");
+    let v=views.iter().find(|v|v.view_id==view_id).unwrap();
+    let request=&v.stroke;
+    let h=map_trimmed_camera_stroke(&request.camera,&panels,&[request.samples[sample].pixel]).unwrap().remove(0);
+    let source=panels.iter().find(|p|p.source_id==h.selected.source_id).unwrap();
+    let uv=h.selected.hit.native_uv;
+    let endpoint=if desired_target {[-10000.+request.samples[sample].desired_bar_fraction*20000.,request.camera.calibration().origin_mm[1],1600.]}
+        else {evaluate_light_bar(source.region.surface(),uv,request.camera.calibration().origin_mm,&request.bar).unwrap().light_point_mm};
+    println!("[PHOTON022-BLOCKER] {{\"source\":\"{}\",\"uv_bits\":{:?},\"end_bits\":{:?},\"segment\":{:?},\"native\":{:?},\"world\":{:?}}}",source.source_id,uv.map(f64::to_bits),endpoint.map(f64::to_bits),blocker.segment_fraction,blocker.native_uv_box,blocker.world_box_mm);
+    assert_eq!(blocked.revision(),0);assert_eq!(blocked.panels().unwrap(),panels);
+
+    let endpoint=PhotonShadowSafeG3Document::new(panels.clone(),g3_moving_seams(),ids.clone(),vec![fixed("emitter endpoint ambiguity",[-1000.,-100.],1600.)]).unwrap();
+    assert!(matches!(endpoint.preview(&views,&options,8.),Err(ShadowSafeG3Error::Path{phase:LightPathPhase::Original,..})));
+    assert_eq!(endpoint.revision(),0);assert_eq!(endpoint.panels().unwrap(),panels);
+    // Analytic exact actual G3 left source P at (.25,.25). The independent
+    // Fraction oracle verifies Pz from emitted original stored control bits.
+    let z=94986559295./274877906944.;
+    let a=Axis::new(2,vec![0.,0.,0.,1.,1.,1.]).unwrap();
+    let b=Axis::new(1,vec![0.,0.,1.,1.]).unwrap();
+    let mut p=Vec::new();
+    for y in [0.25,1.25] { for (x,dz) in [(3.5,4.0625),(4.5,7.9375),(5.5,12.0625)] {p.push([x,y,z+dz]);}}
+    let grazing=NativeTrimmedPhotonPanel{source_id:"exact grazing".into(),region:FreeTrimRegion::new(Surface::new(a,b,p,vec![1.;6]).unwrap(),trim_rectangle(),vec![]).unwrap()};
+    assert!(matches!(certify_light_segment(&[panels[0].clone(),grazing],"native-left",[0.25,0.25],[6.5,0.75,z+16.]),Err(LightPathError::Unresolved{source_id,..}) if source_id=="exact grazing"));
+    // Both APIs still expose the identical camera/secondary audit surfaces.
+    assert!(audit_light_paths(&panels,&views[0].stroke).is_ok());
+}
