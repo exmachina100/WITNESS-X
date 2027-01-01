@@ -588,7 +588,7 @@ fn lateral_neighbors_close_the_first_and_last_cell() {
     let mut u = side(0, &s[0], 1);
     u.candidate_edge = Edge::UMin;
     let r = match_certified_knotted_sides(&turned, &[u], [0., 0., -1.]).unwrap();
-    assert_eq!(r.cut, Direction::V);
+    assert_eq!(r.cut_direction(), Some(Direction::V));
     assert!(r.sides[0].proved.iter().all(|b| b.within_gates()));
 }
 

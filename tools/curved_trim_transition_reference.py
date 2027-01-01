@@ -275,8 +275,9 @@ def audit_line(case, line, count):
     Derivatives up to the claimed order must be equal as rational numbers.
     """
     s = exchange(case["surface"]) if case.get("cut") == "V" else case["surface"]
-    u, order = vec(line["fraction"])[0], line["continuity"]
-    assert s["U"][0] == 0 and s["U"][-1] == 1 and u in s["U"]
+    f, order = vec(line["fraction"])[0], line["continuity"]
+    u = s["U"][0] + (s["U"][-1] - s["U"][0]) * f
+    assert u in s["U"]
     equal, worst = True, [F(0)] * 3
     for i in range(count + 1):
         v = s["V"][0] + (s["V"][-1] - s["V"][0]) * F(i, count)
@@ -288,7 +289,7 @@ def audit_line(case, line, count):
         worst = [max(p, q) for p, q in zip(worst, point)]
     return {
         "case": case["name"],
-        "fraction": float(u),
+        "fraction": float(f),
         "continuity": order,
         "points": count + 1,
         "derivatives_equal": equal,

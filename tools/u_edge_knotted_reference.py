@@ -15,13 +15,19 @@ import curved_trim_transition_reference as ref  # noqa: E402
 import x55_protected_rail_reference as rail  # noqa: E402
 
 
+def fractions(knots):
+    """Exact edge fractions. Boundaries are compared at equal fractions."""
+    lo, hi = knots[0], knots[-1]
+    return [(k - lo) / (hi - lo) for k in knots]
+
+
 def rails(case):
     """Certify all four boundaries over their whole length."""
     sides = []
     for s in (case["candidate"], case["surface"]):
         points = [s["P"][i : i + 3] for i in range(0, len(s["P"]), 3)]
         sides.append(
-            {"degree": [s["pu"], s["pv"]], "knots": [s["U"], s["V"]], "poles": points, "weights": s["W"]}
+            {"degree": [s["pu"], s["pv"]], "knots": [fractions(s["U"]), fractions(s["V"])], "poles": points, "weights": s["W"]}
         )
     found = {n: rail.bound(*sides, i) for i, n in enumerate(["UMin", "UMax", "VMin", "VMax"])}
     native = F(case["rail_mm"])

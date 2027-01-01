@@ -427,3 +427,33 @@ pub fn turned_face(f: &FreeTrimRegion) -> FreeTrimRegion {
         .collect();
     FreeTrimRegion::new(turned(f.surface()), ring, vec![]).unwrap()
 }
+
+/// The same surface with affinely mapped knots. The ends are exact, and so
+/// are dyadic knots if the widths are powers of two.
+pub fn on_domain(s: &Surface, d: [[f64; 2]; 2]) -> Surface {
+    let (u, v) = s.axes();
+    let [u, v] = [(u, d[0]), (v, d[1])].map(|(a, [lo, hi])| {
+        let [l, h] = a.domain();
+        let map = |k: &f64| {
+            if *k == h {
+                hi
+            } else {
+                lo + (hi - lo) * ((k - l) / (h - l))
+            }
+        };
+        Axis::new(a.degree(), a.knots().iter().map(map).collect()).unwrap()
+    });
+    Surface::new(u, v, s.poles().to_vec(), s.weights().to_vec()).unwrap()
+}
+/// A face given on the unit square, stated on other native domains.
+pub fn face_on_domain(f: &FreeTrimRegion, d: [[f64; 2]; 2]) -> FreeTrimRegion {
+    let map = |p: &[f64; 2]| std::array::from_fn(|i| d[i][0] + (d[i][1] - d[i][0]) * p[i]);
+    let ring = f.loops()[0]
+        .iter()
+        .map(|c| {
+            let q = c.poles().iter().map(map).collect();
+            UvCurve::new(c.axis().clone(), q, c.weights().to_vec()).unwrap()
+        })
+        .collect();
+    FreeTrimRegion::new(on_domain(f.surface(), d), ring, vec![]).unwrap()
+}

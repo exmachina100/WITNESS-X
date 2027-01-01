@@ -7,12 +7,12 @@ mod trim_dump;
 use fixture::*;
 use witness_x::{
     boundary::{
-        certify_neighbor_side, match_certified_knotted_sides, KnottedSideError, NeighborSegment,
-        NeighborSideError, NeighborSideMatch, SegmentedSideIssue, TrimCorrespondence,
-        TrimSideSegment, NETWORK_POLES,
+        certify_neighbor_side, match_certified_knotted_sides, measure_corner_conflict,
+        CornerConflict, KnottedSideError, NeighborSegment, NeighborSideError, NeighborSideMatch,
+        SegmentedSideIssue, TrimCorrespondence, TrimMatchError, TrimSideSegment, NETWORK_POLES,
     },
     differential::analyze,
-    network::Edge,
+    network::{Edge, NetworkError},
     nurbs::Surface,
     refine::{elevate_degree, insert_knot, restrict_surface, Direction},
     trim::FreeTrimRegion,
@@ -57,12 +57,18 @@ fn turn(m: NeighborSideMatch<'_>) -> NeighborSideMatch<'_> {
 /// Closed-form audit of the U edge itself, without exchanging parameters:
 /// position, normal sine and principal curvature gaps of one segment.
 fn audit_u(l: &Layout, s: &Surface, end: usize, k: usize) -> [f64; 3] {
-    let cuts: Vec<f64> = [0.].into_iter().chain(breaks(l)).chain([1.]).collect();
+    // The patch's own stored knots, which may be rounded from the nominal.
+    let mut cuts = s.axes().1.knots().to_vec();
+    cuts.dedup();
+    assert_eq!(cuts.len(), breaks(l).len() + 2);
     let mut worst = [0_f64; 3];
-    for w in cuts.windows(2).filter(|w| usize::from(w[0] >= G) == k) {
+    for w in cuts
+        .windows(2)
+        .filter(|w| usize::from(w[0] > G - 1e-9) == k)
+    {
         let [a, b] = [w[0], w[1]];
         let part = restrict_surface(s, [[0., 1.], [a, b]]).unwrap();
-        let c = profile(l, end, k, a >= l.knot[end][k]);
+        let c = profile(l, end, k, a > l.knot[end][k] - 1e-9);
         for i in 0..=251 {
             let f = if i == 251 {
                 b
@@ -110,7 +116,8 @@ fn transposed_originals_give_the_transposed_patch_bit_for_bit() {
                 .unwrap_or_else(|e| panic!("{name} {orders:?}: {e:?}"));
             let out = &u.boundary.patch.surface;
             assert_eq!(*out, turned(&v.boundary.patch.surface), "{name} {orders:?}");
-            assert_eq!((v.cut, u.cut), (Direction::U, Direction::V));
+            assert_eq!(v.cut_direction(), Some(Direction::U));
+            assert_eq!(u.cut_direction(), Some(Direction::V));
             assert_eq!(u.lines, v.lines);
             assert_eq!(u.network_poles, v.network_poles);
             assert!(u.network_poles.iter().all(|p| *p <= NETWORK_POLES));
@@ -175,6 +182,14 @@ fn dump(
     )
 }
 
+fn is_solve(e: KnottedSideError) -> bool {
+    matches!(
+        e,
+        KnottedSideError::Neighbor(NeighborSideError::Match(TrimMatchError::Network(
+            NetworkError::Solve(_)
+        )))
+    )
+}
 fn whole() -> TrimCorrespondence {
     TrimCorrespondence::new(vec![0., 1.], vec![1.; 2]).unwrap()
 }
@@ -242,7 +257,7 @@ fn transposed_face_charts_and_all_four_sides() {
     ]
     .map(turn);
     let r = match_certified_knotted_sides(&start, &m, DOWN).unwrap();
-    assert_eq!(r.cut, Direction::V);
+    assert_eq!(r.cut_direction(), Some(Direction::V));
     assert!(r
         .sides
         .iter()
@@ -400,22 +415,25 @@ fn incompatible_corners_and_rails_are_measured_in_both_profiles() {
     // (corner derivative in U and V, gap, against a side, angle) of both.
     let run = |c: &Surface, m: &[NeighborSideMatch<'_>]| {
         let t: Vec<_> = m.iter().map(|m| turn(*m)).collect();
+        // The solve keeps its own typed error in both profiles.
         let v = match_certified_knotted_sides(c, m, UP).unwrap_err();
         let u = match_certified_knotted_sides(&turned(c), &t, DOWN).unwrap_err();
-        println!("V {v:?}\nU {u:?}");
-        let read = |e| match e {
-            KnottedSideError::CornerIncompatible {
-                corner,
-                side,
-                against,
-                derivative,
-                gap_mm,
-                angle_deg,
-            } => {
-                assert_eq!(corner, [Edge::UMin, Edge::VMin]);
-                (derivative, gap_mm, side, against, angle_deg)
-            }
-            e => panic!("{e:?}"),
+        assert!(is_solve(v) && is_solve(u), "{v:?} {u:?}");
+        let v = measure_corner_conflict(c, m, UP).unwrap().unwrap();
+        let u = measure_corner_conflict(&turned(c), &t, DOWN)
+            .unwrap()
+            .unwrap();
+        // Parameter domains do not enter the numbers.
+        let d = [[-2., 6.], [3., 3.5]];
+        assert_eq!(
+            measure_corner_conflict(&on_domain(c, d), m, UP),
+            Ok(Some(v))
+        );
+        let read = |e: CornerConflict| {
+            assert_eq!(e.corner, [Edge::UMin, Edge::VMin]);
+            let angle = e.angle_deg.unwrap();
+            assert!(e.gap_mm.is_finite() && angle.is_finite());
+            (e.derivative, e.gap_mm, e.side, e.against, angle)
         };
         let (v, u) = (read(v), read(u));
         assert_eq!((u.0, u.1), ([v.0[1], v.0[0]], v.1));
@@ -466,6 +484,7 @@ fn incompatible_corners_and_rails_are_measured_in_both_profiles() {
     let end = lateral_segment(&e, &own, &map, false);
     let m = [side(0, &s, 1), end_side(false, &end)].map(turn);
     assert!(match_certified_knotted_sides(&turned(&e), &m, DOWN).is_ok());
+    assert_eq!(measure_corner_conflict(&turned(&e), &m, DOWN), Ok(None));
 }
 
 /// The last corner examined is at `UMax` and `VMax`. Its conflict is reported
@@ -503,20 +522,181 @@ fn a_twist_at_the_last_of_four_corners_is_found_there() {
         (e.clone(), &m, UP, [Some(3), Some(2)]),
         (turned(&e), &t, DOWN, [Some(2), Some(3)]),
     ] {
-        let r = match_certified_knotted_sides(&c, m, d).unwrap_err();
-        let KnottedSideError::CornerIncompatible {
-            corner,
-            side,
-            against,
-            derivative,
-            gap_mm,
-            ..
-        } = r
-        else {
-            panic!("{r:?}")
-        };
-        assert_eq!(corner, [Edge::UMax, Edge::VMax]);
-        assert_eq!(([Some(side), against], derivative), (at, [1, 1]));
-        assert!((gap_mm - expected).abs() < 1e-9, "{gap_mm}");
+        assert!(is_solve(
+            match_certified_knotted_sides(&c, m, d).unwrap_err()
+        ));
+        let r = measure_corner_conflict(&c, m, d).unwrap().unwrap();
+        assert_eq!(r.corner, [Edge::UMax, Edge::VMax]);
+        assert_eq!(([Some(r.side), r.against], r.derivative), (at, [1, 1]));
+        assert!((r.gap_mm - expected).abs() < 1e-9, "{r:?}");
+    }
+}
+
+/// Asymmetric parameter domains of the candidate and of every face, dyadic and
+/// general. Every proof is repeated. Both profiles agree bit for bit. Stating
+/// trims on other domains rounds them, so the patch agrees with the one on
+/// unit domains to a measured distance only.
+#[test]
+fn asymmetric_domains_are_solved_and_proved_in_both_profiles() {
+    let l = UNEQUAL;
+    let n = Faces::new(&l);
+    let mut far = Faces::new(&l);
+    let native = [[2., 6.], [-1., -0.75]];
+    far.faces = far.faces.map(|f| f.map(|f| face_on_domain(&f, native)));
+    let before = far.faces.clone();
+    let start = bent(&exact(&l), 0.5);
+    let orders = [[2, 1], [1, 2]];
+    let s = [0, 1].map(|end| n.segments(&l, end, orders[end]));
+    let t = [0, 1].map(|end| {
+        far.segments(&l, end, orders[end]).map(|mut c| {
+            c.uv_offset = std::array::from_fn(|i| c.uv_offset[i] * (native[i][1] - native[i][0]));
+            c
+        })
+    });
+    let unit = match_certified_knotted_sides(&start, &[side(0, &s[0], 1), side(1, &s[1], 1)], UP);
+    let unit = unit.unwrap();
+    let mut cases = vec![];
+    for (name, domain) in [
+        ("dyadic", [[-2., 6.], [3., 3.5]]),
+        ("general", [[-1.7, 3.1], [10., 10.3]]),
+    ] {
+        let c = on_domain(&start, domain);
+        let m = [side(0, &t[0], 1), side(1, &t[1], 1)];
+        let v = match_certified_knotted_sides(&c, &m, UP).unwrap();
+        let mu = m.map(turn);
+        let u = match_certified_knotted_sides(&turned(&c), &mu, DOWN).unwrap();
+        let out = &u.boundary.patch.surface;
+        assert_eq!(*out, turned(&v.boundary.patch.surface), "{name}");
+        assert_eq!(out.axes().0.domain(), domain[1]);
+        // As in X55, the cut axis of the patch is stated in edge fractions.
+        assert_eq!(out.axes().1.domain(), [0., 1.]);
+        assert_eq!(u.cut_direction(), Some(Direction::V));
+        let back = on_domain(out, [[0., 1.]; 2]);
+        let same = turned(&unit.boundary.patch.surface);
+        assert_eq!(back.axes().0, same.axes().0);
+        assert_eq!(back.poles().len(), same.poles().len());
+        let far = back.poles().iter().zip(same.poles());
+        let far = far.map(|(p, q)| size(std::array::from_fn(|i| p[i] - q[i])));
+        let far = far.fold(0., f64::max);
+        println!("{name} pole distance {far:e}");
+        assert!(far < 1e-9, "{far}");
+        for (x, y) in u.lines.iter().zip(&unit.lines) {
+            assert!((x.fraction - y.fraction).abs() < 1e-12 && x.continuity == y.continuity);
+        }
+        assert_eq!(u.lines.len(), unit.lines.len());
+        assert!(u.boundary.max_protected_edge_gap_mm <= 1e-8);
+        for (end, o) in orders.iter().enumerate() {
+            for (k, order) in o.iter().enumerate() {
+                let (x, b) = (audit_u(&l, &back, end, k), &u.sides[end].proved[k]);
+                println!("{name} {end} {k} {x:?} {b:?}");
+                assert!(b.within_gates() && x[0] < 1e-10 && x[1] < 1e-9);
+                assert!(*order < 2 || x[2] < 1e-9);
+            }
+        }
+        if name == "dyadic" {
+            cases.push(dump("unequal, asymmetric domains", &turned(&c), &mu, &u));
+        }
+    }
+    assert_eq!(far.faces, before);
+    trim_dump::write_u_edge("domains.json", &cases);
+}
+
+/// A plane needs no cuts, so here the order changes of the sides alone ask
+/// for both directions. Each side by itself is solved.
+#[test]
+fn order_changes_on_both_axes_are_refused() {
+    let plane = |x: [f64; 2], y: [f64; 2], d: usize| {
+        let q = (0..=d)
+            .flat_map(|j| (0..=d).map(move |i| [i, j].map(|k| k as f64 / d as f64)))
+            .map(|[u, v]| [x[0] + (x[1] - x[0]) * u, y[0] + (y[1] - y[0]) * v, 0.])
+            .collect();
+        Surface::new(bezier(d), bezier(d), q, vec![1.; (d + 1) * (d + 1)]).unwrap()
+    };
+    let c = plane([0., 100.], [0., 100.], 5);
+    let map = whole();
+    let ring = |x: [f64; 2]| {
+        let p = [[x[0], 0.5], [x[1], 0.5], [x[1], 0.], [x[0], 0.]];
+        (0..4)
+            .map(|i| line(p[i], p[(i + 1) % 4]))
+            .collect::<Vec<_>>()
+    };
+    // Faces below y = 0, cut at native v = 1/2, and their mirror at x = 0.
+    let low = HALVES.map(|h| {
+        let s = plane([0., 100.], [-50., 50.], 1);
+        FreeTrimRegion::new(s, ring(h), vec![]).unwrap()
+    });
+    let left = low.clone().map(|f| {
+        let s = f.surface();
+        let q = s.poles().iter().map(|p| [p[1], p[0], 0.]).collect();
+        let s = Surface::new(bezier(1), bezier(1), q, vec![1.; 4]).unwrap();
+        FreeTrimRegion::new(s, f.loops()[0].clone(), vec![]).unwrap()
+    });
+    let segments = |faces: &'static [FreeTrimRegion; 2], orders: [usize; 2]| {
+        [0, 1].map(|k| NeighborSegment {
+            segment: TrimSideSegment {
+                neighbor: &faces[k],
+                ring: 0,
+                arc: 0,
+                span: [0., 1.],
+                order: orders[k],
+            },
+            side_interval: HALVES[k],
+            correspondence: Box::leak(Box::new(map.clone())),
+            reverse: false,
+            uv_offset: [0., -0.1],
+            scale: 10.,
+        })
+    };
+    let (low, left) = (Box::leak(Box::new(low)), Box::leak(Box::new(left)));
+    let (a, b) = (segments(low, [2, 1]), segments(left, [1, 2]));
+    let v = NeighborSideMatch {
+        candidate_edge: Edge::VMin,
+        segments: &a,
+        junction_order: 1,
+    };
+    let u = NeighborSideMatch {
+        candidate_edge: Edge::UMin,
+        segments: &b,
+        junction_order: 1,
+    };
+    for (m, cut) in [(v, Direction::U), (u, Direction::V)] {
+        let r = match_certified_knotted_sides(&c, &[m], UP).unwrap();
+        assert_eq!(r.cut_direction(), Some(cut));
+    }
+    // The refusal names the side that blocks the cut in U, in any order.
+    for (m, side) in [([v, u], 1), ([u, v], 0)] {
+        assert_eq!(
+            match_certified_knotted_sides(&c, &m, UP).unwrap_err(),
+            NeighborSideError::MixedOrderLayout { side }.into()
+        );
+        assert_eq!(measure_corner_conflict(&c, &m, UP), Ok(None));
+    }
+}
+
+/// On a domain so narrow that third derivatives overflow, the measurement
+/// fails with an error. The solve does not depend on it.
+#[test]
+fn an_unmeasurable_corner_is_an_error_and_not_a_number() {
+    let l = ORIGINAL;
+    let n = Faces::new(&l);
+    let e = exact(&l);
+    let nu = e.axes().0.pole_count();
+    let mut q = e.poles().to_vec();
+    q[nu][2] += 1e-3;
+    let (a, b) = e.axes();
+    let c = Surface::new(a.clone(), b.clone(), q, e.weights().to_vec()).unwrap();
+    let s = n.segments(&l, 0, [2, 1]);
+    for width in [1e-90, 1e-110, 1e-160] {
+        let c = on_domain(&c, [[0., 1.], [0., width]]);
+        let m = [side(0, &s, 1)];
+        let solve = match_certified_knotted_sides(&c, &m, UP);
+        let found = measure_corner_conflict(&c, &m, UP);
+        println!("{width:e}: {solve:?} | {found:?}");
+        assert!(solve.is_err());
+        match found {
+            Ok(Some(f)) => assert!((f.gap_mm - 5e-3).abs() < 1e-11),
+            Ok(None) => panic!("lost at {width:e}"),
+            Err(_) => assert!(width < 1e-90),
+        }
     }
 }

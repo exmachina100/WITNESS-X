@@ -50,8 +50,8 @@ weights and does no arithmetic. The faces, arcs, maps, offsets and scales are
 not touched, because they belong to edge fractions. The solved patch is
 permuted back, and all proofs then run on the patch as the caller stated it:
 the normal guard, the four whole protected boundaries against the original
-candidate, and every segment on its own U edge. `cut` tells the direction of
-the interior lines.
+candidate, and every segment on its own U edge. `cut_direction()`
+reads the direction of the interior lines from the patch.
 
 The X55 route refused this as `TransverseKnots`. For two knot layouts and five
 order combinations the patch on U edges equals the one on V edges bit for bit
@@ -59,14 +59,21 @@ after exchanging parameters, and the limits give the same numbers. Exchanging
 the parameters turns the normal around, so the caller states the opposite
 direction.
 
-If the solver refuses, the corner data are compared. `CornerIncompatible`
-gives the first derivative, through total order three, on which a face
-contradicts the locked boundary or the face across the corner, with the gap in
-mm and an angle. It explains a refusal and never admits anything. The contact
-of two G2 sides at total order four is not measured and keeps the solver's
-refusal.
+The separate call `measure_corner_conflict` explains a solver refusal. It gives
+the first derivative, through total order three, on which a face contradicts
+the locked boundary or the face across the corner, with the gap in mm and an
+angle. The solve never calls it: it cannot admit or refuse a patch, and the
+solver's own typed error stays. If a value is not finite the call returns an
+error and no number. The contact of two G2 sides at total order four is not
+compared, so `None` does not mean that a patch exists.
 
-Exact audit of 26 segments, 20 interior lines and 24 whole boundaries:
+Parameter domains may be asymmetric and differ from [0, 1], on the candidate
+and on every face. As before, the patch states its cut axis in edge fractions
+on [0, 1] and keeps the candidate's domain on the other axis. Boundaries are
+compared at equal edge fractions.
+
+Exact audit of 30 segments, 23 interior lines and 28 whole boundaries, with
+one case on asymmetric domains:
 [reference](evidence/u-edge-knotted-reference-v1.json),
 [dumps](evidence/u-edge-knotted-dump-v1). Segments and lines are finite
 points. The boundaries use the whole-domain certificate of
@@ -81,7 +88,6 @@ points. The boundaries use the whole-domain certificate of
 | `CellLimit` | more than 17 cells, the limit of the exact join |
 | `InteriorContinuity` | candidate or face not smooth enough at an interior line |
 | `TransverseKnots` | knots in both directions, so no single cut direction |
-| `CornerIncompatible` | boundary data that contradict each other at a patch corner |
 | `Neighbor` | every refusal of the X54 route, with its measured numbers |
 
 ## Independent evidence

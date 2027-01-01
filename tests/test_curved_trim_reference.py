@@ -215,7 +215,16 @@ class Retained(unittest.TestCase):
         self.assertEqual(len(report["edges"]), sum(len(c["edges"]) for c in cases))
         orders = {(e["edge"], e["order"]) for e in report["edges"]}
         self.assertEqual(orders, {("U", 0), ("U", 1), ("U", 2), ("V", 1)})
-        text = json.dumps(cases[1])
+        # One case has asymmetric domains of the candidate and of every face.
+        case = next(c for c in cases if "asymmetric" in c["name"])
+        ref.load(case["candidate"])
+        ends = [[case["candidate"][k][i] for i in (0, -1)] for k in "UV"]
+        self.assertEqual(ends, [[3, F(7, 2)], [-2, 6]])
+        for e in case["edges"]:
+            ref.load(e["support"])
+            s = e["support"]
+            self.assertEqual([s["U"][0], s["U"][-1], s["V"][0], s["V"][-1]], [2, 6, -1, -F(3, 4)])
+        text = json.dumps(next(c for c in cases if c["name"].startswith("unequal [[")))
         edges, lines, rails = uref.audit(json.loads(text), 4)
         self.assertTrue(rails["ok"] and all(e["bounds_dominate"] for e in edges))
         self.assertTrue(all(n["derivatives_equal"] for n in lines))

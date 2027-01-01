@@ -4,6 +4,88 @@
  "edges": [
   {
    "edge": "U",
+   "case": "unequal, asymmetric domains",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.2117751070914896e-14",
+   "angle_upper_deg": "1.2764689834535645e-13",
+   "shape_gap_upper_per_mm": "8.4286292918768e-16",
+   "proved": [
+    3.5259722651263532e-12,
+    1.071488555626293e-09,
+    5.722528726694163e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "U",
+   "case": "unequal, asymmetric domains",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "2.373825156120621e-13",
+   "angle_upper_deg": "1.4699197947152666e-12",
+   "shape_gap_upper_per_mm": "0.039724921173283384",
+   "proved": [
+    7.233164483140688e-09,
+    3.7598773604112635e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "U",
+   "case": "unequal, asymmetric domains",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.695594375449478e-14",
+   "angle_upper_deg": "3.7844584089014646e-13",
+   "shape_gap_upper_per_mm": "0.032817509851722",
+   "proved": [
+    5.069292106295553e-12,
+    1.1945302403843719e-09
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "U",
+   "case": "unequal, asymmetric domains",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "4.9942060919077785e-14",
+   "angle_upper_deg": "7.558658005558716e-13",
+   "shape_gap_upper_per_mm": "9.032523118146477e-15",
+   "proved": [
+    7.581642090749378e-12,
+    3.206232342766642e-09,
+    9.057360112227823e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "U",
    "case": "four sides",
    "interval": [
     0.0,
@@ -530,6 +612,33 @@
  ],
  "lines": [
   {
+   "case": "unequal, asymmetric domains",
+   "fraction": 0.25,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "case": "unequal, asymmetric domains",
+   "fraction": 0.5,
+   "continuity": 1,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "0.02617268062866085"
+  },
+  {
+   "case": "unequal, asymmetric domains",
+   "fraction": 0.8125,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
    "case": "four sides",
    "fraction": 0.125,
    "continuity": 2,
@@ -711,6 +820,17 @@
   }
  ],
  "rails": [
+  {
+   "case": "unequal, asymmetric domains",
+   "native_bound_mm": 4.939958853179569e-12,
+   "exact_upper_mm": {
+    "UMin": 2.2269982601540146e-14,
+    "UMax": 5.86425598039474e-14,
+    "VMin": 1.5888218580782548e-14,
+    "VMax": 1.4210854715202004e-14
+   },
+   "ok": true
+  },
   {
    "case": "four sides",
    "native_bound_mm": 1.8841961358678917e-12,

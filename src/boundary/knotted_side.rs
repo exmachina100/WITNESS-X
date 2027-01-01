@@ -24,6 +24,10 @@
 //! The result is one solution of the stated constraints, not the joint
 //! least change solution over all cells.
 use super::*;
+#[path = "corner_conflict.rs"]
+mod corner_conflict;
+pub use corner_conflict::{measure_corner_conflict, CornerConflict};
+
 use crate::refine::{insert_knot, remove_knot, surface_deviation_bound};
 
 /// The unchanged pole limit of one aligned network.
@@ -64,20 +68,6 @@ pub enum KnottedSideError {
     TransverseKnots {
         side: Option<usize>,
     },
-    /// The data fixed at one patch corner contradict each other, found after
-    /// the solver refused. `derivative` counts inward derivatives in U and V
-    /// per unit edge fraction. The first one that differs is measured.
-    CornerIncompatible {
-        /// The U edge and the V edge that meet there.
-        corner: [Edge; 2],
-        side: usize,
-        /// The other side, or `None` for the locked candidate boundary.
-        against: Option<usize>,
-        derivative: [usize; 2],
-        gap_mm: f64,
-        /// Between both faces, or between the boundary and the face.
-        angle_deg: f64,
-    },
     /// The candidate or a face allows fewer continuous derivatives across
     /// the interior line at this edge fraction than the patch needs there.
     InteriorContinuity {
@@ -112,11 +102,22 @@ pub struct CertifiedKnottedSides {
     pub boundary: TrimMatchedBoundary,
     pub sides: Vec<NeighborSideReport>,
     pub eliminated: Vec<EliminatedKnots>,
-    /// The direction that is cut: `U` for knotted V edges, `V` for U edges.
-    pub cut: Direction,
     pub lines: Vec<InteriorLine>,
     /// Pole count of every network solved, each at most `NETWORK_POLES`.
     pub network_poles: Vec<usize>,
+}
+impl CertifiedKnottedSides {
+    /// The direction that is cut: `U` for knotted V edges, `V` for U edges.
+    /// Read from the knots of the patch, which has interior lines in one
+    /// direction at most. `None` if it has none.
+    pub fn cut_direction(&self) -> Option<Direction> {
+        let (u, v) = self.boundary.patch.surface.axes();
+        match [u, v].map(|a| !inner_knots(a).is_empty()) {
+            [true, false] => Some(Direction::U),
+            [false, true] => Some(Direction::V),
+            _ => None,
+        }
+    }
 }
 
 fn inner_knots(axis: &Axis) -> Vec<f64> {
@@ -624,15 +625,12 @@ fn exchange_edge(edge: Edge) -> Edge {
     }
 }
 
-/// Solve one patch whose edges cross faces with independent inner knots.
-/// Conditions, orders and proofs are those of
-/// `match_certified_neighbor_sides`. No order is lowered and no limit raised.
-/// Sides with inner knots or several orders lie on V edges or on U edges.
-pub fn match_certified_knotted_sides(
+/// Check every side against its original faces. Each edge has one side.
+fn prepare_all(
     candidate: &Surface,
     matches: &[NeighborSideMatch<'_>],
     normal_direction: Point,
-) -> Result<CertifiedKnottedSides, KnottedSideError> {
+) -> Result<Vec<Prepared>, KnottedSideError> {
     let mut used = std::collections::BTreeSet::new();
     if matches.is_empty() || !matches.iter().all(|m| used.insert(m.candidate_edge)) {
         return Err(NetworkError::InvalidInput.into());
@@ -642,6 +640,19 @@ pub fn match_certified_knotted_sides(
         .enumerate()
         .map(|(side, m)| prepare(candidate, m, normal_direction, side))
         .collect::<Result<Vec<_>, _>>()?;
+    Ok(prepared)
+}
+
+/// Solve one patch whose edges cross faces with independent inner knots.
+/// Conditions, orders and proofs are those of
+/// `match_certified_neighbor_sides`. No order is lowered and no limit raised.
+/// Sides with inner knots or several orders lie on V edges or on U edges.
+pub fn match_certified_knotted_sides(
+    candidate: &Surface,
+    matches: &[NeighborSideMatch<'_>],
+    normal_direction: Point,
+) -> Result<CertifiedKnottedSides, KnottedSideError> {
+    let prepared = prepare_all(candidate, matches, normal_direction)?;
 
     // These two refusals state that the data need cuts in V.
     let needs_v = |e: &KnottedSideError| {
@@ -651,7 +662,7 @@ pub fn match_certified_knotted_sides(
                 | KnottedSideError::Neighbor(NeighborSideError::MixedOrderLayout { .. })
         )
     };
-    let (cut, solved) = match solve_cells(candidate, matches, &prepared) {
+    let solved = match solve_cells(candidate, matches, &prepared) {
         Err(e) if needs_v(&e) => {
             let turned: Vec<_> = matches
                 .iter()
@@ -665,19 +676,10 @@ pub fn match_certified_knotted_sides(
                 Err(other) if needs_v(&other) => return Err(e),
                 Ok(mut solved) => {
                     solved.surface = exchange(&solved.surface)?;
-                    (Direction::V, Ok(solved))
+                    solved
                 }
-                Err(other) => (Direction::V, Err(other)),
+                Err(other) => return Err(other),
             }
-        }
-        other => (Direction::U, other),
-    };
-    let solved = match solved {
-        Err(KnottedSideError::Neighbor(NeighborSideError::Match(TrimMatchError::Network(
-            NetworkError::Solve(reason),
-        )))) => {
-            return Err(corner_conflict(candidate, matches, &prepared)?
-                .unwrap_or_else(|| NetworkError::Solve(reason).into()))
         }
         other => other?,
     };
@@ -703,108 +705,9 @@ pub fn match_certified_knotted_sides(
         },
         sides,
         eliminated: solved.eliminated,
-        cut,
         lines: solved.lines,
         network_poles: solved.network_poles,
     })
-}
-
-/// Derivatives at one corner as `[inward in U][inward in V]`, per unit edge
-/// fraction, through total order three.
-type CornerJet = [[Point; 4]; 4];
-
-/// The first prescribed corner derivative on which the candidate boundaries
-/// and the faces differ. Only called after the solver refused, so it cannot
-/// change what is admitted. Total order four, where two G2 sides also meet,
-/// is not measured.
-fn corner_conflict(
-    candidate: &Surface,
-    matches: &[NeighborSideMatch<'_>],
-    prepared: &[Prepared],
-) -> Result<Option<KnottedSideError>, KnottedSideError> {
-    let scaled = |j: &crate::Jet, x: f64, y: f64| -> CornerJet {
-        std::array::from_fn(|a| {
-            std::array::from_fn(|b| {
-                if a + b > 3 {
-                    return [0.; 3];
-                }
-                let f = x.powi(a as i32) * y.powi(b as i32);
-                j[a][b].map(|c| c * f)
-            })
-        })
-    };
-    let (u, v) = candidate.axes();
-    for corner in [
-        [Edge::UMin, Edge::VMin],
-        [Edge::UMax, Edge::VMin],
-        [Edge::UMin, Edge::VMax],
-        [Edge::UMax, Edge::VMax],
-    ] {
-        let last = [corner[0] == Edge::UMax, corner[1] == Edge::VMax];
-        let inward = last.map(|l| if l { -1. } else { 1. });
-        let ([u0, u1], [v0, v1]) = (u.domain(), v.domain());
-        let at = candidate.jet(if last[0] { u1 } else { u0 }, if last[1] { v1 } else { v0 })?;
-        let rail = scaled(&at, inward[0] * (u1 - u0), inward[1] * (v1 - v0));
-
-        // What each side prescribes here: its order and its inward jet.
-        let mut faces = [None, None];
-        for (side, (m, p)) in matches.iter().zip(prepared).enumerate() {
-            let Some(across) = corner.iter().position(|e| *e == m.candidate_edge) else {
-                continue;
-            };
-            let along = 1 - across;
-            let k = if last[along] { m.segments.len() - 1 } else { 0 };
-            let axis = p.strips[k].axes().0;
-            let j = p.strips[k].jet(axis.domain()[usize::from(last[along])], 0.)?;
-            // The strip runs along the edge and away from the patch.
-            let own = scaled(&j, inward[along], -m.greatest());
-            let jet: CornerJet = if across == 1 {
-                own
-            } else {
-                std::array::from_fn(|a| std::array::from_fn(|b| own[b][a]))
-            };
-            faces[across] = Some((side, m.segments[k].segment.order, jet));
-        }
-        for total in 1..=3 {
-            for a in 0..=total {
-                let b = total - a;
-                // A U side prescribes [1..=order][any], a V side [any][1..=order].
-                let given = |across: usize| {
-                    faces[across]
-                        .as_ref()
-                        .filter(|f| (1..=f.1).contains(&[a, b][across]))
-                };
-                let (side, x, against, y) = match (given(0), given(1)) {
-                    (Some(f), Some(g)) => (f.0, &f.2, Some(g.0), &g.2),
-                    (Some(f), None) if b == 0 => (f.0, &f.2, None, &rail),
-                    (None, Some(g)) if a == 0 => (g.0, &g.2, None, &rail),
-                    _ => continue,
-                };
-                let gap_mm = crate::distance(x[a][b], y[a][b]);
-                let size = crate::norm(x[a][b]).max(crate::norm(y[a][b])).max(1.);
-                if gap_mm <= ROW_JUMP * size {
-                    continue;
-                }
-                let n = crate::cross(x[1][0], x[0][1]);
-                let angle = if against.is_some() {
-                    let m = crate::cross(y[1][0], y[0][1]);
-                    crate::norm(crate::cross(n, m)).atan2(dot(n, m))
-                } else {
-                    let t = if a > 0 { rail[1][0] } else { rail[0][1] };
-                    dot(n, t).abs().atan2(crate::norm(crate::cross(n, t)))
-                };
-                return Ok(Some(KnottedSideError::CornerIncompatible {
-                    corner,
-                    side,
-                    against,
-                    derivative: [a, b],
-                    gap_mm,
-                    angle_deg: angle.to_degrees(),
-                }));
-            }
-        }
-    }
-    Ok(None)
 }
 
 /// Whole-domain directed position bound of the four original rails.
