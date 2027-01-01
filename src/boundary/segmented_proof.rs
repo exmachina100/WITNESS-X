@@ -499,6 +499,151 @@ fn homogeneous(s: &Surface, origin: Point) -> Vec<[I; 4]> {
         .collect()
 }
 
+// ---- whole-domain protected rail position certificate ----
+//
+// Work on the exact stored homogeneous controls of the ORIGINAL surfaces.
+// The overlap of every nonempty pair of native knot spans covers their
+// common normalized parameter. Equal native domains use exact knot
+// comparisons; for different domains the normalized endpoints are enclosed
+// outward, including every possible overlap. No near knots are merged.
+// The rational distance numerator is A_xyz B_w - B_xyz A_w.  Its Bernstein
+// coefficients and those of the positive denominator A_w B_w are enclosed
+// before division. Subdivision never changes the underlying polynomial.
+pub(in crate::boundary) fn protected_rail_gap(a: &Surface, b: &Surface) -> Option<f64> {
+    let origin = a.poles()[0];
+    let ha = homogeneous(a, origin);
+    let hb = homogeneous(b, origin);
+    let mut budget = MAX_NODES;
+    let mut worst: f64 = 0.;
+    for (edge, x, y) in [
+        (Edge::UMin, a.axes().1, b.axes().1),
+        (Edge::UMax, a.axes().1, b.axes().1),
+        (Edge::VMin, a.axes().0, b.axes().0),
+        (Edge::VMax, a.axes().0, b.axes().0),
+    ] {
+        let xa = edge_rows(a, &ha, edge, 1., 0).pop()?;
+        let yb = edge_rows(b, &hb, edge, 1., 0).pop()?;
+        let xd = x.domain();
+        let yd = y.domain();
+        let same = xd == yd;
+        let fractions = |domain: [f64; 2], lo, hi| {
+            [
+                tight_ratio(lo, domain[0], domain[1]),
+                tight_ratio(hi, domain[0], domain[1]),
+            ]
+        };
+        // Clamping to the exact spline evaluation interval is valid only
+        // because any real overlap lies inside both selected native spans.
+        let normalized_ratio = |f: I, domain: [f64; 2], lo, hi| {
+            let r = if f.lo == 0. && f.hi == 0. {
+                tight_ratio(domain[0], lo, hi)
+            } else if f.lo == 1. && f.hi == 1. {
+                tight_ratio(domain[1], lo, hi)
+            } else {
+                (exact_diff(domain[0], lo) + f * exact_diff(domain[1], domain[0]))
+                    .div(exact_diff(hi, lo))
+            };
+            if !r.lo.is_finite() || !r.hi.is_finite() || r.lo.max(0.) > r.hi.min(1.) {
+                WHOLE
+            } else {
+                I {
+                    lo: r.lo.max(0.),
+                    hi: r.hi.min(1.),
+                }
+            }
+        };
+        for (i, xl, xr) in spans(x) {
+            for (j, yl, yr) in spans(y) {
+                let (p, q) = if same {
+                    let l = xl.max(yl);
+                    let r = xr.min(yr);
+                    if l >= r {
+                        continue;
+                    }
+                    let piece = |axis, row: &[[I; 4]], span| {
+                        spline_piece_by(axis, row, span, |end, lo, hi| {
+                            tight_ratio(if end { r } else { l }, lo, hi)
+                        })
+                    };
+                    (piece(x, &xa, i), piece(y, &yb, j))
+                } else {
+                    let [xl, xr] = fractions(xd, xl, xr);
+                    let [yl, yr] = fractions(yd, yl, yr);
+                    let l = I {
+                        lo: xl.lo.max(yl.lo),
+                        hi: xl.hi.max(yl.hi),
+                    };
+                    let r = I {
+                        lo: xr.lo.min(yr.lo),
+                        hi: xr.hi.min(yr.hi),
+                    };
+                    if l.lo > r.hi {
+                        continue;
+                    }
+                    // A possibly zero-length overlap is harmless: bound the
+                    // enclosing endpoint intervals rather than dropping a
+                    // possibly nonempty tiny span.
+                    let piece = |axis, row: &[[I; 4]], span, domain| {
+                        spline_piece_by(axis, row, span, |end, lo, hi| {
+                            normalized_ratio(if end { r } else { l }, domain, lo, hi)
+                        })
+                    };
+                    (piece(x, &xa, i, xd), piece(y, &yb, j, yd))
+                };
+                let coord = |row: &[[I; 4]], k: usize| row.iter().map(|v| v[k]).collect::<Poly>();
+                let (pw, qw) = (coord(&p, 3), coord(&q, 3));
+                let cross: [Poly; 4] = std::array::from_fn(|k| {
+                    if k == 3 {
+                        product(&pw, &qw)
+                    } else {
+                        product(&coord(&p, k), &qw)
+                            .into_iter()
+                            .zip(product(&coord(&q, k), &pw))
+                            .map(|(u, v)| u - v)
+                            .collect()
+                    }
+                });
+                // Positive original weights ensure denominator positivity
+                // everywhere, but only a directed positive lower bound can
+                // authorize a result. Wide or unresolved intervals refuse.
+                let mut stack = vec![(cross, 0)];
+                while let Some((n, depth)) = stack.pop() {
+                    budget = budget.checked_sub(1)?;
+                    let d = hull(&n[3]);
+                    let upper = if d.lo > 0. && d.hi.is_finite() {
+                        norm(n[..3].iter().map(|v| hull(v).div(d)))
+                    } else {
+                        f64::INFINITY
+                    };
+                    if upper.is_finite() && upper <= POSITION_MM {
+                        worst = worst.max(upper);
+                        continue;
+                    }
+                    if depth == MAX_DEPTH {
+                        return None;
+                    }
+                    let [(a0, b0), (a1, b1), (a2, b2), (a3, b3)] = n.map(|p| halves(&p));
+                    // A certified midpoint excursion alone is sufficient
+                    // for refusal (not required for a budget refusal).
+                    let m = |p: &Poly| *p.last().unwrap_or(&WHOLE);
+                    let dmid = m(&a3);
+                    let lower = [m(&a0), m(&a1), m(&a2)]
+                        .iter()
+                        .fold(ZERO, |s, v| s + v.div(dmid).sqr())
+                        .sqrt()
+                        .lo;
+                    if dmid.lo > 0. && lower > POSITION_MM {
+                        return None;
+                    }
+                    stack.push(([a0, a1, a2, a3], depth + 1));
+                    stack.push(([b0, b1, b2, b3], depth + 1));
+                }
+            }
+        }
+    }
+    Some(worst)
+}
+
 /// Homogeneous net of one native Bezier cell, U index fastest.
 struct Cell {
     net: Vec<[I; 4]>,

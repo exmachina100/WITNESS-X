@@ -15,8 +15,8 @@
 //! solved surface directly against each original arc and support.
 #[path = "segmented_proof.rs"]
 mod proof;
-pub(in crate::boundary) use proof::Refusal;
 pub use proof::SegmentContinuityBound;
+pub(in crate::boundary) use proof::{protected_rail_gap, Refusal};
 
 use super::{
     certify_strip_normal, match_mixed_impl, measure, prepare_curve_strip, restrict_arc, uv,

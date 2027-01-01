@@ -725,3 +725,146 @@ fn limits_are_measured_before_solving() {
         "{e:?}"
     );
 }
+
+// Fixed public adversarial replay, using the original 16 audit inputs.
+fn audit_transform(s: &Surface, factor: f64, shift: f64) -> Surface {
+    Surface::new(
+        s.axes().0.clone(),
+        s.axes().1.clone(),
+        s.poles()
+            .iter()
+            .map(|p| {
+                [
+                    factor * p[0] + shift,
+                    factor * p[1] + shift,
+                    factor * p[2] + shift,
+                ]
+            })
+            .collect(),
+        s.weights().to_vec(),
+    )
+    .unwrap()
+}
+fn audit_surface_json(s: &Surface) -> String {
+    format!(
+        r#"{{"degree":[{},{}],"knots":[{:?},{:?}],"poles":{:?},"weights":{:?}}}"#,
+        s.axes().0.degree(),
+        s.axes().1.degree(),
+        s.axes().0.knots(),
+        s.axes().1.knots(),
+        s.poles(),
+        s.weights()
+    )
+}
+#[test]
+fn actual_x55_protected_rail_adversarial_replay() {
+    let mut rows = Vec::new();
+    let mut accepted = 0;
+    for (factor, shift, delta, weight, one_side) in [
+        (1., 0., 0., 1., false),
+        (1., 0., 5e-13, 1., false),
+        (1., 0., 9e-13, 1., false),
+        (16., 0., 5e-13, 1., false),
+        (64., 0., 5e-13, 1., false),
+        (128., 0., 9e-13, 1., false),
+        (1., 1e5, 0., 1., false),
+        (1., 1e6, 0., 1., false),
+        (1., 1e7, 0., 1., false),
+        (1., 0., 0., 0.1, true),
+        (1., 0., 0., 0.01, true),
+        (1., 0., 0., 1e-3, true),
+        (1., 0., 0., 1e-5, true),
+        (1., 0., 0., 1e-7, true),
+        (16., 0., 5e-13, 0.01, true),
+        (64., 0., 9e-13, 0.01, true),
+    ] {
+        let n0 = Faces::new();
+        let n = Faces {
+            faces: [0, 1].map(|e| {
+                [0, 1].map(|k| face_on(audit_transform(&support(e, k), factor, shift), e, k))
+            }),
+            maps: n0.maps,
+        };
+        let mut start = audit_transform(&bent(&exact(), 0.5), factor, shift);
+        let knots = start
+            .axes()
+            .0
+            .knots()
+            .iter()
+            .map(|&x| if x == KNOT[0][0] { x + delta } else { x })
+            .collect();
+        let nu = start.axes().0.pole_count();
+        let weights = start
+            .weights()
+            .iter()
+            .enumerate()
+            .map(|(i, &w)| {
+                if one_side && (1..=4).contains(&(i / nu)) {
+                    w * weight
+                } else {
+                    w
+                }
+            })
+            .collect();
+        start = Surface::new(
+            Axis::new(start.axes().0.degree(), knots).unwrap(),
+            start.axes().1.clone(),
+            start.poles().to_vec(),
+            weights,
+        )
+        .unwrap();
+        let seg = [
+            n.segments(0, if one_side { [0, 0] } else { [2, 1] }),
+            n.segments(1, [1, 2]),
+        ];
+        let both = [side(0, &seg[0], 1), side(1, &seg[1], 1)];
+        let m = if one_side { &both[..1] } else { &both[..] };
+        let id = format!(
+            "scale={factor} shift={shift} delta={delta} weight={weight} one_side={one_side}"
+        );
+        match match_certified_knotted_sides(&start, m, UP) {
+            Ok(r) => {
+                assert!(
+                    shift == 0. && weight != 1e-7,
+                    "{id}: old refusal must remain refused"
+                );
+                accepted += 1;
+                assert!(r.boundary.max_protected_edge_gap_mm <= 1e-8);
+                println!(
+                    "ACCEPT {id} bound={:.17e}",
+                    r.boundary.max_protected_edge_gap_mm
+                );
+                rows.push(format!(
+                    r#"{{"id":{:?},"native_bound_mm":{},"input":{},"output":{}}}"#,
+                    id,
+                    r.boundary.max_protected_edge_gap_mm,
+                    audit_surface_json(&start),
+                    audit_surface_json(&r.boundary.patch.surface)
+                ));
+            }
+            Err(e) => {
+                assert!(
+                    shift != 0. || weight == 1e-7,
+                    "{id}: old positive must remain accepted"
+                );
+                println!("REFUSE {id} {e:?}");
+                rows.push(format!(
+                    r#"{{"id":{:?},"refusal":{:?}}}"#,
+                    id,
+                    format!("{e:?}")
+                ));
+            }
+        }
+    }
+    assert_eq!(
+        accepted, 12,
+        "retain the prior 12 accepted and four refused original inputs"
+    );
+    if let Some(dir) = std::env::var_os("WX_X55_RAIL_AUDIT") {
+        std::fs::write(
+            std::path::PathBuf::from(dir).join("actual-rails.json"),
+            format!("[{}]\n", rows.join(",\n")),
+        )
+        .unwrap();
+    }
+}

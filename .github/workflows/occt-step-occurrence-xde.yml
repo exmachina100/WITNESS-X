@@ -6,6 +6,7 @@ on:
       - experiment/x04-neon-step-capability-candidate
       - experiment/x04-integration
       - experiment/x04-ssi-neon-integration-capability-candidate
+      - experiment/x04-x55-protected-rail-proof-capability-candidate
   workflow_dispatch:
 jobs:
   independent-step-occurrence:

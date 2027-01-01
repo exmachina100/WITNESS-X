@@ -1,0 +1,33 @@
+name: Independent exact X55 protected rational rail proof
+on:
+  push:
+    branches:
+      - experiment/x04-x55-protected-rail-proof-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  whole-rails:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact original helper adversary and all 16 original public audit inputs
+        run: |
+          mkdir "$RUNNER_TEMP/x55-rails"
+          export WX_X55_RAIL_AUDIT="$RUNNER_TEMP/x55-rails"
+          cargo +1.101.0 test --release --lib protected_rational_rail_cannot_hide_between_stations
+          cargo +1.101.0 test --release --lib protected_rails_preserve_near_knots_and_distinct_native_domains
+          cargo +1.101.0 test --release --test boundary_knotted_neighbor_sides -- --nocapture
+          python tools/x55_protected_rail_reference.py "$WX_X55_RAIL_AUDIT/actual-rails.json" "$WX_X55_RAIL_AUDIT/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: x55-whole-rail-exact-reference
+          path: ${{ runner.temp }}/x55-rails/
+          if-no-files-found: error

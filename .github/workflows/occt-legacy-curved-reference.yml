@@ -38,6 +38,7 @@ on:
       - experiment/x04-trimmed-conic-ssi-candidate
       - experiment/x04-neon-step-capability-candidate
       - experiment/x04-ssi-neon-integration-capability-candidate
+      - experiment/x04-x55-protected-rail-proof-capability-candidate
   workflow_dispatch:
 jobs:
   actual-legacy-curved-readback:

@@ -18,6 +18,7 @@ on:
       - experiment/x04-trimmed-conic-ssi-candidate
       - experiment/x04-neon-step-capability-candidate
       - experiment/x04-ssi-neon-integration-capability-candidate
+      - experiment/x04-x55-protected-rail-proof-capability-candidate
     paths:
       - STATUS.md
       - src/open_trim_mesh.rs

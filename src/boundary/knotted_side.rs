@@ -606,38 +606,9 @@ pub fn match_certified_knotted_sides(
     })
 }
 
-/// Largest measured distance of the four candidate boundaries, also beside
-/// every knot of either surface.
+/// Whole-domain directed position bound of the four original rails.
 fn protected_gap(a: &Surface, b: &Surface) -> Result<f64, KnottedSideError> {
-    let mut worst = 0_f64;
-    for (edge, x, y) in [
-        (Edge::UMin, a.axes().1, b.axes().1),
-        (Edge::UMax, a.axes().1, b.axes().1),
-        (Edge::VMin, a.axes().0, b.axes().0),
-        (Edge::VMax, a.axes().0, b.axes().0),
-    ] {
-        let mut stations: Vec<f64> = vec![0., 1.];
-        for axis in [x, y] {
-            let [lo, hi] = axis.domain();
-            stations.extend(inner_knots(axis).iter().map(|k| (k - lo) / (hi - lo)));
-        }
-        stations.sort_by(f64::total_cmp);
-        for w in stations.windows(2) {
-            for i in 0..STATIONS {
-                let f = w[0] + (w[1] - w[0]) * (i as f64 / (STATIONS - 1) as f64);
-                let [u, v] = uv(a, edge, f);
-                let [s, t] = uv(b, edge, f);
-                let p = a.jet_ordered(u, v, 0)?[0][0];
-                let q = b.jet_ordered(s, t, 0)?[0][0];
-                worst = worst.max(crate::distance(p, q));
-            }
-        }
-    }
-    if worst.is_finite() && worst <= POSITION_MM {
-        Ok(worst)
-    } else {
-        Err(NetworkError::Validation.into())
-    }
+    segmented_trim::protected_rail_gap(a, b).ok_or_else(|| NetworkError::Validation.into())
 }
 
 #[cfg(test)]
@@ -661,6 +632,37 @@ mod tests {
         let q = b.jet_ordered(1e-8, 0., 0).unwrap()[0][0];
         assert!(crate::distance(p, q) > 1.6e-7);
         assert!(protected_gap(&a, &b).is_err());
+    }
+
+    #[test]
+    fn protected_rails_preserve_near_knots_and_distinct_native_domains() {
+        let v = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let make = |domain: [f64; 2], knot: f64, z: f64| {
+            let [l, r] = domain;
+            let u = Axis::new(1, vec![l, l, knot, r, r]).unwrap();
+            let x = (knot - l) / (r - l);
+            Surface::new(
+                u,
+                v.clone(),
+                vec![
+                    [0., 0., 0.],
+                    [x, 0., z],
+                    [1., 0., 0.],
+                    [0., 1., 0.],
+                    [x, 1., z],
+                    [1., 1., 0.],
+                ],
+                vec![1.; 6],
+            )
+            .unwrap()
+        };
+        let a = make([0., 1.], 0.5, 0.);
+        let b = make([0., 1.], 0.5_f64.next_up(), 0.);
+        let c = make([2., 6.], 4.0_f64.next_up(), 0.);
+        assert!(protected_gap(&a, &b).unwrap() < 1e-10);
+        assert!(protected_gap(&a, &c).unwrap() < 1e-10);
+        let moved = make([2., 6.], 4.0_f64.next_up(), 2e-8);
+        assert!(protected_gap(&a, &moved).is_err());
     }
 
     /// Knots are removed only if they carry nothing. A change far below the

@@ -7,6 +7,7 @@ on:
       - claude/x53-corresponded-segmented-sides
       - claude/x54-mixed-neighbor-sides
       - claude/x55-knotted-neighbor-network
+      - experiment/x04-x55-protected-rail-proof-capability-candidate
 permissions:
   contents: read
 jobs:
