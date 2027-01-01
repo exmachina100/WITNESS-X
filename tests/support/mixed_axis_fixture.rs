@@ -29,12 +29,15 @@ pub struct Source {
     /// (a, b, c): c x^a y^b added to the first `UMin` face, near the corner
     /// with `VMin`. All other data and the junctions keep their values.
     pub defect: (usize, usize, f64),
+    /// A second one of the same kind.
+    pub offset: (usize, usize, f64),
 }
 pub const SOURCE: Source = Source {
     knot: [[0.25, 0.25], [0.75, 0.3125]],
     jump: [[6e-5, -4e-5], [-9e-5, 0.]],
     orders: [[[2, 1], [1, 2]], [[2, 1], [1, 2]]],
     defect: (0, 0, 0.),
+    offset: (0, 0, 0.),
 };
 
 /// A cubic with one knot, c0 + c1 x + c2 x^2 + c3 x^3 + jump (x - knot)_+^3.
@@ -235,8 +238,10 @@ impl Source {
         let mut pair = [cubic([1., 0., 0., 0.]); 2];
         pair[1 - axis] = cubic(defect);
         terms.push((None, (2, pair)));
-        let (a, b, c) = self.defect;
-        if [axis, end, k] == [1, 0, 0] && c != 0. {
+        for (a, b, c) in [self.defect, self.offset] {
+            if [axis, end, k] != [1, 0, 0] || c == 0. {
+                continue;
+            }
             let mut pair = [cubic([0.; 4]); 2];
             pair[0].c[a] = c;
             // Faded out to first order at the junction if it shares the row.

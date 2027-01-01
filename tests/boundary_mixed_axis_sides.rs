@@ -15,7 +15,7 @@ use witness_x::{
         NeighborSideError, NeighborSideMatch, TrimCorrespondence, TrimSideSegment, NETWORK_POLES,
     },
     network::Edge,
-    nurbs::Surface,
+    nurbs::{Axis, Surface},
     refine::{insert_knot, Direction},
     trim::FreeTrimRegion,
 };
@@ -311,6 +311,149 @@ fn nearly_compatible_corners_follow_the_unchanged_gate() {
     ));
 }
 
+/// Differences below the gate in lower derivatives enter the next ones, here
+/// with the first knots at 0.01 and 0.02 of the edges. With x and y linear
+/// through second order, x y has no derivative (2, 2) and x none (2, 0), but
+/// both move that pole.
+#[test]
+fn reported_gaps_include_lower_differences() {
+    let mut near = SOURCE;
+    near.knot = [[0.01; 2], [0.02, 0.3125]];
+    let pole = |d: (usize, usize, f64)| match solve(&Source { defect: d, ..near }) {
+        Err(MixedAxisError::Corner { pole_gap_mm, .. }) => pole_gap_mm / d.2,
+        other => panic!("{other:?}"),
+    };
+    let mut cases = vec![];
+    for (low, high) in [((1, 1), (2, 2)), ((1, 0), (2, 0))] {
+        let offset = (low.0, low.1, 0.45e-8 / pole((low.0, low.1, 1e-3)));
+        let defect = (high.0, high.1, 1e-8 / pole((high.0, high.1, 1e-3)));
+        // Alone, the lower one is within the gate for its own pole.
+        let s = Source {
+            defect,
+            offset,
+            ..near
+        };
+        let Err(MixedAxisError::Corner {
+            derivative,
+            gap_mm,
+            pole_gap_mm,
+            ..
+        }) = solve(&s)
+        else {
+            panic!()
+        };
+        assert_eq!(derivative, [high.0, high.1]);
+        let [x, y] = [speed(0), speed(1)];
+        let size = |(a, b, c): (usize, usize, f64)| {
+            let f = [1., 1., 2.];
+            c * f[a] * f[b] * x.powi(a as i32) * y.powi(b as i32)
+        };
+        let error = (gap_mm / size(defect) - 1.).abs();
+        assert!(error < 2e-3, "{gap_mm} {} {pole_gap_mm}", size(defect));
+        cases.push(dump::mixed_axis(
+            &format!("lower {low:?} below {high:?}"),
+            &start(&s),
+            &sides(&Faces::new(&s).segments(), 1),
+            Err(([0, 0], derivative, gap_mm)),
+        ));
+    }
+    dump::write_mixed_axis("lower_offsets.json", &cases);
+}
+
+/// The candidate with every knot at one fraction moved to another place.
+fn moved(c: &Surface, from: f64, to: f64) -> Surface {
+    let axis = |a: &Axis| {
+        let k = a.knots().iter();
+        let k = k.map(|k| if *k == from { to } else { *k }).collect();
+        Axis::new(a.degree(), k).unwrap()
+    };
+    let (u, v) = c.axes();
+    Surface::new(axis(u), axis(v), c.poles().to_vec(), c.weights().to_vec()).unwrap()
+}
+
+/// The patch keeps the candidate's knot, and the proof sees the order of the
+/// original segment up to the original junction. One unit in the last place
+/// is enough for a refusal.
+#[test]
+fn a_knot_beside_a_junction_is_not_taken_for_it() {
+    let f = Faces::new(&SOURCE);
+    let s = f.segments();
+    let c = bent(&SOURCE.exact(), 0.5);
+    for t in [
+        0.5_f64.next_up(),
+        0.5_f64.next_down(),
+        0.5 + 3e-13,
+        0.5 - 9e-13,
+    ] {
+        let e = match_certified_mixed_axis_sides(&moved(&c, 0.5, t), &sides(&s, 1), UP);
+        let e = e.unwrap_err();
+        assert!(
+            matches!(
+                e,
+                MixedAxisError::Knotted(KnottedSideError::Neighbor(
+                    NeighborSideError::ContinuityNotProved { .. }
+                ))
+            ),
+            "{t} {e:?}"
+        );
+    }
+}
+
+/// Two more knots of full multiplicity in U, and poles between them that no
+/// single knot can give.
+fn pair(c: &Surface, t: f64, gap: f64) -> Surface {
+    let mut c = c.clone();
+    for t in [t, t + gap] {
+        for _ in 0..4 {
+            c = insert_knot(&c, Direction::U, t).unwrap();
+        }
+    }
+    let (u, v) = c.axes();
+    let n = u.pole_count();
+    let at = u.knots().iter().position(|k| *k == t).unwrap();
+    let mut q = c.poles().to_vec();
+    for j in 4..v.pole_count() - 4 {
+        q[j * n + at][2] += 0.25;
+    }
+    Surface::new(u.clone(), v.clone(), q, c.weights().to_vec()).unwrap()
+}
+
+#[test]
+fn near_but_distinct_knots_are_not_merged() {
+    let f = Faces::new(&SOURCE);
+    let s = f.segments();
+    let m = sides(&s, 1);
+    let c = bent(&SOURCE.exact(), 0.5);
+    for gap in [f64::EPSILON, 5e-13] {
+        let e = match_certified_mixed_axis_sides(&pair(&c, 0.375, gap), &m, UP).unwrap_err();
+        assert!(
+            !matches!(
+                e,
+                MixedAxisError::Knotted(KnottedSideError::InteriorContinuity { .. })
+            ),
+            "{e:?}"
+        );
+    }
+    // Beyond that distance every span counts in full, however short.
+    let e = match_certified_mixed_axis_sides(&pair(&c, 0.375, 3e-12), &m, UP).unwrap_err();
+    assert_eq!(
+        e,
+        MixedAxisError::Knotted(KnottedSideError::NormalBudget {
+            pairs: 5 * 3 * 156 * 156,
+            limit: 262_144
+        })
+    );
+    // Knots that carry nothing go by the checked bound, and are reported.
+    let mut c = c;
+    for t in [0.375, 0.375_f64.next_up()] {
+        c = insert_knot(&c, Direction::U, t).unwrap();
+    }
+    let r = match_certified_mixed_axis_sides(&c, &m, UP).unwrap();
+    check(&SOURCE, &r);
+    let own = r.eliminated.iter().filter(|e| e.side.is_none());
+    assert_eq!(own.map(|e| e.count).sum::<usize>(), 2);
+}
+
 /// A wrong speed keeps the geometry and contradicts the crossing boundary.
 #[test]
 fn a_wrong_speed_is_a_parametrization_conflict() {
@@ -429,7 +572,7 @@ fn order_changes_beside_a_plane_are_solved() {
         let s = Surface::new(bezier(1), bezier(1), q, vec![1.; 4]).unwrap();
         FreeTrimRegion::new(s, ring(h), vec![]).unwrap()
     });
-    let pair = |faces: &'static [FreeTrimRegion; 2], orders: [usize; 2]| {
+    let parts = |faces: &'static [FreeTrimRegion; 2], orders: [usize; 2]| {
         [0, 1].map(|k| NeighborSegment {
             segment: TrimSideSegment {
                 neighbor: &faces[k],
@@ -446,7 +589,7 @@ fn order_changes_beside_a_plane_are_solved() {
         })
     };
     let (low, left) = (Box::leak(Box::new(low)), Box::leak(Box::new(left)));
-    let (a, b) = (pair(low, [2, 1]), pair(left, [1, 2]));
+    let (a, b) = (parts(low, [2, 1]), parts(left, [1, 2]));
     let on = |candidate_edge, segments| NeighborSideMatch {
         candidate_edge,
         segments,
@@ -484,7 +627,7 @@ fn order_changes_beside_a_plane_are_solved() {
             segment: 0
         }
     );
-    let b = pair(left, [0, 0]);
+    let b = parts(left, [0, 0]);
     let m = [on(Edge::VMin, &a), on(Edge::UMin, &b)];
     let r = match_certified_mixed_axis_sides(&c, &m, UP).unwrap();
     assert!(r.sides[0].proved.iter().all(|p| p.within_gates()));
