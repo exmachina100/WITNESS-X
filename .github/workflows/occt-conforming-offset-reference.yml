@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/x04-j13-conforming-offset-capability-candidate
+      - experiment/x04-j14-geometric-g1-offset-capability-candidate
   workflow_dispatch:
 jobs:
   actual-occt-conforming-offset:

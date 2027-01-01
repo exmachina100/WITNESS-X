@@ -92,3 +92,63 @@ fn conforming_refuses_c0_focal_contact_and_invalid_budget() {
     }
     assert!(refused.is_err());
 }
+
+#[test]
+fn cubic_g1_preserves_original_refusals_and_own_additional_budget() {
+    use witness_x::differential::offset_health::refit_surface_normal_offset_g1;
+    let s = Surface::new(
+        Axis::new(1, vec![0., 0., 1., 2., 2.]).unwrap(),
+        Axis::new(1, vec![0., 0., 1., 1.]).unwrap(),
+        vec![
+            [0., 0., 0.],
+            [1., 0., 0.],
+            [2., 0., 1.],
+            [0., 1., 0.],
+            [1., 1., 0.],
+            [2., 1., 1.],
+        ],
+        vec![1.; 6],
+    )
+    .unwrap();
+    assert!(matches!(
+        refit_surface_normal_offset_g1(&s, health(0.1), 0.01),
+        Err(ConformingOffsetError::Refit(
+            OffsetRefitError::DiscontinuousNormal
+        ))
+    ));
+    assert!(matches!(
+        refit_surface_normal_offset_g1(&s, health(0.1), f64::NAN),
+        Err(ConformingOffsetError::Refit(OffsetRefitError::InvalidSpec))
+    ));
+    let h = hairpin();
+    assert!(matches!(
+        refit_surface_normal_offset_g1(&h, health(0.5), 0.01),
+        Err(ConformingOffsetError::Refit(OffsetRefitError::LocalHealth(
+            OffsetHealthState::WitnessRejected
+        )))
+    ));
+    let a = 31. / 32.;
+    let d = (1. - 0.99 * a * a) * f64::hypot(2. * a, 1. - 3. * 0.99 * a * a) / 2.;
+    assert!(matches!(
+        refit_surface_normal_offset_g1(&h, health(d), 0.01),
+        Err(ConformingOffsetError::TrueFieldProjectionUnresolved)
+    ));
+    let axis = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+    let plane = Surface::new(
+        axis.clone(),
+        axis,
+        vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]],
+        vec![1.; 4],
+    )
+    .unwrap();
+    let old = refit_surface_normal_offset_conforming(&plane, health(0.1), 0.01).unwrap();
+    let bounded = OffsetHealthSpec {
+        max_boxes: old.checked_boxes,
+        ..health(0.1)
+    };
+    assert!(refit_surface_normal_offset_conforming(&plane, bounded, 0.01).is_ok());
+    assert!(matches!(
+        refit_surface_normal_offset_g1(&plane, bounded, 0.01),
+        Err(ConformingOffsetError::BudgetExhausted)
+    ));
+}

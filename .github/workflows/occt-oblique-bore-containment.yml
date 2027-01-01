@@ -15,6 +15,7 @@ on:
       - experiment/x04-native-edited-material-void-step-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-closure-capability-candidate
       - experiment/x04-j13-conforming-offset-capability-candidate
+      - experiment/x04-j14-geometric-g1-offset-capability-candidate
   workflow_dispatch:
 permissions:
   contents: read
