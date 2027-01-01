@@ -177,64 +177,77 @@ struct Iv {
 }
 
 impl Iv {
+    #[inline(always)]
     fn checked(lo: f64, hi: f64) -> Result<Self, PcurveError> {
         if !lo.is_finite() || !hi.is_finite() || lo > hi {
             return Err(PcurveError::Geometry(Error::Singular));
         }
         Ok(Self { lo, hi })
     }
+    #[inline(always)]
     fn exact(x: f64) -> Result<Self, PcurveError> {
         Self::checked(x, x)
     }
+    #[inline(always)]
+    fn from_u128(v: u128) -> Self {
+        let x = v as f64;
+        if x as u128 == v {
+            Self { lo: x, hi: x }
+        } else {
+            Self {
+                lo: x.next_down(),
+                hi: x.next_up(),
+            }
+        }
+    }
+    #[inline(always)]
     fn sub_f64(a: f64, b: f64) -> Result<Self, PcurveError> {
         let d = a - b;
         Self::checked(d.next_down(), d.next_up())
     }
+    #[inline(always)]
     fn add(self, b: Self) -> Result<Self, PcurveError> {
         Self::checked((self.lo + b.lo).next_down(), (self.hi + b.hi).next_up())
     }
+    #[inline(always)]
     fn sub(self, b: Self) -> Result<Self, PcurveError> {
         Self::checked((self.lo - b.hi).next_down(), (self.hi - b.lo).next_up())
     }
+    #[inline(always)]
     fn mul(self, b: Self) -> Result<Self, PcurveError> {
-        let p = [
-            self.lo * b.lo,
-            self.lo * b.hi,
-            self.hi * b.lo,
-            self.hi * b.hi,
-        ];
-        let lo = p.iter().copied().fold(f64::INFINITY, f64::min).next_down();
-        let hi = p
-            .iter()
-            .copied()
-            .fold(f64::NEG_INFINITY, f64::max)
-            .next_up();
+        if self.lo == 0.0 && self.hi == 0.0 || b.lo == 0.0 && b.hi == 0.0 {
+            return Ok(Self { lo: 0.0, hi: 0.0 });
+        }
+        let p0 = self.lo * b.lo;
+        let p1 = self.lo * b.hi;
+        let p2 = self.hi * b.lo;
+        let p3 = self.hi * b.hi;
+        let lo = p0.min(p1).min(p2).min(p3).next_down();
+        let hi = p0.max(p1).max(p2).max(p3).next_up();
         Self::checked(lo, hi)
     }
+    #[inline(always)]
     fn div_pos(self, b: Self) -> Result<Self, PcurveError> {
         if !b.lo.is_finite() || b.lo <= 0.0 || !b.hi.is_finite() {
             return Err(PcurveError::Geometry(Error::Singular));
         }
-        let q = [
-            self.lo / b.lo,
-            self.lo / b.hi,
-            self.hi / b.lo,
-            self.hi / b.hi,
-        ];
-        let lo = q.iter().copied().fold(f64::INFINITY, f64::min).next_down();
-        let hi = q
-            .iter()
-            .copied()
-            .fold(f64::NEG_INFINITY, f64::max)
-            .next_up();
+        let q0 = self.lo / b.lo;
+        let q1 = self.lo / b.hi;
+        let q2 = self.hi / b.lo;
+        let q3 = self.hi / b.hi;
+        let lo = q0.min(q1).min(q2).min(q3).next_down();
+        let hi = q0.max(q1).max(q2).max(q3).next_up();
         Self::checked(lo, hi)
     }
+    #[inline(always)]
     fn abs_max(self) -> f64 {
         self.lo.abs().max(self.hi.abs())
     }
+    #[inline(always)]
     fn mid(self) -> f64 {
         0.5 * (self.lo + self.hi)
     }
+    #[inline(always)]
     fn norm3_hi(v: [Self; 3]) -> f64 {
         let [x, y, z] = v.map(Self::abs_max);
         let s = (((x * x).next_up() + (y * y).next_up()).next_up() + (z * z).next_up()).next_up();
@@ -242,13 +255,16 @@ impl Iv {
     }
 }
 
-fn choose_iv(n: usize, k: usize) -> Result<Iv, PcurveError> {
-    let mut v = Iv::exact(1.0)?;
-    for j in 0..k {
-        v = v.mul(Iv::exact((n - j) as f64)?)?;
-        v = v.div_pos(Iv::exact((j + 1) as f64)?)?;
+/// Exact `u128` binomial row `C(n, 0..=n)` converted outward to `Iv` (exact for `n <= 128`).
+fn choose_row_iv(n: usize) -> Vec<Iv> {
+    let mut row = Vec::with_capacity(n + 1);
+    let mut val = 1_u128;
+    row.push(Iv { lo: 1.0, hi: 1.0 });
+    for k in 1..=n {
+        val = val * (n - k + 1) as u128 / k as u128;
+        row.push(Iv::from_u128(val));
     }
-    Ok(v)
+    row
 }
 
 #[derive(Clone)]
@@ -266,25 +282,28 @@ impl Bernstein1Iv {
     }
     fn multiply(&self, b: &Self) -> Result<Self, PcurveError> {
         let deg = self.deg + b.deg;
-        let zero = Iv::exact(0.0)?;
+        let zero = Iv { lo: 0.0, hi: 0.0 };
         let mut coeffs = vec![zero; deg + 1];
+        let ca_row = choose_row_iv(self.deg);
+        let cb_row = choose_row_iv(b.deg);
+        let cd_row = choose_row_iv(deg);
         for (i, &a) in self.coeffs.iter().enumerate() {
-            let ca = choose_iv(self.deg, i)?;
+            if a.lo == 0.0 && a.hi == 0.0 {
+                continue;
+            }
+            let a_ca = a.mul(ca_row[i])?;
             for (j, &bc) in b.coeffs.iter().enumerate() {
-                let cb = choose_iv(b.deg, j)?;
-                let cd = choose_iv(deg, i + j)?;
-                let factor = ca.mul(cb)?.div_pos(cd)?;
-                coeffs[i + j] = coeffs[i + j].add(a.mul(bc)?.mul(factor)?)?;
+                if bc.lo == 0.0 && bc.hi == 0.0 {
+                    continue;
+                }
+                let term = a_ca.mul(bc.mul(cb_row[j])?)?;
+                coeffs[i + j] = coeffs[i + j].add(term)?;
             }
         }
-        Ok(Self { deg, coeffs })
-    }
-    fn pow(&self, n: usize) -> Result<Self, PcurveError> {
-        let mut acc = Self::scalar(Iv::exact(1.0)?);
-        for _ in 0..n {
-            acc = acc.multiply(self)?;
+        for (c, &cd) in coeffs.iter_mut().zip(&cd_row) {
+            *c = c.div_pos(cd)?;
         }
-        Ok(acc)
+        Ok(Self { deg, coeffs })
     }
 }
 
@@ -487,10 +506,19 @@ fn pullback_interval(
     };
     let build_basis =
         |n: usize, a: &Bernstein1Iv, ac: &Bernstein1Iv| -> Result<Vec<Bernstein1Iv>, PcurveError> {
+            let mut a_pow = Vec::with_capacity(n + 1);
+            let mut ac_pow = Vec::with_capacity(n + 1);
+            a_pow.push(Bernstein1Iv::scalar(Iv { lo: 1.0, hi: 1.0 }));
+            ac_pow.push(Bernstein1Iv::scalar(Iv { lo: 1.0, hi: 1.0 }));
+            for i in 1..=n {
+                a_pow.push(a_pow[i - 1].multiply(a)?);
+                ac_pow.push(ac_pow[i - 1].multiply(ac)?);
+            }
+            let c_row = choose_row_iv(n);
             let mut out = Vec::with_capacity(n + 1);
             for i in 0..=n {
-                let mut val = a.pow(i)?.multiply(&ac.pow(n - i)?)?;
-                let k = choose_iv(n, i)?;
+                let mut val = a_pow[i].multiply(&ac_pow[n - i])?;
+                let k = c_row[i];
                 for c in &mut val.coeffs {
                     *c = c.mul(k)?;
                 }
@@ -504,13 +532,16 @@ fn pullback_interval(
     let u_basis = build_basis(p, &a_num, &a_comp)?;
     let v_basis = build_basis(q, &b_num, &b_comp)?;
 
-    let zero = Iv::exact(0.0)?;
+    let zero = Iv { lo: 0.0, hi: 0.0 };
     let mut homogeneous = vec![[zero; 4]; u_degree + 1];
     for (j, vb) in v_basis.iter().enumerate() {
         for (i, ub) in u_basis.iter().enumerate() {
             let prod = ub.multiply(vb)?;
             let pole_h = cell[j * (p + 1) + i];
             for (h, &c_iv) in homogeneous.iter_mut().zip(&prod.coeffs) {
+                if c_iv.lo == 0.0 && c_iv.hi == 0.0 {
+                    continue;
+                }
                 for k in 0..4 {
                     h[k] = h[k].add(c_iv.mul(pole_h[k])?)?;
                 }
@@ -556,20 +587,29 @@ pub fn validate_paired_pcurves(
     let g = pullback_interval(b, cb, 1, origin)?;
     let m = h.len() - 1;
     let n = g.len() - 1;
-    let zero = Iv::exact(0.0)?;
+    let zero = Iv { lo: 0.0, hi: 0.0 };
     let mut num = vec![[zero; 3]; m + n + 1];
     let mut den = vec![zero; m + n + 1];
+    let cm_row = choose_row_iv(m);
+    let cn_row = choose_row_iv(n);
+    let cd_row = choose_row_iv(m + n);
     for (i, x) in h.iter().enumerate() {
-        let ci = choose_iv(m, i)?;
+        let ci = cm_row[i];
+        let xw = x[3];
         for (j, y) in g.iter().enumerate() {
-            let cj = choose_iv(n, j)?;
-            let cd = choose_iv(m + n, i + j)?;
-            let c = ci.mul(cj)?.div_pos(cd)?;
-            den[i + j] = den[i + j].add(c.mul(x[3].mul(y[3])?)?)?;
+            let cij = ci.mul(cn_row[j])?;
+            let yw = y[3];
+            den[i + j] = den[i + j].add(cij.mul(xw.mul(yw)?)?)?;
             for k in 0..3 {
-                let diff = x[k].mul(y[3])?.sub(y[k].mul(x[3])?)?;
-                num[i + j][k] = num[i + j][k].add(c.mul(diff)?)?;
+                let diff = x[k].mul(yw)?.sub(y[k].mul(xw)?)?;
+                num[i + j][k] = num[i + j][k].add(cij.mul(diff)?)?;
             }
+        }
+    }
+    for (r, &cd) in cd_row.iter().enumerate() {
+        den[r] = den[r].div_pos(cd)?;
+        for nk in &mut num[r] {
+            *nk = nk.div_pos(cd)?;
         }
     }
     let dmin = den.iter().map(|d| d.lo).fold(f64::INFINITY, f64::min);
