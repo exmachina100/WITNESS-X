@@ -89,3 +89,11 @@ pub fn open_path(source: &FreeTrimRegion) -> (Vec<UvCurve>, [TrimBoundaryPoint; 
     ];
     (path, picks)
 }
+
+pub fn closed_path() -> Vec<UvCurve> {
+    curved_ring(
+        [[1.45, 3.], [3.6, 3.1], [3.7, 5.8], [1.4, 5.6]],
+        [[2.5, 2.9], [3.9, 4.5], [2.5, 5.9], [1.3, 4.4]],
+        [0.8, 0.7, 0.85, 0.9],
+    )
+}

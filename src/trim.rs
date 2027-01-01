@@ -3283,3 +3283,9 @@ pub use partition::{
     PairedFreeTrimPartitionError, PartitionSide, TrimArcOrigin, TrimBoundaryPoint,
     TrimHoleOwnership, TrimPartitionArcUse,
 };
+
+mod shared_support_edit;
+pub use shared_support_edit::{
+    SharedFreeTrimDocument, SharedFreeTrimEdit, SharedFreeTrimError, SharedFreeTrimProposal,
+    SharedFreeTrimRegionView, SharedRegionId, SharedSupportId,
+};
