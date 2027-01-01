@@ -816,6 +816,15 @@ fn offset_interval(j: &Jets, distance: f64) -> R<([I; 3], [I; 3], [I; 3])> {
 }
 
 fn native_tile(source: &Surface, node: Node, distance: f64) -> R<Option<OffsetRefitTile>> {
+    native_tile_with_corners(source, node, distance, None)
+}
+
+fn native_tile_with_corners(
+    source: &Surface,
+    node: Node,
+    distance: f64,
+    shared: Option<[Point; 4]>,
+) -> R<Option<OffsetRefitTile>> {
     let Some(health) = certify(source, node, distance)? else {
         return Ok(None);
     };
@@ -829,7 +838,10 @@ fn native_tile(source: &Surface, node: Node, distance: f64) -> R<Option<OffsetRe
             let (p, _, _) = offset_interval(&original_jets(source, corner)?, distance)?;
             let mut pole = [0.; 3];
             for k in 0..3 {
-                pole[k] = p[k].lo + (p[k].hi - p[k].lo) * 0.5;
+                pole[k] = shared.map_or_else(
+                    || p[k].lo + (p[k].hi - p[k].lo) * 0.5,
+                    |p| p[poles.len()][k],
+                );
                 let e = p[k].sub(I::point(pole[k])?)?;
                 corner_error[k] = corner_error[k].max(e.lo.abs().max(e.hi.abs()));
             }
@@ -932,6 +944,199 @@ pub fn refit_surface_normal_offset(
         return Err(OffsetRefitError::Unresolved { uv: node.uv });
     }
     Ok(result)
+}
+
+/// A conforming, oriented native sheet over a rectangular original UV domain.
+/// Vertex IDs index `vertices`, edge IDs index `edges`, and each face
+/// references its native bilinear support and four cyclic edge uses. A shared
+/// edge is one exact polynomial segment (the two stored vertices), not a
+/// tolerance-based sew. This is G0, not a promise of G1/G2 seam smoothness.
+pub struct ConformingOffsetSheet {
+    pub vertices: Vec<OffsetSheetVertex>,
+    pub edges: Vec<[usize; 2]>,
+    pub faces: Vec<OffsetSheetFace>,
+    pub checked_boxes: usize,
+    pub max_deviation_mm: f64,
+    pub projected_margin_lower: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OffsetSheetVertex {
+    pub uv: [f64; 2],
+    pub point: Point,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OffsetSheetEdgeUse {
+    pub edge: usize,
+    pub reversed: bool,
+}
+pub struct OffsetSheetFace {
+    pub tile: OffsetRefitTile,
+    /// Cyclic order: bottom, right, top, left.
+    pub boundary: [OffsetSheetEdgeUse; 4],
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ConformingOffsetError {
+    Refit(OffsetRefitError),
+    BudgetExhausted,
+    NumericRange,
+    TrueFieldProjectionUnresolved,
+    CandidateProjectionUnresolved { uv: NativeUvBox },
+    CandidateResidualUnresolved { uv: NativeUvBox },
+}
+
+/// Opt-in conforming refit. Synchronize every accepted original local cut
+/// across the rectangle; refuse if the bounded Cartesian overlay cannot be
+/// certified. Both the true field and the actual continuous candidate must
+/// pass a fixed projection monotonicity certificate. The candidate proof uses
+/// its stored corner controls, not merely the source normal field.
+pub fn refit_surface_normal_offset_conforming(
+    source: &Surface,
+    spec: OffsetHealthSpec,
+    tolerance_mm: f64,
+) -> Result<ConformingOffsetSheet, ConformingOffsetError> {
+    use ConformingOffsetError as E;
+    let old = refit_surface_normal_offset(source, spec, tolerance_mm).map_err(E::Refit)?;
+    let mut cuts = [Vec::new(), Vec::new()];
+    for tile in &old.tiles {
+        for (axis, cut) in cuts.iter_mut().enumerate() {
+            cut.extend(tile.uv[axis]);
+        }
+    }
+    for cut in &mut cuts {
+        cut.sort_by(f64::total_cmp);
+        cut.dedup_by(|a, b| *a == *b);
+    }
+    let [nx, ny] = cuts.each_ref().map(Vec::len);
+    let count = (nx - 1).checked_mul(ny - 1).ok_or(E::BudgetExhausted)?;
+    let nv = nx.checked_mul(ny).ok_or(E::BudgetExhausted)?;
+    let mut checked = old.checked_boxes;
+    if checked
+        .checked_add(count)
+        .and_then(|n| n.checked_add(nv))
+        .is_none_or(|n| n > spec.max_boxes)
+    {
+        return Err(E::BudgetExhausted);
+    }
+    let uv = [[cuts[0][0], cuts[0][nx - 1]], [cuts[1][0], cuts[1][ny - 1]]];
+    let p = projection_at(source, center(uv), spec.distance_mm)
+        .ok_or(E::TrueFieldProjectionUnresolved)?;
+    if !monotone_region(
+        source,
+        uv,
+        OffsetGlobalSpec {
+            local: spec,
+            max_pair_checks: 1,
+            max_pair_depth: 0,
+        },
+        &mut checked,
+        true,
+    ) {
+        return Err(E::TrueFieldProjectionUnresolved);
+    }
+    if checked
+        .checked_add(count)
+        .and_then(|n| n.checked_add(nv))
+        .is_none_or(|n| n > spec.max_boxes)
+    {
+        return Err(E::BudgetExhausted);
+    }
+    let mut vertices = Vec::with_capacity(nv);
+    for &v in &cuts[1] {
+        for &u in &cuts[0] {
+            checked += 1;
+            let uv = [u, v];
+            let node = point_node(source, uv).ok_or(E::NumericRange)?;
+            let (q, _, _) = original_jets(source, node)
+                .and_then(|j| offset_interval(&j, spec.distance_mm))
+                .map_err(|_| E::NumericRange)?;
+            let point = q.map(|x| x.lo + (x.hi - x.lo) * 0.5);
+            if point.iter().any(|x| !x.is_finite()) {
+                return Err(E::NumericRange);
+            }
+            vertices.push(OffsetSheetVertex { uv, point });
+        }
+    }
+    let mut edges = Vec::new();
+    for j in 0..ny {
+        for i in 0..nx - 1 {
+            let a = j * nx + i;
+            edges.push([a, a + 1]);
+        }
+    }
+    let horizontal = edges.len();
+    for j in 0..ny - 1 {
+        for i in 0..nx {
+            let a = j * nx + i;
+            edges.push([a, a + nx]);
+        }
+    }
+    let h = |i, j| j * (nx - 1) + i;
+    let v = |i, j| horizontal + j * nx + i;
+    let mut faces = Vec::with_capacity(count);
+    let mut max_deviation_mm = 0.0_f64;
+    let mut projected_margin_lower = f64::INFINITY;
+    for j in 0..ny - 1 {
+        for i in 0..nx - 1 {
+            checked += 1;
+            let uv = [[cuts[0][i], cuts[0][i + 1]], [cuts[1][j], cuts[1][j + 1]]];
+            // Overlay contains all original knot lines, so exactly one cell owns
+            // each open rectangle. Never straddle or coalesce close knots.
+            let nodes = region_nodes(source, uv);
+            if nodes.len() != 1 {
+                return Err(E::NumericRange);
+            }
+            let a = j * nx + i;
+            let poles = [a, a + 1, a + nx, a + nx + 1].map(|k| vertices[k].point);
+            let tile = native_tile_with_corners(source, nodes[0], spec.distance_mm, Some(poles))
+                .ok()
+                .flatten()
+                .filter(|t| t.max_deviation_mm <= tolerance_mm)
+                .ok_or(E::CandidateResidualUnresolved { uv })?;
+            let widths = [
+                I::point(uv[0][1]).and_then(|x| x.sub(I::point(uv[0][0])?)),
+                I::point(uv[1][1]).and_then(|x| x.sub(I::point(uv[1][0])?)),
+            ];
+            let derivatives = || -> R<([I; 3], [I; 3])> {
+                let slope = |a: usize, b: usize, k: usize, axis: usize| {
+                    I::point(poles[b][k])?
+                        .sub(I::point(poles[a][k])?)?
+                        .div_pos(widths[axis]?)
+                };
+                let mut du = [I::ZERO; 3];
+                let mut dv = [I::ZERO; 3];
+                for k in 0..3 {
+                    du[k] = slope(0, 1, k, 0)?.hull(slope(2, 3, k, 0)?);
+                    dv[k] = slope(0, 2, k, 1)?.hull(slope(1, 3, k, 1)?);
+                }
+                Ok((du, dv))
+            };
+            let margin = derivatives()
+                .and_then(|(du, dv)| projected_margin(p, du, dv))
+                .ok()
+                .filter(|m| *m > 0.)
+                .ok_or(E::CandidateProjectionUnresolved { uv })?;
+            projected_margin_lower = projected_margin_lower.min(margin);
+            max_deviation_mm = max_deviation_mm.max(tile.max_deviation_mm);
+            let use_edge = |edge, reversed| OffsetSheetEdgeUse { edge, reversed };
+            faces.push(OffsetSheetFace {
+                tile,
+                boundary: [
+                    use_edge(h(i, j), false),
+                    use_edge(v(i + 1, j), false),
+                    use_edge(h(i, j + 1), true),
+                    use_edge(v(i, j), true),
+                ],
+            });
+        }
+    }
+    Ok(ConformingOffsetSheet {
+        vertices,
+        edges,
+        faces,
+        checked_boxes: checked,
+        max_deviation_mm,
+        projected_margin_lower,
+    })
 }
 
 /// Bounded all-parameter-pair audit of the true constant-normal offset
@@ -1542,3 +1747,281 @@ pub fn audit_surface_offset_global(
     }
     Ok(report)
 }
+
+#[cfg(test)]
+mod conforming_refit_tests {
+    use super::*;
+    fn source() -> Surface {
+        let mut poles = Vec::new();
+        for y in [0., 1., 3., 4.] {
+            for x in [0., 1.25, 3.75, 5.] {
+                poles.push([
+                    17. + x,
+                    -9. + y,
+                    3. + 0.02 * x * x + 0.01 * y * y + 0.015 * x * y,
+                ]);
+            }
+        }
+        Surface::new(
+            Axis::new(2, vec![-2., -2., -2., 0.5, 3., 3., 3.]).unwrap(),
+            Axis::new(2, vec![4., 4., 4., 6., 8., 8., 8.]).unwrap(),
+            poles,
+            vec![
+                1., 0.95, 1.1, 0.9, 1.05, 1.08, 0.94, 1., 0.96, 1.12, 1.02, 0.97, 1.09, 0.98, 1.06,
+                1.03,
+            ],
+        )
+        .unwrap()
+    }
+    fn spec(distance_mm: f64) -> OffsetHealthSpec {
+        OffsetHealthSpec {
+            distance_mm,
+            uv: Some([[0.3, 0.7], [5.8, 6.2]]),
+            max_boxes: 16_384,
+            max_depth: 20,
+        }
+    }
+
+    #[test]
+    fn asymmetric_accepted_tiles_expose_curved_t_junction() {
+        let s = source();
+        let original = refit_surface_normal_offset(&s, spec(0.3), 0.01).unwrap();
+        let mut gaps = Vec::new();
+        for a in &original.tiles {
+            for b in &original.tiles {
+                if a.uv[0][1] != b.uv[0][0] || a.uv[1] != b.uv[1] {
+                    continue;
+                }
+                let mid = midpoint(b.uv[1]).unwrap();
+                let mut node = region_nodes(&s, b.uv)[0];
+                node.uv[1][1] = mid;
+                let lo = native_tile(&s, node, 0.3).unwrap().unwrap();
+                node.uv[1] = [mid, b.uv[1][1]];
+                let hi = native_tile(&s, node, 0.3).unwrap().unwrap();
+                if lo.max_deviation_mm > 0.01 || hi.max_deviation_mm > 0.01 {
+                    continue;
+                }
+                let x = a.surface.jet(a.uv[0][1], mid).unwrap()[0][0];
+                let y = lo.surface.jet(b.uv[0][0], mid).unwrap()[0][0];
+                let gap = x
+                    .into_iter()
+                    .zip(y)
+                    .map(|(x, y)| (x - y).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                gaps.push(gap);
+            }
+        }
+        let max_gap = gaps.into_iter().reduce(f64::max).unwrap();
+        eprintln!("legacy accepted coarse/fine max T-junction gap {max_gap:.12e} mm");
+        assert!(max_gap > 1e-8);
+        for d in [-0.3, 0.3] {
+            let sheet = refit_surface_normal_offset_conforming(&s, spec(d), 0.01).unwrap();
+            let mut uses = vec![Vec::new(); sheet.edges.len()];
+            assert!(sheet.faces.len() >= 4);
+            assert!(sheet.max_deviation_mm <= 0.01 && sheet.projected_margin_lower > 0.);
+            let mut area = 0.0;
+            for f in &sheet.faces {
+                assert!(f.tile.focal_factor_lower > 1e-10);
+                let [u, v] = f.tile.uv;
+                assert!(u[1] <= 0.5 || u[0] >= 0.5);
+                assert!(v[1] <= 6. || v[0] >= 6.);
+                area += (u[1] - u[0]) * (v[1] - v[0]);
+                let p = f.tile.surface.poles();
+                for (e, [a, b]) in f.boundary.iter().zip([[0, 1], [1, 3], [3, 2], [2, 0]]) {
+                    let mut ends = sheet.edges[e.edge];
+                    if e.reversed {
+                        ends.reverse();
+                    }
+                    assert_eq!([p[a], p[b]], ends.map(|k| sheet.vertices[k].point));
+                    uses[e.edge].push(e.reversed);
+                }
+            }
+            assert!((area - 0.16).abs() < 1e-12);
+            assert!(uses.iter().all(|u| match u.as_slice() {
+                [_] => true,
+                [a, b] => a != b,
+                _ => false,
+            }));
+            assert_eq!(
+                sheet.vertices.len() + sheet.faces.len(),
+                sheet.edges.len() + 1
+            );
+            eprintln!(
+                "conforming {d}: {} V {} E {} F, max residual {:.12e}, projected margin {:.12e}",
+                sheet.vertices.len(),
+                sheet.edges.len(),
+                sheet.faces.len(),
+                sheet.max_deviation_mm,
+                sheet.projected_margin_lower
+            );
+        }
+    }
+    fn seam_normal_distance(a: &Surface, b: &Surface, uv: [f64; 2]) -> (f64, f64) {
+        let j = a.jet_ordered(uv[0], uv[1], 1).unwrap();
+        let k = b.jet_ordered(uv[0], uv[1], 1).unwrap();
+        let norm = |j: &crate::Jet| {
+            let a = j[1][0];
+            let b = j[0][1];
+            let n = [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ];
+            let d = n.iter().map(|x| x * x).sum::<f64>().sqrt();
+            n.map(|x| x / d)
+        };
+        let distance = |a: Point, b: Point| {
+            a.into_iter()
+                .zip(b)
+                .map(|(x, y)| (x - y).powi(2))
+                .sum::<f64>()
+                .sqrt()
+        };
+        (
+            distance(norm(&j), norm(&k)),
+            distance(j[1][0], k[1][0]).max(distance(j[0][1], k[0][1])),
+        )
+    }
+    #[test]
+    fn original_j13_conforming_g0_sheet_has_real_tangent_seam_jump() {
+        let s = source();
+
+        for d in [-0.3, 0.3] {
+            let old = refit_surface_normal_offset_conforming(&s, spec(d), 0.01).unwrap();
+            let mut max_normal = 0.0_f64;
+            let mut max_derivative = 0.0_f64;
+            let mut count = 0;
+            for a in &old.faces {
+                for b in &old.faces {
+                    let [au, av] = a.tile.uv;
+                    let [bu, bv] = b.tile.uv;
+                    let station = if au[1] == bu[0] && av == bv {
+                        Some([au[1], midpoint(av).unwrap()])
+                    } else if av[1] == bv[0] && au == bu {
+                        Some([midpoint(au).unwrap(), av[1]])
+                    } else {
+                        None
+                    };
+                    if let Some(uv) = station {
+                        let (n, v) = seam_normal_distance(&a.tile.surface, &b.tile.surface, uv);
+                        max_normal = max_normal.max(n);
+                        max_derivative = max_derivative.max(v);
+                        count += 1;
+                    }
+                }
+            }
+            assert!(count > 0);
+            eprintln!("old J13 offset {d}: {count} shared edge station comparisons, max unit-normal difference {max_normal:.12e}, native first-derivative difference {max_derivative:.12e}");
+            // Preserve the actual old C0 diagnostic; the new profile is
+            // deliberately not substituted for the old result.
+            assert!(max_normal > 1e-8 && max_derivative > 1e-8);
+        }
+    }
+    #[test]
+    fn cubic_g1_offset_has_exact_shared_edge_control_and_transverse_incidence() {
+        let s = source();
+        let before = s.clone();
+        for d in [-0.3, 0.3] {
+            let sheet = refit_surface_normal_offset_g1(&s, spec(d), 0.01).unwrap();
+            assert_eq!(s, before);
+            assert!(sheet.max_deviation_mm <= 0.01 && sheet.projected_margin_lower > 0.);
+            assert_eq!(
+                sheet.vertices.len() + sheet.faces.len(),
+                sheet.edges.len() + 1
+            );
+            let mut uses = vec![Vec::new(); sheet.edges.len()];
+            let mut area = 0.0;
+            for f in &sheet.faces {
+                assert!(f.focal_factor_lower > 1e-10);
+                assert!(f.max_deviation_mm <= 0.01);
+                let [u, v] = f.uv;
+                assert!(u[1] <= 0.5 || u[0] >= 0.5);
+                assert!(v[1] <= 6. || v[0] >= 6.);
+                area += (u[1] - u[0]) * (v[1] - v[0]);
+                let p = f.surface.poles();
+                let (u, v) = f.surface.axes();
+                assert_eq!([u.degree(), v.degree()], [3, 3]);
+                for (e, (outer, inner)) in f.boundary.iter().zip([
+                    ([0, 1, 2, 3], [4, 5, 6, 7]),
+                    ([3, 7, 11, 15], [2, 6, 10, 14]),
+                    ([15, 14, 13, 12], [11, 10, 9, 8]),
+                    ([12, 8, 4, 0], [13, 9, 5, 1]),
+                ]) {
+                    let mut edge = outer.map(|k| p[k]);
+                    let mut cross = std::array::from_fn::<_, 4, _>(|i| {
+                        std::array::from_fn::<_, 3, _>(|k| p[inner[i]][k] - p[outer[i]][k])
+                    });
+                    if e.reversed {
+                        edge.reverse();
+                        cross.reverse();
+                    }
+                    assert_eq!(edge, sheet.edges[e.edge].controls);
+                    uses[e.edge].push((e.reversed, cross));
+                }
+                for i in 0..=4 {
+                    for j in 0..=4 {
+                        let [u, v] = f.uv;
+                        let at = |r: [f64; 2], k| {
+                            if k == 4 {
+                                r[1]
+                            } else {
+                                r[0] + (r[1] - r[0]) * f64::from(k) / 4.
+                            }
+                        };
+                        let (u, v) = (at(u, i), at(v, j));
+                        let target = offset_sample(&s.jet(u, v).unwrap(), d).unwrap().point;
+                        let p = f.surface.jet(u, v).unwrap()[0][0];
+                        let error = p
+                            .into_iter()
+                            .zip(target)
+                            .map(|(a, b)| (a - b).powi(2))
+                            .sum::<f64>()
+                            .sqrt();
+                        assert!(error <= f.max_deviation_mm + 1e-10);
+                    }
+                }
+            }
+            assert!((area - 0.16).abs() < 1e-12);
+            let mut interior = 0;
+            for u in &uses {
+                match u.as_slice() {
+                    [(_, _)] => {}
+                    [(a, p), (b, q)] => {
+                        interior += 1;
+                        assert_ne!(a, b);
+                        assert_eq!(*p, q.map(|x| x.map(|v| -v)));
+                    }
+                    _ => panic!("bad exact edge incidence"),
+                }
+            }
+            assert!(interior > 0);
+            let mut max_normal = 0.0_f64;
+            for a in &sheet.faces {
+                for b in &sheet.faces {
+                    let [au, av] = a.uv;
+                    let [bu, bv] = b.uv;
+                    let station = if au[1] == bu[0] && av == bv {
+                        Some([au[1], midpoint(av).unwrap()])
+                    } else if av[1] == bv[0] && au == bu {
+                        Some([midpoint(au).unwrap(), av[1]])
+                    } else {
+                        None
+                    };
+                    if let Some(uv) = station {
+                        max_normal =
+                            max_normal.max(seam_normal_distance(&a.surface, &b.surface, uv).0);
+                    }
+                }
+            }
+            assert!(max_normal < 1e-10);
+            eprintln!("G1 {d}: {} V {} E {} F, interior exact derivative rows {interior}, diagnostic max normal {max_normal:.12e}, residual {:.12e}, projected {:.12e}",sheet.vertices.len(),sheet.edges.len(),sheet.faces.len(),sheet.max_deviation_mm,sheet.projected_margin_lower);
+        }
+    }
+}
+
+mod g1;
+pub use g1::{
+    refit_surface_normal_offset_g1, ConformingG1OffsetEdge, ConformingG1OffsetFace,
+    ConformingG1OffsetSheet,
+};

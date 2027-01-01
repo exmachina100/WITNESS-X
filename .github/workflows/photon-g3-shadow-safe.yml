@@ -1,0 +1,32 @@
+name: PHOTON-022 exact protected G3 shadow-safe transaction evidence
+on:
+  push:
+    branches:
+      - experiment/x04-photon022-g3-shadow-safe-capability-candidate
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-g3-light-path:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - run: rustc +1.101.0 -Vv
+      - run: |
+          set -o pipefail
+          mkdir -p /tmp/wx-photon022
+          cargo +1.101.0 test --release --test photon_camera_stroke shadow_safe_g3_reuses_exact_third_order_transaction -- --nocapture | tee /tmp/wx-photon022/native.log
+          cargo +1.101.0 test --release --lib g3_opt_in_source_proof_refuses_second_root_and_near_grazing -- --nocapture | tee /tmp/wx-photon022/refusals.log
+          python3 tools/photon_g3_shadow_safe_reference.py --native-log /tmp/wx-photon022/native.log | tee /tmp/wx-photon022/independent.json
+      - run: cargo +1.101.0 clippy --test photon_camera_stroke -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photon-022-g3-shadow-safe
+          path: /tmp/wx-photon022/
+          if-no-files-found: ignore

@@ -55,10 +55,15 @@ on:
       - experiment/x04-strict-rational-step-capability-candidate
       - experiment/x04-native-edited-material-void-step-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-closure-capability-candidate
+      - experiment/x04-j13-conforming-offset-capability-candidate
+      - experiment/x04-j14-geometric-g1-offset-capability-candidate
+      - experiment/x04-photon021-multispan-light-path-capability-candidate
+      - experiment/x04-photon022-g3-shadow-safe-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-sides-capability-candidate
       - experiment/x04-x55-protected-rail-proof-capability-candidate
       - experiment/x04-neon-stepped-pocket-reconciliation-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-capability-candidate
+      - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-capability-candidate
       - experiment/x04-neon-directed-axial-source-capability-candidate
   workflow_dispatch:
 jobs:

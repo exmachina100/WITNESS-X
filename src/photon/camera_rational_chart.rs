@@ -479,3 +479,145 @@ impl RationalChart {
         Some(uv)
     }
 }
+
+/// PHOTON-021: exact globally affine world-XY projection, on original
+/// native knot cells. This is an additive secondary-light proof profile;
+/// the existing primary camera route and extraction arithmetic are unchanged.
+pub(super) struct SecondaryAffineCell {
+    pub uv: [[f64; 2]; 2],
+    pub degree: [usize; 2],
+    pub hz: Vec<[f64; 2]>,
+    pub weights: Vec<f64>,
+}
+pub(super) struct SecondaryAffineChart {
+    pub xy: [[f64; 2]; 2],
+    pub extent: [f64; 2],
+    pub slope: [f64; 2],
+    pub cells: Vec<SecondaryAffineCell>,
+}
+
+/// Exact coefficient identity in degree n+1:
+/// elevate homogeneous X (or Y) on the left, multiply W by the affine
+/// projected coordinate on the right. Multiplying both by n+1 removes
+/// Bernstein rational coefficient denominators. All intermediate arithmetic
+/// must be exactly representable in the existing conservative dyadic lane.
+fn affine_homogeneous_line(h: &[H], axis: usize, ends: [f64; 2]) -> Option<()> {
+    let n = h.len() - 1;
+    let coordinate = |q: H| if axis == 0 { q.x } else { q.y };
+    for k in 0..=n + 1 {
+        let mut lhs = 0.;
+        let mut rhs = 0.;
+        if k <= n {
+            let a = (n + 1 - k) as f64;
+            lhs = add(lhs, mul(a, coordinate(h[k]))?)?;
+            rhs = add(rhs, mul(a, mul(ends[0], h[k].w)?)?)?;
+        }
+        if k > 0 {
+            let b = k as f64;
+            lhs = add(lhs, mul(b, coordinate(h[k - 1]))?)?;
+            rhs = add(rhs, mul(b, mul(ends[1], h[k - 1].w)?)?)?;
+        }
+        if lhs != rhs {
+            return None;
+        }
+    }
+    Some(())
+}
+
+pub(super) fn certify_secondary_affine_chart(s: &Surface) -> Option<SecondaryAffineChart> {
+    let (u, v) = s.axes();
+    if u.domain() != [0., 1.] || v.domain() != [0., 1.] {
+        return None;
+    }
+    let uc = AxisCells::new(u)?;
+    let vc = AxisCells::new(v)?;
+    let count = uc.cells().checked_mul(vc.cells())?;
+    if !(2..=MAX_CELLS).contains(&count) {
+        return None;
+    }
+    let nu = u.pole_count();
+    let nv = v.pole_count();
+    let p = s.poles();
+    let w = s.weights();
+    let xy = [[p[0][0], p[nu - 1][0]], [p[0][1], p[(nv - 1) * nu][1]]];
+    let extent = [sub(xy[0][1], xy[0][0])?, sub(xy[1][1], xy[1][0])?];
+    if extent.iter().any(|x| !(1e-6..=LIMIT).contains(&x.abs())) {
+        return None;
+    }
+    let sign = extent.map(f64::signum);
+    let mut h = Vec::with_capacity(p.len());
+    for (j, row) in p.chunks(nu).enumerate() {
+        for (i, &pt) in row.iter().enumerate() {
+            let weight = w[j * nu + i];
+            // Same bounded separable dyadic extraction lane as primary.
+            // Constant positive weights and V-only varying weights allowed.
+            if pt.iter().any(|x| !normal(*x) || x.abs() > LIMIT)
+                || !(1e-6..=1.).contains(&weight)
+                || pt[0] != p[i][0]
+                || pt[1] != p[j * nu][1]
+                || weight != w[j * nu]
+            {
+                return None;
+            }
+            h.push(H::new(pt, weight)?);
+        }
+    }
+    let mut net = Net {
+        u: uc,
+        v: vc,
+        poles: h,
+    };
+    net.extract_axis(true)?;
+    net.extract_axis(false)?;
+    let [pu, pv] = [net.u.degree, net.v.degree];
+    let nr = net.u.count();
+    if nr != net.u.cells() * pu + 1 || net.v.count() != net.v.cells() * pv + 1 {
+        return None;
+    }
+    let mut cells = Vec::with_capacity(count);
+    let mut slope = [0.0_f64; 2];
+    for cv in 0..net.v.cells() {
+        for cu in 0..net.u.cells() {
+            let uv = [
+                [net.u.breaks[cu], net.u.breaks[cu + 1]],
+                [net.v.breaks[cv], net.v.breaks[cv + 1]],
+            ];
+            let mut cell = Vec::with_capacity((pu + 1) * (pv + 1));
+            for j in 0..=pv {
+                let k = (cv * pv + j) * nr + cu * pu;
+                cell.extend_from_slice(&net.poles[k..k + pu + 1]);
+            }
+            let ends = |axis: usize| -> Option<[f64; 2]> {
+                Some([
+                    add(xy[axis][0], mul(extent[axis], uv[axis][0])?)?,
+                    add(xy[axis][0], mul(extent[axis], uv[axis][1])?)?,
+                ])
+            };
+            let x = ends(0)?;
+            let y = ends(1)?;
+            for line in cell.chunks(pu + 1) {
+                affine_homogeneous_line(line, 0, x)?;
+            }
+            for i in 0..=pu {
+                let line = (0..=pv).map(|j| cell[j * (pu + 1) + i]).collect::<Vec<_>>();
+                affine_homogeneous_line(&line, 1, y)?;
+            }
+            let (b, _) = cell_slopes(&cell, pu, pv, sign)?;
+            for k in 0..2 {
+                slope[k] = slope[k].max(b[k]);
+            }
+            cells.push(SecondaryAffineCell {
+                uv,
+                degree: [pu, pv],
+                hz: cell.iter().map(|h| [h.z.lo, h.z.hi]).collect(),
+                weights: cell.iter().map(|h| h.w).collect(),
+            });
+        }
+    }
+    Some(SecondaryAffineChart {
+        xy,
+        extent,
+        slope,
+        cells,
+    })
+}

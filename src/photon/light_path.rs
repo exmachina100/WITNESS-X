@@ -1,9 +1,12 @@
 //! PHOTON-020: bounded secondary light-leg visibility on actual native
-//! single-cell affine-projected polynomial graphs and exact trim profiles.
+//! single-cell polynomial fast path and bounded multispan exact affine
+//! rational projected graphs with exact trim profiles.
 use super::{
-    connected::polynomial_cell, evaluate_light_bar, map_trimmed_camera_stroke,
-    protected_trim_mode::conic_zero_coefficients, CameraStrokeRequest, NativeTrimmedPhotonPanel,
-    TrimmedStrokeError,
+    camera_rational_chart::{certify_secondary_affine_chart, SecondaryAffineChart},
+    connected::polynomial_cell,
+    evaluate_light_bar, map_trimmed_camera_stroke,
+    protected_trim_mode::conic_zero_coefficients,
+    CameraStrokeRequest, NativeTrimmedPhotonPanel, TrimmedStrokeError,
 };
 use crate::{trim::FreeTrimRegion, Error, Point};
 use std::collections::BTreeSet;
@@ -190,6 +193,7 @@ struct Chart<'a> {
     extent: [f64; 2],
     derivative_bound: [f64; 2],
     hole: bool,
+    secondary: Option<SecondaryAffineChart>,
 }
 fn outer_unit(region: &FreeTrimRegion) -> bool {
     let Some(outer) = region.loops().first() else {
@@ -267,6 +271,27 @@ enum TrimBox {
 }
 impl<'a> Chart<'a> {
     fn new(panel: &'a NativeTrimmedPhotonPanel) -> Option<Self> {
+        Self::new_single(panel).or_else(|| {
+            if !outer_unit(&panel.region) {
+                return None;
+            }
+            let hole = match panel.region.loops().len() {
+                1 => false,
+                2 if exact_hole(&panel.region) => true,
+                _ => return None,
+            };
+            let secondary = certify_secondary_affine_chart(panel.region.surface())?;
+            Some(Self {
+                panel,
+                xy: secondary.xy,
+                extent: secondary.extent,
+                derivative_bound: secondary.slope,
+                hole,
+                secondary: Some(secondary),
+            })
+        })
+    }
+    fn new_single(panel: &'a NativeTrimmedPhotonPanel) -> Option<Self> {
         let s = panel.region.surface();
         let (u, v) = s.axes();
         if !polynomial_cell(s)
@@ -331,9 +356,55 @@ impl<'a> Chart<'a> {
             extent: [ex, ey],
             derivative_bound: slope,
             hole,
+            secondary: None,
         })
     }
-    fn height(&self, uv: [I; 2]) -> I {
+    fn height(&self, uv: [I; 2]) -> Option<I> {
+        if let Some(chart) = &self.secondary {
+            // Directed intersection with every touched original native cell.
+            // A UV enclosure crossing a knot includes both sides; take the
+            // union hull. No rounded extracted substitute or nearest cell.
+            let mut hull: Option<I> = None;
+            for cell in &chart.cells {
+                if (0..2).any(|k| uv[k].hi < cell.uv[k][0] || uv[k].lo > cell.uv[k][1]) {
+                    continue;
+                }
+                let local = |k: usize| -> Option<I> {
+                    let p = I {
+                        lo: uv[k].lo.max(cell.uv[k][0]),
+                        hi: uv[k].hi.min(cell.uv[k][1]),
+                    };
+                    let width = I::exact(cell.uv[k][1]).sub(I::exact(cell.uv[k][0]));
+                    p.sub(I::exact(cell.uv[k][0])).div(width)?.clipped_unit()
+                };
+                let [u, v] = [local(0)?, local(1)?];
+                let n = cell.degree[0] + 1;
+                let eval = |values: &[I]| {
+                    let rows = values
+                        .chunks_exact(n)
+                        .map(|p| casteljau(p.to_vec(), u))
+                        .collect();
+                    casteljau(rows, v)
+                };
+                let hz = cell
+                    .hz
+                    .iter()
+                    .map(|x| I { lo: x[0], hi: x[1] })
+                    .collect::<Vec<_>>();
+                let w = cell
+                    .weights
+                    .iter()
+                    .copied()
+                    .map(I::exact)
+                    .collect::<Vec<_>>();
+                let q = eval(&hz).div(eval(&w))?;
+                hull = Some(hull.map_or(q, |p| I {
+                    lo: p.lo.min(q.lo),
+                    hi: p.hi.max(q.hi),
+                }));
+            }
+            return hull;
+        }
         let s = self.panel.region.surface();
         let nu = s.axes().0.pole_count();
         let rows = s
@@ -341,13 +412,13 @@ impl<'a> Chart<'a> {
             .chunks_exact(nu)
             .map(|p| casteljau(p.iter().map(|q| I::exact(q[2])).collect(), uv[0]))
             .collect();
-        casteljau(rows, uv[1])
+        Some(casteljau(rows, uv[1]))
     }
-    fn origin(&self, uv: [f64; 2]) -> [I; 3] {
+    fn origin(&self, uv: [f64; 2]) -> Option<[I; 3]> {
         let uv = uv.map(I::exact);
         let x = I::exact(self.xy[0][0]).add(I::exact(self.extent[0]).mul(uv[0]));
         let y = I::exact(self.xy[1][0]).add(I::exact(self.extent[1]).mul(uv[1]));
-        [x, y, self.height(uv)]
+        Some([x, y, self.height(uv)?])
     }
     fn normalized(&self, q: [I; 3]) -> Option<[I; 2]> {
         Some([
@@ -454,7 +525,8 @@ fn field(c: &Chart<'_>, s: &Segment, t: I) -> R<Option<(I, [I; 2])>> {
             .clipped_unit()
             .ok_or_else(|| unresolved(c, t.bound()))?,
     ];
-    Ok(Some((c.height(uv).sub(q[2]), uv)))
+    let h = c.height(uv).ok_or_else(|| unresolved(c, t.bound()))?;
+    Ok(Some((h.sub(q[2]), uv)))
 }
 // Only call on the inner, directed-proved guaranteed projection
 // interval (or its subinterval). The true UV is in the closed chart;
@@ -556,6 +628,140 @@ fn exclude(c: &Chart<'_>, s: &Segment, outer: [f64; 2]) -> R<()> {
     }
     Ok(())
 }
+/// One directed segment subinterval in the G3-only source self-contact
+/// proof. None denotes certified disjoint XY projection; otherwise the
+/// strictly positive lower bound on the required signed height rate.
+#[derive(Clone, Debug, PartialEq)]
+pub struct G3SourceDirectionalLeaf {
+    pub segment_fraction: [f64; 2],
+    pub margin_lower: Option<f64>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct G3SourceDirectionalProof {
+    pub source_id: String,
+    pub native_uv: [f64; 2],
+    pub emitter_mm: Point,
+    pub projected_fraction: [f64; 2],
+    pub upward: bool,
+    pub leaves: Vec<G3SourceDirectionalLeaf>,
+}
+/// Only the old exact-affine single-span polynomial source profile.
+/// Directed derivatives on all projected original parameter subintervals
+/// replace the coarse global absolute slope screen, not the geometry.
+fn source_directional_proof(
+    c: &Chart<'_>,
+    s: &Segment,
+    native_uv: [f64; 2],
+    emitter_mm: Point,
+) -> R<G3SourceDirectionalProof> {
+    if c.secondary.is_some() {
+        return Err(unresolved(c, [0., 1.]));
+    }
+    let upward = if s.d[2].lo > 0. {
+        true
+    } else if s.d[2].hi < 0. {
+        false
+    } else {
+        return Err(unresolved(c, [0., 1.]));
+    };
+    let Some((outer, _)) = clip(c, s) else {
+        return Err(unresolved(c, [0., 1.]));
+    };
+    // The exact selected source point lies in strict material at t=0.
+    // Its convex affine projection is a connected interval containing 0.
+    if outer[0] != 0. {
+        return Err(unresolved(c, outer));
+    }
+    let surface = c.panel.region.surface();
+    let (u, v) = surface.axes();
+    let (nu, nv) = (u.pole_count(), v.pole_count());
+    let p = surface.poles();
+    let du = (0..nv)
+        .flat_map(|j| {
+            (0..nu - 1).map(move |i| {
+                I::exact(p[j * nu + i + 1][2])
+                    .sub(I::exact(p[j * nu + i][2]))
+                    .mul(I::exact(u.degree() as f64))
+            })
+        })
+        .collect::<Vec<_>>();
+    let dv = (0..nv - 1)
+        .flat_map(|j| {
+            (0..nu).map(move |i| {
+                I::exact(p[(j + 1) * nu + i][2])
+                    .sub(I::exact(p[j * nu + i][2]))
+                    .mul(I::exact(v.degree() as f64))
+            })
+        })
+        .collect::<Vec<_>>();
+    let rate = [
+        s.d[0].div(I::exact(c.extent[0])),
+        s.d[1].div(I::exact(c.extent[1])),
+    ];
+    let (Some(ru), Some(rv)) = (rate[0], rate[1]) else {
+        return Err(unresolved(c, outer));
+    };
+    let mut leaves = Vec::new();
+    let mut work = vec![(outer, 0usize)];
+    let mut budget = SUBDIVISION_BUDGET;
+    while let Some((t, depth)) = work.pop() {
+        budget = budget.checked_sub(1).ok_or_else(|| unresolved(c, t))?;
+        let raw = c
+            .normalized(s.at(I { lo: t[0], hi: t[1] }))
+            .ok_or_else(|| unresolved(c, t))?;
+        if raw.iter().any(|q| !q.finite()) {
+            return Err(unresolved(c, t));
+        }
+        if raw.iter().any(|q| q.hi < 0. || q.lo > 1.) {
+            leaves.push(G3SourceDirectionalLeaf {
+                segment_fraction: t,
+                margin_lower: None,
+            });
+            continue;
+        }
+        let uv = [
+            raw[0].clipped_unit().ok_or_else(|| unresolved(c, t))?,
+            raw[1].clipped_unit().ok_or_else(|| unresolved(c, t))?,
+        ];
+        let eval = |h: &[I], n: usize| {
+            casteljau(
+                h.chunks_exact(n)
+                    .map(|row| casteljau(row.to_vec(), uv[0]))
+                    .collect(),
+                uv[1],
+            )
+        };
+        let fprime = eval(&du, nu - 1)
+            .mul(ru)
+            .add(eval(&dv, nu).mul(rv))
+            .sub(s.d[2]);
+        let margin = if upward { -fprime.hi } else { fprime.lo };
+        if fprime.finite() && margin > 0. {
+            leaves.push(G3SourceDirectionalLeaf {
+                segment_fraction: t,
+                margin_lower: Some(margin),
+            });
+            continue;
+        }
+        if depth >= MAX_DEPTH {
+            return Err(unresolved(c, t));
+        }
+        let m = t[0] + (t[1] - t[0]) * 0.5;
+        if m == t[0] || m == t[1] {
+            return Err(unresolved(c, t));
+        }
+        work.push(([m, t[1]], depth + 1));
+        work.push(([t[0], m], depth + 1));
+    }
+    Ok(G3SourceDirectionalProof {
+        source_id: c.panel.source_id.clone(),
+        native_uv,
+        emitter_mm,
+        projected_fraction: outer,
+        upward,
+        leaves,
+    })
+}
 /// Certify the finite illumination segment from the actual native material
 /// point to one specified emitter point. This is visibility, not radiance.
 pub fn certify_light_segment(
@@ -563,6 +769,15 @@ pub fn certify_light_segment(
     source_id: &str,
     native_uv: [f64; 2],
     light_mm: Point,
+) -> R<LightPathVisibility> {
+    certify_light_segment_impl(panels, source_id, native_uv, light_mm, None)
+}
+fn certify_light_segment_impl(
+    panels: &[NativeTrimmedPhotonPanel],
+    source_id: &str,
+    native_uv: [f64; 2],
+    light_mm: Point,
+    proofs: Option<&mut Vec<G3SourceDirectionalProof>>,
 ) -> R<LightPathVisibility> {
     if panels.is_empty()
         || panels.len() > 8
@@ -595,12 +810,20 @@ pub fn certify_light_segment(
     if source.trim(native_uv.map(I::exact)) != TrimBox::Material {
         return Err(unresolved(source, [0., 0.]));
     }
-    let s =
-        Segment::new(source.origin(native_uv), light_mm).ok_or(LightPathError::InvalidRequest)?;
+    let s = Segment::new(
+        source
+            .origin(native_uv)
+            .ok_or_else(|| unresolved(source, [0., 0.]))?,
+        light_mm,
+    )
+    .ok_or(LightPathError::InvalidRequest)?;
     // Starting point is defined by the exact original stored graph at
     // native UV. Strict global derivative sign rules out another root.
     if !source.monotone(s.d) {
-        return Err(unresolved(source, [0., 1.]));
+        let Some(proofs) = proofs else {
+            return Err(unresolved(source, [0., 1.]));
+        };
+        proofs.push(source_directional_proof(source, &s, native_uv, light_mm)?);
     }
     let mut through_apertures = Vec::new();
     for c in &charts {
@@ -649,6 +872,13 @@ pub fn audit_light_paths(
     panels: &[NativeTrimmedPhotonPanel],
     request: &CameraStrokeRequest,
 ) -> R<Vec<LightPathAudit>> {
+    audit_light_paths_impl(panels, request, None)
+}
+fn audit_light_paths_impl(
+    panels: &[NativeTrimmedPhotonPanel],
+    request: &CameraStrokeRequest,
+    mut proofs: Option<&mut Vec<G3SourceDirectionalProof>>,
+) -> R<Vec<LightPathAudit>> {
     let pixels = request.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
     let hits = map_trimmed_camera_stroke(&request.camera, panels, &pixels)
         .map_err(LightPathError::Primary)?;
@@ -676,9 +906,20 @@ pub fn audit_light_paths(
                 request.bar.start[k]
                     + sample.desired_bar_fraction * request.bar.length * request.bar.direction[k]
             });
-            let desired = certify_light_segment(panels, &source_id, native_uv, target)?;
-            let correspondence =
-                certify_light_segment(panels, &source_id, native_uv, r.light_point_mm)?;
+            let desired = certify_light_segment_impl(
+                panels,
+                &source_id,
+                native_uv,
+                target,
+                proofs.as_deref_mut(),
+            )?;
+            let correspondence = certify_light_segment_impl(
+                panels,
+                &source_id,
+                native_uv,
+                r.light_point_mm,
+                proofs.as_deref_mut(),
+            )?;
             Ok(LightPathAudit {
                 source_id,
                 native_uv,
@@ -742,6 +983,15 @@ fn guarded_views(
     views: &[super::CameraStrokeView],
     phase: LightPathPhase,
 ) -> GuardR<Vec<Vec<LightPathAudit>>> {
+    guarded_views_impl(panels, fixed_scene, views, phase, None)
+}
+fn guarded_views_impl(
+    panels: &[NativeTrimmedPhotonPanel],
+    fixed_scene: &[NativeTrimmedPhotonPanel],
+    views: &[super::CameraStrokeView],
+    phase: LightPathPhase,
+    mut proofs: Option<&mut Vec<G3SourceDirectionalProof>>,
+) -> GuardR<Vec<Vec<LightPathAudit>>> {
     if !(2..=4).contains(&views.len())
         || views.iter().map(|v| v.stroke.samples.len()).sum::<usize>() > 256
     {
@@ -761,7 +1011,8 @@ fn guarded_views(
             let pixels = request.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
             let network = map_trimmed_camera_stroke(&request.camera, panels, &pixels)
                 .map_err(|e| path_error(LightPathError::Primary(e)))?;
-            let audits = audit_light_paths(&scene, request).map_err(path_error)?;
+            let audits = audit_light_paths_impl(&scene, request, proofs.as_deref_mut())
+                .map_err(path_error)?;
             for (sample, (h, a)) in network.iter().zip(&audits).enumerate() {
                 if h.selected.source_id != a.source_id || h.selected.hit.native_uv != a.native_uv {
                     return Err(ShadowSafeG2Error::PrimaryChanged {
@@ -900,5 +1151,287 @@ impl PhotonShadowSafeG2Document {
     }
     pub fn redo(&mut self) -> GuardR<()> {
         Ok(self.inner.redo()?)
+    }
+}
+
+/// PHOTON-022: bounded both-leg protected G3 transaction. Uses the existing
+/// native G3 solver, source templates and document identity; no new solver
+/// or weakened camera/material/seam acceptance. Fixed scene participates
+/// in both legs but is never part of the editable seam network.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ShadowSafeG3Error {
+    Native(Box<super::ProtectedTrimModeError>),
+    Path {
+        view_id: String,
+        phase: LightPathPhase,
+        cause: Box<LightPathError>,
+    },
+    PrimaryChanged {
+        view_id: String,
+        phase: LightPathPhase,
+        sample: usize,
+        original_source: String,
+        scene_source: String,
+    },
+    Blocked {
+        view_id: String,
+        phase: LightPathPhase,
+        sample: usize,
+        desired_target: bool,
+        blocker: Box<LightPathIntersection>,
+    },
+    StaleProposal,
+    ReplayMismatch,
+}
+impl std::fmt::Display for ShadowSafeG3Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PHOTON shadow-safe G3: {self:?}")
+    }
+}
+impl std::error::Error for ShadowSafeG3Error {}
+impl From<super::ProtectedTrimModeError> for ShadowSafeG3Error {
+    fn from(value: super::ProtectedTrimModeError) -> Self {
+        Self::Native(Box::new(value))
+    }
+}
+// Shared actual scene audit, with a G3-specific public typed diagnostic.
+// G2 API and behavior remain unchanged.
+impl From<ShadowSafeG2Error> for ShadowSafeG3Error {
+    fn from(value: ShadowSafeG2Error) -> Self {
+        match value {
+            ShadowSafeG2Error::Native(e) => Self::Native(e),
+            ShadowSafeG2Error::Path {
+                view_id,
+                phase,
+                cause,
+            } => Self::Path {
+                view_id,
+                phase,
+                cause,
+            },
+            ShadowSafeG2Error::PrimaryChanged {
+                view_id,
+                phase,
+                sample,
+                original_source,
+                scene_source,
+            } => Self::PrimaryChanged {
+                view_id,
+                phase,
+                sample,
+                original_source,
+                scene_source,
+            },
+            ShadowSafeG2Error::Blocked {
+                view_id,
+                phase,
+                sample,
+                desired_target,
+                blocker,
+            } => Self::Blocked {
+                view_id,
+                phase,
+                sample,
+                desired_target,
+                blocker,
+            },
+            ShadowSafeG2Error::StaleProposal => Self::StaleProposal,
+            ShadowSafeG2Error::ReplayMismatch => Self::ReplayMismatch,
+        }
+    }
+}
+type G3GuardR<T> = Result<T, ShadowSafeG3Error>;
+#[derive(Debug)]
+pub struct PhotonShadowSafeG3Document {
+    inner: super::PhotonProtectedG3MovingSeamModeDocument,
+    fixed_scene: Vec<NativeTrimmedPhotonPanel>,
+}
+#[derive(Debug)]
+pub struct PhotonShadowSafeG3Proposal {
+    revision: u64,
+    request: Vec<super::CameraStrokeView>,
+    native: super::PhotonProtectedG3MovingSeamModeProposal,
+    original_audits: Vec<Vec<LightPathAudit>>,
+    candidate_audits: Vec<Vec<LightPathAudit>>,
+    original_source_proofs: Vec<G3SourceDirectionalProof>,
+    candidate_source_proofs: Vec<G3SourceDirectionalProof>,
+}
+impl PhotonShadowSafeG3Proposal {
+    pub fn preview(&self) -> &super::ProtectedG3MovingSeamModePreview {
+        self.native.preview()
+    }
+    pub fn original_audits(&self) -> &[Vec<LightPathAudit>] {
+        &self.original_audits
+    }
+    pub fn candidate_audits(&self) -> &[Vec<LightPathAudit>] {
+        &self.candidate_audits
+    }
+    pub fn original_source_proofs(&self) -> &[G3SourceDirectionalProof] {
+        &self.original_source_proofs
+    }
+    pub fn candidate_source_proofs(&self) -> &[G3SourceDirectionalProof] {
+        &self.candidate_source_proofs
+    }
+}
+impl PhotonShadowSafeG3Document {
+    pub fn new(
+        panels: Vec<NativeTrimmedPhotonPanel>,
+        seams: Vec<crate::network::Seam>,
+        source_ids: [String; 2],
+        fixed_scene: Vec<NativeTrimmedPhotonPanel>,
+    ) -> G3GuardR<Self> {
+        let mut ids = BTreeSet::new();
+        if panels.len() + fixed_scene.len() > 8
+            || panels
+                .iter()
+                .chain(&fixed_scene)
+                .any(|p| !ids.insert(p.source_id.as_str()))
+        {
+            return Err(super::ProtectedTrimModeError::InvalidRequest.into());
+        }
+        Ok(Self {
+            inner: super::PhotonProtectedG3MovingSeamModeDocument::new(panels, seams, source_ids)?,
+            fixed_scene,
+        })
+    }
+    pub fn revision(&self) -> u64 {
+        self.inner.revision()
+    }
+    pub fn panels(&self) -> G3GuardR<Vec<NativeTrimmedPhotonPanel>> {
+        Ok(self.inner.panels()?)
+    }
+    pub fn preview(
+        &self,
+        request: &[super::CameraStrokeView],
+        options: &[super::ProtectedTrimModeOptions; 2],
+        max_seam_amplitude_mm: f64,
+    ) -> G3GuardR<PhotonShadowSafeG3Proposal> {
+        let panels = self.inner.panels()?;
+        let mut original_source_proofs = Vec::new();
+        let original_audits = guarded_views_impl(
+            &panels,
+            &self.fixed_scene,
+            request,
+            LightPathPhase::Original,
+            Some(&mut original_source_proofs),
+        )?;
+        let native = self
+            .inner
+            .preview(request, options, max_seam_amplitude_mm)?;
+        let mut candidate_source_proofs = Vec::new();
+        let candidate_audits = guarded_views_impl(
+            &native.preview().candidate_panels,
+            &self.fixed_scene,
+            request,
+            LightPathPhase::Candidate,
+            Some(&mut candidate_source_proofs),
+        )?;
+        Ok(PhotonShadowSafeG3Proposal {
+            revision: self.revision(),
+            request: request.to_vec(),
+            native,
+            original_audits,
+            candidate_audits,
+            original_source_proofs,
+            candidate_source_proofs,
+        })
+    }
+    pub fn commit(&mut self, proposal: PhotonShadowSafeG3Proposal) -> G3GuardR<()> {
+        if proposal.revision != self.revision() {
+            return Err(ShadowSafeG3Error::StaleProposal);
+        }
+        let mut original_source_proofs = Vec::new();
+        let mut candidate_source_proofs = Vec::new();
+        let original = guarded_views_impl(
+            &self.inner.panels()?,
+            &self.fixed_scene,
+            &proposal.request,
+            LightPathPhase::Original,
+            Some(&mut original_source_proofs),
+        )?;
+        let candidate = guarded_views_impl(
+            &proposal.native.preview().candidate_panels,
+            &self.fixed_scene,
+            &proposal.request,
+            LightPathPhase::Candidate,
+            Some(&mut candidate_source_proofs),
+        )?;
+        if original != proposal.original_audits
+            || candidate != proposal.candidate_audits
+            || original_source_proofs != proposal.original_source_proofs
+            || candidate_source_proofs != proposal.candidate_source_proofs
+        {
+            return Err(ShadowSafeG3Error::ReplayMismatch);
+        }
+        // Native protected G3 commit separately checks identity and revision,
+        // replays exact solver/third-order/no-sacrifice evidence, then mutates.
+        self.inner.commit(proposal.native)?;
+        Ok(())
+    }
+    pub fn undo(&mut self) -> G3GuardR<()> {
+        Ok(self.inner.undo()?)
+    }
+    pub fn redo(&mut self) -> G3GuardR<()> {
+        Ok(self.inner.redo()?)
+    }
+}
+
+#[cfg(test)]
+mod g3_directional_refusal_tests {
+    use super::*;
+    use crate::{
+        nurbs::{Axis, Surface},
+        trim::UvCurve,
+    };
+    #[test]
+    fn g3_opt_in_source_proof_refuses_second_root_and_near_grazing() {
+        // z(u)=u², world X=u. Source at u=.25. A secant emitter
+        // makes a second positive root; another approaches tangency at
+        // t=0. Neither may pass the whole projected strict sign proof.
+        let u = Axis::new(2, vec![0., 0., 0., 1., 1., 1.]).unwrap();
+        let v = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let corners = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+        let outer = (0..4)
+            .map(|i| {
+                UvCurve::new(
+                    v.clone(),
+                    vec![corners[i], corners[(i + 1) % 4]],
+                    vec![1.; 2],
+                )
+                .unwrap()
+            })
+            .collect();
+        let surface = Surface::new(
+            u,
+            v,
+            vec![
+                [0., 0., 0.],
+                [0.5, 0., 0.],
+                [1., 0., 1.],
+                [0., 1., 0.],
+                [0.5, 1., 0.],
+                [1., 1., 1.],
+            ],
+            vec![1.; 6],
+        )
+        .unwrap();
+        let panel = NativeTrimmedPhotonPanel {
+            source_id: "quadratic".into(),
+            region: FreeTrimRegion::new(surface, outer, vec![]).unwrap(),
+        };
+        for dz in [0.375, 0.25 + 2.0_f64.powi(-40)] {
+            let mut proofs = Vec::new();
+            assert!(matches!(
+                certify_light_segment_impl(
+                    std::slice::from_ref(&panel),
+                    "quadratic",
+                    [0.25, 0.5],
+                    [0.75, 0.5, 0.0625 + dz],
+                    Some(&mut proofs)
+                ),
+                Err(LightPathError::Unresolved { .. })
+            ));
+            assert!(proofs.is_empty());
+        }
     }
 }

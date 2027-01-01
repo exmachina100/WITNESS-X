@@ -1204,3 +1204,8 @@ pub use light_path::{
     LightPathIntersection, LightPathPhase, LightPathVisibility, PhotonShadowSafeG2Document,
     PhotonShadowSafeG2Proposal, ShadowSafeG2Error,
 };
+
+pub use light_path::{
+    G3SourceDirectionalLeaf, G3SourceDirectionalProof, PhotonShadowSafeG3Document,
+    PhotonShadowSafeG3Proposal, ShadowSafeG3Error,
+};
