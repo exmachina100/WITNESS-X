@@ -245,13 +245,22 @@ class Retained(unittest.TestCase):
 
     def test_mixed_axis_dump_and_its_alterations(self):
         folder = ROOT / "docs/evidence/mixed-axis-dump-v1"
-        names = ["compatible", "exchanged", "near_gate", "orders", "redundant", "refused"]
+        names = ["compatible", "exchanged", "lower_offsets", "near_gate", "near_knots", "orders", "redundant", "refused"]
         self.assertEqual(sorted(p.stem for p in folder.iterdir()), names)
         report = json.loads((ROOT / "docs/evidence/mixed-axis-reference-v1.json").read_text())
         self.assertTrue(report["ok"])
         counts = {k: len(v) for k, v in report.items() if isinstance(v, list)}
         self.assertEqual(
-            counts, {"edges": 56, "lines": 28, "rails": 7, "corners": 28, "weights": 7, "refusals": 5}
+            counts, {
+                "edges": 64,
+                "lines": 32,
+                "rails": 8,
+                "corners": 32,
+                "weights": 8,
+                "budgets": 8,
+                "refusals": 7,
+            },
+
         )
         for e in report["edges"]:
             if e["order"] >= 1:
@@ -280,6 +289,20 @@ class Retained(unittest.TestCase):
         value = struct.unpack(">d", bytes.fromhex(k[5 * n + 5]))[0]
         k[5 * n + 5] = struct.pack(">d", value * (1 + 1e-10)).hex()
         self.assertFalse(mref.report(case, 2)["weights"][0]["ok"])
+        # The term of the deciding pole alone, as reported before, is wrong.
+        case = fresh("lower_offsets")
+        self.assertTrue(mref.report(case, 2)["ok"])
+        for c, x in zip(case, [r for r in report["refusals"] if "lower" in r["case"]]):
+            self.assertGreater(x["own_pole_term_mm"], 1.5 * x["gap_mm"][1])
+            c["refused"]["gap_mm"] = x["own_pole_term_mm"]
+            self.assertFalse(mref.report([c], 2)["ok"])
+        # A short span that is not counted.
+        case = fresh("near_knots")
+        k = case[0]["surface"]["kv"]
+        value = struct.unpack(">d", bytes.fromhex(k[10]))[0]
+        k[10] = struct.pack(">d", math.nextafter(value, 9.0)).hex()
+        ref_report = mref.report(case, 2)
+        self.assertFalse(ref_report["budgets"][0]["ok"])
         # A refusal without its contradiction is not accepted.
         case = fresh("refused")[1]
         case["edges"] = [e for e in case["edges"] if e.get("edge") != "U"]

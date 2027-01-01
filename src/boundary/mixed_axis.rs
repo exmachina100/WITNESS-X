@@ -74,8 +74,12 @@ pub struct CornerReport {
     pub corner: [Edge; 2],
     /// Orders of their sides, `None` where the edge has no side.
     pub orders: [Option<usize>; 2],
-    /// Largest distance of two values given for one pole.
+    /// Largest distance of two values given for one pole. This decides.
     pub pole_gap_mm: f64,
+    /// Measured difference of every derivative given twice, as `[a][b]`
+    /// inward in U and V per unit edge fraction, with all lower differences
+    /// included. Diagnostic only: no gate applies to these numbers.
+    pub derivative_gaps_mm: [[Option<f64>; 3]; 3],
     pub measure: CornerMeasure,
 }
 
@@ -85,6 +89,9 @@ pub enum MixedAxisError {
     /// Every refusal of the single-axis route, with its numbers.
     Knotted(KnottedSideError),
     /// Two sources prescribe different homogeneous derivatives at a corner.
+    /// `derivative` names the first pole that differs by more than the gate.
+    /// A lower derivative whose own pole is within the gate can carry a part
+    /// of the contradiction. It enters `gap_mm` but is not named.
     Corner {
         corner: [Edge; 2],
         side: usize,
@@ -92,8 +99,10 @@ pub enum MixedAxisError {
         against: Option<usize>,
         /// Inward derivatives in U and V, per unit edge fraction.
         derivative: [usize; 2],
-        /// Difference of that derivative, and of the pole it decides.
+        /// Difference of that derivative, from all poles that enter it. The
+        /// poles of lower derivatives may differ too, by up to the gate.
         gap_mm: f64,
+        /// Difference of the pole it adds, the first one above the gate.
         pole_gap_mm: f64,
         cause: CornerCause,
         measure: CornerMeasure,
@@ -101,6 +110,15 @@ pub enum MixedAxisError {
     /// The candidate weights are not the strip weights times a factor that is
     /// constant along the edge, through the order of the segment.
     Weights { side: usize, segment: usize },
+    /// Two distinct knots of one surface, the candidate (`None`) or a side,
+    /// are closer than one event can be told from another. They are neither
+    /// merged nor solved. A domain or run end counts as a knot.
+    NearKnots {
+        side: Option<usize>,
+        /// Direction of the patch in which they follow each other.
+        direction: Direction,
+        fractions: [f64; 2],
+    },
 }
 impl<T: Into<KnottedSideError>> From<T> for MixedAxisError {
     fn from(value: T) -> Self {
@@ -122,6 +140,15 @@ pub struct CertifiedMixedAxisSides {
     /// Poles of every cell with the strips beside it, in U then V, each at
     /// most `NETWORK_POLES`.
     pub cell_poles: Vec<usize>,
+    /// Nonempty knot spans of the returned patch in U and V, counted on its
+    /// stored knots.
+    pub spans: [usize; 2],
+    /// Coefficient pairs the normal guard evaluated on those spans.
+    pub normal_pairs: usize,
+    /// Largest distance, in edge fractions, between knots of different
+    /// surfaces that share one line of the patch. No knot is moved. The
+    /// proofs use every surface with its own knots.
+    pub line_spread: f64,
 }
 
 type Homogeneous = [f64; 4];
@@ -394,8 +421,10 @@ impl Line {
 /// Values prescribed for the poles beside one edge: along index, row.
 type Rows = std::collections::BTreeMap<(usize, usize), Point>;
 
-/// Homogeneous rows 1..=order of one run, of order 1 or 2, as patch poles. `border` and
-/// `weight` give the locked row and the candidate weights of the edge.
+/// Homogeneous rows 1..=order of one run, of order 1 or 2, as patch poles.
+/// `border` and `weight` give the locked row and the candidate weights of the
+/// edge. The first inner knot across it is at least double, because lines
+/// have at most C2 at degree 5 or more, so one width scales both rows.
 fn prescribe(
     run: &Run,
     speed: f64,
@@ -509,6 +538,32 @@ fn refine(base: Surface, cuts: &[f64], orders: &[usize]) -> Result<Surface, Erro
     Ok(s)
 }
 
+/// Nonempty spans of the stored knots, however short.
+fn spans(axis: &Axis) -> usize {
+    axis.knots().windows(2).filter(|w| w[0] < w[1]).count()
+}
+
+/// Refuse distinct stored knots of one surface that `SAME_CUT` would name as
+/// one event. Strips are stated on edge fractions, the candidate is not.
+fn distinct(axis: &Axis, side: Option<usize>, direction: Direction) -> Result<(), MixedAxisError> {
+    let [lo, hi] = axis.domain();
+    let (origin, width) = if side.is_some() {
+        (0., 1.)
+    } else {
+        (lo, hi - lo)
+    };
+    for w in axis.knots().windows(2).filter(|w| w[0] < w[1]) {
+        if (w[1] - w[0]) / width <= SAME_CUT {
+            return Err(MixedAxisError::NearKnots {
+                side,
+                direction,
+                fractions: [w[0], w[1]].map(|k| (k - origin) / width),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn fractions(axis: &Axis, cuts: &[f64]) -> Vec<f64> {
     let [lo, hi] = axis.domain();
     let named: Vec<(f64, f64)> = cuts
@@ -601,12 +656,18 @@ pub fn match_certified_mixed_axis_sides(
         })
         .collect();
     let mut lines = vec![];
+    let mut line_spread = 0_f64;
     for (axis, stated) in [matches, &exchanged[..]].into_iter().enumerate() {
         let own = if axis == 0 {
             base.clone()
         } else {
             exchange(&base)?
         };
+        let direction = [Direction::U, Direction::V][axis];
+        distinct(own.axes().0, None, direction)?;
+        for r in &runs[axis] {
+            distinct(r.strip.axes().0, Some(r.side), direction)?;
+        }
         let mut cuts: Vec<f64> = vec![];
         let [lo, hi] = own.axes().0.domain();
         let changes = stated
@@ -623,8 +684,12 @@ pub fn match_certified_mixed_axis_sides(
             .iter()
             .flat_map(|r| inner_knots(r.strip.axes().0));
         for f in changes.chain(knots).chain(faces) {
-            if cuts.iter().all(|c| (c - f).abs() > SAME_CUT) {
+            let near = cuts.iter().map(|c| (c - f).abs());
+            let near = near.fold(f64::INFINITY, f64::min);
+            if near > SAME_CUT {
                 cuts.push(f);
+            } else {
+                line_spread = line_spread.max(near);
             }
         }
         cuts.sort_by(f64::total_cmp);
@@ -698,6 +763,11 @@ pub fn match_certified_mixed_axis_sides(
     let base = exchange(&refine(exchange(&base)?, &lines[1].cuts, &lines[1].orders)?)?;
     lines[0].knots = fractions(base.axes().0, &lines[0].cuts);
     lines[1].knots = fractions(base.axes().1, &lines[1].cuts);
+    // The limits above hold for the stored knots, not only for named events.
+    let spans = [spans(base.axes().0), spans(base.axes().1)];
+    if spans != [0, 1].map(|d| lines[d].cuts.len() + 1) {
+        return Err(NetworkError::Validation.into());
+    }
     let count = [base.axes().0.pole_count(), base.axes().1.pole_count()];
 
     // Index of the pole at (along, row) beside an edge.
@@ -796,7 +866,11 @@ pub fn match_certified_mixed_axis_sides(
         }
     }
 
-    let bound = certify_composed_trim_normal(&surface, normal_direction)?.lower_bound;
+    // The guard counts the cells of the stored knots itself.
+    let normal = certify_composed_trim_normal(&surface, normal_direction)?;
+    if normal.pairs != pairs {
+        return Err(NetworkError::Validation.into());
+    }
     let protected = protected_gap(candidate, &surface)?;
     let sides = matches
         .iter()
@@ -808,7 +882,7 @@ pub fn match_certified_mixed_axis_sides(
         boundary: TrimMatchedBoundary {
             patch: BoundaryPatch {
                 surface,
-                projected_normal_lower_bound: bound,
+                projected_normal_lower_bound: normal.lower_bound,
             },
             native_edges: vec![],
             edges: vec![],
@@ -820,10 +894,67 @@ pub fn match_certified_mixed_axis_sides(
         lines: found,
         corners,
         cell_poles,
+        spans,
+        normal_pairs: normal.pairs,
+        line_spread,
     })
 }
 
+/// Coefficients of the first poles in the end derivatives 0, 1 and 2 of a
+/// clamped spline, from its actual knots. The sign is inward.
+fn end_rows(line: &Line, last: bool) -> [[f64; 3]; 3] {
+    let (k, p) = (&line.knots, line.degree);
+    // Distance of the i-th knot after the end run from the end.
+    let reach = |i: usize| {
+        if last {
+            k[k.len() - 1] - k[k.len() - 1 - p - i]
+        } else {
+            k[p + i] - k[0]
+        }
+    };
+    let (p, a, b) = (p as f64, reach(1), reach(2));
+    let f = p * (p - 1.) / a;
+    [
+        [1., 0., 0.],
+        [-p / a, p / a, 0.],
+        [f / a, -f * (1. / a + 1. / b), f / b],
+    ]
+}
+
+/// Difference of two Cartesian corner jets with the same weights. `d` holds
+/// the differences of the poles. The quotient rule is linear in the
+/// homogeneous numerators, so it applies to differences without cancellation
+/// and keeps every contribution of a lower derivative.
+fn jet_gap(rows: [[[f64; 3]; 3]; 2], w: &[[f64; 3]; 3], d: &[[Point; 3]; 3]) -> [[Point; 3]; 3] {
+    let sum = |a: usize, b: usize, value: &dyn Fn(usize, usize) -> f64| -> f64 {
+        (0..=a)
+            .flat_map(|i| (0..=b).map(move |j| (i, j)))
+            .map(|(i, j)| rows[0][a][i] * rows[1][b][j] * value(i, j))
+            .sum()
+    };
+    let mut out = [[[0.; 3]; 3]; 3];
+    for a in 0..3 {
+        for b in 0..3 {
+            let mut h: Point = std::array::from_fn(|k| sum(a, b, &|i, j| w[i][j] * d[i][j][k]));
+            for i in 0..=a {
+                for j in 0..=b {
+                    if i + j > 0 {
+                        let c = choose(a, i) * choose(b, j) * sum(i, j, &|x, y| w[x][y]);
+                        let lower = out[a - i][b - j];
+                        h = std::array::from_fn(|k| h[k] - c * lower[k]);
+                    }
+                }
+            }
+            out[a][b] = h.map(|x| x / w[0][0]);
+        }
+    }
+    out
+}
+
 /// Compare everything given twice at the four corners.
+///
+/// Admission compares poles. Derivative differences are measured beside it
+/// and decide nothing.
 fn corner_blocks(
     candidate: &Surface,
     base: &Surface,
@@ -873,11 +1004,29 @@ fn corner_blocks(
             given[sides[i]?].1.get(&(along, row)).copied()
         };
         let locked = |a: usize, b: usize| (a == 0 || b == 0).then(|| base.poles()[at(a, b)]);
-        // Each comparison is (side, other, the two values as functions).
+        // All poles as one source states them: its own rows, and the locked
+        // boundary where it has none.
+        let block = |i: Option<usize>, a: usize, b: usize| -> Option<Point> {
+            i.and_then(|i| value(i, a, b)).or_else(|| locked(a, b))
+        };
+        let end = [end_rows(&lines[0], last[0]), end_rows(&lines[1], last[1])];
+        let w = std::array::from_fn(|a| std::array::from_fn(|b| base.weights()[at(a, b)]));
+        let residual = |x: usize, y: Option<usize>, [a, b]: [usize; 2]| -> Option<f64> {
+            let mut d = [[[0.; 3]; 3]; 3];
+            for (i, row) in d.iter_mut().enumerate().take(a + 1) {
+                for (j, d) in row.iter_mut().enumerate().take(b + 1) {
+                    let (x, y) = (block(Some(x), i, j)?, block(y, i, j)?);
+                    *d = std::array::from_fn(|k| x[k] - y[k]);
+                }
+            }
+            let gap = crate::norm(jet_gap(end, &w, &d)[a][b]);
+            gap.is_finite().then_some(gap)
+        };
         let mut worst = 0_f64;
-        let mut fault: Option<(usize, Option<usize>, [usize; 2], f64)> = None;
-        for total in 1..=4 {
-            for a in 0..=total.min(2) {
+        let mut gaps = [[None; 3]; 3];
+        let mut fault = None;
+        for total in 1..=4_usize {
+            for (a, row) in gaps.iter_mut().enumerate().take(total + 1) {
                 let b = total - a;
                 if b > 2 {
                     continue;
@@ -886,36 +1035,30 @@ fn corner_blocks(
                 let (i, x, other, y) = match (both, locked(a, b)) {
                     ([Some(x), _], Some(y)) => (0, x, None, y),
                     ([_, Some(x)], Some(y)) => (1, x, None, y),
-                    ([Some(x), Some(y)], None) => (0, x, sides[1], y),
+                    ([Some(x), Some(y)], None) => (0, x, Some(1), y),
                     _ => continue,
                 };
-                let gap = crate::distance(x, y);
-                worst = worst.max(gap);
-                if !gap.is_finite() {
+                let pole = crate::distance(x, y);
+                let gap = residual(i, other, [a, b]).filter(|_| pole.is_finite());
+                let Some(gap) = gap else {
                     return Err(Error::InvalidInput.into());
-                }
-                if gap > CORNER_MM && fault.is_none() {
-                    fault = Some((sides[i].unwrap_or(0), other, [a, b], gap));
+                };
+                worst = worst.max(pole);
+                row[b] = Some(gap);
+                if pole > CORNER_MM && fault.is_none() {
+                    let other = other.and_then(|o| sides[o]);
+                    fault = Some((sides[i].unwrap_or(0), other, [a, b], gap, pole));
                 }
             }
         }
         let measure = measure(candidate, prepared, last, sides, orders)?;
-        if let Some((side, against, derivative, pole_gap_mm)) = fault {
-            // All lower derivatives agree, so the difference of this one is
-            // that of its pole times the weights and the falling factorials.
-            let [a, b] = derivative;
-            let mut factor = base.weights()[at(a, b)] / base.weights()[at(0, 0)];
-            for (line, (n, last)) in lines.iter().zip([(a, last[0]), (b, last[1])]) {
-                for k in 0..n {
-                    factor *= (line.degree - k) as f64 / line.end_width(last);
-                }
-            }
+        if let Some((side, against, derivative, gap_mm, pole_gap_mm)) = fault {
             return Err(MixedAxisError::Corner {
                 corner,
                 side,
                 against,
                 derivative,
-                gap_mm: pole_gap_mm * factor,
+                gap_mm,
                 pole_gap_mm,
                 cause: cause(derivative, &measure),
                 measure,
@@ -925,6 +1068,7 @@ fn corner_blocks(
             corner,
             orders,
             pole_gap_mm: worst,
+            derivative_gaps_mm: gaps,
             measure,
         });
     }
@@ -1009,4 +1153,62 @@ fn measure(
         return Err(Error::InvalidInput.into());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(knots: &[f64]) -> Line {
+        Line {
+            degree: 5,
+            knots: knots.to_vec(),
+            cuts: vec![],
+            orders: vec![],
+        }
+    }
+
+    /// End derivatives of a spline with simple and unequal first knots, from
+    /// the native jets of a surface with the same axis.
+    #[test]
+    fn end_rows_follow_every_knot() {
+        let mut k = vec![0.; 6];
+        k.extend([0.01, 0.07, 0.6, 0.97, 0.995]);
+        k.extend([1.; 6]);
+        let u = Axis::new(5, k.clone()).unwrap();
+        let v = Axis::new(1, vec![0., 0., 1., 1.]).unwrap();
+        let n = u.pole_count();
+        let z = |i: usize| ((i * i * 7) % 11) as f64;
+        let q = (0..2 * n).map(|i| [(i % n) as f64, (i / n) as f64, z(i % n)]);
+        let s = Surface::new(u, v, q.collect(), vec![1.; 2 * n]).unwrap();
+        for last in [false, true] {
+            let rows = end_rows(&line(&k), last);
+            let j = s.jet_ordered(f64::from(last), 0., 2).unwrap();
+            for (a, row) in rows.iter().enumerate() {
+                let own: f64 = (0..3)
+                    .map(|i| row[i] * z(if last { n - 1 - i } else { i }))
+                    .sum();
+                let sign = if last && a == 1 { -1. } else { 1. };
+                let want = sign * j[a][0][2];
+                assert!(
+                    (own - want).abs() <= 1e-12 * want.abs().max(1.),
+                    "{own} {want}"
+                );
+            }
+        }
+    }
+
+    /// With unit weights and unit widths the second difference of an offset
+    /// that sits in the first pole alone is minus two times its first one.
+    #[test]
+    fn lower_offsets_enter_higher_derivatives() {
+        let rows = [end_rows(&line(&[[0.; 6], [1.; 6]].concat()), false); 2];
+        let mut d = [[[0.; 3]; 3]; 3];
+        d[1][0][2] = 1.;
+        let g = jet_gap(rows, &[[1.; 3]; 3], &d);
+        assert_eq!([g[0][0][2], g[1][0][2], g[2][0][2]], [0., 5., -40.]);
+        assert_eq!([g[1][1][2], g[2][2][2]], [-25., -800.]);
+        d[1][0][2] = f64::MAX;
+        assert!(!jet_gap(rows, &[[1.; 3]; 3], &d)[2][2][2].is_finite());
+    }
 }

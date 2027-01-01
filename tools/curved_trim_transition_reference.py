@@ -231,8 +231,7 @@ def residuals(case, e, count):
     a, b = vec(e["interval"]) if "interval" in e else (F(0), F(1))
     across = s["V"][-1] if e["end"] else s["V"][0]
     worst = [F(0)] * 3
-    for i in range(count + 1):
-        f = F(i, count)
+    for i, f in enumerate([F(i, count) for i in range(count + 1)] + e.get("extra_points", [])):
         y = curve(phi, pw, unit_knots(len(pw)), f)[0]
         y = 1 - y if e["reverse"] else y
         u, v = curve(arc, aw, ak, span[0] + (span[1] - span[0]) * y)

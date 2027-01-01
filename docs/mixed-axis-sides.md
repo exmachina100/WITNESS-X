@@ -71,8 +71,46 @@ the whole-domain normal guard and the whole-domain bound of four boundaries.
 - Incompatible corners are refused. The function does not change maps, speeds
   or orders to remove a conflict.
 
+## Admission and diagnostics
+
+What decides:
+
+- Each pole given twice, against the position gate of 1e-8 mm.
+- The limits. They are checked on the named lines before any pole is computed,
+  on the stored knots after refinement, and by the normal guard, which counts
+  the cells of the returned patch itself. All three must agree.
+- The final proofs on the returned patch and the original faces.
+
+What only explains:
+
+- `gap_mm` and `derivative_gaps_mm`. Poles of lower derivatives may differ by
+  up to the gate, and these differences enter every higher derivative. The
+  numbers therefore use all poles up to that derivative, the actual end knots
+  and the weights. They are f64 evaluations, not outward bounds. If one is not
+  finite, the call fails with `InvalidInput`.
+- `derivative` and `cause`. They name the first pole above the gate. A lower
+  derivative can carry a part of the contradiction. A refusal includes that
+  part in `gap_mm` but does not name it. An accepted corner lists all
+  differences in `derivative_gaps_mm`.
+
+Knots:
+
+- Distinct knots of one surface are never merged because they are close. A
+  redundant one can be removed by the checked world bound of 1e-10 mm and is
+  listed in `eliminated`. If two that remain are at most 1e-12 of the edge
+  apart, the call is refused as `NearKnots`.
+- Fractions of knots on different surfaces are computed numbers, so equal
+  knots can differ in the last bits. Within 1e-12 they share one line of the
+  patch and `line_spread` reports the largest distance. This is not a claim
+  that they are equal. No surface is changed, and the proof splits each
+  segment at the actual knots of both surfaces.
+- A candidate knot one unit in the last place beside a junction of two orders
+  is refused by that proof.
+
 ## Independent audit
 
 `tools/mixed_axis_reference.py` uses Fractions only and expands the original
 faces at each corner as exact power series through (2, 2). Retained dumps are
-in `docs/evidence/mixed-axis-dump-v1`.
+in `docs/evidence/mixed-axis-dump-v1`. It recomputes both
+sources' derivatives for every refusal, recounts spans and normal pairs on the
+stored knots, and samples each segment directly beside every line.

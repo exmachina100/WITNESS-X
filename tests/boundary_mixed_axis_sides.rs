@@ -56,6 +56,12 @@ fn check(s: &Source, r: &CertifiedMixedAxisSides) {
     assert!(r.boundary.patch.projected_normal_lower_bound > 0.);
     assert!(r.cell_poles.iter().all(|p| *p <= NETWORK_POLES));
     assert!(r.corners.iter().all(|c| c.pole_gap_mm < 1e-9));
+    // Limits counted on the stored knots of the returned patch.
+    let (u, v) = r.boundary.patch.surface.axes();
+    let spans = [u, v].map(|a| a.knots().windows(2).filter(|w| w[0] < w[1]).count());
+    assert_eq!(r.spans, spans);
+    assert_eq!(r.normal_pairs, spans[0] * spans[1] * 156 * 156);
+    assert_eq!(r.cell_poles.len(), spans[0] * spans[1]);
     for (axis, lines) in r.lines.iter().enumerate() {
         let found: Vec<f64> = lines.iter().map(|l| l.fraction).collect();
         assert!(found
@@ -327,7 +333,6 @@ fn reported_gaps_include_lower_differences() {
     for (low, high) in [((1, 1), (2, 2)), ((1, 0), (2, 0))] {
         let offset = (low.0, low.1, 0.45e-8 / pole((low.0, low.1, 1e-3)));
         let defect = (high.0, high.1, 1e-8 / pole((high.0, high.1, 1e-3)));
-        // Alone, the lower one is within the gate for its own pole.
         let s = Source {
             defect,
             offset,
@@ -350,6 +355,19 @@ fn reported_gaps_include_lower_differences() {
         };
         let error = (gap_mm / size(defect) - 1.).abs();
         assert!(error < 2e-3, "{gap_mm} {} {pole_gap_mm}", size(defect));
+        // At a tenth of both
+        // all poles are within the gate. The report shows both derivatives.
+        let tenth = |(a, b, c): (usize, usize, f64)| (a, b, c / 10.);
+        let r = solve(&Source {
+            defect: tenth(defect),
+            offset: tenth(offset),
+            ..near
+        });
+        let all = r.unwrap().corners[0].derivative_gaps_mm;
+        for (a, b, c) in [tenth(defect), tenth(offset)] {
+            let found = all[a][b].unwrap();
+            assert!((found / size((a, b, c)) - 1.).abs() < 2e-2, "{found}");
+        }
         cases.push(dump::mixed_axis(
             &format!("lower {low:?} below {high:?}"),
             &start(&s),
@@ -426,12 +444,14 @@ fn near_but_distinct_knots_are_not_merged() {
     let c = bent(&SOURCE.exact(), 0.5);
     for gap in [f64::EPSILON, 5e-13] {
         let e = match_certified_mixed_axis_sides(&pair(&c, 0.375, gap), &m, UP).unwrap_err();
-        assert!(
-            !matches!(
-                e,
-                MixedAxisError::Knotted(KnottedSideError::InteriorContinuity { .. })
-            ),
-            "{e:?}"
+        let fractions = [0.375, 0.375 + gap];
+        assert_eq!(
+            e,
+            MixedAxisError::NearKnots {
+                side: None,
+                direction: Direction::U,
+                fractions
+            }
         );
     }
     // Beyond that distance every span counts in full, however short.
@@ -452,6 +472,22 @@ fn near_but_distinct_knots_are_not_merged() {
     check(&SOURCE, &r);
     let own = r.eliminated.iter().filter(|e| e.side.is_none());
     assert_eq!(own.map(|e| e.count).sum::<usize>(), 2);
+}
+
+/// Knots of two faces 4e-13 apart share one line. That is reported, and the
+/// proofs still use each face with its own knot.
+#[test]
+fn knots_of_different_faces_on_one_line_are_reported() {
+    let mut s = SOURCE;
+    s.knot[0][1] += 4e-13;
+    let f = Faces::new(&s);
+    let c = start(&SOURCE);
+    let r = match_certified_mixed_axis_sides(&c, &sides(&f.segments(), 1), UP).unwrap();
+    check(&SOURCE, &r);
+    assert!((3e-13..5e-13).contains(&r.line_spread), "{}", r.line_spread);
+    assert!(solve(&SOURCE).unwrap().line_spread < 1e-15);
+    let case = dump::mixed_axis("near knots", &c, &sides(&f.segments(), 1), Ok(&r));
+    dump::write_mixed_axis("near_knots.json", &[case]);
 }
 
 /// A wrong speed keeps the geometry and contradicts the crossing boundary.

@@ -496,6 +496,170 @@
   },
   {
    "edge": "V",
+   "case": "near knots",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "8.633749382121085e-15",
+   "angle_upper_deg": "3.875310917723919e-13",
+   "shape_gap_upper_per_mm": "7.386241090400775e-15",
+   "proved": [
+    3.135746467047826e-12,
+    1.2792938941060009e-09,
+    5.380131471764087e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "V",
+   "case": "near knots",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.8088559625192676e-14",
+   "angle_upper_deg": "9.570274342937928e-13",
+   "shape_gap_upper_per_mm": "0.00389982704487632",
+   "proved": [
+    6.844175080702002e-12,
+    4.6947799379765296e-07
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "V",
+   "case": "near knots",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "3.3032699322156656e-12",
+   "angle_upper_deg": "1.2931177469704488e-11",
+   "shape_gap_upper_per_mm": "0.014752326406742972",
+   "proved": [
+    4.383114122522442e-09,
+    1.4669332946611948e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "V",
+   "case": "near knots",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 2,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.7560243309358626e-11",
+   "angle_upper_deg": "6.981713592504635e-11",
+   "shape_gap_upper_per_mm": "1.9487829814936175e-13",
+   "proved": [
+    2.8887416847625523e-11,
+    9.324326537948528e-10,
+    2.2918557080519506e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "U",
+   "case": "near knots",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 0,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "1.6221797096705475e-14",
+   "angle_upper_deg": "1.2235989611703718e-12",
+   "shape_gap_upper_per_mm": "4.85364114424973e-14",
+   "proved": [
+    2.344223441587947e-12,
+    6.604084374199858e-10,
+    2.803399265411905e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "U",
+   "case": "near knots",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 0,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "2.1487812056072354e-14",
+   "angle_upper_deg": "3.3216264223413284e-13",
+   "shape_gap_upper_per_mm": "0.0178546438005429",
+   "proved": [
+    5.741820807227132e-09,
+    2.4661899433024692e-05
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "U",
+   "case": "near knots",
+   "interval": [
+    0.0,
+    0.5
+   ],
+   "end": 1,
+   "order": 1,
+   "reversed_arc": false,
+   "points": 65,
+   "position_upper_mm": "3.4463633782339694e-12",
+   "angle_upper_deg": "1.0005768829637828e-10",
+   "shape_gap_upper_per_mm": "0.005954396263535201",
+   "proved": [
+    7.909209087510446e-12,
+    9.147168799602354e-08
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "U",
+   "case": "near knots",
+   "interval": [
+    0.5,
+    1.0
+   ],
+   "end": 1,
+   "order": 2,
+   "reversed_arc": true,
+   "points": 65,
+   "position_upper_mm": "2.7537323021328127e-11",
+   "angle_upper_deg": "6.974196533463097e-11",
+   "shape_gap_upper_per_mm": "1.9483272131606963e-13",
+   "proved": [
+    2.8835304400648982e-11,
+    1.5158771772306924e-09,
+    4.756791099806545e-11
+   ],
+   "bounds_dominate": true
+  },
+  {
+   "edge": "V",
    "case": "orders [[[2, 1], [1, 2]], [[1, 2], [2, 1]]]",
    "interval": [
     0.0,
@@ -815,7 +979,7 @@
    "points": 65,
    "position_upper_mm": "3.319903263002338e-14",
    "angle_upper_deg": "8.729082677341045e-13",
-   "shape_gap_upper_per_mm": "0.007457345542314071",
+   "shape_gap_upper_per_mm": "0.007457345542321045",
    "proved": [
     8.311451430476112e-12,
     3.544614565736832e-07
@@ -1271,6 +1435,46 @@
   },
   {
    "cut": "U",
+   "case": "near knots",
+   "fraction": 0.25,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "cut": "U",
+   "case": "near knots",
+   "fraction": 0.5,
+   "continuity": 1,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "0.004939157622676679"
+  },
+  {
+   "cut": "V",
+   "case": "near knots",
+   "fraction": 0.5,
+   "continuity": 1,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "0.015010396748804394"
+  },
+  {
+   "cut": "V",
+   "case": "near knots",
+   "fraction": 0.75,
+   "continuity": 2,
+   "points": 17,
+   "derivatives_equal": true,
+   "angle_upper_deg": "0",
+   "shape_gap_upper_per_mm": "6.223015277861142e-61"
+  },
+  {
+   "cut": "U",
    "case": "orders [[[2, 1], [1, 2]], [[1, 2], [2, 1]]]",
    "fraction": 0.25,
    "continuity": 2,
@@ -1465,6 +1669,17 @@
    "ok": true
   },
   {
+   "case": "near knots",
+   "native_bound_mm": 1.6319223261547628e-12,
+   "exact_upper_mm": {
+    "UMin": 0.0,
+    "UMax": 0.0,
+    "VMin": 0.0,
+    "VMax": 0.0
+   },
+   "ok": true
+  },
+  {
    "case": "orders [[[2, 1], [1, 2]], [[1, 2], [2, 1]]]",
    "native_bound_mm": 1.6319223261547628e-12,
    "exact_upper_mm": {
@@ -1640,6 +1855,50 @@
    "derivatives_compared": 23,
    "pole_gap_upper_mm": "3.788288735206328e-12",
    "derivative_gap_upper_mm": "2.182054311478845e-07",
+   "ok": true
+  },
+  {
+   "case": "near knots",
+   "corner": [
+    0,
+    0
+   ],
+   "derivatives_compared": 23,
+   "pole_gap_upper_mm": "1.4505322686068485e-12",
+   "derivative_gap_upper_mm": "8.355065867175448e-08",
+   "ok": true
+  },
+  {
+   "case": "near knots",
+   "corner": [
+    1,
+    0
+   ],
+   "derivatives_compared": 17,
+   "pole_gap_upper_mm": "4.396787851428318e-12",
+   "derivative_gap_upper_mm": "6.331374506056778e-09",
+   "ok": true
+  },
+  {
+   "case": "near knots",
+   "corner": [
+    0,
+    1
+   ],
+   "derivatives_compared": 17,
+   "pole_gap_upper_mm": "3.229794776442491e-13",
+   "derivative_gap_upper_mm": "3.7207235824617497e-09",
+   "ok": true
+  },
+  {
+   "case": "near knots",
+   "corner": [
+    1,
+    1
+   ],
+   "derivatives_compared": 23,
+   "pole_gap_upper_mm": "2.7560243309358626e-11",
+   "derivative_gap_upper_mm": "2.1651087826139564e-07",
    "ok": true
   },
   {
@@ -1842,6 +2101,13 @@
    "ok": true
   },
   {
+   "case": "near knots",
+   "domains_equal": true,
+   "least_weight": 0.5946304470323063,
+   "relative_deviation_upper": "0",
+   "ok": true
+  },
+  {
    "case": "orders [[[2, 1], [1, 2]], [[1, 2], [2, 1]]]",
    "domains_equal": true,
    "least_weight": 0.5946304470323063,
@@ -1870,7 +2136,121 @@
    "ok": true
   }
  ],
+ "budgets": [
+  {
+   "case": "compatible",
+   "spans": [
+    3,
+    3
+   ],
+   "normal_pairs": 219024,
+   "shortest_span": 0.25,
+   "ok": true
+  },
+  {
+   "case": "exchanged",
+   "spans": [
+    3,
+    3
+   ],
+   "normal_pairs": 219024,
+   "shortest_span": 0.25,
+   "ok": true
+  },
+  {
+   "case": "near gate",
+   "spans": [
+    3,
+    3
+   ],
+   "normal_pairs": 219024,
+   "shortest_span": 0.25,
+   "ok": true
+  },
+  {
+   "case": "near knots",
+   "spans": [
+    3,
+    3
+   ],
+   "normal_pairs": 219024,
+   "shortest_span": 0.25,
+   "ok": true
+  },
+  {
+   "case": "orders [[[2, 1], [1, 2]], [[1, 2], [2, 1]]]",
+   "spans": [
+    3,
+    3
+   ],
+   "normal_pairs": 219024,
+   "shortest_span": 0.25,
+   "ok": true
+  },
+  {
+   "case": "orders [[[1, 2], [2, 1]], [[2, 1], [2, 1]]]",
+   "spans": [
+    3,
+    3
+   ],
+   "normal_pairs": 219024,
+   "shortest_span": 0.25,
+   "ok": true
+  },
+  {
+   "case": "orders [[[0, 2], [2, 1]], [[2, 1], [1, 0]]]",
+   "spans": [
+    3,
+    3
+   ],
+   "normal_pairs": 219024,
+   "shortest_span": 0.25,
+   "ok": true
+  },
+  {
+   "case": "redundant knots",
+   "spans": [
+    3,
+    3
+   ],
+   "normal_pairs": 219024,
+   "shortest_span": 0.25,
+   "ok": true
+  }
+ ],
  "refusals": [
+  {
+   "case": "lower (1, 1) below (2, 2)",
+   "derivative": [
+    2,
+    2
+   ],
+   "gap_mm": [
+    224.55057429734504,
+    224.55057429734504
+   ],
+   "native_gap_mm": 224.55054453626244,
+   "own_pole_term_mm": 621.5925507641767,
+   "pole_gap_mm": 2.7681628162182126e-08,
+   "error_in_pole_rounding_mm": "8.234070628105336e-17",
+   "ok": true
+  },
+  {
+   "case": "lower (1, 0) below (2, 0)",
+   "derivative": [
+    2,
+    0
+   ],
+   "gap_mm": [
+    0.003011984808170796,
+    0.003011984808170796
+   ],
+   "native_gap_mm": 0.003011985313312943,
+   "own_pole_term_mm": 0.005723879441300783,
+   "pole_gap_mm": 1.9003674656680935e-08,
+   "error_in_pole_rounding_mm": "4.1927669472642184e-16",
+   "ok": true
+  },
   {
    "case": "Normal [1, 0]",
    "derivative": [
@@ -1881,7 +2261,10 @@
     0.45833333333333437,
     0.45833333333333437
    ],
-   "native_gap_mm": 0.45833333333293075,
+   "native_gap_mm": 0.4583333333329307,
+   "own_pole_term_mm": 0.4583333333333659,
+   "pole_gap_mm": 0.018187830687831977,
+   "error_in_pole_rounding_mm": "7.666113639035994e-15",
    "ok": true
   },
   {
@@ -1894,7 +2277,10 @@
     0.07980392156866352,
     0.07980392156866352
    ],
-   "native_gap_mm": 0.07980392156832353,
+   "native_gap_mm": 0.0798039215633547,
+   "own_pole_term_mm": 0.0798039215692052,
+   "pole_gap_mm": 0.00028529930490921347,
+   "error_in_pole_rounding_mm": "4.200874189442301e-15",
    "ok": true
   },
   {
@@ -1907,7 +2293,10 @@
     0.16805555555856216,
     0.16805555555856216
    ],
-   "native_gap_mm": 0.16805555551886076,
+   "native_gap_mm": 0.16805555554543278,
+   "own_pole_term_mm": 0.16805555555884105,
+   "pole_gap_mm": 0.0003191574664973432,
+   "error_in_pole_rounding_mm": "6.233566592008991e-15",
    "ok": true
   },
   {
@@ -1920,7 +2309,10 @@
     1.4630718954244732,
     1.4630718954244732
    ],
-   "native_gap_mm": 1.4630718966440188,
+   "native_gap_mm": 1.4630718977389399,
+   "own_pole_term_mm": 1.4630718954369213,
+   "pole_gap_mm": 0.00025031958156371747,
+   "error_in_pole_rounding_mm": "4.578590625165917e-14",
    "ok": true
   },
   {
@@ -1933,7 +2325,10 @@
     2.5474663590921245,
     2.5474663590921245
    ],
-   "native_gap_mm": 2.5474665038921027,
+   "native_gap_mm": 2.5474665439566886,
+   "own_pole_term_mm": 2.5474663592030087,
+   "pole_gap_mm": 4.636708144271466e-05,
+   "error_in_pole_rounding_mm": "1.8285404716400505e-13",
    "ok": true
   }
  ]

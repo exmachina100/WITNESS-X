@@ -12,6 +12,8 @@ no kernel code. Segments, interior lines and whole boundaries are judged as in
   the patch, and for a refusal with each other and the boundary.
 - weights: the homogeneous weight of patch and candidate are compared as
   polynomials on every cell, not at samples.
+- budgets: spans and normal pairs are counted again on the stored knots.
+- segments are also sampled at 2^-42 and 2^-40 of the edge beside every line.
 """
 import argparse
 import json
@@ -187,25 +189,104 @@ def corner(case, last):
     }
 
 
+def end_rows(s, k, p, last):
+    """First three poles in the inward end derivatives, from actual knots."""
+    z = uref.fractions(s[k])
+    z = [1 - x for x in reversed(z)] if last else z
+    n = s[p]
+    a, b = z[n + 1], z[n + 2]
+    f = n * (n - 1) / a
+    return [[F(1), F(0), F(0)], [-n / a, n / a, F(0)], [f / a, -f * (1 / a + 1 / b), f / b]]
+
+
+def weight_block(s, last):
+    """Weights of the nine corner poles and the homogeneous weight series."""
+    nu, nv = len(s["U"]) - s["pu"] - 1, len(s["V"]) - s["pv"] - 1
+    w = {(i, j): s["W"][(nv - 1 - j if last[1] else j) * nu + (nu - 1 - i if last[0] else i)] for i, j in SPAN}
+    e = end_rows(s, "U", "pu", last[0]), end_rows(s, "V", "pv", last[1])
+    h = {
+        (a, b): sum(e[0][a][i] * e[1][b][j] * w[i, j] for i in range(a + 1) for j in range(b + 1))
+        / (factorial(a) * factorial(b))
+        for a, b in SPAN
+    }
+    return w, h, e
+
+
+def pole_gaps(s, last, x, y):
+    """Distances, squared, of the poles that two corner series prescribe."""
+    w, h, e = weight_block(s, last)
+    d = [mul(add(a, b, -1), h) for a, b in zip(x, y)]
+    out, poles = {}, {}
+    for a, b in sorted(SPAN):
+        f = factorial(a) * factorial(b)
+        p = []
+        for k in range(3):
+            v = f * d[k].get((a, b), F(0))
+            v -= sum(e[0][a][i] * e[1][b][j] * poles[i, j][k] for i in range(a + 1) for j in range(b + 1) if (i, j) != (a, b))
+            p.append(v / (e[0][a][a] * e[1][b][b]))
+        poles[a, b] = p
+        out[a, b] = ref.dot(p, p) / w[a, b] ** 2
+    return out
+
+
 def refusal(case):
-    """The first contradiction, found without the kernel's numbers."""
-    r = case["refused"]
-    given = sources(case, r["corner"])
-    for d in ORDER:
-        xs = [x for _, allowed, x in given if allowed(d)]
+    """The first contradiction, found without the kernel's numbers.
+
+    The deciding pole follows from the exact derivatives of both sources. The
+    reported derivative gap may differ from the exact one by what a rounding
+    of 5e-12 mm in every pole can cause, and by no more than 1e-5 of itself.
+    """
+    r, s = case["refused"], case["candidate"]
+    last = r["corner"]
+    given = sources(case, last)
+    w, _, e = weight_block(s, last)
+    for a, b in ORDER:
+        xs = [x for _, allowed, x in given if allowed((a, b))]
         # As in the solver, a boundary value is the reference if there is one.
-        g = max([gap(xs[0], x, d) for x in xs[1:]], default=F(0))
-        if g > F(1, 10**6) ** 2:
-            lo, hi = ref.root(g)
-            near = abs(F(r["gap_mm"]) / hi - 1) < F(1, 10**5)
+        for x in xs[1:]:
+            pole = pole_gaps(s, last, xs[0], x)[a, b]
+            if pole <= GATE**2:
+                continue
+            exact = ref.root(gap(xs[0], x, (a, b)))
+            size = sum(abs(z) for z in e[0][a]) * sum(abs(z) for z in e[1][b]) * max(w.values()) / w[0, 0]
+            error = max(abs(F(r["gap_mm"]) - g) for g in exact)
+            leading = ref.root(pole * (e[0][a][a] * e[1][b][b] * w[a, b] / w[0, 0]) ** 2)[1]
             return {
                 "case": case["name"],
-                "derivative": list(d),
-                "gap_mm": [float(lo), float(hi)],
+                "derivative": [a, b],
+                "gap_mm": [float(g) for g in exact],
                 "native_gap_mm": r["gap_mm"],
-                "ok": list(d) == r["derivative"] and near,
+                "own_pole_term_mm": float(leading),
+                "pole_gap_mm": float(ref.root(pole)[1]),
+                "error_in_pole_rounding_mm": ref.up(error / size),
+                "ok": [a, b] == r["derivative"]
+                and error <= min(F(5, 10**12) * size, F(1, 10**5) * exact[0]),
             }
     return {"case": case["name"], "ok": False}
+
+
+def budget(case):
+    """Limits counted again on the stored knots of the patch."""
+    s = case["surface"]
+    spans = [sum(a < b for a, b in zip(s[k], s[k][1:])) for k in "UV"]
+    p, q = s["pu"], s["pv"]
+    nets = [(2 * p - r) * (2 * q + 1) * (2 * p + 1) * (2 * q - r) for r in (0, 1)]
+    pairs = next(n for n in nets if n <= 65536) * spans[0] * spans[1]
+    return {
+        "case": case["name"],
+        "spans": spans,
+        "normal_pairs": pairs,
+        "shortest_span": float(min(b - a for k in "UV" for z in [uref.fractions(s[k])] for a, b in zip(z, z[1:]) if a < b)),
+        "ok": spans == case["spans"] and pairs == case["normal_pairs"] and pairs <= 262144 and spans[0] * spans[1] <= 17,
+    }
+
+
+def beside(case, e):
+    """Local fractions of an edge record at and close to all interior lines."""
+    a, b = ref.vec(e["interval"])
+    knots = uref.fractions(case["surface"]["V" if e.get("edge") == "U" else "U"])
+    near = [k + n * F(1, 2**42) for k in sorted(set(knots)) for n in (-4, -1, 0, 1, 4)]
+    return [(f - a) / (b - a) for f in near if a < f < b]
 
 
 def polar(p, k, c, span, args):
@@ -255,18 +336,19 @@ def audit(case, points):
     for s in [case["candidate"]] + [e["support"] for e in case["edges"]] + [case[k] for k in ["surface"] if k in case]:
         ref.load(s)
     if "refused" in case:
-        return [], [], [], [], [], [refusal(case)]
+        return [], [], [], [], [], [], [refusal(case)]
     return (
-        [{"edge": e.get("edge", "V"), **ref.audit(case, e, points)} for e in case["edges"]],
+        [{"edge": e.get("edge", "V"), **ref.audit(case, {**e, "extra_points": beside(case, e)}, points)} for e in case["edges"]],
         [{"cut": n["cut"], **ref.audit_line({**case, "cut": n["cut"]}, n, 16)} for n in case["lines"]],
         [uref.rails(case)],
         [corner(case, [i, j]) for j in (0, 1) for i in (0, 1)],
         [weights(case)],
+        [budget(case)],
         [],
     )
 
 
-NAMES = ["edges", "lines", "rails", "corners", "weights", "refusals"]
+NAMES = ["edges", "lines", "rails", "corners", "weights", "budgets", "refusals"]
 
 
 def report(cases, points):
