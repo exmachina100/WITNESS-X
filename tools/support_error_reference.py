@@ -6,6 +6,8 @@ Works from retained binary64 dumps with standard library Fractions and shares
 no kernel code. Every number is exact; nothing is rounded before a comparison.
 For every case:
 
+- admission: exact stored native source shapes, common knot intervals, closed
+  dyadic fractions, admitted limit, selected tree size and nonnegative bounds.
 - cover: the cells fill the chart between the knots of both supports once.
 - cell bounds: Bezier nets of both supports on each cell are made by exact knot
   insertion. With S = A/W and T = B/V the Bernstein coefficients of A V - B W
@@ -27,12 +29,45 @@ from fractions import Fraction as F
 from pathlib import Path
 
 
+MAX_CELLS = 4096
+MAX_HALVINGS = 48
+MAX_LIMIT = F(1e-8)
+WEIGHT_MIN = F(1e-12)
+
+
 def num(h):
     return F(struct.unpack(">d", bytes.fromhex(h))[0])
 
 
 def nums(x):
     return [num(h) for h in x]
+
+
+def admitted_surface(s):
+    """Proof source is the exact stored native shape, not a repaired input."""
+    counts = []
+    for p, raw in ((s["pu"], s["ku"]), (s["pv"], s["kv"])):
+        if type(p) is not int or not 1 <= p <= 12:
+            return False
+        k = nums(raw)
+        count = len(k) - p - 1
+        if not p + 1 <= count <= 256 or any(a > b for a, b in zip(k, k[1:])):
+            return False
+        a, b = k[p], k[count]
+        if (a >= b or not math.isfinite(float(b - a))
+                or any(x != a for x in k[:p + 1]) or any(x != b for x in k[count:])):
+            return False
+        previous, multiplicity = a, 0
+        for x in k[p + 1:count]:
+            multiplicity = multiplicity + 1 if previous == x else 1
+            if not a < x < b or multiplicity > p:
+                return False
+            previous = x
+        counts.append(count)
+    count = counts[0] * counts[1]
+    q, w = nums(s["poles"]), nums(s["weights"])
+    return (len(q) == 3 * count and len(w) == count
+            and max(w) == 1 and all(WEIGHT_MIN <= x <= 1 for x in w))
 
 
 def load(s):
@@ -135,9 +170,40 @@ def place(c):
     return [[k[2 * d] + x * (k[2 * d + 1] - k[2 * d]) for x in f[n * d : n * d + n]] for d in (0, 1)]
 
 
+def common_knots(a, b):
+    return [sorted(set(a["k"][d]) | set(b["k"][d])) for d in (0, 1)]
+
+
+def admitted_place(c, common, witness=False):
+    """Require exact common knot pair and native closed dyadic subcell."""
+    knots, f = nums(c["knots"]), nums(c["fraction"])
+    n = 1 if witness else 2
+    if len(knots) != 4 or len(f) != 2 * n:
+        return False
+    if any(not 0 <= x <= 1 or x.denominator > 2**MAX_HALVINGS for x in f):
+        return False
+    for d in (0, 1):
+        a, b = knots[2*d:2*d+2]
+        if (a, b) not in zip(common[d], common[d][1:]):
+            return False
+        if not witness:
+            lo, hi = f[2*d:2*d+2]
+            width = hi - lo
+            if width <= 0 or width.numerator != 1 or (lo / width).denominator != 1:
+                return False
+    return True
+
+
+def admitted_cell_count(common, count):
+    initial = math.prod(len(k) - 1 for k in common)
+    # Each selected split replaces one leaf by two and adds two tree cells.
+    # Custom smaller per-call budgets are not recorded in these dumps.
+    return 1 <= initial <= count and 2*count - initial <= MAX_CELLS
+
+
 def covered(a, b, cells):
     """Do the cells fill the chart once, each within one span of both?"""
-    knots = [sorted(set(a["k"][d]) | set(b["k"][d])) for d in (0, 1)]
+    knots = common_knots(a, b)
     for c in cells:
         for d in (0, 1):
             lo, hi = c[d]
@@ -158,31 +224,58 @@ def size(square):
     return math.ldexp(math.sqrt(square / F(4) ** e), e)
 
 
+def rejected(case):
+    return {"case": case.get("name"), "verdict": case.get("verdict"),
+            "covered": False, "bounds_proved": False, "witness_proved": False,
+            "verdict_follows": False, "ok": False}
+
+
 def audit(case):
+    try:
+        return audit_valid(case)
+    except (ValueError, OverflowError, ZeroDivisionError, IndexError, KeyError, TypeError):
+        return rejected(case)
+
+
+def audit_valid(case):
+    if not admitted_surface(case["first"]) or not admitted_surface(case["second"]):
+        return rejected(case)
     a, b = load(case["first"]), load(case["second"])
     limit, upper, least = (num(case[k][0]) for k in ("limit", "upper", "denominator"))
     w = case["witness"]
     lower = num(w["lower"][0])
-    cells = [place(c) for c in case["cells"]]
     chart = a["positive"] and b["positive"] and all(
         [a["k"][d][i] for i in (0, -1)] == [b["k"][d][i] for i in (0, -1)] for d in (0, 1)
     )
-    cover = chart and covered(a, b, cells)
-    bounded, far, smallest = cover, F(0), None
+    common = common_knots(a, b)
+    raw = case["cells"]
+    if not chart or not admitted_cell_count(common, len(raw)):
+        return rejected(case)
+    place_ok = all(admitted_place(c, common) for c in raw)
+    cells = [place(c) for c in raw] if place_ok else []
+    cover = place_ok and covered(a, b, cells)
+    scalar_ok = 0 <= limit <= MAX_LIMIT and 0 <= lower <= upper and least > 0
+    bounded, far, smallest = cover and scalar_ok, F(0), None
     if cover:
-        for c, (u, v) in zip(case["cells"], cells):
+        owns, denominators = [], []
+        for c, (u, v) in zip(raw, cells):
             q, d = enclosure(a, b, u, v)
             own, own_least = num(c["upper"][0]), num(c["denominator"][0])
-            bounded &= q is not None and q <= own * own and own <= upper and least <= own_least <= d
-            bounded &= least > 0
+            owns.append(own)
+            denominators.append(own_least)
+            bounded &= q is not None and 0 <= own <= upper and q <= own * own and least <= own_least <= d
             far = max(far, q or F(0))
             smallest = d if smallest is None else min(smallest, d)
-    (u,), (v,) = place(w)
-    at = gap(a, b, u, v) if chart else F(0)
-    reached = chart and lower >= 0 and at >= lower * lower
+        bounded &= upper == max(owns) and least == min(denominators)
+    witness_ok = admitted_place(w, common, witness=True)
+    at = F(0)
+    if witness_ok:
+        (u,), (v,) = place(w)
+        at = gap(a, b, u, v)
+    reached = witness_ok and 0 <= lower <= upper and lower * lower <= at <= upper * upper
     grid = [[k[0] + (k[-1] - k[0]) * F(i, 6) for i in range(7)] for k in a["k"]]
-    stations = max(gap(a, b, u, v) for u in grid[0] for v in grid[1]) if chart else F(0)
-    follows = {
+    stations = max(gap(a, b, u, v) for u in grid[0] for v in grid[1])
+    follows = scalar_ok and {
         "certified": upper <= limit,
         "exceeded": lower > limit,
         "unresolved": lower <= limit < upper,
@@ -199,7 +292,7 @@ def audit(case):
         "native_upper_mm": float(upper),
         "exact_denominator": float(smallest or 0),
         "native_denominator": float(least),
-        "cells": len(cells),
+        "cells": len(raw),
         "covered": cover,
         "bounds_proved": bounded,
         "witness_proved": reached,
