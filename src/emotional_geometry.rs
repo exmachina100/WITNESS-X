@@ -33,6 +33,36 @@ pub struct CharacterProposal {
 fn dot(a: Point, b: Point) -> f64 {
     a.into_iter().zip(b).map(|(x, y)| x * y).sum()
 }
+/// An outward binary64 upper bound on the exact Euclidean distance between
+/// the two *stored* pole positions. Each nonnegative operation is rounded
+/// outward; zero is exact only for equal coordinates. In particular a
+/// nonzero subnormal whose square underflows still contributes a positive
+/// upper bound. A nonfinite intermediate is rejected rather than admitted.
+fn stored_motion_upper(a: Point, b: Point) -> Result<f64, Error> {
+    let mut sum = 0.0_f64;
+    for (x, y) in a.into_iter().zip(b) {
+        if !x.is_finite() || !y.is_finite() {
+            return Err(Error::ConstraintViolation);
+        }
+        if x == y {
+            continue;
+        }
+        let delta = (x - y).abs().next_up();
+        let square = (delta * delta).next_up();
+        sum = (sum + square).next_up();
+        if !sum.is_finite() {
+            return Err(Error::ConstraintViolation);
+        }
+    }
+    if sum == 0. {
+        return Ok(0.);
+    }
+    let upper = sum.sqrt().next_up();
+    if !upper.is_finite() {
+        return Err(Error::ConstraintViolation);
+    }
+    Ok(upper)
+}
 fn curvature(j: &Jet, normal: Point) -> Result<[f64; 2], Error> {
     let a = norm(j[1][0]);
     let b = norm(j[0][1]);
@@ -102,8 +132,8 @@ pub fn solve_center_character(
             let idx = (4 + j) * COUNT + 4 + i;
             let delta = amplitude[0] * qi * sj + amplitude[1] * si * qj;
             let candidate = std::array::from_fn(|k| poles[idx][k] + normal[k] * delta);
-            let actual = distance(candidate, poles[idx]);
-            if !actual.is_finite() || actual > max_pole_motion_mm {
+            let actual = stored_motion_upper(candidate, poles[idx])?;
+            if actual > max_pole_motion_mm {
                 return Err(Error::ConstraintViolation);
             }
             motion = motion.max(actual);

@@ -202,6 +202,15 @@ fn outward_motion_bound_contains_exact_stored_dyadic_norm_at_budget_boundary() {
             "reported motion understates exact stored dyadic norm at case {i}: {}",
             p.max_pole_motion_mm
         );
+        println!("CHARACTER_MOTION_BOUND {i} {:.17e}", p.max_pole_motion_mm);
+        for (j, (a, b)) in p.surface.poles().iter().zip(s.poles()).enumerate() {
+            if a != b {
+                println!(
+                    "CHARACTER_MOTION_POLE {i} {j} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e}",
+                    a[0], a[1], a[2], b[0], b[1], b[2]
+                );
+            }
+        }
         let below = p.max_pole_motion_mm.next_down();
         if matches!(
             solve_center_character(&s, target, below),

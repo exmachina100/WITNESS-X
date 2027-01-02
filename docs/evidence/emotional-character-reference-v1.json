@@ -1,5 +1,5 @@
 {
-  "method": "independent exact Fraction Bernstein and Decimal normal curvature, whole projected control-pair lower bound",
+  "method": "independent exact Fraction Bernstein and Decimal normal curvature, whole projected control-pair lower bound, exact dyadic squared motion admission",
   "rows": [
     {
       "case": 0,
@@ -27,5 +27,8 @@
       "world_stations": 289,
       "boundary_stations": 68
     }
-  ]
+  ],
+  "tilted_motion_cases": 32,
+  "tilted_moved_poles_checked": 288,
+  "all_reported_motion_bounds_outward": true
 }

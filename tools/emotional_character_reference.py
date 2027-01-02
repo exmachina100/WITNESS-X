@@ -73,6 +73,7 @@ def main(path):
             if not (4<=u<=6 and 4<=v<=6):assert a==b
             motion2=max(motion2,sum((x-y)**2 for x,y in zip(a[:3],b[:3])))
         assert sample<F(1,10**8) and perimeter<F(1,10**8) and motion2<=9
+        assert F.from_float(motion_report)**2>=motion2
         # Independent whole projected derivative control-pair lower bound:
         # derivatives are convex combinations of these complete native
         # single-span Bernstein derivative control nets. Compute exact
@@ -83,5 +84,19 @@ def main(path):
         lower=dec(min(dot(cross(a,b),normal0) for a in du for b in dv))/length_dec(normal0)
         assert lower>0 and 0<reported<=float(lower)+1e-10 and abs(math.sqrt(float(motion2))-motion_report)<1e-12
         rows.append({'case':i,'target_curvature_error_per_mm':float(target),'protected_center_normalized_jet_gap':float(protected),'analytic_world_sample_gap_mm':float(sample),'complete_boundary_normalized_three_jet_gap':float(perimeter),'actual_pole_motion_bound_mm':math.sqrt(float(motion2)),'independent_projected_control_pair_lower_bound':float(lower),'native_projected_lower_bound':reported,'derivative_control_pairs':len(du)*len(dv),'world_stations':289,'boundary_stations':68})
- return {'method':'independent exact Fraction Bernstein and Decimal normal curvature, whole projected control-pair lower bound','rows':rows}
+ # Additional proper rigid rotation with three nonzero normal components:
+ # native emits all changed exact binary64 poles and the budget for 32 edits.
+ bounds={}; motions={}
+ for line in open(path):
+    b=re.search(r'CHARACTER_MOTION_BOUND (\d+) ([^\s]+)',line)
+    if b:
+        case,value=b.groups();bounds[int(case)]=exact(value)
+    p=re.search(r'CHARACTER_MOTION_POLE (\d+) (\d+) (.*)',line)
+    if p:
+        case,j,values=p.groups();case,j=int(case),int(j);coords=list(map(exact,values.split()));assert len(coords)==6
+        m=motions.setdefault(case,{});assert j not in m;m[j]=sum((a-b)**2 for a,b in zip(coords[:3],coords[3:]))
+ assert set(bounds)==set(motions)==set(range(32))
+ assert all(len(p)==9 for p in motions.values())
+ assert all(bounds[i]**2>=max(motions[i].values()) for i in bounds)
+ return {'method':'independent exact Fraction Bernstein and Decimal normal curvature, whole projected control-pair lower bound, exact dyadic squared motion admission','rows':rows,'tilted_motion_cases':len(bounds),'tilted_moved_poles_checked':sum(map(len,motions.values())),'all_reported_motion_bounds_outward':True}
 if __name__=='__main__':print(json.dumps(main(sys.argv[1]),indent=2))
