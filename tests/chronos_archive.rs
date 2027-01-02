@@ -67,6 +67,11 @@ fn fixture() -> (Vec<Surface>, Vec<Seam>, Vec<IntentHandle>, Vec<Edit>) {
             }
         }
     }
+    protected.push(Edit::Point {
+        patch: 0,
+        uv: [0., 0.37],
+        target: surfaces[0].jet_ordered(0., 0.37, 0).unwrap()[0][0],
+    });
     (surfaces, seams, handles, protected)
 }
 fn doc() -> ChronosDocument {
@@ -243,5 +248,223 @@ fn malformed_archive_and_forged_valid_checksum_fail_atomically() {
     assert!(ChronosDocument::import_archive_v1(&trailing).is_err());
     let oversized = vec![0; 32 * 1024 * 1024 + 1];
     assert!(ChronosDocument::import_archive_v1(&oversized).is_err());
+    assert_eq!(d.export_archive_v1().unwrap(), bytes);
+}
+
+// Independent format walk for malicious-but-correctly-checksummed mutations.
+// It does not call the kernel reader or rely on its offsets.
+struct Cursor<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+impl Cursor<'_> {
+    fn count(&mut self) -> usize {
+        let x = u32::from_le_bytes(self.bytes[self.pos..self.pos + 4].try_into().unwrap()) as usize;
+        self.pos += 4;
+        x
+    }
+    fn skip(&mut self, n: usize) {
+        self.pos += n;
+        assert!(self.pos <= self.bytes.len());
+    }
+}
+#[test]
+fn valid_checksum_does_not_authorize_invalid_lineage_or_geometry() {
+    let (d, _, _, merge) = archive_fixture();
+    let bytes = d.export_archive_v1().unwrap();
+    let mut c = Cursor {
+        bytes: &bytes,
+        pos: 20,
+    };
+    let surfaces = c.count();
+    assert_eq!(surfaces, 2);
+    let first_knot = c.pos + 8;
+    for _ in 0..surfaces {
+        for _ in 0..2 {
+            c.skip(4);
+            let n = c.count();
+            c.skip(8 * n);
+        }
+        let n = c.count();
+        c.skip(32 * n);
+    }
+    let seams = c.count();
+    c.skip(31 * seams);
+    let directions = c.count();
+    c.skip(24 * directions);
+    let protected = c.count();
+    for _ in 0..protected {
+        let tag = c.bytes[c.pos];
+        c.skip(5);
+        c.skip(if tag == 0 { 8 } else { 16 });
+        c.skip(24);
+    }
+    let handles = c.count();
+    c.skip(28 * handles);
+    let revisions = c.count();
+    assert_eq!(revisions, 4);
+    let mut parent = 0;
+    let mut intent_z = 0;
+    let mut snapshot = 0;
+    for rev in 0..revisions {
+        c.skip(8);
+        let parents = c.count();
+        if rev as u64 == merge {
+            assert_eq!(parents, 2);
+            parent = c.pos;
+        }
+        c.skip(8 * parents);
+        let intents = c.count();
+        if rev as u64 == merge {
+            assert_eq!(intents, 2);
+            intent_z = c.pos + 24;
+        }
+        c.skip(32 * intents);
+        let sets = c.count();
+        assert_eq!(sets, surfaces);
+        for p in 0..sets {
+            let poles = c.count();
+            if rev as u64 == merge && p == 0 {
+                snapshot = c.pos;
+            }
+            c.skip(24 * poles);
+        }
+    }
+    let branches = c.count();
+    assert_eq!(branches, 3);
+    let name_len = c.count();
+    c.skip(name_len);
+    let branch_head = c.pos;
+    let mut forged = bytes.clone();
+    forged[parent..parent + 8].copy_from_slice(&merge.to_le_bytes());
+    resign(&mut forged);
+    assert!(matches!(
+        ChronosDocument::import_archive_v1(&forged),
+        Err(ChronosArchiveError::Semantic)
+    ));
+    let mut forged = bytes.clone();
+    forged[intent_z..intent_z + 8].copy_from_slice(&4f64.to_le_bytes());
+    resign(&mut forged);
+    assert!(matches!(
+        ChronosDocument::import_archive_v1(&forged),
+        Err(ChronosArchiveError::Semantic)
+    ));
+    let mut forged = bytes.clone();
+    forged[snapshot..snapshot + 8].copy_from_slice(&0.25f64.to_le_bytes());
+    resign(&mut forged);
+    assert!(matches!(
+        ChronosDocument::import_archive_v1(&forged),
+        Err(ChronosArchiveError::ReplayMismatch)
+    ));
+    let mut forged = bytes.clone();
+    forged[branch_head..branch_head + 8].copy_from_slice(&u64::MAX.to_le_bytes());
+    resign(&mut forged);
+    assert!(matches!(
+        ChronosDocument::import_archive_v1(&forged),
+        Err(ChronosArchiveError::Semantic)
+    ));
+    let mut forged = bytes.clone();
+    forged[first_knot..first_knot + 8].copy_from_slice(&f64::NAN.to_le_bytes());
+    resign(&mut forged);
+    assert!(ChronosDocument::import_archive_v1(&forged).is_err());
+    assert_eq!(d.export_archive_v1().unwrap(), bytes);
+}
+
+#[test]
+fn merged_intent_signed_zero_is_not_a_canonical_alternate_encoding() {
+    let (surfaces, seams, mut handles, protected) = fixture();
+    handles.push(IntentHandle {
+        id: 40,
+        patch: 0,
+        uv: [0., 0.],
+    });
+    let mut d =
+        ChronosDocument::new(surfaces, seams, handles, protected, vec![[0., 0., 1.]; 2]).unwrap();
+    d.fork("left", "trunk").unwrap();
+    d.fork("right", "trunk").unwrap();
+    let mut point = d.original_handle_position(40).unwrap();
+    point[2] = -0.0;
+    d.commit(
+        d.preview_edit(
+            "left",
+            &[IntentChange {
+                id: 40,
+                target: Some(point),
+            }],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    d.commit(d.preview_edit("right", &[change(&d, 20, -2.)]).unwrap())
+        .unwrap();
+    let merged = d.commit(d.preview_merge("left", "right").unwrap()).unwrap();
+    let bytes = d.export_archive_v1().unwrap();
+    assert_eq!(
+        ChronosDocument::import_archive_v1(&bytes)
+            .unwrap()
+            .export_archive_v1()
+            .unwrap(),
+        bytes
+    );
+    // Locate the actual merged signed-zero intent independently of the kernel parser.
+    let mut c = Cursor {
+        bytes: &bytes,
+        pos: 20,
+    };
+    let surfaces = c.count();
+    for _ in 0..surfaces {
+        for _ in 0..2 {
+            c.skip(4);
+            let n = c.count();
+            c.skip(8 * n);
+        }
+        let n = c.count();
+        c.skip(32 * n);
+    }
+    let n = c.count();
+    c.skip(31 * n);
+    let n = c.count();
+    c.skip(24 * n);
+    let n = c.count();
+    for _ in 0..n {
+        let tag = c.bytes[c.pos];
+        c.skip(5);
+        c.skip(if tag == 0 { 8 } else { 16 });
+        c.skip(24);
+    }
+    let n = c.count();
+    c.skip(28 * n);
+    let n = c.count();
+    let mut offset = None;
+    for rev in 0..n {
+        c.skip(8);
+        let parents = c.count();
+        c.skip(8 * parents);
+        let intents = c.count();
+        for _ in 0..intents {
+            let id = u64::from_le_bytes(c.bytes[c.pos..c.pos + 8].try_into().unwrap());
+            if rev as u64 == merged && id == 40 {
+                offset = Some(c.pos + 24);
+            }
+            c.skip(32);
+        }
+        let sets = c.count();
+        for _ in 0..sets {
+            let poles = c.count();
+            c.skip(24 * poles);
+        }
+    }
+    let offset = offset.unwrap();
+    assert_eq!(
+        u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap()),
+        (-0.0f64).to_bits()
+    );
+    let mut alternate = bytes.clone();
+    alternate[offset..offset + 8].copy_from_slice(&0.0f64.to_le_bytes());
+    resign(&mut alternate);
+    assert!(matches!(
+        ChronosDocument::import_archive_v1(&alternate),
+        Err(ChronosArchiveError::Semantic)
+    ));
     assert_eq!(d.export_archive_v1().unwrap(), bytes);
 }

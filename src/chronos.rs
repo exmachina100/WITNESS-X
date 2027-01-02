@@ -11,6 +11,9 @@ use std::{
     sync::atomic::Ordering,
 };
 
+mod archive;
+pub use archive::ChronosArchiveError;
+
 const MAX_REVISIONS: usize = 128;
 const MAX_BRANCHES: usize = 32;
 const TOL: f64 = 1e-8;
@@ -69,6 +72,7 @@ struct Revision {
 pub struct ChronosDocument {
     id: u64,
     original: SplineNetwork,
+    archive_seams: Vec<Seam>,
     handles: BTreeMap<u64, IntentHandle>,
     protected: Vec<Edit>,
     revisions: BTreeMap<u64, Revision>,
@@ -158,7 +162,7 @@ impl ChronosDocument {
             )?;
             ids.insert(h.id, h);
         }
-        let original = SplineNetwork::new_sparse(surfaces.clone(), seams)?
+        let original = SplineNetwork::new_sparse(surfaces.clone(), seams.clone())?
             .with_projected_normals(directions)?;
         let check = original.propose(&protected)?;
         if check.surfaces.iter().zip(&surfaces).any(|(a, b)| {
@@ -175,6 +179,7 @@ impl ChronosDocument {
         Ok(Self {
             id,
             original,
+            archive_seams: seams,
             handles: ids,
             protected,
             revisions: BTreeMap::from([(
@@ -324,19 +329,11 @@ impl ChronosDocument {
             .copied()
             .ok_or(ChronosError::AmbiguousMergeBase)
     }
-    pub fn preview_merge(&self, target: &str, source: &str) -> Result<ChronosProposal> {
-        if target == source {
-            return Err(ChronosError::NoChange);
-        }
-        let a = self.branch(target)?;
-        let b = self.branch(source)?;
-        if a.head == b.head {
-            return Err(ChronosError::NoChange);
-        }
-        let base = self.merge_base(a.head, b.head)?;
+    fn merge_intents(&self, a: u64, b: u64) -> Result<(u64, Intents)> {
+        let base = self.merge_base(a, b)?;
         let root = &self.revision(base)?.intents;
-        let left = &self.revision(a.head)?.intents;
-        let right = &self.revision(b.head)?.intents;
+        let left = &self.revision(a)?.intents;
+        let right = &self.revision(b)?.intents;
         let mut intents = Intents::new();
         // Compare optional targets: removing an intent is a real semantic edit.
         for &key in self.handles.keys() {
@@ -356,6 +353,18 @@ impl ChronosDocument {
                 intents.insert(key, p);
             }
         }
+        Ok((base, intents))
+    }
+    pub fn preview_merge(&self, target: &str, source: &str) -> Result<ChronosProposal> {
+        if target == source {
+            return Err(ChronosError::NoChange);
+        }
+        let a = self.branch(target)?;
+        let b = self.branch(source)?;
+        if a.head == b.head {
+            return Err(ChronosError::NoChange);
+        }
+        let (base, intents) = self.merge_intents(a.head, b.head)?;
         // Independent semantic edits may still conflict in the actual geometry.
         // Native solve must succeed with all exact hard constraints; no last-wins.
         let surfaces = self.replay(&intents)?;
