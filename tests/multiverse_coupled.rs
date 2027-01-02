@@ -121,7 +121,9 @@ fn sparse_linked_recipes_are_real_alternatives_without_a_cartesian_explosion() {
     ));
     assert!(matches!(
         set.reports()[8].state,
-        VariantState::Rejected(VariantRejection::Network(_))
+        VariantState::Rejected(VariantRejection::Network(
+            witness_x::network::NetworkError::Solve(witness_x::constraints::SolveError::Infeasible)
+        ))
     ));
     assert!(matches!(
         set.reports()[9].state,
@@ -192,4 +194,140 @@ fn malformed_recipes_fail_before_any_edit() {
         ));
     }
     assert_eq!(doc.revision(), 0);
+}
+
+#[test]
+fn rational_linked_alternatives_dump_real_coefficients_for_independent_replay() {
+    use std::fmt::Write as _;
+    use witness_x::{
+        multiverse::PreferenceTarget,
+        network::{Edge, EdgeRef, Seam},
+        nurbs::Surface,
+        spline_network::{SplineDocument, SplineNetwork},
+    };
+    let (old_doc, mut request, preferences) = coupled();
+    let surfaces: Vec<_> = old_doc
+        .network()
+        .surfaces()
+        .iter()
+        .map(|s| {
+            let (u, v) = s.axes();
+            let weights = [1., 1.25, 0.75, 1.5, 1.]
+                .into_iter()
+                .flat_map(|w| [w; 5])
+                .collect();
+            Surface::new(u.clone(), v.clone(), s.poles().to_vec(), weights).unwrap()
+        })
+        .collect();
+    let seam = Seam {
+        a: EdgeRef {
+            patch: 0,
+            edge: Edge::UMax,
+        },
+        b: EdgeRef {
+            patch: 1,
+            edge: Edge::UMin,
+        },
+        reverse: false,
+        order: 2,
+        widths: [100.; 2],
+    };
+    let doc = SplineDocument::new(
+        SplineNetwork::new(surfaces.clone(), vec![seam])
+            .unwrap()
+            .with_projected_normals(vec![[0., 0., 1.]; 2])
+            .unwrap(),
+    )
+    .unwrap();
+    // Eight distinct levels on each of the two linked handles and two
+    // protected levels would require 128 Cartesian states; only ten are requested.
+    let (old_doc, mut original, _) = tradeoff_fixture();
+    original.handles[0].levels_mm = vec![-3., -2., -1., 0., 1., 2., 3., 60.];
+    original.handles[1].levels_mm = vec![-60., -3., -2., -1., 0., 1., 2., 3.];
+    assert!(matches!(
+        generate_variants_with_preferences(&old_doc, &original, &preferences),
+        Err(MultiverseError::InvalidInput)
+    ));
+    // Keep only geometrically meaningful motion plus a duplicate and a
+    // protected-point conflict; movement-limit refusal independently covered
+    // by the unit-weight fixture.
+    request.offsets_mm.pop();
+    let set = generate_coupled_variants(&doc, &request, &preferences).unwrap();
+    assert_eq!(set.ranked_ids().len(), 6, "{:?}", set.reports());
+    assert_eq!(doc.revision(), 0);
+    let mut dump = String::new();
+    for (id, h) in request.handles.iter().enumerate() {
+        writeln!(dump, "H\t{id}\t{}\t{:?}\t{:?}", h.patch, h.uv, h.direction).unwrap();
+    }
+    for lock in &request.shared_locks {
+        match *lock {
+            SourceLock::Pole { patch, u, v } => writeln!(dump, "L\t{patch}\t{}\t{}", u, v).unwrap(),
+            SourceLock::Point { patch, uv } => writeln!(dump, "Q\t{patch}\t{:?}", uv).unwrap(),
+        }
+    }
+    for PreferenceTarget {
+        patch,
+        uv,
+        preferred_offset_mm,
+        weight,
+    } in &preferences
+    {
+        writeln!(
+            dump,
+            "F\t{patch}\t{:?}\t{:?}\t{weight:.17e}",
+            uv, preferred_offset_mm
+        )
+        .unwrap();
+    }
+    let append_geometry = |id: i32, geometry: &[Surface], dump: &mut String| {
+        for (patch, s) in geometry.iter().enumerate() {
+            assert_eq!(s.axes(), surfaces[patch].axes());
+            assert_eq!(s.weights(), surfaces[patch].weights());
+            for (i, (&[x, y, z], &w)) in s.poles().iter().zip(s.weights()).enumerate() {
+                writeln!(
+                    dump,
+                    "P\t{id}\t{patch}\t{i}\t{x:.17e}\t{y:.17e}\t{z:.17e}\t{w:.17e}"
+                )
+                .unwrap();
+            }
+        }
+    };
+    append_geometry(-1, &surfaces, &mut dump);
+    for r in set.reports() {
+        let reason = match r.state {
+            VariantState::Feasible {
+                metrics,
+                rank,
+                pareto_front,
+            } => {
+                writeln!(
+                    dump,
+                    "M\t{}\t{rank}\t{pareto_front}\t{:.17e}\t{:.17e}\t{:.17e}",
+                    r.id,
+                    metrics.fairness,
+                    metrics.rms_displacement_mm,
+                    metrics.weighted_preference_rms_mm
+                )
+                .unwrap();
+                append_geometry(
+                    r.id as i32,
+                    &set.candidate(r.id).unwrap().surfaces,
+                    &mut dump,
+                );
+                "Feasible"
+            }
+            VariantState::Rejected(VariantRejection::Network(
+                witness_x::network::NetworkError::Solve(
+                    witness_x::constraints::SolveError::Infeasible,
+                ),
+            )) => "Network",
+            VariantState::Rejected(VariantRejection::SourceDuplicate { .. }) => "SourceDuplicate",
+            VariantState::Rejected(VariantRejection::VariantDuplicate { .. }) => "VariantDuplicate",
+            VariantState::Rejected(_) => "Other",
+        };
+        writeln!(dump, "R\t{}\t{:?}\t{reason}", r.id, r.offsets_mm).unwrap();
+    }
+    if let Some(path) = std::env::var_os("WX_MULTIVERSE_COUPLED_DUMP") {
+        std::fs::write(path, dump).unwrap();
+    }
 }
