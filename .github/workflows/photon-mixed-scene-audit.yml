@@ -1,0 +1,40 @@
+name: PHOTON-024 exact mixed coordinate primary and secondary scene audit
+on:
+  push:
+    branches:
+      - experiment/x04-photon024-mixed-scene-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-mixed-coordinate-scene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require actual native mixed scene source
+        if: github.ref_name == 'experiment/x04-photon024-mixed-scene-capability-candidate' || hashFiles('tests/photon_mixed_scene_audit.rs') != ''
+        run: |
+          set -eu
+          test -s tests/photon_mixed_scene_audit.rs
+          test -s tools/photon_mixed_scene_reference.py
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+        if: hashFiles('tests/photon_mixed_scene_audit.rs') != ''
+      - name: Actual native primary and both finite emitter paths
+        if: hashFiles('tests/photon_mixed_scene_audit.rs') != ''
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-photon024
+          cargo +1.101.0 test --release --test photon_mixed_scene_audit -- --test-threads=1 --nocapture | tee /tmp/wx-photon024/native.log
+          python3 tools/photon_mixed_scene_reference.py /tmp/wx-photon024/native.log | tee /tmp/wx-photon024/independent.log
+      - run: cargo +1.101.0 clippy --test photon_mixed_scene_audit -- -D warnings
+        if: hashFiles('tests/photon_mixed_scene_audit.rs') != ''
+      - run: cargo +1.101.0 fmt --all --check
+        if: hashFiles('tests/photon_mixed_scene_audit.rs') != ''
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('tests/photon_mixed_scene_audit.rs') != ''
+        with:
+          name: photon-024-mixed-coordinate-scene
+          path: /tmp/wx-photon024/
+          if-no-files-found: error
