@@ -437,6 +437,32 @@ pub(super) fn prepare_match_strip(
     prepare_curve_strip(m.neighbor.surface(), &curve, m.uv_offset, m.order)
 }
 
+/// Prepare an original trim under an explicit map in candidate edge
+/// direction. The composed strip is a solver input only; callers must
+/// independently certify the result against the original source arc.
+pub(super) fn prepare_corresponded_match_strip(
+    m: CorrespondedTrimMatch<'_>,
+) -> Result<(Surface, Surface, bool), TrimMatchError> {
+    let e = m.edge;
+    let invalid = TrimMatchError::Unsupported(TrimStripIssue::InvalidArcOrInterval);
+    let original = e
+        .neighbor
+        .loops()
+        .get(e.ring)
+        .and_then(|r| r.get(e.arc))
+        .ok_or(invalid)?;
+    let mut curve = restrict_arc(original, e.span)?;
+    if e.reverse {
+        curve = curve.reversed_bezier()?;
+    }
+    let degree = curve.axis().degree() * (m.correspondence.ordinates().len() - 1);
+    if degree > corresponded_trim::MAX_COMPOSED_DEGREE {
+        return Err(TrimMatchError::Unsupported(TrimStripIssue::DegreeLimit));
+    }
+    let composed = corresponded_trim::compose(&curve, m.correspondence)?;
+    prepare_curve_strip(e.neighbor.surface(), &composed, e.uv_offset, e.order)
+}
+
 fn prepare_curve_strip(
     source: &Surface,
     curve: &UvCurve,

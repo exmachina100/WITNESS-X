@@ -511,8 +511,10 @@ mod corner_diagnostics;
 
 mod fan_trim_matching;
 pub use fan_trim_matching::{
-    match_corner_fan_mixed_neighbors, FanTrimEdgeContinuityReport, FanTrimEdgeMatch,
-    FanTrimMatchError, MatchedMixedCornerFan,
+    match_certified_corresponded_fan_trims, match_corner_fan_mixed_neighbors,
+    CertifiedCorrespondedFan, CertifiedCorrespondedFanError, CertifiedFanTrimEdgeReport,
+    CorrespondedFanTrimEdgeMatch, FanTrimEdgeContinuityReport, FanTrimEdgeMatch, FanTrimMatchError,
+    MatchedMixedCornerFan,
 };
 
 mod closed_trim_ring;
