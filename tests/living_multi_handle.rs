@@ -149,10 +149,30 @@ fn independently_check(original: &[Surface], actual: &[Surface], targets: [[f64;
     );
     println!("LIVING_MULTI target_gap={target_gap:.17e} package={package:.17e} exterior={exterior:.17e} seam_derivative={coefficient:.17e} max_pole_motion={motion:.17e}");
 }
+// Actual stored binary64 values, round-trip precise, for a separate
+// standard-library exact homogeneous B-spline evaluator.
+fn emit(stage: &str, surfaces: &[Surface]) {
+    for (patch, s) in surfaces.iter().enumerate() {
+        println!(
+            "LIVING_AXES {stage} {patch} {} {} {:?} {:?}",
+            s.axes().0.degree(),
+            s.axes().1.degree(),
+            s.axes().0.knots(),
+            s.axes().1.knots()
+        );
+        for (i, (p, w)) in s.poles().iter().zip(s.weights()).enumerate() {
+            println!(
+                "LIVING_POLE {stage} {patch} {i} {:.17e} {:.17e} {:.17e} {:.17e}",
+                p[0], p[1], p[2], w
+            );
+        }
+    }
+}
 #[test]
 fn simultaneous_opposite_targets_prepare_preview_and_commit_as_one_revision() {
     let mut d = doc();
     let baseline = d.surfaces().to_vec();
+    emit("original", &baseline);
     let mut a = d.handle_position(77).unwrap();
     let mut b = d.handle_position(78).unwrap();
     a[2] += 2.;
@@ -166,7 +186,9 @@ fn simultaneous_opposite_targets_prepare_preview_and_commit_as_one_revision() {
         let p = drag.preview(&[a, b]).unwrap();
         let q = drag.preview(&[a2, b2]).unwrap();
         independently_check(&baseline, p.surfaces(), [a, b]);
+        emit("preview1", p.surfaces());
         independently_check(&baseline, q.surfaces(), [a2, b2]);
+        emit("preview2", q.surfaces());
         assert!(q.diagnostics().max_handle_residual_mm < 1e-8);
         assert!(q.diagnostics().max_seam_angle_deg < 0.1);
         assert!(q.diagnostics().max_shape_gap_per_mm < 1e-7);
@@ -183,6 +205,7 @@ fn simultaneous_opposite_targets_prepare_preview_and_commit_as_one_revision() {
     d.commit(last).unwrap();
     assert_eq!(d.revision(), 1);
     independently_check(&baseline, d.surfaces(), [a2, b2]);
+    emit("committed", d.surfaces());
     assert!(matches!(
         d.commit(first),
         Err(LivingError::Network(
@@ -191,6 +214,7 @@ fn simultaneous_opposite_targets_prepare_preview_and_commit_as_one_revision() {
     ));
     d.undo().unwrap();
     assert_eq!(d.surfaces(), baseline);
+    emit("undone", d.surfaces());
 }
 #[test]
 fn invalid_conflicting_foreign_and_overbudget_multi_drag_refuse_atomically() {

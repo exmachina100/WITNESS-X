@@ -1,0 +1,41 @@
+name: Living simultaneous protected native handle evidence
+on:
+  push:
+    branches:
+      - research/living-multi-handle-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-and-independent-rational:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Native actual simultaneous and retained Living workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-living-multi-handle
+          cargo +1.101.0 test --release --test living_multi_handle --test living_protected_document --test living -- --nocapture 2>&1 | tee /tmp/wx-living-multi-handle/native.log
+      - name: Independent exact rational evaluation of actual emitted native nets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/living_multi_handle_reference.py /tmp/wx-living-multi-handle/native.log | tee /tmp/wx-living-multi-handle/independent.json
+      - run: cargo +1.101.0 clippy --release --lib --test living_multi_handle -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: living-multi-handle
+          path: /tmp/wx-living-multi-handle/
+          if-no-files-found: ignore

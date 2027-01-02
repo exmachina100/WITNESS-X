@@ -72,6 +72,14 @@ pub struct LivingDrag<'a> {
     fixed_targets: Vec<Point>,
     handle: LivingHandle,
 }
+/// One revision-bound prepared solve for a stable ordered selection of
+/// native world-space handles, with all original protection rows retained.
+pub struct LivingMultiDrag<'a> {
+    owner: &'a LivingDocument,
+    prepared: PreparedDrag<'a>,
+    fixed_targets: Vec<Point>,
+    handles: Vec<LivingHandle>,
+}
 pub struct LivingPreview {
     proposal: SplineProposal,
     diagnostics: LivingDiagnostics,
@@ -303,6 +311,35 @@ impl LivingDocument {
             handle: h,
         })
     }
+    /// Prepare all distinct requested handle rows together. The input order
+    /// is the target order for every frame; original fixed protection rows
+    /// and the document revision are unchanged. No sequence of single edits.
+    pub fn begin_multi_drag(&self, ids: &[u64]) -> Result<LivingMultiDrag<'_>> {
+        if ids.is_empty() {
+            return Err(LivingError::InvalidInput);
+        }
+        let mut seen = BTreeSet::new();
+        let mut handles = Vec::with_capacity(ids.len());
+        let mut edits = self.locks.clone();
+        for &id in ids {
+            if !seen.insert(id) {
+                return Err(LivingError::InvalidInput);
+            }
+            let h = *self.handles.get(&id).ok_or(LivingError::UnknownHandle)?;
+            edits.push(Edit::Point {
+                patch: h.patch,
+                uv: h.uv,
+                target: self.handle_position(id)?,
+            });
+            handles.push(h);
+        }
+        Ok(LivingMultiDrag {
+            owner: self,
+            prepared: self.document.prepare_drag(&edits)?,
+            fixed_targets: self.locks.iter().copied().map(target).collect(),
+            handles,
+        })
+    }
     pub fn commit(&mut self, preview: LivingPreview) -> Result<()> {
         // Underlying transaction independently solves and checks document ID,
         // revision and complete native candidate equality.
@@ -423,6 +460,50 @@ impl LivingDrag<'_> {
         let diagnostics =
             self.owner
                 .diagnostics(&proposal.candidate().surfaces, self.handle, new_position)?;
+        Ok(LivingPreview {
+            proposal,
+            diagnostics,
+        })
+    }
+}
+
+impl LivingMultiDrag<'_> {
+    /// Exact ordered hard-row matrix reused from a prior preparation.
+    pub fn reused_factors(&self) -> bool {
+        self.prepared.reused_factors()
+    }
+
+    /// Solve all world targets simultaneously with original package and
+    /// perimeter locks. Return a non-mutating, revision-bound preview only
+    /// after every target, protected region and seam check passes.
+    pub fn preview(&self, positions: &[Point]) -> Result<LivingPreview> {
+        if positions.len() != self.handles.len()
+            || !positions.iter().flatten().all(|v| v.is_finite())
+        {
+            return Err(LivingError::InvalidInput);
+        }
+        for (h, &wanted) in self.handles.iter().zip(positions) {
+            let displacement = distance(wanted, at(&self.owner.original[h.patch], h.uv)?);
+            if !displacement.is_finite() || displacement > self.owner.budget {
+                return Err(LivingError::MotionBudget);
+            }
+        }
+        let mut targets = self.fixed_targets.clone();
+        targets.extend_from_slice(positions);
+        let proposal = self.prepared.preview(&targets)?;
+        let surfaces = &proposal.candidate().surfaces;
+        // Share the established protection, whole positive-weight pole
+        // motion and seam diagnostics once, not once per dynamic handle.
+        let mut diagnostics = self
+            .owner
+            .diagnostics(surfaces, self.handles[0], positions[0])?;
+        for (h, &wanted) in self.handles.iter().zip(positions) {
+            let residual = distance(at(&surfaces[h.patch], h.uv)?, wanted);
+            if !residual.is_finite() || residual > LOCK_TOL {
+                return Err(LivingError::Protection);
+            }
+            diagnostics.max_handle_residual_mm = diagnostics.max_handle_residual_mm.max(residual);
+        }
         Ok(LivingPreview {
             proposal,
             diagnostics,
