@@ -3,7 +3,7 @@ use witness_x::{
     healing::repair_rectangular_native_shell,
     immunity::{
         Actionability, DefectKind, ImmunityDocument, ImmunityError, ImmunityPolicy,
-        ImmunityPreview, ProtectedHardpoint, RepairMethod,
+        ImmunityPreview, MixedImmunityPreview, ProtectedHardpoint, RefusalReason, RepairMethod,
     },
     nurbs::{Axis, Surface},
     sewing::{NativeSewArc, NativeSewFace},
@@ -140,6 +140,14 @@ fn policy_mixed() -> ImmunityPolicy {
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
 }
+// Downstream exhaustive matching remains valid without a wildcard.
+fn legacy_exhaustive_method_match(method: RepairMethod) -> u8 {
+    match method {
+        RepairMethod::Compatible => 0,
+        RepairMethod::ExactRationalReconcile => 1,
+        RepairMethod::PlanarCurvatureRelaxation => 2,
+    }
+}
 #[test]
 fn mixed_real_gap_and_curvature_defects_repair_once_or_not_at_all() {
     let original = mixed();
@@ -159,10 +167,21 @@ fn mixed_real_gap_and_curvature_defects_repair_once_or_not_at_all() {
     }
     assert_eq!(doc.faces(), original);
     assert_eq!(doc.revision(), 0);
-    let ImmunityPreview::Repair(proposal) = doc.preview() else {
+    assert!(matches!(doc.preview(), ImmunityPreview::Refused(r)
+        if r.reason == RefusalReason::NoAdmittedRepair));
+    assert_eq!(legacy_exhaustive_method_match(RepairMethod::Compatible), 0);
+    assert_eq!(
+        legacy_exhaustive_method_match(RepairMethod::ExactRationalReconcile),
+        1
+    );
+    assert_eq!(
+        legacy_exhaustive_method_match(RepairMethod::PlanarCurvatureRelaxation),
+        2
+    );
+    let MixedImmunityPreview::Repair(proposal) = doc.preview_mixed() else {
         panic!("mixed source defects need a single admitted atomic repair");
     };
-    assert_eq!(proposal.method(), RepairMethod::MixedCompatiblePlanar);
+
     // Independently run the two pre-existing bounded operators on the
     // same immutable source; the mixed proposal must equal their admitted
     // composition rather than merely publishing a healthy-looking result.
@@ -314,14 +333,22 @@ fn mixed_real_gap_and_curvature_defects_repair_once_or_not_at_all() {
     assert_eq!(doc.faces(), original);
     let mut foreign = ImmunityDocument::new(original.clone(), policy_mixed()).unwrap();
     assert!(matches!(
-        foreign.commit(&proposal),
+        foreign.commit_mixed(&proposal),
         Err(ImmunityError::ForeignProposal)
     ));
-    doc.commit(&proposal).unwrap();
+    assert_eq!(foreign.faces(), original);
+    assert_eq!(foreign.revision(), 0);
+    doc.commit_mixed(&proposal).unwrap();
     assert_eq!(doc.revision(), 1);
     assert!(matches!(
-        doc.commit(&proposal),
+        doc.commit_mixed(&proposal),
         Err(ImmunityError::StaleProposal)
+    ));
+    assert_eq!(doc.revision(), 1);
+    assert_eq!(doc.faces(), proposal.shell().faces());
+    assert!(matches!(
+        doc.preview_mixed(),
+        MixedImmunityPreview::Healthy(_)
     ));
 }
 #[test]
@@ -346,7 +373,10 @@ fn mixed_over_budget_or_protected_internal_target_does_not_partially_publish() {
     ] {
         let original = mixed();
         let doc = ImmunityDocument::new(original.clone(), pol).unwrap();
-        assert!(matches!(doc.preview(), ImmunityPreview::Refused(_)));
+        assert!(matches!(
+            doc.preview_mixed(),
+            MixedImmunityPreview::Refused(_)
+        ));
         assert_eq!(doc.faces(), original);
         assert_eq!(doc.revision(), 0);
     }
