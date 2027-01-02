@@ -63,6 +63,7 @@ on:
       - experiment/x04-cap-aware-cut-vertex-boolean-capability-candidate
       - experiment/x04-direct-circle-step-edge-loops-capability-candidate
       - experiment/x04-class-a-step-boolean-strict-void-knotted-neon-offset-photon-c07-p23-wk99-02-c27-multispan-loft-u-edge-cap-divider-direct-circle-capability-candidate
+      - experiment/x04-heterogeneous-top-perimeter-capability-candidate
     paths:
       - STATUS.md
       - src/display_mesh.rs

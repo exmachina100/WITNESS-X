@@ -1,0 +1,61 @@
+name: Native heterogeneous top perimeter and independent physical law
+on:
+  push:
+    branches:
+      - experiment/x04-heterogeneous-top-perimeter-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-native-and-occt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6 mpmath==1.3.0
+      - name: Actual native closed independent-radius perimeter and retained fillets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-heterogeneous-perimeter
+          cargo +1.101.0 test --release --test native_heterogeneous_top_perimeter --test native_heterogeneous_top_miter --test native_top_chain_fillet --test native_parallel_edge_fillet --test native_box_corner_fillet --test native_solid_fillet --test native_solid_fillet_step -- --nocapture 2>&1 | tee /tmp/wx-heterogeneous-perimeter/native.log
+      - name: Independent physical section and actual native landmarks against OCCT
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/native_heterogeneous_perimeter_reference.py | tee /tmp/wx-heterogeneous-perimeter/analytic.txt
+          python tools/native_heterogeneous_perimeter_occt.py /tmp/wx-heterogeneous-perimeter/native.log | tee /tmp/wx-heterogeneous-perimeter/occt.json
+          python - <<'PY'
+          import json, math, pathlib, re
+          p=pathlib.Path('/tmp/wx-heterogeneous-perimeter'); native=(p/'native.log').read_text()
+          cases=re.findall(r'PERIMETER_CASE (\d+) volume=([^ ]+) area=([^ ]+) faces=(\d+) edges=(\d+) vertices=(\d+) whole=([^ ]+) radial=([^ ]+) signed_normal=([^\s]+)',native)
+          assert [int(c[0]) for c in cases]==[0,1,2],cases
+          for c in cases:
+              assert int(c[3])-int(c[4])+int(c[5])==2,c
+              assert 0<=float(c[6])<=1e-7 and 0<=float(c[7])<=1e-7 and 0<=float(c[8])<=math.sin(math.radians(.1)),c
+          assert len(re.findall(r'PERIMETER_POINT ',native))==170 and 'test result: FAILED' not in native
+          report=json.loads((p/'occt.json').read_text());assert report['provider_version']=='7.8.1.1'
+          assert [c['radii_SE_NW'] for c in report['cases']]==[[2,3,4,1],[4,1,3,2],[2,3,4,0]]
+          assert [c['native_landmark_count'] for c in report['cases']]==[68,68,34]
+          for c,n in zip(report['cases'],cases):
+              assert c['done'] and c['valid_one_solid'] and c['same_law_evidence_only'],c
+              assert abs(float(n[1])-c['section_volume_mm3'])<=1e-6 and abs(float(n[2])-c['section_area_mm2'])<=1e-6,c
+              assert c['max_native_miter_distance_mm']<=1e-7,c
+          print('Verified three actual native closed unequal perimeter solids, 170 landmarks and independent same-law evidence.')
+          PY
+      - run: cargo +1.101.0 clippy --release --lib --test native_heterogeneous_top_perimeter -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: heterogeneous-top-perimeter
+          path: /tmp/wx-heterogeneous-perimeter/
+          if-no-files-found: ignore
