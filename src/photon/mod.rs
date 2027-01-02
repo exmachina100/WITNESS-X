@@ -1123,8 +1123,9 @@ pub use multi_view_stroke::{
 
 mod trimmed_stroke;
 pub use trimmed_stroke::{
-    map_trimmed_camera_stroke, preview_trimmed_camera_stroke, NativeTrimmedPhotonPanel,
-    TrimmedCameraHit, TrimmedStrokeError, TrimmedStrokePreview, TrimmedSupportHit,
+    map_trimmed_camera_stroke, map_trimmed_camera_stroke_with_coordinate_projections,
+    preview_trimmed_camera_stroke, NativeTrimmedPhotonPanel, TrimmedCameraHit, TrimmedStrokeError,
+    TrimmedStrokePreview, TrimmedSupportHit,
 };
 
 mod protected_trim_mode;
@@ -1200,10 +1201,10 @@ pub use protected_trim_mode::{
 
 mod light_path;
 pub use light_path::{
-    audit_light_paths, certify_light_segment, certify_light_segment_with_coordinate_projections,
-    LightPathAudit, LightPathError, LightPathIntersection, LightPathPhase, LightPathVisibility,
-    PhotonShadowSafeG2Document, PhotonShadowSafeG2Proposal, SecondaryCoordinateProjection,
-    ShadowSafeG2Error,
+    audit_light_paths, audit_light_paths_with_coordinate_projections, certify_light_segment,
+    certify_light_segment_with_coordinate_projections, LightPathAudit, LightPathError,
+    LightPathIntersection, LightPathPhase, LightPathVisibility, PhotonShadowSafeG2Document,
+    PhotonShadowSafeG2Proposal, SecondaryCoordinateProjection, ShadowSafeG2Error,
 };
 
 pub use light_path::{
