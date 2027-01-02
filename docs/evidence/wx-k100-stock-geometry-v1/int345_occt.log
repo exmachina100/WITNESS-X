@@ -1,0 +1,161 @@
+{"fixture": "INT-003", "status": "pass", "roots": 832, "max_width": 1.8000090307168648e-10, "max_residual_mm": 3.552713678800501e-14, "max_actual_returned_point_gap_mm": 4.263256414560601e-14, "bracket_semantics": "outward bracket centered only on actual stock OCCT parameter, strict exact original rational source signs via Fraction; OCCT does not return own bracket", "limits": {"width": 2e-10, "midpoint_residual_mm": 1e-08}, "median_ms": 17.16803399995115, "p95_ms": 22.23515600007886}
+{"fixture": "INT-004", "status": "measured_nonmatch", "actual_stock_intersection_lines": 1, "samples": 1677, "max_order_errors": [1.2148139383327816e-08, 4.3515171377350725e-07, 6.027630127292127e-05, 0.005198494340818982], "max_plane_residual_mm": 1.2432861851152666e-08, "max_pair_position_gap_mm": 0.0, "max_pair_jet_gap": 0.0, "max_analytic_error": 0.0, "max_curve_vs_original_support_jet_gap": 0.005108079888907824, "stock_returned_curve_type": "Geom_BSplineCurve", "stock_curve_bounds": [0.0, 1.0], "stock_endpoint_y": [0.0, 10.0], "mismatched_samples": 1677, "worst": {"trial": 0, "i": 0, "v": 0.0, "error": 0.005198494340818982, "orders": [0.0, 1.7763568394002505e-15, 6.027630127292127e-05, 0.005198494340818982], "curve_jet": [[8.0, 0.0, 8.0], [-9.000000000000002, 10.0, 0.0], [8.999939723698727, 0.0, 0.0], [-13.494801505659181, 0.0, 0.0]]}, "limit": 1e-08, "mapped_jet_scope": "actual GeomAPI_IntSS curve reparameterized by y=10v using stock GeomAPI_IntCS returned parameter and inverse derivative chain; support pair composed using original OCCT D3; no analytic substitute, no stock certificate claim", "median_ms": 21.003092500109233, "p95_ms": 58.609703999991325}
+{"fixture": "INT-005", "status": "measured_nonmatch", "actual_stock_intersection_lines": 1, "samples": 1677, "max_order_errors": [1.2216553102462058e-08, 4.0291768810263306e-07, 2.930547831181407e-05, 0.0031318578922632234], "max_plane_residual_mm": 0.0, "max_pair_position_gap_mm": 1.5328167179973207e-08, "max_pair_jet_gap": 0.0031088866448469865, "max_analytic_error": 0.0031318578922632234, "max_curve_vs_original_support_jet_gap": 0.0051814770044655845, "stock_returned_curve_type": "Geom_BSplineCurve", "stock_curve_bounds": [0.0, 1.0], "stock_endpoint_y": [10.0, 0.0], "mismatched_samples": 1677, "worst": {"trial": 0, "i": 0, "v": 0.0, "error": 0.0031318578922632234, "orders": [1.7763568394002505e-15, 2.2929214082978433e-11, 2.552360824026323e-05, 0.0031318578922632234], "curve_jet": [[7.999999999999998, 5.551115123125783e-17, 8.0], [-5.399999999977071, 10.0, 3.5999999999847145], [3.2400255236082405, 0.0, -2.1600170157279623], [-2.9191318578922636, 0.0, 1.9460879045245627]]}, "limit": 1e-08, "mapped_jet_scope": "actual GeomAPI_IntSS curve reparameterized by y=10v using stock GeomAPI_IntCS returned parameter and inverse derivative chain; support pair composed using original OCCT D3; no analytic substitute, no stock certificate claim", "median_ms": 25.7651370000076, "p95_ms": 37.0032739999715}
+{
+  "provider": "OCCT/OCP7.8.1.1",
+  "trials": 13,
+  "warmups": 3,
+  "measured_trials": 10,
+  "reports": [
+    {
+      "fixture": "INT-003",
+      "status": "pass",
+      "roots": 832,
+      "max_width": 1.8000090307168648e-10,
+      "max_residual_mm": 3.552713678800501e-14,
+      "max_actual_returned_point_gap_mm": 4.263256414560601e-14,
+      "bracket_semantics": "outward bracket centered only on actual stock OCCT parameter, strict exact original rational source signs via Fraction; OCCT does not return own bracket",
+      "limits": {
+        "width": 2e-10,
+        "midpoint_residual_mm": 1e-08
+      },
+      "median_ms": 17.16803399995115,
+      "p95_ms": 22.23515600007886
+    },
+    {
+      "fixture": "INT-004",
+      "status": "measured_nonmatch",
+      "actual_stock_intersection_lines": 1,
+      "samples": 1677,
+      "max_order_errors": [
+        1.2148139383327816e-08,
+        4.3515171377350725e-07,
+        6.027630127292127e-05,
+        0.005198494340818982
+      ],
+      "max_plane_residual_mm": 1.2432861851152666e-08,
+      "max_pair_position_gap_mm": 0.0,
+      "max_pair_jet_gap": 0.0,
+      "max_analytic_error": 0.0,
+      "max_curve_vs_original_support_jet_gap": 0.005108079888907824,
+      "stock_returned_curve_type": "Geom_BSplineCurve",
+      "stock_curve_bounds": [
+        0.0,
+        1.0
+      ],
+      "stock_endpoint_y": [
+        0.0,
+        10.0
+      ],
+      "mismatched_samples": 1677,
+      "worst": {
+        "trial": 0,
+        "i": 0,
+        "v": 0.0,
+        "error": 0.005198494340818982,
+        "orders": [
+          0.0,
+          1.7763568394002505e-15,
+          6.027630127292127e-05,
+          0.005198494340818982
+        ],
+        "curve_jet": [
+          [
+            8.0,
+            0.0,
+            8.0
+          ],
+          [
+            -9.000000000000002,
+            10.0,
+            0.0
+          ],
+          [
+            8.999939723698727,
+            0.0,
+            0.0
+          ],
+          [
+            -13.494801505659181,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "limit": 1e-08,
+      "mapped_jet_scope": "actual GeomAPI_IntSS curve reparameterized by y=10v using stock GeomAPI_IntCS returned parameter and inverse derivative chain; support pair composed using original OCCT D3; no analytic substitute, no stock certificate claim",
+      "median_ms": 21.003092500109233,
+      "p95_ms": 58.609703999991325
+    },
+    {
+      "fixture": "INT-005",
+      "status": "measured_nonmatch",
+      "actual_stock_intersection_lines": 1,
+      "samples": 1677,
+      "max_order_errors": [
+        1.2216553102462058e-08,
+        4.0291768810263306e-07,
+        2.930547831181407e-05,
+        0.0031318578922632234
+      ],
+      "max_plane_residual_mm": 0.0,
+      "max_pair_position_gap_mm": 1.5328167179973207e-08,
+      "max_pair_jet_gap": 0.0031088866448469865,
+      "max_analytic_error": 0.0031318578922632234,
+      "max_curve_vs_original_support_jet_gap": 0.0051814770044655845,
+      "stock_returned_curve_type": "Geom_BSplineCurve",
+      "stock_curve_bounds": [
+        0.0,
+        1.0
+      ],
+      "stock_endpoint_y": [
+        10.0,
+        0.0
+      ],
+      "mismatched_samples": 1677,
+      "worst": {
+        "trial": 0,
+        "i": 0,
+        "v": 0.0,
+        "error": 0.0031318578922632234,
+        "orders": [
+          1.7763568394002505e-15,
+          2.2929214082978433e-11,
+          2.552360824026323e-05,
+          0.0031318578922632234
+        ],
+        "curve_jet": [
+          [
+            7.999999999999998,
+            5.551115123125783e-17,
+            8.0
+          ],
+          [
+            -5.399999999977071,
+            10.0,
+            3.5999999999847145
+          ],
+          [
+            3.2400255236082405,
+            0.0,
+            -2.1600170157279623
+          ],
+          [
+            -2.9191318578922636,
+            0.0,
+            1.9460879045245627
+          ]
+        ]
+      },
+      "limit": 1e-08,
+      "mapped_jet_scope": "actual GeomAPI_IntSS curve reparameterized by y=10v using stock GeomAPI_IntCS returned parameter and inverse derivative chain; support pair composed using original OCCT D3; no analytic substitute, no stock certificate claim",
+      "median_ms": 25.7651370000076,
+      "p95_ms": 37.0032739999715
+    }
+  ],
+  "process_peak_RSS_KiB": 238784,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "timing_comparable": false,
+  "formal_score": null,
+  "formal_rank": null
+}

@@ -1,0 +1,65 @@
+{"fixture": "EVAL-001", "status": "partial_nonmatch", "geometry_extraction_pass": true, "samples": 1664, "requested_order_checks": 6656, "exact_requested_order_mismatches": 806, "mismatches_by_order": {"0": 806, "1": 0, "2": 0, "3": 0}, "max_requested_order_difference": 3.552713678800501e-15, "example_max_order_difference": {"trial": 0, "index": 73, "u": 3.111328125, "v": -0.578125, "order": 0, "requested": [16.420409930670814, 5.2970518475007315, 1.738816408022788], "D3_position": [16.420409930670818, 5.297051847500732, 1.738816408022788], "max_component_error": 3.552713678800501e-15}, "max_extracted_jet_component_error": 1.5987211554602254e-14, "extraction_limit": 1e-08, "unrequested_entries": "not returned by stock D0/D1/D2/D3; no fake zero padding claim", "median_ms": 46.46615300003987, "p95_ms": 47.186643000031836}
+{
+  "provider": "OCCT/OCP7.8.1.1",
+  "trials": 13,
+  "warmups": 3,
+  "measured_trials": 10,
+  "eval": {
+    "fixture": "EVAL-001",
+    "status": "partial_nonmatch",
+    "geometry_extraction_pass": true,
+    "samples": 1664,
+    "requested_order_checks": 6656,
+    "exact_requested_order_mismatches": 806,
+    "mismatches_by_order": {
+      "0": 806,
+      "1": 0,
+      "2": 0,
+      "3": 0
+    },
+    "max_requested_order_difference": 3.552713678800501e-15,
+    "example_max_order_difference": {
+      "trial": 0,
+      "index": 73,
+      "u": 3.111328125,
+      "v": -0.578125,
+      "order": 0,
+      "requested": [
+        16.420409930670814,
+        5.2970518475007315,
+        1.738816408022788
+      ],
+      "D3_position": [
+        16.420409930670818,
+        5.297051847500732,
+        1.738816408022788
+      ],
+      "max_component_error": 3.552713678800501e-15
+    },
+    "max_extracted_jet_component_error": 1.5987211554602254e-14,
+    "extraction_limit": 1e-08,
+    "unrequested_entries": "not returned by stock D0/D1/D2/D3; no fake zero padding claim",
+    "median_ms": 46.46615300003987,
+    "p95_ms": 47.186643000031836
+  },
+  "refine": {
+    "fixture": "REFINE-001",
+    "status": "pass",
+    "maps": 104,
+    "samples": 1664,
+    "removed_knots_per_trial": 3,
+    "max_cumulative_reinserted_world_bound_mm": 0.0,
+    "max_final_compatible_world_bound_mm": 0.0,
+    "max_native_jet_component_error": 2.0816681711721685e-17,
+    "limit": 1e-08,
+    "independent_world_bound_method": "exact Fraction homogeneous coefficient bound using conservative L1 norms, positive normalized weights; exact returned source-compatible knot axes, every removal reinserted",
+    "control_hull_and_directional_range_exact": true,
+    "median_ms": 20.564642999943317,
+    "p95_ms": 23.299340999983542
+  },
+  "process_peak_RSS_KiB": 235672,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "same_hardware_timing_comparable": false,
+  "formal_score": null,
+  "formal_rank": null
+}

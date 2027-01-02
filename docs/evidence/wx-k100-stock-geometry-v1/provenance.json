@@ -1,0 +1,69 @@
+{
+  "actual_package": "cadquery-ocp==7.8.1.1.post1",
+  "groups": {
+    "eval_refine": {
+      "historical_script_sha256": "813478dfa8a24dfbf1b8cce88e9cb6736700f4155ea28526f6c00b5926a18c38",
+      "prior_private_archive_sha256": "922fa3250d28ba597ac9c7ed0ef2951f2940d75a88b6bce444fa0b915361ed01",
+      "script": "eval_refine_occt.py",
+      "script_sha256": "d6c14a3aae964aef5c69630612932841d9d6db4ea0c4a5d29a0d8b94cf28e1ba",
+      "stock_raw_log": "eval_refine_occt.log",
+      "stock_raw_sha256": "56a4951645a16356c9da216a61d9d3e3f6c4adcd0bb9ce012f7a80635c52beba"
+    },
+    "int001_002": {
+      "historical_script_sha256": "c163ff038f8340f666231ee0a42fa2609a41cd19cc9867ec4c7ffc50586a95e7",
+      "prior_private_archive_sha256": "0140a3de6b1b44786c368ab53cc9cc5265fce85450c1022b7c21362534b084f7",
+      "script": "int001_int002_occt.py",
+      "script_sha256": "e6dc14eca86bbb6ff570f0b7645391aabdedeea647e5f48ddee93b457bb05d25",
+      "stock_raw_log": "int001_int002_occt.log",
+      "stock_raw_sha256": "66f2d9ca7a7c7a0e4518f61d071ed5752a816b6ba4f1bcaaf43eede9b3e3fe20"
+    },
+    "int003_005": {
+      "historical_script_sha256": "3449b124818ea7c8d128f29a5e1cbf82042aacb1eb8bca42f06b98ef964bc697",
+      "prior_private_archive_sha256": "846192b472df30cace914be88d29e92d19d462114a42739fb429a2de6e7fbd6b",
+      "script": "int345_occt.py",
+      "script_sha256": "a79f2792182546a1e607e4269c087829f878d1cb6f75870cd9a3c828f37b2286",
+      "stock_raw_log": "int345_occt.log",
+      "stock_raw_sha256": "6eebf467bff288ee85e8e3fe47fe8ec9e04d996d324aeb362a7b3ed37907a4ab"
+    },
+    "map_int006": {
+      "historical_script_sha256": "59e030427035f974bced99f15cd703f6b724ef82f0ad52aaf8625292a8960e2a",
+      "prior_private_archive_sha256": "d1ba1baecc8bf9d68cc3f87dec40935c3960787f4e12df65eead12b4e6eac35e",
+      "script": "map_int006_occt.py",
+      "script_sha256": "322e4aeedbaf446cfdf77e27ea1e448148e4991b73efb8a9e21a60b9bbb378aa",
+      "stock_raw_log": "map_int006_occt.log",
+      "stock_raw_sha256": "023b017c46d3a887401e9d08d62726706892c5a1407c30593490bc37e43e7cb4"
+    },
+    "trace_seed_loop": {
+      "historical_script_sha256": "b3efc3588436cc44f18c50592fa7258bd1d2d6546051a781912d412904a27ab0",
+      "prior_private_archive_sha256": "e1f2666f17e285a82fe733b0fa7b577ab7f86df3c45a4383d73f5746cb900d7e",
+      "script": "trace_seed_loop_occt.py",
+      "script_sha256": "10e34cc2110e264434fcbe775fb925d2568a1cd007a1ee7088f8932bf0c69e2a",
+      "stock_raw_log": "trace_seed_loop_occt.log",
+      "stock_raw_sha256": "8edad7c237949a3320c2ce454ad5d72f7893af341652a9bedb4232a23c604353"
+    }
+  },
+  "inputs": {
+    "docs/wx-k100-protocol.md": "e5acbd1d1579f14a0a919dd141317608ab005271",
+    "examples/wx_k100_closed_intersection.rs": "96cadb3f4ea9d14889b7c5abf20a00a0783c17d8",
+    "examples/wx_k100_curve_pairs.rs": "7ca50194fb7d53f6f6c54a273136b6d29560be4f",
+    "examples/wx_k100_graph_section.rs": "5f16c6e1adcdfc78681f29ad172e3ebd3b29da8d",
+    "examples/wx_k100_intersections.rs": "e82282a774cd891127a2c5aad2ccef6cc7e573da",
+    "examples/wx_k100_nonlinear_correspondence.rs": "6358af92e44cf7efe7a095d0708c387dce93cc38",
+    "examples/wx_k100_ordered_extraction.rs": "1cea060fc3d74966bda5113bec0ee56f3fa2ed6e",
+    "examples/wx_k100_paired_trace.rs": "0c45ad2d5d55d04288db0e66d1afbbf1684f0c0e",
+    "examples/wx_k100_parameter_simplification.rs": "6faf48e31cc4d0011ead6b43f320b3bced12377d",
+    "examples/wx_k100_plane_section.rs": "28836f017e618e7af4d8689930c3e18bbcf5c4c3",
+    "examples/wx_k100_seed_search.rs": "6413397ccb82deed4607fea048c582fd0876fc4e",
+    "examples/wx_k100_surface_pair.rs": "93c7aa4e1f27f966109fc7c3a68751a202a87392",
+    "examples/wx_k100_surface_plane.rs": "1f3607ad39e2902aac3f7539d631b6aed77f75b0"
+  },
+  "native_ci_excerpts_sha256": "30b8f68953a7a5384f9fc350af3dd3aa78a18097440dbf8ab8f62a0eb60421c7",
+  "native_ci_job": 165001714741,
+  "native_ci_run": 53280448683,
+  "native_ci_url": "https://github.com/exmachina100/WITNESS-X/actions/runs/53280448683/job/165001714741",
+  "native_source_commit": "a70c0dbb5ff923701f8cdd7387c90e7b4722b778",
+  "native_source_tree": "8845947c3e8318bcc399797e19eabeed8c77a259",
+  "provider": "OCCT/OCP7.8.1.1",
+  "schema": "WX-K100-stock-geometry-v1",
+  "source_guard_note": "Fresh script adds only exact fail-closed assertion/package guard before byte-identical original actual stock script; raw historical output unchanged."
+}
