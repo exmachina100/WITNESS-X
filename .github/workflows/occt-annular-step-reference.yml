@@ -88,6 +88,7 @@ on:
       - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-capability-candidate
       - experiment/x04-heterogeneous-top-perimeter-capability-candidate
       - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-perimeter-fillet-capability-candidate
+      - experiment/x04-certified-corresponded-fan-trim-capability-candidate
   workflow_dispatch:
 jobs:
   actual-annular-step-readback:

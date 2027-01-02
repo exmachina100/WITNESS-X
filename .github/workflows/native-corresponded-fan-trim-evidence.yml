@@ -1,0 +1,29 @@
+name: Native certified corresponded fan trim half evidence
+on:
+  push:
+    branches:
+      - experiment/x04-certified-corresponded-fan-trim-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mapped-fan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-mapped-fan
+          cargo +1.101.0 test --release --test boundary_fan_corresponded_trim --test boundary_fan_trim_match --test boundary_fan_trim_multispan -- --nocapture | tee /tmp/wx-mapped-fan/native.log
+          python3 tools/wx_mapped_fan_fixture_oracle.py | tee /tmp/wx-mapped-fan/fixture-oracle.json
+      - run: cargo +1.101.0 clippy --test boundary_fan_corresponded_trim --test boundary_fan_trim_match --test boundary_fan_trim_multispan -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mapped-fan-trim-native-evidence
+          path: /tmp/wx-mapped-fan/
+          if-no-files-found: error
