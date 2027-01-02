@@ -111,6 +111,7 @@ fn exact_same_feature_between_asymmetric_native_degrees_and_partitions() {
     let changed = split(&edited, &dk);
     assert!(capture_rational_feature(&donor, &changed).is_err());
     let feature = capture_degree_elevated_rational_feature(&donor, &changed).unwrap();
+    println!("GENOME_ELEVATED_DONOR {{\"degrees\":[9,10],\"knots_u\":{:?},\"knots_v\":{:?},\"weights\":{:?},\"before\":{:?},\"after\":{:?},\"relative\":{:.17e},\"length\":{:.17e}}}",donor.axes().0.knots(),donor.axes().1.knots(),donor.weights(),donor.poles(),changed.poles(),feature.normalized_center_displacement(),feature.source_length_mm());
     let src_peak = 0.9 * PEAK / denom(&ds, 0.5, 0.5);
     near(
         feature.normalized_center_displacement(),
@@ -237,5 +238,34 @@ fn elevated_profile_refuses_without_widening_original_apis() {
     assert_eq!(
         transplant_degree_elevated_rational_feature(&old_feature, &old, 0.5, &[]).unwrap(),
         transplant_rational_feature(&old_feature, &old, 0.5, &[]).unwrap()
+    );
+}
+
+#[test]
+fn signed_degree_eleven_and_mixed_legacy_transfer() {
+    let donor = patch([8, 8], [0.03, 0.07], [5., 4.], [[0., 1.]; 2]);
+    let edit = donor_edit(&donor, -0.65);
+    let feature = capture_rational_feature(&donor, &edit).unwrap();
+    let dst = patch([11, 11], [-0.06, 0.11], [6., 5.], [[-3., 2.], [1., 4.]]);
+    let dst = split(&dst, &[(Direction::U, -1.5), (Direction::V, 2.1)]);
+    let result =
+        transplant_degree_elevated_rational_feature(&feature, &dst, 0.5, &[[1., 0.3]]).unwrap();
+    assert!(result.center_displacement_mm < 0.);
+    assert_eq!(result.surface.axes(), dst.axes());
+    assert_eq!(result.surface.weights(), dst.weights());
+    assert_eq!(
+        transplant_rational_feature(&feature, &dst, 0.5, &[]).unwrap_err(),
+        Error::InvalidInput
+    );
+    let recaptured = capture_degree_elevated_rational_feature(&dst, &result.surface).unwrap();
+    near(
+        recaptured.normalized_center_displacement(),
+        feature.normalized_center_displacement(),
+        1e-11,
+    );
+    near(
+        result.center_displacement_mm,
+        feature.normalized_center_displacement() * signature(&dst).unwrap().length_mm,
+        1e-10,
     );
 }
