@@ -182,6 +182,7 @@ fn mixed_real_gap_and_curvature_defects_repair_once_or_not_at_all() {
         panic!("mixed source defects need a single admitted atomic repair");
     };
 
+    assert_eq!(proposal.before(), &before);
     // Independently run the two pre-existing bounded operators on the
     // same immutable source; the mixed proposal must equal their admitted
     // composition rather than merely publishing a healthy-looking result.
@@ -201,6 +202,10 @@ fn mixed_real_gap_and_curvature_defects_repair_once_or_not_at_all() {
             && (issue.actionability != Actionability::RepairCandidate
                 || matches!(issue.kind, DefectKind::CurvatureExceeded { .. }))
     }));
+    assert!(
+        matches!(mid.preview_mixed(), MixedImmunityPreview::Refused(r)
+        if r.reason == RefusalReason::NoAdmittedRepair)
+    );
     let ImmunityPreview::Repair(planar) = mid.preview() else {
         panic!("independent second stage must admit original curvature targets");
     };

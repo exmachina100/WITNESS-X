@@ -4,10 +4,13 @@ This bounded native strategy advances the original Surface Immune System
 research objective. It does not change the kernel benchmark, accepted
 tolerances, previous repair methods or production app.
 
-The pre-existing `ImmunityDocument::preview` refused combined active seam
-and curvature defects with `NoAdmittedRepair`. This increment adds one
-explicit `RepairMethod::MixedCompatiblePlanar` only where both existing
-repair profiles can be composed. Original source must be an admitted
+The pre-existing `ImmunityDocument::preview` continues to refuse combined active seam
+and curvature defects with `NoAdmittedRepair`. The original exhaustive
+three-variant `RepairMethod`, proposal, report and commit signature remain
+unchanged. Explicit opt-in `preview_mixed()` and typed `commit_mixed()`
+compose both repair profiles where admitted. The new proposal has no old
+method label; healthy input reports unchanged, and single-strategy input
+continues through legacy preview/commit. Original source must be an admitted
 rectangular rational shell, every paired boundary basis compatible, at
 least one actual seam gap and eligible axis-aligned planar-perimeter
 interior defect, no disqualifying diagnosis. Mixed basis reconciliation
@@ -37,7 +40,13 @@ and-revision-bound deterministic commit; foreign/stale refusal and all
 failures leave original model/revision unchanged. No G1-3, Class-A,
 general topology healing or embedded-solid guarantee.
 
-## Focused pinned evidence
+## Historical focused geometry evidence (pre API correction)
+The initial candidate added a variant to the public exhaustive enum and
+was deliberately held from publication. The regression reproduces that
+compile error and requires typed opt-in, old exhaustive matching and old
+mixed refusal on this same original geometry. Fresh corrected-source
+proof is mandatory; the measurements below describe the initial geometry
+fixture and are not certification of the corrected source.
 Red local13d6de5 (server immutable red 1cda0c51c45fbd62fb28b22a63e22a38c846e418)
 on exact integration79b1a5b: native 1 passed / 1 failed on missing atomic
 repair, after both real diagnostic candidate assertions. Green 2 mixed

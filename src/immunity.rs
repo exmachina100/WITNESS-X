@@ -142,8 +142,6 @@ pub enum RepairMethod {
     Compatible,
     ExactRationalReconcile,
     PlanarCurvatureRelaxation,
-    /// One atomic compatible seam repair followed by certified planar interior repair.
-    MixedCompatiblePlanar,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum RefusalReason {
@@ -223,6 +221,71 @@ impl ImmunityProposal {
 pub enum ImmunityPreview {
     Healthy(Box<ImmunityReport>),
     Repair(Box<ImmunityProposal>),
+    Refused(Box<ImmunityRefusal>),
+}
+/// Explicit opt-in atomic compatible seam and planar interior repair.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MixedImmunityProposal {
+    data: PreparedProposal,
+}
+impl MixedImmunityProposal {
+    pub fn before(&self) -> &ImmunityReport {
+        &self.data.before
+    }
+    pub fn after(&self) -> &ImmunityReport {
+        &self.data.after
+    }
+    pub fn shell(&self) -> &NativeTrimShell {
+        &self.data.shell
+    }
+    pub fn measurements(&self) -> &RepairMeasurements {
+        &self.data.measurements
+    }
+}
+/// Mixed repair is a distinct opt-in contract, not a legacy RepairMethod.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MixedImmunityPreview {
+    Healthy(Box<ImmunityReport>),
+    Repair(Box<MixedImmunityProposal>),
+    Refused(Box<ImmunityRefusal>),
+}
+#[derive(Clone, Debug, PartialEq)]
+struct PreparedProposal {
+    document_id: u64,
+    base_revision: u64,
+    source: Vec<NativeSewFace>,
+    before: ImmunityReport,
+    after: ImmunityReport,
+    shell: NativeTrimShell,
+    measurements: RepairMeasurements,
+}
+impl PreparedProposal {
+    fn into_legacy(self, method: RepairMethod) -> ImmunityProposal {
+        ImmunityProposal {
+            document_id: self.document_id,
+            base_revision: self.base_revision,
+            source: self.source,
+            method,
+            before: self.before,
+            after: self.after,
+            shell: self.shell,
+            measurements: self.measurements,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PreviewMode {
+    Legacy,
+    Mixed,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DraftMethod {
+    Legacy(RepairMethod),
+    Mixed,
+}
+enum PreparedPreview {
+    Healthy(Box<ImmunityReport>),
+    Repair(DraftMethod, Box<PreparedProposal>),
     Refused(Box<ImmunityRefusal>),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -825,16 +888,49 @@ impl ImmunityDocument {
     pub fn diagnose(&self) -> ImmunityReport {
         diagnose(&self.faces, &self.policy)
     }
+    /// Legacy repair contract. Combined active defects remain explicitly refused.
     pub fn preview(&self) -> ImmunityPreview {
+        match self.prepare_preview(PreviewMode::Legacy) {
+            PreparedPreview::Healthy(report) => ImmunityPreview::Healthy(report),
+            PreparedPreview::Refused(refusal) => ImmunityPreview::Refused(refusal),
+            PreparedPreview::Repair(DraftMethod::Legacy(method), data) => {
+                ImmunityPreview::Repair(Box::new(data.into_legacy(method)))
+            }
+            PreparedPreview::Repair(DraftMethod::Mixed, data) => {
+                ImmunityPreview::Refused(Box::new(ImmunityRefusal {
+                    reason: RefusalReason::Revalidation,
+                    before: data.before,
+                }))
+            }
+        }
+    }
+    /// Explicitly request the bounded mixed operation. Healthy input is
+    /// reported unchanged; a single repair strategy must use legacy preview.
+    pub fn preview_mixed(&self) -> MixedImmunityPreview {
+        match self.prepare_preview(PreviewMode::Mixed) {
+            PreparedPreview::Healthy(report) => MixedImmunityPreview::Healthy(report),
+            PreparedPreview::Refused(refusal) => MixedImmunityPreview::Refused(refusal),
+            PreparedPreview::Repair(DraftMethod::Mixed, data) => {
+                MixedImmunityPreview::Repair(Box::new(MixedImmunityProposal { data: *data }))
+            }
+            PreparedPreview::Repair(DraftMethod::Legacy(_), data) => {
+                MixedImmunityPreview::Refused(Box::new(ImmunityRefusal {
+                    reason: RefusalReason::Revalidation,
+                    before: data.before,
+                }))
+            }
+        }
+    }
+    fn prepare_preview(&self, mode: PreviewMode) -> PreparedPreview {
         let before = self.diagnose();
         let refusal = |reason| {
-            ImmunityPreview::Refused(Box::new(ImmunityRefusal {
+            PreparedPreview::Refused(Box::new(ImmunityRefusal {
                 reason,
                 before: before.clone(),
             }))
         };
         if before.is_healthy() {
-            return ImmunityPreview::Healthy(Box::new(before));
+            return PreparedPreview::Healthy(Box::new(before));
         }
         if before
             .issues
@@ -863,29 +959,34 @@ impl ImmunityDocument {
                 None
             })
             .collect::<BTreeSet<_>>();
-        let method = if !curvature_targets.is_empty() {
-            if before.original_or_candidate_sewing_error.is_some()
+        let mixed_defects = !curvature_targets.is_empty()
+            && (before.original_or_candidate_sewing_error.is_some()
                 || before.issues.iter().any(|i| {
                     i.actionability == Actionability::RepairCandidate
                         && !matches!(i.kind, DefectKind::CurvatureExceeded { .. })
-                })
-            {
-                RepairMethod::MixedCompatiblePlanar
-            } else {
-                RepairMethod::PlanarCurvatureRelaxation
+                }));
+        let method = match mode {
+            PreviewMode::Legacy if mixed_defects => {
+                return refusal(RefusalReason::NoAdmittedRepair);
             }
-        } else if before
-            .seams
-            .iter()
-            .any(|x| x.basis == SeamBasis::NeedsExactReconciliation)
-        {
-            RepairMethod::ExactRationalReconcile
-        } else {
-            RepairMethod::Compatible
+            PreviewMode::Mixed if mixed_defects => DraftMethod::Mixed,
+            PreviewMode::Mixed => return refusal(RefusalReason::NoAdmittedRepair),
+            PreviewMode::Legacy if !curvature_targets.is_empty() => {
+                DraftMethod::Legacy(RepairMethod::PlanarCurvatureRelaxation)
+            }
+            PreviewMode::Legacy
+                if before
+                    .seams
+                    .iter()
+                    .any(|x| x.basis == SeamBasis::NeedsExactReconciliation) =>
+            {
+                DraftMethod::Legacy(RepairMethod::ExactRationalReconcile)
+            }
+            PreviewMode::Legacy => DraftMethod::Legacy(RepairMethod::Compatible),
         };
         let policy = &self.policy;
         let repair = match method {
-            RepairMethod::Compatible => match repair_rectangular_native_shell(
+            DraftMethod::Legacy(RepairMethod::Compatible) => match repair_rectangular_native_shell(
                 &self.faces,
                 &policy.protected_face_ids,
                 policy.repair_budget_mm,
@@ -895,7 +996,7 @@ impl ImmunityDocument {
                 Ok(_) => return refusal(RefusalReason::SourceLineage),
                 Err(e) => return refusal(RefusalReason::BoundedRepair(e)),
             },
-            RepairMethod::ExactRationalReconcile => {
+            DraftMethod::Legacy(RepairMethod::ExactRationalReconcile) => {
                 match reconcile_and_repair_rational_rectangular_native_shell(
                     &self.faces,
                     &policy.protected_face_ids,
@@ -909,13 +1010,13 @@ impl ImmunityDocument {
                     Err(e) => return refusal(RefusalReason::BoundedRepair(e)),
                 }
             }
-            RepairMethod::PlanarCurvatureRelaxation => {
+            DraftMethod::Legacy(RepairMethod::PlanarCurvatureRelaxation) => {
                 match planar_draft(&self.faces, policy, &curvature_targets) {
                     Ok(r) => r,
                     Err(e) => return refusal(e),
                 }
             }
-            RepairMethod::MixedCompatiblePlanar => {
+            DraftMethod::Mixed => {
                 match mixed_compatible_planar_draft(
                     &self.faces,
                     policy,
@@ -974,7 +1075,9 @@ impl ImmunityDocument {
             };
             let protected = policy.protected_face_ids.contains(&f.id);
             if protected
-                && ((method != RepairMethod::ExactRationalReconcile && src != f) || bound != 0.)
+                && ((method != DraftMethod::Legacy(RepairMethod::ExactRationalReconcile)
+                    && src != f)
+                    || bound != 0.)
             {
                 return refusal(RefusalReason::ProtectedFaceMoved { face_id: f.id });
             }
@@ -1071,16 +1174,18 @@ impl ImmunityDocument {
         if measurements.max_paired_lift_bound_mm > policy.sewing_tolerance_mm {
             return refusal(RefusalReason::Revalidation);
         }
-        ImmunityPreview::Repair(Box::new(ImmunityProposal {
-            document_id: self.id,
-            base_revision: self.revision,
-            source: self.faces.clone(),
+        PreparedPreview::Repair(
             method,
-            before,
-            after,
-            shell: verified,
-            measurements,
-        }))
+            Box::new(PreparedProposal {
+                document_id: self.id,
+                base_revision: self.revision,
+                source: self.faces.clone(),
+                before,
+                after,
+                shell: verified,
+                measurements,
+            }),
+        )
     }
     /// The proposal is immutable, document/revision-bound, and deterministically
     /// replayed against the exact current source and original hardpoint targets
@@ -1105,5 +1210,32 @@ impl ImmunityDocument {
         self.faces = replay.shell.faces().to_vec();
         self.revision = revision;
         Ok(replay.after)
+    }
+    /// Commit only the typed opt-in proposal, with the same exact source,
+    /// document identity, revision and deterministic replay requirements.
+    /// No intermediate geometry is published.
+    pub fn commit_mixed(
+        &mut self,
+        proposal: &MixedImmunityProposal,
+    ) -> Result<ImmunityReport, ImmunityError> {
+        if proposal.data.document_id != self.id {
+            return Err(ImmunityError::ForeignProposal);
+        }
+        if proposal.data.base_revision != self.revision || proposal.data.source != self.faces {
+            return Err(ImmunityError::StaleProposal);
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(ImmunityError::RevisionExhausted)?;
+        let MixedImmunityPreview::Repair(replay) = self.preview_mixed() else {
+            return Err(ImmunityError::RevalidationFailed);
+        };
+        if *replay != *proposal {
+            return Err(ImmunityError::RevalidationFailed);
+        }
+        self.faces = replay.data.shell.faces().to_vec();
+        self.revision = revision;
+        Ok(replay.data.after)
     }
 }
