@@ -18,10 +18,14 @@ For every case:
   axis-aligned box around the volume, which would be a false refusal if the
   verdict is clear.
 
-A length of an axis can be irrational. Its inverse is then replaced by a
-rational value with a relative error below 2^-200, and every comparison keeps
-a reserve of 1e-40 mm, far above the effect of that error on coordinates below
-1e12 mm. Rational lengths are exact and need no reserve.
+An irrational inverse length is bounded by an exact rational lower value.
+Exact squared comparisons verify the enclosure. The contracted coordinate
+map can only decrease signed distance, so its lower proof is conservative
+at any finite scale. Interior witness upper bounds use exact squared
+inequalities with the original axes. Outside, an explicitly proved feasible
+world point of the box gives a squared Euclidean upper bound. The original
+1e-40 mm reference reserve is retained as an extra conservative margin, not
+used as an estimate of absolute rounding error.
 """
 import argparse
 import json
@@ -35,6 +39,9 @@ import negative_space_reference as base  # noqa: E402
 
 BITS = 220
 RESERVE = F(1, 10**40)
+COMPONENT = [F(1e-100), F(1e100)]
+WEIGHT_MIN = F(1e-12)
+MAX_CELLS = 4096
 
 
 def dot(a, b):
@@ -52,13 +59,50 @@ def inverse_length(a):
     return F(math.isqrt((q.denominator << 2 * size) // q.numerator), 1 << size), False
 
 
+def admitted_surface(case):
+    """Check the exact stored native source shape; no refit or normalization."""
+    source = case["surface"]
+    counts, cells = [], []
+    for degree, knots in ((source["pu"], source["ku"]), (source["pv"], source["kv"])):
+        if type(degree) is not int or not 1 <= degree <= 12:
+            return False
+        k = [base.num(v) for v in knots]
+        count = len(k) - degree - 1
+        if not degree + 1 <= count <= 256 or any(a > b for a, b in zip(k, k[1:])):
+            return False
+        start, end = k[degree], k[count]
+        if (start >= end or not math.isfinite(float(end - start))
+                or any(v != start for v in k[:degree + 1])
+                or any(v != end for v in k[count:])):
+            return False
+        previous, multiplicity = start, 0
+        for v in k[degree + 1:count]:
+            multiplicity = multiplicity + 1 if v == previous else 1
+            if not start < v < end or multiplicity > degree:
+                return False
+            previous = v
+        counts.append(count)
+        cells.append(len(base.intervals(k)))
+    count = counts[0] * counts[1]
+    weights = [base.num(x) for x in source["weights"]]
+    poles = [base.num(x) for x in source["poles"]]
+    return (cells[0] * cells[1] <= MAX_CELLS
+            and len(poles) == 3 * count and len(weights) == count
+            and max(weights) == 1 and all(WEIGHT_MIN <= w <= 1 for w in weights))
+
+
 def load(case):
     s = base.load({**case, "box": case["center"] + case["center"]})
     center = [base.num(x) for x in case["center"]]
     half = [base.num(x) for x in case["half"]]
     axes = [base.num(x) for x in case["axes"]]
+    if len(axes) != 9 or len(center) != 3 or len(half) != 3:
+        return s, center, [], half, False
     axes = [axes[i : i + 3] for i in (0, 3, 6)]
-    frame = all(dot(axes[i], axes[j]) == 0 for i, j in ((0, 1), (0, 2), (1, 2))) and all(any(a) for a in axes)
+    frame = (all(x == 0 or COMPONENT[0] <= abs(x) <= COMPONENT[1]
+                 for a in axes for x in a)
+             and all(dot(axes[i], axes[j]) == 0 for i, j in ((0, 1), (0, 2), (1, 2)))
+             and all(any(a) for a in axes))
     return s, center, axes, half, frame and min(half) > 0
 
 
@@ -71,31 +115,73 @@ def local(s, center, unit, half):
     return {**s, "h": h, "lo": [-x for x in half], "hi": list(half)}
 
 
-def not_farther(p, center, unit, half, upper):
-    """Is a world point at most `upper` from the volume, in the world?"""
+def not_farther(p, center, axes, unit, half, upper):
+    """Exact signed upper for inside; proved feasible world point outside."""
     r = [x - c for x, c in zip(p, center)]
+    projections = [dot(a, r) for a in axes]
+    norm_squared = [dot(a, a) for a in axes]
+    # True classification must not depend on a contracted irrational frame.
+    if all(d * d <= h * h * q for d, h, q in zip(projections, half, norm_squared)):
+        # d_abs/sqrt(q) - h <= upper exactly, including face contact.
+        return all(h + upper >= 0 and d * d <= (h + upper)**2 * q
+                   for d, h, q in zip(projections, half, norm_squared))
+    if upper < 0:
+        return False
+    # A rational world point, not necessarily the closest one. Even when
+    # approximate local coordinates appear inside, check exact feasibility.
     y = [dot(e, r) for e in unit]
     t = [min(max(a, -h), h) for a, h in zip(y, half)]
-    if t == y:
-        return max(abs(a) - h for a, h in zip(y, half)) <= upper
     x = [center[k] + sum(t[i] * unit[i][k] for i in range(3)) for k in range(3)]
-    return upper >= 0 and sum((a - b) ** 2 for a, b in zip(p, x)) <= upper * upper
+    displacement = [v - c for v, c in zip(x, center)]
+    if not all(dot(a, displacement)**2 <= h*h*q
+               for a, h, q in zip(axes, half, norm_squared)):
+        return False
+    return sum((a - b)**2 for a, b in zip(p, x)) <= upper * upper
+
+
+def source_point(s, near):
+    """Only a point of a real closed native knot cell is a witness."""
+    span = near["span"]
+    f = [base.num(x) for x in near["fraction"]]
+    if (len(span) != 2 or len(f) != 2
+            or any(type(i) is not int or not 0 <= i < len(base.intervals(k))
+                   for i, k in zip(span, s["knots"]))
+            or any(not 0 <= x <= 1 for x in f)):
+        return None
+    return base.point(s, span, f)
 
 
 def audit(case):
+    # Invalid or unadmitted data are never a certificate.
+    try:
+        return audit_valid_input(case)
+    except (ValueError, OverflowError, ZeroDivisionError, IndexError, KeyError, TypeError):
+        return {"case": case.get("name"), "frame": False, "ok": False}
+
+
+def audit_valid_input(case):
     s, center, axes, half, frame = load(case)
     required, lower, margin = (base.num(case[k][0]) for k in ("required", "lower", "margin"))
     near = case["nearest"]
     upper = base.num(near["upper"][0])
     if not frame:
         return {"case": case["name"], "frame": False, "ok": False}
+    if not admitted_surface(case) or required < 0:
+        return {"case": case["name"], "frame": True, "ok": False}
     scale = [inverse_length(a) for a in axes]
+    # Verify the inverse bounds with exact squares. Each contracted axis
+    # coordinate has smaller absolute magnitude; the centered rectangular
+    # signed distance is monotone in those magnitudes.
+    tiny = F(1, 2**200)
+    if not all(r > 0 and r*r*dot(a, a) <= 1 <= (r*(1+tiny))**2*dot(a, a)
+               for a, (r, _) in zip(axes, scale)):
+        return {"case": case["name"], "frame": True, "ok": False}
     exact = all(e for _, e in scale)
     reserve = F(0) if exact else RESERVE
     unit = [[x * r for x in a] for a, (r, _) in zip(axes, scale)]
     used = base.whole(local(s, center, unit, half), lower + reserve)
-    p = base.point(s, near["span"], [base.num(x) for x in near["fraction"]])
-    reached = not_farther(p, center, unit, half, upper - reserve)
+    p = source_point(s, near)
+    reached = p is not None and not_farther(p, center, axes, unit, half, upper - reserve)
     regular = base.normals(s)
     clear = lower > required + base.GATE
     follows = {
@@ -104,6 +190,8 @@ def audit(case):
         "breach": upper < required,
         "unresolved": not clear and upper >= required,
     }[case["verdict"]] and margin <= lower - required
+    # A contracted world AABB is contained in the true world AABB, so
+    # a near station here is also near the actual axis-aligned enclosure.
     size = [sum(h * abs(e[k]) for h, e in zip(half, unit)) for k in range(3)]
     world = {**s, "lo": [c - x for c, x in zip(center, size)], "hi": [c + x for c, x in zip(center, size)]}
     return {
