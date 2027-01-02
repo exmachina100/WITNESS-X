@@ -512,6 +512,7 @@ pub fn arrange_free_region(
                 level,
                 lines: false,
             },
+            &mut false,
         ) {
             Err(ArrangementError::InvalidFace { .. }) if level < MAX_REFINEMENT => level += 1,
             done => return done,
@@ -534,15 +535,18 @@ pub(crate) fn arrange_refined(
     source: &FreeTrimRegion,
     cuts: &[ArrangementCut],
     mode: Refinement,
+    cap_exceeded: &mut bool,
 ) -> Result<FaceArrangement, ArrangementError> {
+    *cap_exceeded = false;
     check_cuts(source, cuts)?;
-    arrange(source, cuts, mode)
+    arrange(source, cuts, mode, cap_exceeded)
 }
 
 fn arrange(
     source: &FreeTrimRegion,
     cuts: &[ArrangementCut],
     mode: Refinement,
+    cap_exceeded: &mut bool,
 ) -> Result<FaceArrangement, ArrangementError> {
     use ArrangementError::*;
     let chart = Chart::new(source);
@@ -692,8 +696,15 @@ fn arrange(
         .iter()
         .enumerate()
         .map(|(face, o)| {
-            FreeTrimRegion::new(source.surface().clone(), o.1[0].1.clone(), vec![])
-                .map_err(|source| InvalidFace { face, source })
+            let over = o.1[0].1.len() > MAX_VERTICES;
+            FreeTrimRegion::new(source.surface().clone(), o.1[0].1.clone(), vec![]).map_err(
+                |source| {
+                    if over && matches!(source, Error::InvalidInput) {
+                        *cap_exceeded = true;
+                    }
+                    InvalidFace { face, source }
+                },
+            )
         })
         .collect::<Result<Vec<_>, _>>()?;
     for hole in inner {
@@ -729,10 +740,21 @@ fn arrange(
                 }
                 curves.push(c);
             }
+            let over = curves
+                .iter()
+                .try_fold(0_usize, |n, c| {
+                    n.checked_add(c.len()).filter(|v| *v <= MAX_VERTICES)
+                })
+                .is_none();
             let holes = curves.split_off(1);
             let region =
                 FreeTrimRegion::new(source.surface().clone(), curves.swap_remove(0), holes)
-                    .map_err(|source| InvalidFace { face, source })?;
+                    .map_err(|source| {
+                        if over && matches!(source, Error::InvalidInput) {
+                            *cap_exceeded = true;
+                        }
+                        InvalidFace { face, source }
+                    })?;
             Ok(ImprintFace { region, arcs })
         })
         .collect::<Result<_, ArrangementError>>()?;
@@ -807,24 +829,107 @@ fn meet_only_at_vertex(
 /// One region per face with the edges of its rings in order.
 pub(crate) type TraversedFace = (FreeTrimRegion, Vec<Traversal>);
 
+/// Coverage/contact/area-proven provisional traversal counts. These are
+/// not admitted regions: an over-cap piece or an unassigned hole is never
+/// returned as geometry. Every small sibling must already independently
+/// satisfy the unchanged region constructor, and every piece is validated
+/// again before the final arrangement can succeed.
+pub(crate) struct ArrangementCapState {
+    pub(crate) rings: Vec<Vec<Traversal>>,
+    pub(crate) excess: usize,
+    pub(crate) owned_holes: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct ArrangementDiagnostics {
+    pub(crate) pinched: Option<Traversal>,
+    pub(crate) over_cap: Option<Traversal>,
+    pub(crate) cap_state: Option<ArrangementCapState>,
+}
+
+// Record a deterministic integer potential only after the original
+// traversal contact/area checks. Before hole ownership is known this is
+// an outer-loop lower bound; do not compare it as if owned holes were
+// counted. This bounded retry never skips final region validation.
+type OuterTraversal = (f64, Vec<(Traversal, Vec<UvCurve>)>);
+
+fn cap_state(
+    source: &FreeTrimRegion,
+    outers: &[OuterTraversal],
+    owned_holes: bool,
+) -> Option<ArrangementCapState> {
+    let counts: Vec<usize> = outers
+        .iter()
+        .map(|(_, rings)| {
+            if owned_holes {
+                rings.iter().map(|(r, _)| r.len()).sum()
+            } else {
+                rings[0].0.len()
+            }
+        })
+        .collect();
+    let excess = counts
+        .iter()
+        .map(|&n| n.saturating_sub(MAX_VERTICES))
+        .sum::<usize>();
+    if excess == 0 {
+        return None;
+    }
+    for ((_, rings), count) in outers.iter().zip(counts) {
+        if count <= MAX_VERTICES {
+            let holes = if owned_holes {
+                rings[1..].iter().map(|(_, c)| c.clone()).collect()
+            } else {
+                vec![]
+            };
+            FreeTrimRegion::new(source.surface().clone(), rings[0].1.clone(), holes).ok()?;
+        }
+    }
+    let rings = outers
+        .iter()
+        .map(|(_, r)| {
+            if owned_holes {
+                r.iter().map(|(t, _)| t.clone()).collect()
+            } else {
+                vec![r[0].0.clone()]
+            }
+        })
+        .collect();
+    Some(ArrangementCapState {
+        rings,
+        excess,
+        owned_holes,
+    })
+}
+
 /// Divide a region along edges that already meet only at identical end
 /// poles. The first `boundary` edges are the complete outline and holes with
 /// material on their left; the others are cuts, which may also end at
 /// original outline vertices. Contact errors name the edge as `cut`.
 /// `pinched` receives a loop that passes one vertex twice, which no single
 /// region can represent; the result is then an error.
+/// `over_cap` identifies the actual outer traversal only when the unchanged
+/// region arc cap would be exceeded. It never substitutes for validation.
 pub(crate) fn arrange_edges(
     source: &FreeTrimRegion,
     edges: &[UvCurve],
     boundary: usize,
-    pinched: &mut Option<Traversal>,
+    diagnostic: &mut ArrangementDiagnostics,
 ) -> Result<Vec<TraversedFace>, ArrangementError> {
     let chart = Chart::new(source);
     let mut whole = 0.;
     for (i, ring) in source.loops().iter().enumerate() {
         whole += chart.area(ring)?.abs() * if i == 0 { 1. } else { -1. };
     }
-    traverse(source, &chart, edges, boundary, whole, &|e| (e, 0), pinched)
+    traverse(
+        source,
+        &chart,
+        edges,
+        boundary,
+        whole,
+        &|e| (e, 0),
+        diagnostic,
+    )
 }
 
 fn traverse(
@@ -834,7 +939,7 @@ fn traverse(
     boundary: usize,
     whole: f64,
     name: &dyn Fn(usize) -> (usize, usize),
-    pinched: &mut Option<Traversal>,
+    diagnostic: &mut ArrangementDiagnostics,
 ) -> Result<Vec<TraversedFace>, ArrangementError> {
     use ArrangementError::*;
     // Directions leaving each vertex: (edge, leaves along its own sense).
@@ -922,7 +1027,7 @@ fn traverse(
     if let Some(cut) = slit {
         return Err(Slit { cut });
     }
-    *pinched = loops
+    diagnostic.pinched = loops
         .iter()
         .find(|ring| {
             let mut seen = std::collections::BTreeSet::new();
@@ -961,10 +1066,16 @@ fn traverse(
     if !relative_gap.is_finite() || relative_gap > 1e-9 {
         return Err(AreaMismatch { relative_gap });
     }
+    if diagnostic.pinched.is_none() {
+        diagnostic.cap_state = cap_state(source, &outers, inner.is_empty());
+    }
     let plain = outers
         .iter()
         .enumerate()
         .map(|(face, o)| {
+            if o.1[0].0.len() > MAX_VERTICES {
+                diagnostic.over_cap = Some(o.1[0].0.clone());
+            }
             FreeTrimRegion::new(source.surface().clone(), o.1[0].1.clone(), vec![])
                 .map_err(|source| InvalidFace { face, source })
         })
@@ -982,11 +1093,23 @@ fn traverse(
         let owner = owner.ok_or(Geometry(Error::ConstraintViolation))?;
         outers[owner].1.push(hole);
     }
+    if diagnostic.pinched.is_none() {
+        diagnostic.cap_state = cap_state(source, &outers, true);
+    }
     outers
         .into_iter()
         .enumerate()
         .map(|(face, (_, rings))| {
             let (used, mut curves): (Vec<_>, Vec<_>) = rings.into_iter().unzip();
+            if used
+                .iter()
+                .try_fold(0_usize, |n, r| {
+                    n.checked_add(r.len()).filter(|v| *v <= MAX_VERTICES)
+                })
+                .is_none()
+            {
+                diagnostic.over_cap = Some(used[0].clone());
+            }
             let holes = curves.split_off(1);
             let region =
                 FreeTrimRegion::new(source.surface().clone(), curves.swap_remove(0), holes)

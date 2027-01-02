@@ -151,6 +151,7 @@ fn target_patch(e: &StepEdge) -> Result<Surface, StepError> {
             &[e.jet(0., 0)?[0], e.jet(1., 0)?[0]],
             &[1., 1.],
         )?),
+        EdgeGeometry::Circle { .. } => Err(StepError::UnsupportedEntity(e.curve_id)),
         EdgeGeometry::Spline(c) => {
             let reverse = e.params[0] > e.params[1];
             let a = normalized_axis(c.axis(), reverse)?;
