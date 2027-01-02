@@ -1676,3 +1676,12 @@ limits and APIs unchanged. Dedicated actual native and independent
 reference workflow appended, inherited workflow registrations additive
 only. Full exact-source validation/CI required before integration.
 No release, general global design optimizer, new benchmark criteria or score.
+
+Multiverse validation-harness correction: the immutable first metadata
+candidate's full local native, strict, adapter/WASM and all 59 inherited
+reference groups passed. Its newly registered dedicated command was
+rejected by Cargo before test execution because the test-harness
+arguments lacked the required `--` separator; this is a workflow syntax
+error, not a geometric test failure. Correct only that invocation and
+rerun the exact dedicated gate. Original source, thresholds, original
+reference workloads and registration unchanged. No score or release.
