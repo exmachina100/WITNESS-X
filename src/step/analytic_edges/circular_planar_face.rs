@@ -1,5 +1,5 @@
 //! Opt-in read-only rectangular planar ADVANCED_FACE with one direct
-//! CIRCLE hole. No polygon substitution or pcurve/shell promotion.
+//! CIRCLE hole, or opt-in bounded multiple holes. No polygon substitution or pcurve/shell promotion.
 use super::*;
 use crate::{
     nurbs::Surface,
@@ -60,6 +60,46 @@ impl CircularPlanarStepFace {
         self.normal
     }
     /// Analytic original source rectangle minus circular hole, in mm².
+    pub fn area_mm2(&self) -> f64 {
+        self.area
+    }
+    pub fn region(&self) -> &FreeTrimRegion {
+        &self.region
+    }
+    pub fn arc_sources(&self, ring: usize) -> Option<&[CircularPlanarArcSource]> {
+        self.sources.get(ring).map(Vec::as_slice)
+    }
+    pub fn classify(&self, uv: Uv) -> Result<TrimLocation, StepError> {
+        Ok(self.region.classify(uv)?)
+    }
+}
+
+/// Separate variable-hole read-only face. The original two-bound result
+/// and single-hole API keep their exact public shape and admission limit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MultiCircularPlanarStepFace {
+    id: u64,
+    surface: u64,
+    bounds: Vec<u64>,
+    normal: Point,
+    area: f64,
+    region: FreeTrimRegion,
+    sources: Vec<Vec<CircularPlanarArcSource>>,
+}
+impl MultiCircularPlanarStepFace {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+    pub fn surface_id(&self) -> u64 {
+        self.surface
+    }
+    /// Outer first, followed by holes in their original face bound order.
+    pub fn bound_ids(&self) -> &[u64] {
+        &self.bounds
+    }
+    pub fn normal(&self) -> Point {
+        self.normal
+    }
     pub fn area_mm2(&self) -> f64 {
         self.area
     }
@@ -210,6 +250,132 @@ fn source_map(
         region_span,
     }
 }
+#[derive(Clone, Copy)]
+struct HoleProof {
+    analytic: AnalyticCurve,
+    center: Uv,
+    radius: f64,
+    sense: f64,
+}
+fn prove_hole(chart: &Chart, hole: &Bound, ranges: [[f64; 2]; 2]) -> Result<HoleProof, StepError> {
+    if !(1..=2).contains(&hole.edges.len()) {
+        return Err(invalid(hole.id));
+    }
+    let EdgeGeometry::Circle { analytic, .. } = &hole.edges[0].edge.curve else {
+        return Err(invalid(hole.id));
+    };
+    let CurveKind::Ellipse {
+        placement,
+        major,
+        minor,
+    } = analytic.kind
+    else {
+        return Err(invalid(hole.id));
+    };
+    if major != minor {
+        return Err(invalid(hole.id));
+    }
+    let sense = chart
+        .same_plane_normal(placement.z)
+        .ok_or(invalid(hole.id))?;
+    let center = chart.uv(placement.origin)?;
+    for (i, h) in ranges.iter().enumerate() {
+        // Outward circle bounds plus existing physical separation gate.
+        if ((center[i] - major).next_down() - ENDPOINT_MM).next_down() <= h[0]
+            || ((center[i] + major).next_up() + ENDPOINT_MM).next_up() >= h[1]
+        {
+            return Err(Error::ConstraintViolation.into());
+        }
+    }
+    Ok(HoleProof {
+        analytic: *analytic,
+        center,
+        radius: major,
+        sense,
+    })
+}
+
+/// Strict disjointness of the two actual analytic circle loci, including
+/// the unchanged individual edge-locus uncertainty. All operations in the
+/// comparison enclose the exact stored binary64 values outward. Do not
+/// use bbox overlap as a contact test or sample the circular perimeter.
+fn pair_disjoint(a: HoleProof, b: HoleProof) -> Result<(), StepError> {
+    let dx = exact_add(a.center[0], -b.center[0])?;
+    let dy = exact_add(a.center[1], -b.center[1])?;
+    let lower = ((dx * dx).next_down().max(0.) + (dy * dy).next_down().max(0.)).next_down();
+    let reach = ((a.radius + b.radius).next_up() + 2. * ENDPOINT_MM).next_up();
+    let upper = (reach * reach).next_up();
+    if !lower.is_finite() || !upper.is_finite() || lower <= upper {
+        return Err(Error::ConstraintViolation.into());
+    }
+    Ok(())
+}
+
+fn build_hole(
+    chart: &Chart,
+    hole: &Bound,
+    proof: HoleProof,
+    same: bool,
+) -> Result<(Vec<UvCurve>, Vec<CircularPlanarArcSource>), StepError> {
+    let mut circular = vec![];
+    let mut circular_src = vec![];
+    for e in &hole.edges {
+        let EdgeGeometry::Circle {
+            analytic: own,
+            rational: q,
+        } = &e.edge.curve
+        else {
+            return Err(invalid(hole.id));
+        };
+        let delta = e.edge.params[1] - e.edge.params[0];
+        let signed = delta * proof.sense * if e.forward { 1. } else { -1. };
+        if own != &proof.analytic || signed >= 0. || !signed.is_finite() {
+            return Err(invalid(hole.id));
+        }
+        let points = q.poles();
+        let weights = q.weights();
+        if points[0] != e.edge.vertices[0].point
+            || *points.last().ok_or(invalid(hole.id))? != e.edge.vertices[1].point
+        {
+            return Err(Error::ConstraintViolation.into());
+        }
+        let spans = q
+            .axis()
+            .knots()
+            .windows(2)
+            .filter_map(|w| (w[0] < w[1]).then_some([w[0], w[1]]))
+            .collect::<Vec<_>>();
+        if q.axis().degree() != 2 || points.len() != 2 * spans.len() + 1 {
+            return Err(invalid(hole.id));
+        }
+        for j in 0..spans.len() {
+            let k = if e.forward { j } else { spans.len() - 1 - j };
+            let [a, b] = spans[k];
+            let mut p = points[2 * k..2 * k + 3]
+                .iter()
+                .map(|&p| chart.uv(p))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut w = weights[2 * k..2 * k + 3].to_vec();
+            if !e.forward {
+                p.reverse();
+                w.reverse();
+            }
+            let arc = UvCurve::new(Axis::new(2, vec![a, a, a, b, b, b])?, p, w.clone())?;
+            if arc.weights() != w {
+                return Err(invalid(hole.id));
+            }
+            circular.push(arc);
+            circular_src.push(source_map(
+                e,
+                hole.id,
+                same,
+                if e.forward { [a, b] } else { [b, a] },
+            ));
+        }
+    }
+    Ok((circular, circular_src))
+}
+
 impl StepFile {
     /// Independently admitted direct circular planar face; existing
     /// advanced_face, planar shells and pcurve profiles are unchanged.
@@ -217,6 +383,30 @@ impl StepFile {
         &self,
         id: u64,
     ) -> Result<CircularPlanarStepFace, StepError> {
+        let d = self.read_direct_circular_face(id, false)?;
+        Ok(CircularPlanarStepFace {
+            id: d.id,
+            surface: d.surface,
+            bounds: d.bounds.try_into().map_err(|_| invalid(id))?,
+            normal: d.normal,
+            area: d.area,
+            region: d.region,
+            sources: d.sources.try_into().map_err(|_| invalid(id))?,
+        })
+    }
+    /// Opt-in strictly separated 2..15 direct circular holes in one
+    /// original rectangular planar face. No change to the single-hole API.
+    pub fn direct_multi_circular_planar_face(
+        &self,
+        id: u64,
+    ) -> Result<MultiCircularPlanarStepFace, StepError> {
+        self.read_direct_circular_face(id, true)
+    }
+    fn read_direct_circular_face(
+        &self,
+        id: u64,
+        multi: bool,
+    ) -> Result<MultiCircularPlanarStepFace, StepError> {
         let a = self.entity(id)?.simple("ADVANCED_FACE", 4)?;
         name(&a[0], id)?;
         let sid = reference(&a[2], id)?;
@@ -227,7 +417,7 @@ impl StepFile {
         let chart = Chart::new(&support.placement)?;
         let same = boolean(&a[3], id)?;
         let refs = list(&a[1], id)?;
-        if refs.len() != 2 {
+        if (!multi && refs.len() != 2) || (multi && !(3..=16).contains(&refs.len())) {
             return Err(invalid(id));
         }
         let mut bounds = vec![];
@@ -284,40 +474,21 @@ impl StepFile {
                     .all(|e| matches!(e.edge.curve, EdgeGeometry::Line(_)))
             })
             .ok_or(invalid(id))?;
-        bounds.swap(0, outer_index);
-        if bounds[1].explicit_outer {
-            return Err(invalid(bounds[1].id));
+        let outer = bounds.remove(outer_index);
+        bounds.insert(0, outer);
+        if let Some(b) = bounds[1..].iter().find(|b| b.explicit_outer) {
+            return Err(invalid(b.id));
         }
         let outer = &bounds[0];
-        let hole = &bounds[1];
         let (ranges, ps) = rectangle(&chart, outer)?;
-        if !(1..=2).contains(&hole.edges.len()) {
-            return Err(invalid(hole.id));
-        }
-        let EdgeGeometry::Circle { analytic, .. } = &hole.edges[0].edge.curve else {
-            return Err(invalid(hole.id));
-        };
-        let CurveKind::Ellipse {
-            placement,
-            major,
-            minor,
-        } = analytic.kind
-        else {
-            return Err(invalid(hole.id));
-        };
-        if major != minor {
-            return Err(invalid(hole.id));
-        }
-        let sense = chart
-            .same_plane_normal(placement.z)
-            .ok_or(invalid(hole.id))?;
-        let center = chart.uv(placement.origin)?;
-        for (i, h) in ranges.iter().enumerate() {
-            // Outward circle bounds plus existing physical separation gate.
-            if ((center[i] - major).next_down() - ENDPOINT_MM).next_down() <= h[0]
-                || ((center[i] + major).next_up() + ENDPOINT_MM).next_up() >= h[1]
-            {
-                return Err(Error::ConstraintViolation.into());
+        let holes = &bounds[1..];
+        let proofs = holes
+            .iter()
+            .map(|h| prove_hole(&chart, h, ranges))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (i, &a) in proofs.iter().enumerate() {
+            for &b in &proofs[..i] {
+                pair_disjoint(a, b)?;
             }
         }
         let [[u0, u1], [v0, v1]] = ranges;
@@ -333,7 +504,7 @@ impl StepFile {
             .chain(chart.origin.iter())
             .chain(ranges.iter().flatten())
             .map(|x| x.abs())
-            .fold(major, f64::max);
+            .fold(proofs.iter().map(|p| p.radius).fold(0., f64::max), f64::max);
         if !world.is_finite() || (world * 64. * f64::EPSILON).next_up() > ENDPOINT_MM {
             return Err(Error::ConstraintViolation.into());
         }
@@ -359,77 +530,69 @@ impl StepFile {
             ));
         }
         let mut circular = vec![];
-        let mut circular_src = vec![];
-        for e in &hole.edges {
-            let EdgeGeometry::Circle {
-                analytic: own,
-                rational: q,
-            } = &e.edge.curve
-            else {
-                return Err(invalid(hole.id));
-            };
-            let delta = e.edge.params[1] - e.edge.params[0];
-            let signed = delta * sense * if e.forward { 1. } else { -1. };
-            if own != analytic || signed >= 0. || !signed.is_finite() {
-                return Err(invalid(hole.id));
-            }
-            let points = q.poles();
-            let weights = q.weights();
-            if points[0] != e.edge.vertices[0].point
-                || *points.last().ok_or(invalid(hole.id))? != e.edge.vertices[1].point
-            {
-                return Err(Error::ConstraintViolation.into());
-            }
-            let spans = q
-                .axis()
-                .knots()
-                .windows(2)
-                .filter_map(|w| (w[0] < w[1]).then_some([w[0], w[1]]))
-                .collect::<Vec<_>>();
-            if q.axis().degree() != 2 || points.len() != 2 * spans.len() + 1 {
-                return Err(invalid(hole.id));
-            }
-            for j in 0..spans.len() {
-                let k = if e.forward { j } else { spans.len() - 1 - j };
-                let [a, b] = spans[k];
-                let mut p = points[2 * k..2 * k + 3]
-                    .iter()
-                    .map(|&p| chart.uv(p))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let mut w = weights[2 * k..2 * k + 3].to_vec();
-                if !e.forward {
-                    p.reverse();
-                    w.reverse();
-                }
-                let arc = UvCurve::new(Axis::new(2, vec![a, a, a, b, b, b])?, p, w.clone())?;
-                if arc.weights() != w {
-                    return Err(invalid(hole.id));
-                }
-                circular.push(arc);
-                circular_src.push(source_map(
-                    e,
-                    hole.id,
-                    same,
-                    if e.forward { [a, b] } else { [b, a] },
-                ));
-            }
+        let mut sources = vec![line_src];
+        for (hole, proof) in holes.iter().zip(&proofs) {
+            let (arcs, map) = build_hole(&chart, hole, *proof, same)?;
+            circular.push(arcs);
+            sources.push(map);
         }
         // Original FreeTrimRegion validates exact cyclic endpoint identity,
         // positive native Bezier spans, noncontact, strict hole ownership.
-        let region = FreeTrimRegion::new(surface, line_arcs, vec![circular])?;
-        let area = (u1 - u0) * (v1 - v0) - std::f64::consts::PI * major * major;
+        let region = FreeTrimRegion::new(surface, line_arcs, circular)?;
+        let removed = proofs
+            .iter()
+            .map(|p| std::f64::consts::PI * p.radius * p.radius)
+            .sum::<f64>();
+        let area = (u1 - u0) * (v1 - v0) - removed;
         if !area.is_finite() || area <= 0. {
             return Err(invalid(id));
         }
         let normal = support.placement.z.map(|x| if same { x } else { -x });
-        Ok(CircularPlanarStepFace {
+        Ok(MultiCircularPlanarStepFace {
             id,
             surface: sid,
-            bounds: [outer.id, hole.id],
+            bounds: bounds.iter().map(|b| b.id).collect(),
             normal,
             area,
             region,
-            sources: [line_src, circular_src],
+            sources,
         })
+    }
+}
+
+#[cfg(test)]
+mod pair_proof_tests {
+    use super::*;
+    fn h(x: f64, y: f64, r: f64) -> HoleProof {
+        HoleProof {
+            analytic: AnalyticCurve {
+                kind: CurveKind::Ellipse {
+                    placement: Placement {
+                        origin: [x, y, 0.],
+                        x: [1., 0., 0.],
+                        y: [0., 1., 0.],
+                        z: [0., 0., 1.],
+                    },
+                    major: r,
+                    minor: r,
+                },
+            },
+            center: [x, y],
+            radius: r,
+            sense: 1.,
+        }
+    }
+    #[test]
+    fn exact_pair_margin_separates_only_provably_disjoint_loci() {
+        let a = h(18., 18., 6.);
+        for x in [18., 31.5, 32., 32. + 2_f64.powi(-27)] {
+            assert!(pair_disjoint(a, h(x, 18., 8.)).is_err());
+        }
+        assert!(pair_disjoint(a, h(32. + 2_f64.powi(-24), 18., 8.)).is_ok());
+        assert!(pair_disjoint(a, h(29., 29., 8.)).is_ok());
+        assert!(pair_disjoint(h(-1e308, 0., 1.), h(1e308, 0., 1.)).is_err());
+        // A mathematically positive gap whose center subtraction cannot be
+        // represented exactly does not bypass the strict proof.
+        assert!(pair_disjoint(h(1e-300, 0., 1.), h(10., 0., 1.)).is_err());
     }
 }

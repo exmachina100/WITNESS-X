@@ -10,7 +10,9 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 mod circle_certificate;
 mod circular_planar_face;
-pub use circular_planar_face::{CircularPlanarArcSource, CircularPlanarStepFace};
+pub use circular_planar_face::{
+    CircularPlanarArcSource, CircularPlanarStepFace, MultiCircularPlanarStepFace,
+};
 mod mixed_shell;
 pub use mixed_shell::{
     StepFaceEdgeUse, StepSeamReport, StepShellEdge, StepShellFace, TopologicalStepShell,
