@@ -72,6 +72,7 @@ on:
       - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-capability-candidate
       - experiment/x04-heterogeneous-top-perimeter-capability-candidate
       - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-perimeter-fillet-capability-candidate
+      - experiment/x04-wx-k100-current-coverage-v3-candidate
   workflow_dispatch:
 jobs:
   independent-edited-shell-step:
