@@ -12,6 +12,7 @@ pub mod correspondence;
 pub mod cylinder_boolean;
 pub mod differential;
 pub mod display_mesh;
+pub mod emotional_geometry;
 pub mod enclosure;
 pub mod energy;
 pub mod exchange;

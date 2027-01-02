@@ -1,0 +1,41 @@
+name: Emotional geometry protected native directional curvature evidence
+on:
+  push:
+    branches:
+      - research/emotional-character-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-and-independent-rational:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Actual native directional curvature and retained Genome tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-emotional-character
+          cargo +1.101.0 test --release --test emotional_geometry_character --test genome_signature --test genome_rational -- --nocapture 2>&1 | tee /tmp/wx-emotional-character/native.log
+      - name: Independent exact Bernstein proof of actual native control nets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/emotional_character_reference.py /tmp/wx-emotional-character/native.log | tee /tmp/wx-emotional-character/independent.json
+      - run: cargo +1.101.0 clippy --release --lib --test emotional_geometry_character -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emotional-character
+          path: /tmp/wx-emotional-character/
+          if-no-files-found: ignore

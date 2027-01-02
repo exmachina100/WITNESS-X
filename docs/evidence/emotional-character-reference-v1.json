@@ -1,0 +1,31 @@
+{
+  "method": "independent exact Fraction Bernstein and Decimal normal curvature, whole projected control-pair lower bound",
+  "rows": [
+    {
+      "case": 0,
+      "target_curvature_error_per_mm": 9.875378549258174e-18,
+      "protected_center_normalized_jet_gap": 1.8443613030870356e-17,
+      "analytic_world_sample_gap_mm": 1.0417727399861192e-17,
+      "complete_boundary_normalized_three_jet_gap": 0.0,
+      "actual_pole_motion_bound_mm": 0.6068148148148147,
+      "independent_projected_control_pair_lower_bound": 0.9999999999999992,
+      "native_projected_lower_bound": 0.9999999999952398,
+      "derivative_control_pairs": 12100,
+      "world_stations": 289,
+      "boundary_stations": 68
+    },
+    {
+      "case": 1,
+      "target_curvature_error_per_mm": 7.019254968931857e-16,
+      "protected_center_normalized_jet_gap": 2.2412491784348787e-17,
+      "analytic_world_sample_gap_mm": 5.0235913680261584e-17,
+      "complete_boundary_normalized_three_jet_gap": 0.0,
+      "actual_pole_motion_bound_mm": 0.9814300831443701,
+      "independent_projected_control_pair_lower_bound": 0.9999999999999957,
+      "native_projected_lower_bound": 0.9999999999894267,
+      "derivative_control_pairs": 12100,
+      "world_stations": 289,
+      "boundary_stations": 68
+    }
+  ]
+}
