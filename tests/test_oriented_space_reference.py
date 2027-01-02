@@ -99,6 +99,30 @@ class OrientedSpace(unittest.TestCase):
             self.assertFalse(result["upper_reached"])
             self.assertFalse(result["ok"])
 
+    def test_exactly_outside_cannot_become_breach_in_contracted_frame(self):
+        enc = lambda x: struct.pack(">d", x).hex()
+        h, y, dy, tilt = 2.**300, 2.**150, 2.**100, 2.**-150
+        case = {
+            "name": "entire surface truly outside, fabricated breach",
+            "verdict": "breach", "center": [enc(0.)] * 3, "half": [enc(h)] * 3,
+            "axes": list(map(enc, [1., tilt, 0., -tilt, 1., 0., 0., 0., 1.])),
+            "surface": {"pu": 1, "pv": 1,
+                        "ku": list(map(enc, [0., 0., 1., 1.])),
+                        "kv": list(map(enc, [0., 0., 1., 1.])),
+                        "poles": list(map(enc, [h,y,0,h,y+dy,0,h,y,1,h,y+dy,1])),
+                        "weights": [enc(1.)] * 4},
+            "required": [enc(0.)], "lower": [enc(-2*h)], "margin": [enc(-2*h)],
+            "cells": 1, "nearest": {"span": [0, 0], "fraction": [enc(0.), enc(0.)],
+                                   "upper": [enc(-2.**79)]},
+        }
+        # The projection numerator is H+1 at the nearest surface corner
+        # and increases with y. The whole surface is outside the true box.
+        self.assertGreater((F(h)+1)**2, F(h)**2 * (1+F(tilt)**2))
+        result = ref.audit(case)
+        self.assertTrue(result["frame"])
+        self.assertFalse(result["upper_reached"])
+        self.assertFalse(result["ok"])
+
     def test_unadmitted_axis_component_scale(self):
         enc = lambda x: struct.pack(">d", x).hex()
         for scale in (2.**400, 2.**-400):
