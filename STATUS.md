@@ -1661,3 +1661,18 @@ Successor of `9448e492c91d7de98f42f0b784806d7569c8f07b` on the same isolated bra
 
 ### README-only advancement preserved in the cap-divider/direct-circle composition
 - Integrate the exact README and sixteen docs/readme SVG blobs from faec75a3bc7ce5568c691edc445e27ff85655289 with the previously verified b61306d108b7218f4954436a742e0ff08b9bd5f2 source. No kernel source, fixtures, criteria, tolerances, or workflow bodies change. This STATUS-only registration note ensures the existing path-filtered verification workflows run on the exact combined candidate.
+
+### Multiverse linked native rational alternatives — isolated candidate
+
+Additive explicit sparse linked handle recipes share the original guarded
+native preview, protected lock, continuity, movement, physical preference,
+deterministic Pareto/diversity and revision-bound commit pipeline.
+[Bounded contract and independent evidence](docs/multiverse-coupled-rational-alternatives.md).
+Actual focused local test-only red and 9/9 old/new green; weighted two-panel
+rational replay checks 300 admitted candidate poles with exact whole
+physical-width order-2 seam coefficient bound, zero protected-lock error,
+six admitted and three typed refusals. Existing Cartesian enumeration,
+limits and APIs unchanged. Dedicated actual native and independent
+reference workflow appended, inherited workflow registrations additive
+only. Full exact-source validation/CI required before integration.
+No release, general global design optimizer, new benchmark criteria or score.
