@@ -1,0 +1,40 @@
+name: Native CHRONOS canonical archive and independent rational evidence
+on:
+  push:
+    branches:
+      - experiment/x04-chronos-versioned-native-archive-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-native-and-fraction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Actual native archive export import and checksum-valid forged refusals
+        shell: bash
+        env:
+          WX_CHRONOS_ARCHIVE_EVIDENCE: /tmp/chronos-native.wxchron
+          RUSTFLAGS: -C debug-assertions=yes -C overflow-checks=yes
+        run: |
+          set -euo pipefail
+          cargo +1.101.0 test --release --test chronos_archive --test chronos_semantic_history -- --nocapture 2>&1 | tee /tmp/chronos-native.log
+      - name: Independent actual archive rational geometry and lineage proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/chronos_archive_reference.py --archive /tmp/chronos-native.wxchron | tee /tmp/chronos-reference.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chronos-native-archive-proof
+          path: |
+            /tmp/chronos-native.wxchron
+            /tmp/chronos-native.log
+            /tmp/chronos-reference.json
+          if-no-files-found: error

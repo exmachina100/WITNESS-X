@@ -1661,3 +1661,21 @@ Successor of `9448e492c91d7de98f42f0b784806d7569c8f07b` on the same isolated bra
 
 ### README-only advancement preserved in the cap-divider/direct-circle composition
 - Integrate the exact README and sixteen docs/readme SVG blobs from faec75a3bc7ce5568c691edc445e27ff85655289 with the previously verified b61306d108b7218f4954436a742e0ff08b9bd5f2 source. No kernel source, fixtures, criteria, tolerances, or workflow bodies change. This STATUS-only registration note ensures the existing path-filtered verification workflows run on the exact combined candidate.
+
+## CHRONOS-2 candidate — canonical versioned native geometry archive
+Exact focused source dd7ce01b45ff466bdf521291cff342c9bbfc9d4e, tree
+df9971b006733b00948e041c2176290d22fa8f9d, base79b1a5b0.
+Distinct opt-in native byte archive with canonical v1 bounded parser,
+fresh identity, original rational geometry and constraints, semantic
+DAG/branch epochs and bit-exact snapshot replay. Actual 8300-byte
+synthetic archive retained four revisions and merge3 parents1/2 after
+rollback, future identical revision4, legacy proposal refusal.
+Independent exact Fraction oracle: 204 seam stations,108 protected
+point/pole constraints, four semantic intent targets; max seam
+3.775419998858866e-13, protected1.5888373308612094e-14 mm, intent
+9.626887024582477e-15 mm. Seven focused native tests pass (four archive,
+three retained), strict targeted Clippy and fmt green, including
+checksum-valid forged lineage/snapshot/intent/signed-zero refusal.
+Checksum nonauth; deterministic same supported runtime replay only.
+[Scope and reproduction](docs/chronos-versioned-native-archive.md).
+No source CI, integrated release, arbitrary topology or score claim.
