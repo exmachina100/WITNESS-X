@@ -116,3 +116,43 @@ sanitized actual pair aggregates and immutable archive SHA-256 identities.
 Offline BOOL replay checks both original immutable archives without
 executing a binary or making a new measurement; the fresh paired run is a
 separate recorded operation.
+
+## Fixed rational intersection comparison (INT-001/002)
+
+The [sanitized measured matrix](evidence/wx-k100-direct-int-v1/matrix.json)
+records a mixed result from six complete alternating AB/BA pairs per
+original fixture, after independent full correctness preflights. Each
+provider passed 9,984 line roots, 9,984 matched graph roots, and 4,992
+finite segment hits. Median of per-process batch medians (native versus
+stock direct): line 1.0371585 / 0.3846955 ms (stock about 2.70x faster),
+graph 1.0626745 / 1.940953 ms (native about 1.83x faster), finite edge
+1.224706 / 0.556551 ms (stock about 2.20x faster). Median of process
+p95 respectively: line 1.5429955 / 0.606873 ms, graph
+1.1782245 / 2.0596295 ms, finite edge 1.385807 / 0.614206 ms. These
+are separate 64-case batch timings on the same nonexclusive AMD EPYC
+7763 CPU8, not pooled speed measurements.
+
+The stock route is actual stock Geom2dInt_GInter point intersection
+plus an independent outward bracket adapter, including whole finite
+curve-bracket projection validation. The native route uses specialized
+floating Bernstein sign/margin isolation and subarc hull validation;
+it is not a rigorous general interval certificate. The stock adapter's
+additional validation cost is included; the two paths are not a
+neutral isolated solver primitive and stock itself does not return
+certified brackets. Native bracket maxima are narrower on these fixed
+cases: line 5.820766091347e-11 and graph 7.275957614183e-11 versus stock
+8.000022866383e-11; native finite segment 2.425029066444e-10 versus
+stock 8.000000106811e-9. Both satisfy unchanged frozen thresholds.
+Independent Fraction preflight checked 4,160 actual stock roots/hits,
+including exact endpoint signs and whole finite projection. Whole-child
+RSS is representation, runtime and loader-inclusive, not allocator-only
+or a general memory comparison. No extrapolation to arbitrary curved
+intersection capability or commercial-kernel rank, no new formal score.
+
+This public matrix is a sanitized actual aggregate with raw-child
+hashes and immutable source/preflight/pair archive SHA-256 provenance.
+The direct comparator source, actual build commands, complete raw
+process logs, and independent Fraction proof are archived separately;
+this addition does not itself provide a reproducible direct child build
+or a fresh run. It does not change the existing direct ACC/TOP/BOOL
+source checkout, replay roster, or reconstruction recipe.
