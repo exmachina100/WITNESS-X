@@ -4,6 +4,7 @@ on:
     branches:
       - claude/negative-space-clearance-candidate
       - experiment/x04-integration
+      - experiment/x04-retained-clearance-reference-correction-candidate
   workflow_dispatch:
 permissions:
   contents: read
