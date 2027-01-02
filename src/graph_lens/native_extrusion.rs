@@ -658,3 +658,13 @@ pub fn extrude_native_planar_region(
         side_sources,
     })
 }
+
+/// Opt-in orthogonal polygon profile extrusion. The pre-implementation
+/// checkpoint intentionally delegates to the legacy profile; the new test
+/// exposes the old star restriction before the bounded proof is introduced.
+pub fn extrude_native_orthogonal_polygon_region(
+    source: &FreeTrimRegion,
+    spec: NativePlanarExtrusionSpec,
+) -> R<EmbeddedNativePlanarExtrusion> {
+    extrude_native_planar_region(source, spec)
+}
