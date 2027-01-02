@@ -1,6 +1,6 @@
 # Isolated direct OCCT comparison laboratory
 
-Two already measured frozen WX-K100 public fixtures can be reproduced
+The original two measured frozen WX-K100 public fixtures can be reproduced
 without a Python binding in either measured child. This directory is
 comparison infrastructure only, not a kernel dependency, production
 plugin, new criterion, or score. All native files, original examples
@@ -37,8 +37,9 @@ untracked Cargo.lock, but refuses any non-lab tracked diff against
 a70. The output must not exist beforehand and must be outside the
 source checkout. Run in the isolated a70-based lab checkout: --repo,
 if supplied, must resolve to the same source checkout as this script,
-with exactly these six approved lab paths added to a70 and no tracked
-dirty files. Do not run this exact verifier from a different cumulative
+with exactly the six original approved lab paths or the nine approved
+paths including the BOOL extension added to a70, and no tracked dirty
+files. Do not run this exact verifier from a different cumulative
 checkout. Cargo config files in the checkout/ancestors or CARGO_HOME
 are rejected (including untracked configuration). Build-affecting
 environment overrides, compiler wrappers and loader injection variables
@@ -118,3 +119,75 @@ Run the lightweight parser and tamper-control suite without OCCT or
 native builds:
 
     python -m unittest discover -s tools/direct_occt_lab -p test_run.py -v
+
+## BOOL-001: separately measured fixed orthogonal workload
+
+The three-file additive extension preserves the exact C++ source that
+compiled and ran for the original 64 translations and four operations
+per translation. Its initial source comment marks the *draft* before
+compilation; the archived actual build and execution evidence supersede
+that status without changing the measured source bytes. Source-only
+offline replay checks both immutable evidence archives and their full
+raw data. It never executes a binary, builds a kernel, or produces a
+new measurement:
+
+    python tools/direct_occt_lab/bool001_replay.py --preflight /path/WX-K100-BOOL001-direct-stock-single-preflight-proof.zip --pairs /path/WX-K100-BOOL001-direct-stock-six-pair-proof.zip
+
+Preflight archive SHA-256:
+`8b7092b0bba609c9fcb745535766ea148756199110200de2cce1b679f6e892eb`.
+Measured pair archive SHA-256:
+`85c9beab02de80bdb797633bd95d6f356bac8f3a279417b47b77ffd583038d76`.
+The offline verifier pins the three original native source files, the
+actual direct comparator and launcher bytes, archive/member digests,
+preflight/binary/link identity, all 6 AB/BA pair orders, strict original
+provider-specific stdout/stderr, child raw metrics/host records and
+recomputes the complete aggregates. It neither trusts a summary
+without raw results nor executes archived binaries. The immutable
+prior preflight measured a single full 3+10 batch process per provider;
+it is a correctness gate, not included in the six-pair summary.
+
+The actual original workload consists of union, intersection,
+difference, and subtraction of a closed cavity. For each operation
+the original native routine checks exact analytic volume/area, one
+material body, correct closed shell count, and original point
+classification. The stock direct comparator validates input boxes,
+calls stock BRepAlgoAPI once per operation with serial non-destructive
+settings, validates actual BRep, exact lattice oriented signed area
+and volume, shared opposite edge uses, connected shell and cyclic
+vertex manifold links, signed cavity shells and identical analytic
+reference classification. No changed tolerance, geometric sample
+reduction or runtime dependency. The stock operation is a general
+BRep path; the native path is a specialized exact orthogonal grid.
+The results apply only to these original bounded full task paths.
+
+The actual six adjacent alternating pairs used the same nonexclusive
+AMD EPYC 7763 CPU8, 3 warmups and 10 batches of 256 operations per
+provider per process, 19,968 operations per provider with zero
+mismatches. Descriptive medians of process medians: 16.402681 ms native
+and 2316.7853825 ms stock direct; medians of process p95: 21.8612545 ms
+and 2713.601385 ms. This is approximately 141x for this *specific
+orthogonal task*, not general Boolean or arbitrary curved-kernel
+speed, nor commercial kernel ranking. Whole-process RSS medians 1220
+and 12192 KiB include representation, loader and library costs; not
+geometry allocator-specific. Nonexclusive host load and ranges are
+retained in the exact report. Do not pool the measurements or use
+the single preflight as timing evidence. No formal score credit.
+
+A fresh timed run is distinct from the offline verification above:
+use the original unmodified native release command
+`cargo +1.101.0 build --release --example wx_k100_orthogonal_boolean`
+from the exact a70 checkout (source hashes in verifier). Compile the
+recorded standalone comparator with the same official 7.8.1 headers,
+`g++ -O3 -std=c++17 -DNDEBUG -ffp-contract=off`, and explicit
+versioned stock libraries TKBO, TKBool, TKPrim, TKTopAlgo, TKBRep,
+TKGeomAlgo, TKGeomBase, TKG3d, TKG2d, TKMath, TKernel (the actual
+linked transitive set is checked, not assumed to be the link flag
+list). The preflight archive contains the actual full compile command
+and launcher. The measured-pair archive contains the separately
+executed controller script, whose paths identify that run's exact
+immutable binaries and records; it is historical source evidence,
+not an automatically executed command of this offline verifier.
+A new measurement requires independent full correctness preflight
+and the original complete alternating pairs with current runtime
+hashes and disclosed hardware. This extension does not rerun those
+processes.

@@ -38,6 +38,8 @@ RUNTIME_LIBS = {
 LAB_PATHS = {"docs/direct-occt-lab.md"} | {
     "tools/direct_occt_lab/" + p for p in ("acc001_occt_direct.cpp", "top001_occt_direct.cpp",
                                            "measure_process.c", "run.py", "test_run.py")}
+BOOL_PATHS = {"tools/direct_occt_lab/" + p for p in
+              ("bool001_occt_direct.cpp", "bool001_replay.py", "test_bool001_replay.py")}
 RESIDUALS = ("radial_mm", "axial_mm", "tangency_mm2", "curvature_inv_mm")
 METRICS = {
     "acc": ("median_ms", "p95_ms", "min_ms", "max_ms"),
@@ -208,8 +210,9 @@ def verify_source(repo):
     require(not command(["git", "-C", repo, "merge-base", "--is-ancestor", BASE, "HEAD"]).strip(), "wrong a70 ancestry")
     require(not git("diff", "--name-only", "HEAD"), "tracked source must be clean")
     changes = git("diff", "--name-only", BASE).splitlines()
-    require(set(changes) == LAB_PATHS, "checkout must differ from a70 by exactly the six approved lab-only paths")
-    require(all((repo/p).is_file() and not (repo/p).is_symlink() for p in LAB_PATHS),
+    require(set(changes) in (LAB_PATHS, LAB_PATHS | BOOL_PATHS),
+            "checkout must differ from a70 by exactly the approved six or nine lab-only paths")
+    require(all((repo/p).is_file() and not (repo/p).is_symlink() for p in changes),
             "unexpected lab source type")
     return dict(base=BASE, base_tree=TREE, checkout=git("rev-parse", "HEAD"), checkout_tree=git("rev-parse", "HEAD^{tree}"),
                 native_examples={n: file_sha(repo / "examples" / (n + ".rs")) for n in NATIVE.values()},

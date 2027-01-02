@@ -1,0 +1,480 @@
+{
+  "schema": "WX-K100-BOOL-001-direct-stock-bounded-v1-public-aggregate",
+  "native_source": "a70c0dbb5ff923701f8cdd7387c90e7b4722b778",
+  "native_tree": "8845947c3e8318bcc399797e19eabeed8c77a259",
+  "original_native_example_sha256": "6c553bbefd3cf9538e22548165fb3314edc35c596d0c4686345633d00741c3c0",
+  "frozen_protocol_sha256": "d4f8af430953dc9d6530fe545cc8e3aa9a00448c56934f92579ccb2a26262f61",
+  "direct_comparator_sha256": "84b061200aad532bc96dee71b690067d783d0581f5607ca2f95f6436553625cc",
+  "isolated_verifier_tree": "03358da52f7323d89a4a362af03450125cdce6fd",
+  "provenance": {
+    "native_rust": "1.101.0 (4fe83d837)",
+    "stock_occt": "7.8.1",
+    "stock_public_tag_commit": "bd2a789f15235755ce4d1a3b07379a2e062fdc2e",
+    "stock_official_header_archive_sha256": "7321af48c34dc253bf8aae3f0430e8cb10976961d534d8509e72516978aa82f5",
+    "stock_direct_compiler": "g++ 14.2.0, -O3 -std=c++17 -DNDEBUG -ffp-contract=off",
+    "preflight_archive_sha256": "8b7092b0bba609c9fcb745535766ea148756199110200de2cce1b679f6e892eb",
+    "preflight_report_sha256": "a7c212af3427ac46315cc0409119693b77dceadcf1bf6564beb75ab241ae04bd",
+    "actual_pair_archive_sha256": "85c9beab02de80bdb797633bd95d6f356bac8f3a279417b47b77ffd583038d76",
+    "actual_pair_report_sha256": "57a574fc79edc79e43733c40afc18f7ce30fde9d17d84b96e2efec762c08aabc",
+    "offline_replay_report_sha256": "2389c5427f1a0a4f5b9131c47a98d7e054f03ecc15ebcfd0ea428614e1753179"
+  },
+  "scope": "Bounded original 64 translations × 4 orthogonal operations. Native specialized orthogonal regularized grid vs stock general BRep. Both timed full task paths include input construction, representation-specific topology/manifold validation, exact area/volume and original point classification; extra stock BRep and independent exact lattice boundary validation cost is included. No isolated equivalent solver microbenchmark, arbitrary curved capability extrapolation, commercial ranking or memory-superiority claim. RSS is whole process including representation, runtime, loader and libraries.",
+  "correctness": {
+    "preflight_operations_each": 3328,
+    "paired_operations_each": 19968,
+    "pairs": 6,
+    "warmups": 3,
+    "measured_batches": 10,
+    "operations_per_batch": 256,
+    "volume_area_mismatches": 0,
+    "topology_mismatches": 0,
+    "original_point_classification_assertions_passed": true
+  },
+  "hardware": {
+    "cpu": 8,
+    "cpu_model": "AMD EPYC 7763 64-Core Processor",
+    "exclusive": false,
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41"
+  },
+  "process_binary_sha256": {
+    "bool001_occt_direct": "7f146ed0ed29a042ab3a4fbfa805a241c499175daeac7ccaf6360ee0027417e6",
+    "measure_process": "7ff334f0de8d08bd7e9efc9cb03892676052a4ce7c91c20b7dd9864309eabb5e",
+    "wx_k100_orthogonal_boolean": "3697cf535561abd6e74129d6c80a9dd26db83334a5ea3c475c10cb9a4d31bf04"
+  },
+  "stock_loaded_library_sha256": {
+    "libTKBO.so.7.8.1": "87cf6da51b6a60f2d44b89a04b00ecae83201173e0381c7a70d79e947dadd216",
+    "libTKBRep.so.7.8.1": "ad324df639bf89cc9b311450b686141bddf557ae0f1047a4d6b2822628526402",
+    "libTKG2d.so.7.8.1": "8ee3268d18613abcf515ed73f63843ebf758093e62dfbc6782f6465094a226f5",
+    "libTKG3d.so.7.8.1": "f9ba168f8f7db6a4bfa6aba451763267aa16413d507d7b8421bf987c9bf1553e",
+    "libTKGeomAlgo.so.7.8.1": "a683c6516fc0be23653cb3e405cb5ffa495fcf92a4a6db0cc8aa83095ac1890c",
+    "libTKGeomBase.so.7.8.1": "76c4a083327e367047f3869613fb90fc172a218c95e3f9b0631b6b20a7ff1a5a",
+    "libTKMath.so.7.8.1": "41fd3d5373aca5535a09e68be440d60988bef0790839d92d7429be9eabe61b31",
+    "libTKPrim.so.7.8.1": "740e556f9cde07a1974065f115329d703a70b8e4844be63bd8a2a30c2677a4e9",
+    "libTKShHealing.so.7.8.1": "0f46e5d831228e2fa87428d491a002c023afc5d2e60a90579edc0640e7139f33",
+    "libTKTopAlgo.so.7.8.1": "84acd1bc611afccdd918d51c062fbf2e577a895e2f2366e84ed47ff176a5d602",
+    "libTKernel.so.7.8.1": "4c8e5f8f171f7a296f892a909f885bca90eb6f0f333d28d9107724013f1e7af7"
+  },
+  "total_measured_pair_wall_seconds": 188.40140676498413,
+  "load_1_5_15_start": [
+    "3.90",
+    "3.98",
+    "3.39"
+  ],
+  "load_1_5_15_end": [
+    "4.49",
+    "4.18",
+    "3.58"
+  ],
+  "min_available_RAM_KiB": 7441528,
+  "actual_pairs": [
+    {
+      "pair": 1,
+      "order": [
+        "native",
+        "occt"
+      ],
+      "results": {
+        "native": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": "original_native_assertions_passed",
+          "batch_median_ms": 16.002959,
+          "batch_p95_ms": 23.441101,
+          "whole_process_peak_RSS_KiB": 1220,
+          "child_wall_ms": 234.759154,
+          "child_user_ms": 219.317,
+          "child_system_ms": 0,
+          "raw_stdout_sha256": "0b94288bd889121e4f3423c49234c1a65c9150d301e1dbb0a92efd9b9202a275",
+          "raw_stderr_sha256": "bf8e8b90ea60031f1bc92a898909e722ed8a5b52197ba4192a9479787802cc5a",
+          "before_load_1_5_15": [
+            "3.90",
+            "3.98",
+            "3.39"
+          ],
+          "after_load_1_5_15": [
+            "3.90",
+            "3.98",
+            "3.39"
+          ]
+        },
+        "occt": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": 0,
+          "batch_median_ms": 2168.397597,
+          "batch_p95_ms": 2499.104507,
+          "whole_process_peak_RSS_KiB": 12044,
+          "child_wall_ms": 28986.557404,
+          "child_user_ms": 28964.257,
+          "child_system_ms": 19.946,
+          "raw_stdout_sha256": "87d082578c16c3ea08af08cef80029cc952f8a40d38035aeb5c477ea45c359df",
+          "raw_stderr_sha256": "2e81518d13637589bf5c3d504fb8422b521afc9bddcf92a96e4cfc3d62927f5d",
+          "before_load_1_5_15": [
+            "3.90",
+            "3.98",
+            "3.39"
+          ],
+          "after_load_1_5_15": [
+            "4.23",
+            "4.04",
+            "3.44"
+          ]
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "order": [
+        "occt",
+        "native"
+      ],
+      "results": {
+        "native": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": "original_native_assertions_passed",
+          "batch_median_ms": 17.232749,
+          "batch_p95_ms": 36.914875,
+          "whole_process_peak_RSS_KiB": 1220,
+          "child_wall_ms": 246.621267,
+          "child_user_ms": 240.744,
+          "child_system_ms": 4.326,
+          "raw_stdout_sha256": "ddca9c3c3a61c7d634df636dc5631452a2efb7c01f5507984312aa284cb44d69",
+          "raw_stderr_sha256": "92a33e83e70703aabb2f228ec9d4dac66f2a0308b830e06413da3db4e79031f3",
+          "before_load_1_5_15": [
+            "4.28",
+            "4.08",
+            "3.47"
+          ],
+          "after_load_1_5_15": [
+            "4.28",
+            "4.08",
+            "3.47"
+          ]
+        },
+        "occt": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": 0,
+          "batch_median_ms": 2293.533545,
+          "batch_p95_ms": 2617.580527,
+          "whole_process_peak_RSS_KiB": 12180,
+          "child_wall_ms": 29901.513455,
+          "child_user_ms": 29815.408,
+          "child_system_ms": 22.04,
+          "raw_stdout_sha256": "730ca7da6983733c09f736f400109a8afeccb9d8a444abeeb171bec3fc9240c4",
+          "raw_stderr_sha256": "81c20774e748159f2698eb33c27650c6fb3159446600ab701c8d613a862415a7",
+          "before_load_1_5_15": [
+            "4.23",
+            "4.04",
+            "3.44"
+          ],
+          "after_load_1_5_15": [
+            "4.28",
+            "4.08",
+            "3.47"
+          ]
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "order": [
+        "native",
+        "occt"
+      ],
+      "results": {
+        "native": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": "original_native_assertions_passed",
+          "batch_median_ms": 16.802403,
+          "batch_p95_ms": 20.281408,
+          "whole_process_peak_RSS_KiB": 1220,
+          "child_wall_ms": 198.483567,
+          "child_user_ms": 192.498,
+          "child_system_ms": 5.429,
+          "raw_stdout_sha256": "dbd51d63433a3ca71ff9e6206e2c39812f6bba78ac915a533ae8b68145362333",
+          "raw_stderr_sha256": "8bd5d318165be08d87ae96b0138c88935a97aff94c3fe57424e39ac9a9205885",
+          "before_load_1_5_15": [
+            "4.28",
+            "4.08",
+            "3.47"
+          ],
+          "after_load_1_5_15": [
+            "4.28",
+            "4.08",
+            "3.47"
+          ]
+        },
+        "occt": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": 0,
+          "batch_median_ms": 2340.03722,
+          "batch_p95_ms": 2809.622243,
+          "whole_process_peak_RSS_KiB": 12060,
+          "child_wall_ms": 31515.112132,
+          "child_user_ms": 31474.693,
+          "child_system_ms": 33.112,
+          "raw_stdout_sha256": "ab5df93f9712eac1db938dd28f8188f46c8da56bc7c1e907b50d46b3ed34bc45",
+          "raw_stderr_sha256": "a92413f5b4937753f4a2f808e449f393c25c25b5db36b72355282e22e7e12b0b",
+          "before_load_1_5_15": [
+            "4.28",
+            "4.08",
+            "3.47"
+          ],
+          "after_load_1_5_15": [
+            "3.85",
+            "4.00",
+            "3.46"
+          ]
+        }
+      }
+    },
+    {
+      "pair": 4,
+      "order": [
+        "occt",
+        "native"
+      ],
+      "results": {
+        "native": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": "original_native_assertions_passed",
+          "batch_median_ms": 15.29977,
+          "batch_p95_ms": 54.484175,
+          "whole_process_peak_RSS_KiB": 1256,
+          "child_wall_ms": 267.382156,
+          "child_user_ms": 264.84,
+          "child_system_ms": 2.051,
+          "raw_stdout_sha256": "57cd3bd15ca26471d7d7a335932f0e326719e5f2f1c94a48ab971bf630b9932a",
+          "raw_stderr_sha256": "0bef22c46e5194312b2ea25d479aee3a3d890ef0162fdfd206c679e901ff00e0",
+          "before_load_1_5_15": [
+            "4.09",
+            "4.04",
+            "3.49"
+          ],
+          "after_load_1_5_15": [
+            "4.09",
+            "4.04",
+            "3.49"
+          ]
+        },
+        "occt": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": 0,
+          "batch_median_ms": 2184.544271,
+          "batch_p95_ms": 3593.261375,
+          "whole_process_peak_RSS_KiB": 12204,
+          "child_wall_ms": 31283.509006,
+          "child_user_ms": 31057.912,
+          "child_system_ms": 80.329,
+          "raw_stdout_sha256": "4b3453b60f7a7e48f8cc8be816f4d8e26e7cb43a58a0239024b36b1edf19d649",
+          "raw_stderr_sha256": "0b99785b78fc5edd1599c9d122dcf806d314583103c03b0fd12bb3fda169b9be",
+          "before_load_1_5_15": [
+            "3.85",
+            "4.00",
+            "3.46"
+          ],
+          "after_load_1_5_15": [
+            "4.09",
+            "4.04",
+            "3.49"
+          ]
+        }
+      }
+    },
+    {
+      "pair": 5,
+      "order": [
+        "native",
+        "occt"
+      ],
+      "results": {
+        "native": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": "original_native_assertions_passed",
+          "batch_median_ms": 17.316384,
+          "batch_p95_ms": 18.99049,
+          "whole_process_peak_RSS_KiB": 1220,
+          "child_wall_ms": 238.626923,
+          "child_user_ms": 233.938,
+          "child_system_ms": 4.312,
+          "raw_stdout_sha256": "1bd04e135ff89aa7755eacd5dde4655ea6941258a1ea0910b936e73a86f59407",
+          "raw_stderr_sha256": "3942b30063622984b9cc956c9bb4a0c29a4ae261053d53e778dc49aad8ba63ec",
+          "before_load_1_5_15": [
+            "4.09",
+            "4.04",
+            "3.49"
+          ],
+          "after_load_1_5_15": [
+            "4.09",
+            "4.04",
+            "3.49"
+          ]
+        },
+        "occt": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": 0,
+          "batch_median_ms": 2351.406858,
+          "batch_p95_ms": 2601.482208,
+          "whole_process_peak_RSS_KiB": 12204,
+          "child_wall_ms": 30546.149942,
+          "child_user_ms": 30524.346,
+          "child_system_ms": 10.182,
+          "raw_stdout_sha256": "3456658542e097c8bb3156d2f6f9c2eade223294aaa5ef2c698023e6596eab27",
+          "raw_stderr_sha256": "fa1e193530e3af9d64fe4857e5f149408e872f71d1808af27a148e32c43294a0",
+          "before_load_1_5_15": [
+            "4.09",
+            "4.04",
+            "3.49"
+          ],
+          "after_load_1_5_15": [
+            "4.38",
+            "4.12",
+            "3.54"
+          ]
+        }
+      }
+    },
+    {
+      "pair": 6,
+      "order": [
+        "occt",
+        "native"
+      ],
+      "results": {
+        "native": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": "original_native_assertions_passed",
+          "batch_median_ms": 13.340243,
+          "batch_p95_ms": 16.422536,
+          "whole_process_peak_RSS_KiB": 1220,
+          "child_wall_ms": 181.743467,
+          "child_user_ms": 181.468,
+          "child_system_ms": 0,
+          "raw_stdout_sha256": "cd5288a71d2faf6c3d7c21e2f5e20748869cee05be6981a3117d13ee31ae1812",
+          "raw_stderr_sha256": "e383e536e598aaed95a7da7abee3055ce2ff5e9a45c534217fa1e6d9e0b59ea5",
+          "before_load_1_5_15": [
+            "4.54",
+            "4.19",
+            "3.58"
+          ],
+          "after_load_1_5_15": [
+            "4.49",
+            "4.18",
+            "3.58"
+          ]
+        },
+        "occt": {
+          "operations": 3328,
+          "volume_area_mismatches": 0,
+          "topology_mismatches": 0,
+          "classification_mismatches": 0,
+          "batch_median_ms": 2434.883168,
+          "batch_p95_ms": 3183.750539,
+          "whole_process_peak_RSS_KiB": 12204,
+          "child_wall_ms": 34239.216846,
+          "child_user_ms": 34191.106,
+          "child_system_ms": 39.875,
+          "raw_stdout_sha256": "5fe7cd8b566cdd04404a591479c72c8f7c9b714d8ac0ef31afa5266bc477bd28",
+          "raw_stderr_sha256": "f17fd8d45e16f1d3c616217c30375e320e3f3fb937b9c8ea0370b4e3d73cfc37",
+          "before_load_1_5_15": [
+            "4.38",
+            "4.12",
+            "3.54"
+          ],
+          "after_load_1_5_15": [
+            "4.54",
+            "4.19",
+            "3.58"
+          ]
+        }
+      }
+    }
+  ],
+  "summary": {
+    "native": {
+      "actual_operations": 19968,
+      "median_ms": {
+        "median": 16.402681,
+        "range": [
+          13.340243,
+          17.316384
+        ]
+      },
+      "p95_ms": {
+        "median": 21.8612545,
+        "range": [
+          16.422536,
+          54.484175
+        ]
+      },
+      "process_peak_RSS_KiB": {
+        "median": 1220,
+        "range": [
+          1220,
+          1256
+        ]
+      },
+      "process_wall_ms": {
+        "median": 236.6930385,
+        "range": [
+          181.743467,
+          267.382156
+        ]
+      }
+    },
+    "occt": {
+      "actual_operations": 19968,
+      "median_ms": {
+        "median": 2316.7853825,
+        "range": [
+          2168.397597,
+          2434.883168
+        ]
+      },
+      "p95_ms": {
+        "median": 2713.601385,
+        "range": [
+          2499.104507,
+          3593.261375
+        ]
+      },
+      "process_peak_RSS_KiB": {
+        "median": 12192,
+        "range": [
+          12044,
+          12204
+        ]
+      },
+      "process_wall_ms": {
+        "median": 30914.829474,
+        "range": [
+          28986.557404,
+          34239.216846
+        ]
+      }
+    }
+  },
+  "descriptive_ratio_stock_over_native_batch_medians": 141.2443113720251,
+  "formal_wx_k100_score": null,
+  "formal_rank": null
+}
