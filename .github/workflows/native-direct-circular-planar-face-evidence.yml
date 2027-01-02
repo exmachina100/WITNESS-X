@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/x04-direct-circular-planar-face-capability-candidate
+      - experiment/x04-direct-multi-circular-planar-face-capability-candidate
       - experiment/x04-integration
   workflow_dispatch:
 permissions:
