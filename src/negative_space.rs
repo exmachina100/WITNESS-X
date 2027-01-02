@@ -29,6 +29,9 @@ const POSITION_MM: f64 = 1e-8;
 /// Steps of the search for a separating direction. Each gives a valid bound.
 const DIRECTIONS: usize = 12;
 
+mod oriented;
+pub use oriented::{certify_oriented_clearance, OrientedBox, OrientedBoxError};
+
 /// A part of the surface.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
@@ -348,6 +351,26 @@ pub fn certify_clearance(
     volume: &Box3,
     required_mm: f64,
 ) -> Result<ClearanceReport, ClearanceError> {
+    let volume = Volume {
+        lo: volume.min(),
+        hi: volume.max(),
+    };
+    certify(
+        surface,
+        || homogeneous(surface, [0.; 3]),
+        volume,
+        required_mm,
+    )
+}
+
+/// The search, for the homogeneous controls of the surface in the frame of the
+/// volume. They are formed only for admitted input.
+fn certify(
+    surface: &Surface,
+    net: impl FnOnce() -> Vec<[I; 4]>,
+    volume: Volume,
+    required_mm: f64,
+) -> Result<ClearanceReport, ClearanceError> {
     if !(required_mm >= 0. && required_mm.is_finite()) {
         return Err(Error::InvalidInput.into());
     }
@@ -363,10 +386,7 @@ pub fn certify_clearance(
     let degree = [u.degree(), v.degree()];
     let mut search = Search {
         axes: [u, v],
-        volume: Volume {
-            lo: volume.min(),
-            hi: volume.max(),
-        },
+        volume,
         nearest: None,
     };
     let gate = (required_mm + POSITION_MM).next_up();
@@ -383,7 +403,7 @@ pub fn certify_clearance(
         }
     };
 
-    let net = homogeneous(surface, [0.; 3]);
+    let net = net();
     for (j, vs) in vs.iter().enumerate() {
         for (i, us) in us.iter().enumerate() {
             let (w, c) = search.enter(Work {

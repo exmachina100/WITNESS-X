@@ -1,0 +1,53 @@
+name: Oriented negative-space clearance and exact Fraction reference
+on:
+  push:
+    branches:
+      - claude/oriented-negative-space-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  oriented:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt --target wasm32-unknown-unknown
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Native certificates and retained axis-aligned and segment proofs
+        run: |
+          mkdir -p "$RUNNER_TEMP/oriented"
+          export WITNESS_ORIENTED_DUMP_DIR="$RUNNER_TEMP/oriented"
+          cargo +1.101.0 test --release --test oriented_negative_space -- --nocapture
+          cargo +1.101.0 test --release --test negative_space_clearance --test boundary_segmented_trim_proof
+      - name: Exact reference on fresh and retained cases
+        run: |
+          python tools/oriented_space_reference.py "$RUNNER_TEMP"/oriented/*.json
+          python tools/oriented_space_reference.py docs/evidence/oriented-space-dump-v1/*.json > "$RUNNER_TEMP/report.json"
+          python - <<'PY'
+          import json, os, pathlib
+          fresh = json.loads((pathlib.Path(os.environ['RUNNER_TEMP']) / 'report.json').read_text())
+          kept = json.loads(pathlib.Path('docs/evidence/oriented-space-reference-v1.json').read_text())
+          # Rounded search directions may change the reference's own cell count.
+          for r in (fresh, kept):
+              for c in r['cases']:
+                  c.pop('reference_cells')
+          assert fresh == kept
+          PY
+          python -m unittest discover -s tests -p 'test_oriented_space_reference.py' -v
+      - run: cargo +1.101.0 build --release --lib --target wasm32-unknown-unknown
+      - run: cargo +1.101.0 clippy --release --lib --test oriented_negative_space -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
