@@ -7,10 +7,11 @@ no kernel code. Surface cells, distances and planes come from
 `negative_space_reference.py`. Trims are handled here. For every case:
 
 - lower: the whole support is subdivided in rational numbers. Each part is
-  either certainly outside the loops, or proved as a whole to be no nearer
+  either certainly outside the loops and their closed boundary band, or proved as a whole to be no nearer
   than the native lower bound. So NO retained point is nearer.
 - upper: the point that the kernel names is strictly inside the loops by an
-  exact crossing parity, and is not farther than the native upper bound.
+  exact crossing parity, separated from every arc by the closed boundary band,
+  and is not farther than the native upper bound.
 - verdict: follows from these numbers and the unchanged 1e-8 mm gate. Corner
   normals of knot cells count where the corner is not outside the loops.
 - whole_face_near tells whether an exact point of the untrimmed support is
@@ -28,6 +29,21 @@ import negative_space_reference as base  # noqa: E402
 LIMIT = 6000
 DEPTH = 60
 GRAIN = 2**44
+# Twice the existing normalized 1e-10 classifier boundary width, matching
+# the conservative native admission envelope. This is an exact rational
+# enclosure, not an acceptance tolerance change.
+BAND = F(2, 10**10)
+POINT_LIMIT = 4096
+
+
+def bands(s):
+    return [(k[-1] - k[0]) * BAND for k in s["knots"]]
+
+
+def apart(b, r, band):
+    """Closed rectangles separated by strictly more than the band."""
+    return any(b[k][1] + band[k] < r[k][0]
+               or r[k][1] + band[k] < b[k][0] for k in range(2))
 
 
 def arc(c):
@@ -53,14 +69,17 @@ def crossings(h, p, depth=0):
     """Parity of a ray toward larger U, or None if p may be on the arc."""
     u, v = box(h)
     # Half-open rule: an end level with p counts as below.
-    if v[1] <= p[1] or v[0] > p[1] or u[1] < p[0]:
+    if v[1] < p[1] or v[0] > p[1] or u[1] < p[0]:
         return 0
     if u[0] > p[0]:
         return (h[0][1] / h[0][2] > p[1]) ^ (h[-1][1] / h[-1][2] > p[1])
     if len(h) == 2:
         a, b = ([x / q[2] for x in q[:2]] for q in h)
+        cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+        if cross == 0 and all(min(a[k], b[k]) <= p[k] <= max(a[k], b[k]) for k in range(2)):
+            return None
         if (a[1] > p[1]) == (b[1] > p[1]):
-            return None if a[1] == b[1] == p[1] else 0
+            return 0
         x = a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
         return None if x == p[0] else int(x > p[0])
     if depth == DEPTH:
@@ -80,13 +99,36 @@ def inside(loops, p):
     return parity[0] == 1 and not any(parity[1:])
 
 
-def reach(arcs, r):
-    """Parts of the arcs that may pass the open rectangle, about its size."""
+def separated_point(arcs, p, band):
+    """Prove a point is outside every closed arc hull expanded by the band."""
+    r = [[x, x] for x in p]
+    work = [(h, 0) for h in arcs]
+    used = 0
+    while work:
+        h, n = work.pop()
+        used += 1
+        if used > POINT_LIMIT:
+            return False
+        if apart(box(h), r, band):
+            continue
+        # An endpoint in the band disproves separation; no exact boundary
+        # can be made a strict witness by the half-open ray convention.
+        if any(all(abs(q[k] / q[2] - p[k]) <= band[k] for k in range(2))
+               for q in (h[0], h[-1])):
+            return False
+        if n == DEPTH:
+            return False
+        work += [(x, n + 1) for x in split(h)]
+    return True
+
+
+def reach(arcs, r, band):
+    """Parts of arcs whose closed expanded hulls may reach the rectangle."""
     out, work = [], [(h, 0) for h in arcs]
     while work:
         h, n = work.pop()
         b = box(h)
-        if any(b[k][1] <= r[k][0] or b[k][0] >= r[k][1] for k in range(2)):
+        if apart(b, r, band):
             continue
         if n < 9 and len(out) + len(work) < 40 and any(b[k][1] - b[k][0] > (r[k][1] - r[k][0]) / 2 for k in range(2)):
             work += [(x, n + 1) for x in split(h)]
@@ -115,20 +157,20 @@ def cut(grid, axis, t):
     return [g if axis == 0 else [list(x) for x in zip(*g)] for g in (low, high)]
 
 
-def shrink(loops, grid, r, near):
+def shrink(loops, grid, r, near, band):
     """Drop strips beside all arcs that are outside the loops."""
     for k in (0, 1):
         for high in (False, True):
             a, b = r[k]
             e = [box(h)[k] for h in near]
-            x = max(c[1] for c in e) if high else min(c[0] for c in e)
+            x = max(c[1] for c in e) + band[k] if high else min(c[0] for c in e) - band[k]
             t = F(round((x - a) / (b - a) * GRAIN) + (1 if high else -1), GRAIN)
             if not 0 < t < 1:
                 continue
             x = a + (b - a) * t
             strip = list(r)
             strip[k] = [x, b] if high else [a, x]
-            if reach(near, strip) or inside(loops, middle(strip)) is not False:
+            if reach(near, strip, band) or inside(loops, middle(strip)) is not False:
                 continue
             grid = cut(grid, k, t)[0 if high else 1]
             r = list(r)
@@ -139,6 +181,7 @@ def shrink(loops, grid, r, near):
 def retained(s, loops, bound):
     """Cells used to prove that retained points are at least bound away."""
     (ku, kv), every = s["knots"], [h for ring in loops for h in ring]
+    band = bands(s)
     work = [
         (base.bezier(s, i, j), [[ku[i], ku[i + 1]], [kv[j], kv[j + 1]]], every)
         for j in base.intervals(kv)
@@ -152,9 +195,9 @@ def retained(s, loops, bound):
             return None
         if base.proved(grid, s, bound):
             continue
-        near = reach(near, r)
+        near = reach(near, r, band)
         if near:
-            grid, r = shrink(loops, grid, r, near)
+            grid, r = shrink(loops, grid, r, near, band)
             if base.proved(grid, s, bound):
                 continue
         else:
@@ -170,7 +213,7 @@ def retained(s, loops, bound):
                 q = list(r)
                 q[k] = c
                 parts.append((g, q, near))
-            good = sum(base.proved(g, s, bound) or (not reach(near, q) and inside(loops, middle(q)) is False) for g, q, _ in parts)
+            good = sum(base.proved(g, s, bound) or (not reach(near, q, band) and inside(loops, middle(q)) is False) for g, q, _ in parts)
             options.append((good, k == base.curved(grid), parts))
         work += max(options, key=lambda o: o[:2])[2]
     return used
@@ -187,7 +230,7 @@ def normals(s, loops):
                     o, a, b = rows[0][::flip][0], rows[0][::flip][1], rows[1][::flip][0]
                     a, b = ([x - y for x, y in zip(c, o)] for c in (a, b))
                     n = [a[k - 2] * b[k - 1] - a[k - 1] * b[k - 2] for k in range(3)]
-                    near = any(all(c[0] <= x <= c[1] for c, x in zip(box(h), (u, v))) for ring in loops for h in ring)
+                    near = not separated_point([h for ring in loops for h in ring], [u, v], bands(s))
                     if not any(n) and (near or inside(loops, [u, v]) is not False):
                         return False
     return True
@@ -203,7 +246,7 @@ def audit(case):
         f = [base.num(x) for x in near["fraction"]]
         knots = [base.intervals(k)[i] for k, i in zip(s["knots"], near["span"])]
         uv = [k[i] + (k[i + 1] - k[i]) * x for k, i, x in zip(s["knots"], knots, f)]
-        kept = inside(loops, uv) is True
+        kept = separated_point([h for ring in loops for h in ring], uv, bands(s)) and inside(loops, uv) is True
         p = base.point(s, near["span"], f)
         d = base.faces(p, p, s)
         reached = max(d) <= upper if all(x <= 0 for x in d) else upper >= 0 and sum(x * x for x in d if x > 0) <= upper * upper

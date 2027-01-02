@@ -38,6 +38,14 @@ The report names the cell with the least bound, one trim (`TrimSegment`) that ma
 ## Independent reference
 `tools/retained_space_reference.py` uses Fractions and no kernel code. For 40 retained cases it subdivides the support and the arcs itself and proves that no retained point is below the native bound. The named point is strictly inside the loops by an exact crossing parity. Of 15 clear faces, 13 belong to a support that does come too near. Restored regions, a filled hole, raised bounds, an off-trim witness and false verdicts are refused by `tests/test_retained_space_reference.py`.
 
+### Independent boundary-band and strict witness correction
+
+An independent review of source de8186268bab268d16c76a35e08dcb90ff7e447d found that the original Fraction proof discarded open rectangles without checking the documented boundary band. The revised reference treats the closed arc hull expanded by the exact rational 2e-10 of each native domain width as potentially retained. A rectangle or strip can be excluded only by strict separation from every relevant expanded hull and exact outside parity. A strict witness additionally needs bounded exact subdivision to prove separation from all expanded hulls; horizontal and endpoint contacts cannot pass via the half-open ray rule. Budget exhaustion refuses evidence, not geometry. The native clearance implementation and its tolerances are unchanged.
+
+The exact off-trim fixture supplies a direct adversary: changing its claimed lower bound from 4.999999983999706 to 4.999999999 mm (with consistent conservative margin) passed the former oracle even though the point at U=2+4e-10, V=10.25 is within the existing normalized classifier band and has an actual signed distance of 4.999999998 mm. The horizontal bottom trim at U=0 was also misclassified as strictly interior by the old reference. Both test-only mutations fail the former oracle and pass the corrected refusal tests. A point mathematically inside but in the boundary band also cannot be used as a strict witness.
+
+All 40 archived actual native certificates replay unchanged, including verdicts, bounds, named witness checks and corner normals. Reference subdivision counts can differ; the original archived native dumps and historical report remain unchanged. The exact band proof certifies the documented geometric band, not every conceivable floating-point artifact of a separate point classifier on ill-conditioned data.
+
 ## Limits
 - One face and one axis-aligned box. No islands inside holes, no radial or monotone trim types, no shell or document.
 - The bound beside an oblique or curved trim can be lower than the true distance, because a cell that the trim crosses counts as a whole until it is cut or halved. A long trim that follows the requirement closely can use up the budget and is then `Unresolved`.

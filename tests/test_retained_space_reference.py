@@ -113,6 +113,21 @@ class RetainedSpace(unittest.TestCase):
         self.assertTrue(report["upper_reached"])
         self.assertFalse(report["witness_retained"])
 
+    def test_interior_point_in_band_is_not_a_strict_witness(self):
+        case = fresh("off_trim")
+        f = 0.5 - 5e-11
+        u = -2 + 8 * F(f)
+        self.assertLess((2 - u) / 8, F(1, 10**10))
+        self.assertGreater(2 - u, 0)
+        loops = [[ref.arc(c) for c in ring] for ring in case["loops"]]
+        self.assertTrue(ref.inside(loops, [u, F(10.25)]))
+        case["nearest"] = {"span": [0, 0],
+                           "fraction": [struct.pack(">d", x).hex() for x in (f, 0.5)],
+                           "upper": [struct.pack(">d", 5.000000003).hex()]}
+        report = ref.audit(case)
+        self.assertTrue(report["upper_reached"])
+        self.assertFalse(report["witness_retained"])
+
     def test_false_verdicts_are_detected(self):
         for name, k in [("contact", 0), ("hole", 1), ("collapsed", 0)]:
             case = fresh(name, k)
