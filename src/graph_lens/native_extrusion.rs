@@ -455,10 +455,7 @@ pub fn extrude_native_planar_region(
     build_extrusion(source, spec, ring, area, count, &lower_bounds)
 }
 
-fn validate_profile<'a>(
-    source: &'a FreeTrimRegion,
-    spec: NativePlanarExtrusionSpec,
-) -> R<&'a [UvCurve]> {
+fn validate_profile(source: &FreeTrimRegion, spec: NativePlanarExtrusionSpec) -> R<&[UvCurve]> {
     use NativePlanarExtrusionError::*;
     let mut axes = spec.axes;
     axes.sort_unstable();
@@ -504,7 +501,7 @@ fn build_extrusion(
 ) -> R<EmbeddedNativePlanarExtrusion> {
     use NativePlanarExtrusionError::*;
     let n = ring.len();
-    if lower_bounds.len() != n || area.lo <= 0. || !area.hi.is_finite() {
+    if lower_bounds.len() != n {
         return Err(InexactArithmetic);
     }
     let vol = area.mul(Positive::exact(spec.signed_distance_mm.abs()));
@@ -711,8 +708,12 @@ fn orthogonal_polygon_bounds(ring: &[UvCurve], witness: [f64; 2]) -> R<(Positive
         }
         let [lo, hi] = c.axis().domain();
         let span = diff(hi, lo)?;
+        // Half the outward lower derivative is also a rigorous positive
+        // lower bound; reserve numerical headroom for the independent
+        // original-surface jet station veto (not an admission tolerance).
         let bound = Positive::exact(d[0].abs().max(d[1].abs()))
             .div_exact(span)
+            .mul(Positive::exact(0.5))
             .lo;
         if !bound.is_finite() || bound <= 0. {
             return Err(InexactArithmetic);
