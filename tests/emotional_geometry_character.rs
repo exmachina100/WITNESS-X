@@ -267,6 +267,15 @@ fn unrepresentable_native_midpoint_uses_true_normalized_chart_center() {
         p.achieved_curvatures_per_mm[0]
     );
     assert!((p.achieved_curvatures_per_mm[0] - actual).abs() < 1e-8);
+    println!("CHARACTER_CASE 2 target_u={target:.17e} target_v=0 actual_u={actual:.17e} actual_v=0 projected={} pole_motion={}",p.projected_normal_lower_bound,p.max_pole_motion_mm);
+    emit(2, "original", &native);
+    emit(2, "actual", &p.surface);
+    // A zero-curvature request must either solve at the true center or
+    // explicitly refuse, not incorrectly report the rounded native endpoint.
+    if let Ok(zero) = solve_center_character(&native, [0., 0.], 100.) {
+        assert!(curv(&zero.surface).abs() < 1e-8);
+    }
+
     let before = normalized(&native).jet(0.5, 0.5).unwrap();
     let after = normalized(&p.surface).jet(0.5, 0.5).unwrap();
     for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {

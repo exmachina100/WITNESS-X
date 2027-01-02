@@ -3,7 +3,7 @@
 use crate::{
     differential::{analyze, certify_projected_normal},
     distance, norm,
-    nurbs::Surface,
+    nurbs::{Axis, Surface},
     Error, Jet, Point,
 };
 
@@ -105,15 +105,26 @@ pub fn solve_center_character(
     {
         return Err(Error::InvalidInput);
     }
-    let [u0, u1] = u.domain();
-    let [v0, v1] = v.domain();
-    let extent = [u1 - u0, v1 - v0];
-    let center = [u0 + 0.5 * extent[0], v0 + 0.5 * extent[1]];
-    let old = source.jet(center[0], center[1])?;
+    // The native mathematical midpoint can lie strictly between adjacent
+    // binary64 knot values. A single-span clamped chart is exactly the same
+    // Bernstein control net under positive affine normalization, so evaluate
+    // normalized copies at the exactly representable midpoint instead.
+    // The returned surface, and projected-normal certificate, retain the
+    // original native axes.
+    let normalized_axis = Axis::new(DEGREE, [vec![0.; COUNT], vec![1.; COUNT]].concat())?;
+    let normalized = |s: &Surface| {
+        Surface::new(
+            normalized_axis.clone(),
+            normalized_axis.clone(),
+            s.poles().to_vec(),
+            s.weights().to_vec(),
+        )
+    };
+    let old = normalized(source)?.jet(0.5, 0.5)?;
     let normal = analyze(&old)?.normal;
     certify_projected_normal(source, normal)?;
     let original = curvature(&old, normal)?;
-    let length = [norm(old[1][0]) * extent[0], norm(old[0][1]) * extent[1]];
+    let length = [norm(old[1][0]), norm(old[0][1])];
     let amplitude: [f64; 2] =
         std::array::from_fn(|i| 0.5 * (targets_per_mm[i] - original[i]) * length[i] * length[i]);
     if length.iter().any(|l| !l.is_finite() || *l <= 0.) || amplitude.iter().any(|a| !a.is_finite())
@@ -142,17 +153,13 @@ pub fn solve_center_character(
     }
     let surface = Surface::new(u.clone(), v.clone(), poles, source.weights().to_vec())?;
     let cert = certify_projected_normal(&surface, normal)?;
-    let new = surface.jet(center[0], center[1])?;
+    let new = normalized(&surface)?.jet(0.5, 0.5)?;
     let new_normal = analyze(&new)?.normal;
     let achieved = curvature(&new, new_normal)?;
     let center_gap = distance(old[0][0], new[0][0]);
     let mut jet_gap = 0.0_f64;
-    for (i, j, scale) in [
-        (1, 0, extent[0]),
-        (0, 1, extent[1]),
-        (1, 1, extent[0] * extent[1]),
-    ] {
-        let gap = distance(old[i][j], new[i][j]) * scale;
+    for (i, j) in [(1, 0), (0, 1), (1, 1)] {
+        let gap = distance(old[i][j], new[i][j]);
         if !gap.is_finite() {
             return Err(Error::ConstraintViolation);
         }
