@@ -2,8 +2,8 @@
 //! conservative boundary-preserving coupled camera stroke.
 use super::{
     camera_stroke::{
-        camera_support_hits, required_improvement, screen_rms, select_frontmost,
-        validate_stroke_inputs, weighted_target,
+        camera_support_hits, camera_support_hits_with_coordinate_projections, required_improvement,
+        screen_rms, select_frontmost, validate_stroke_inputs, weighted_target, CameraSupportHit,
     },
     coupled::{preview_coupled_panels, CoupledEdit, CoupledOptions, CoupledPreview},
     CameraPanelHit, CameraStrokeControls, CameraStrokeError, CameraStrokeRequest, PinholeCamera,
@@ -267,6 +267,62 @@ pub fn map_trimmed_camera_stroke(
         .map(|p| p.region.surface().clone())
         .collect::<Vec<_>>();
     let supports = camera_support_hits(camera, &surfaces, pixels)?;
+    classify_trimmed_support_hits(panels, supports)
+}
+/// Explicit independently ordered world projection for every original
+/// support. Unknown/wrong/duplicate/missing charts refuse the scene.
+pub fn map_trimmed_camera_stroke_with_coordinate_projections(
+    camera: &PinholeCamera,
+    panels: &[NativeTrimmedPhotonPanel],
+    projections: &[(&str, super::SecondaryCoordinateProjection)],
+    pixels: &[[f64; 2]],
+) -> R<Vec<TrimmedCameraHit>> {
+    validate_trimmed_panels(panels)?;
+    if panels.len() != projections.len() {
+        return Err(TrimmedStrokeError::InvalidPanels);
+    }
+    let mut mapping = std::collections::BTreeMap::new();
+    for &(id, p) in projections {
+        if mapping.insert(id, p).is_some() {
+            return Err(TrimmedStrokeError::InvalidPanels);
+        }
+    }
+    let ordered = panels
+        .iter()
+        .map(|p| {
+            mapping
+                .get(p.source_id.as_str())
+                .copied()
+                .ok_or(TrimmedStrokeError::InvalidPanels)
+        })
+        .collect::<R<Vec<_>>>()?;
+    let views = panels
+        .iter()
+        .zip(&ordered)
+        .enumerate()
+        .map(|(i, (p, &projection))| {
+            super::light_path::projection_panel(p, projection).ok_or(TrimmedStrokeError::Camera(
+                CameraStrokeError::UnsupportedPanel { panel: i },
+            ))
+        })
+        .collect::<R<Vec<_>>>()?;
+    let originals = panels
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let local = views
+        .iter()
+        .map(|p| p.region.surface().clone())
+        .collect::<Vec<_>>();
+    let supports = camera_support_hits_with_coordinate_projections(
+        camera, &originals, &local, &ordered, pixels,
+    )?;
+    classify_trimmed_support_hits(panels, supports)
+}
+fn classify_trimmed_support_hits(
+    panels: &[NativeTrimmedPhotonPanel],
+    supports: Vec<Vec<CameraSupportHit>>,
+) -> R<Vec<TrimmedCameraHit>> {
     let mut results = Vec::new();
     for (sample, supports) in supports.into_iter().enumerate() {
         let mut inside = Vec::new();

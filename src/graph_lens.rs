@@ -452,8 +452,9 @@ pub use rational_revolve::{
 
 mod native_extrusion;
 pub use native_extrusion::{
-    extrude_native_planar_region, EmbeddedNativePlanarExtrusion, NativeExtrusionSideSource,
-    NativePlanarExtrusionError, NativePlanarExtrusionEvidence, NativePlanarExtrusionSpec,
+    extrude_native_orthogonal_polygon_region, extrude_native_planar_region,
+    EmbeddedNativePlanarExtrusion, NativeExtrusionSideSource, NativePlanarExtrusionError,
+    NativePlanarExtrusionEvidence, NativePlanarExtrusionSpec,
 };
 
 mod circular_rim_edit;

@@ -29,6 +29,7 @@ pub mod mass_properties;
 pub mod mesh_export;
 pub mod multiverse;
 pub mod native_cylindrical_shell_offset;
+pub mod negative_space;
 pub mod network;
 pub mod nurbs;
 pub mod open_trim_mesh;
@@ -49,6 +50,7 @@ pub mod step;
 /// New callers should use the canonical STEP interface.
 pub mod step_compat;
 pub mod subd_conversion;
+pub mod support_error;
 pub mod trim;
 pub mod variable_blend;
 

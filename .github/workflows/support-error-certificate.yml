@@ -1,0 +1,53 @@
+name: Whole-support deviation certificate and exact Fraction reference
+on:
+  push:
+    branches:
+      - claude/resolution-independent-support-error-candidate
+      - experiment/x04-integration
+      - experiment/x04-support-error-reference-correction-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-capability-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-perimeter-fillet-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  support:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt --target wasm32-unknown-unknown
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Native certificates and retained refinement gates
+        run: |
+          mkdir -p "$RUNNER_TEMP/support"
+          export WITNESS_SUPPORT_ERROR_DUMP_DIR="$RUNNER_TEMP/support"
+          cargo +1.101.0 test --release --test support_error_certificate -- --nocapture
+          cargo +1.101.0 test --release --lib support_error
+          cargo +1.101.0 test --release --test refinement --test parameter_simplification
+      - name: Exact reference on fresh and retained cases
+        run: |
+          python tools/support_error_reference.py "$RUNNER_TEMP"/support/*.json
+          python tools/support_error_reference.py docs/evidence/support-error-dump-v1/*.json > "$RUNNER_TEMP/report.json"
+          python - <<'PY'
+          import json, os, pathlib
+          fresh = json.loads((pathlib.Path(os.environ['RUNNER_TEMP']) / 'report.json').read_text())
+          kept = json.loads(pathlib.Path('docs/evidence/support-error-reference-v1.json').read_text())
+          assert fresh == kept
+          PY
+          python -m unittest discover -s tests -p 'test_support_error_reference.py' -v
+      - run: cargo +1.101.0 build --release --lib --target wasm32-unknown-unknown
+      - run: cargo +1.101.0 clippy --release --lib --test support_error_certificate -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check

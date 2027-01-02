@@ -247,7 +247,7 @@ fn controls(rs: f64, re: f64, a: f64, b: f64, lo: f64, hi: f64) -> Result<([[UV;
 
 /// Deterministic bounded subdivision; exact original paired native support
 /// certificate is independently required after the true-map bound.
-fn miter_arcs(
+pub(super) fn miter_arcs(
     supports: [&Surface; 2],
     rs: f64,
     re: f64,
@@ -352,14 +352,14 @@ fn add_side(
     Ok(())
 }
 
-fn inset_at_w(r: f64, w: f64) -> f64 {
+pub(super) fn inset_at_w(r: f64, w: f64) -> f64 {
     if w >= r.sqrt() {
         0.
     } else {
         r - w * (2. * r - w * w).sqrt()
     }
 }
-fn integral(f: impl Fn(f64) -> f64, lo: f64, hi: f64, cuts: &[f64]) -> f64 {
+pub(super) fn integral(f: impl Fn(f64) -> f64, lo: f64, hi: f64, cuts: &[f64]) -> f64 {
     let mut stations = vec![lo, hi];
     stations.extend(cuts.iter().copied().filter(|t| *t > lo && *t < hi));
     stations.sort_by(f64::total_cmp);
@@ -405,7 +405,7 @@ fn physical_mass(a: f64, b: f64, h: f64, rs: f64, re: f64) -> [f64; 2] {
 
 // Knuth TwoSum: refuse source coordinate or radius shifts that are not
 // represented exactly at this bounded first source profile.
-fn exact_sum(a: f64, b: f64) -> bool {
+pub(super) fn exact_sum(a: f64, b: f64) -> bool {
     let z = a + b;
     let t = z - a;
     z.is_finite() && (a - (z - t)) + (b - t) == 0.

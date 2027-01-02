@@ -35,18 +35,18 @@ const MAX_DEPTH: usize = 48;
 const MAX_DEGREE: usize = 52;
 
 #[derive(Clone, Copy, Debug)]
-struct I {
-    lo: f64,
-    hi: f64,
+pub(crate) struct I {
+    pub(crate) lo: f64,
+    pub(crate) hi: f64,
 }
 const WHOLE: I = I {
     lo: f64::NEG_INFINITY,
     hi: f64::INFINITY,
 };
-const ZERO: I = I { lo: 0., hi: 0. };
+pub(crate) const ZERO: I = I { lo: 0., hi: 0. };
 const ONE: I = I { lo: 1., hi: 1. };
 impl I {
-    fn point(x: f64) -> Self {
+    pub(crate) fn point(x: f64) -> Self {
         if x.is_finite() {
             Self { lo: x, hi: x }
         } else {
@@ -64,7 +64,7 @@ impl I {
     fn is_zero(self) -> bool {
         self.lo == 0. && self.hi == 0.
     }
-    fn div(self, b: Self) -> Self {
+    pub(crate) fn div(self, b: Self) -> Self {
         if b.lo <= 0. && b.hi >= 0. {
             return WHOLE;
         }
@@ -79,7 +79,7 @@ impl I {
         ];
         range(p)
     }
-    fn sqr(self) -> Self {
+    pub(crate) fn sqr(self) -> Self {
         let (a, b) = (self.lo.abs(), self.hi.abs());
         let low = if self.lo <= 0. && self.hi >= 0. {
             0.
@@ -95,7 +95,7 @@ impl I {
     }
     /// For quantities known to be nonnegative: only outward rounding can
     /// have produced a negative lower end, so clamping it stays valid.
-    fn sqrt(self) -> Self {
+    pub(crate) fn sqrt(self) -> Self {
         if self.hi < 0. || self.hi == f64::INFINITY {
             return WHOLE;
         }
@@ -361,7 +361,7 @@ fn restrict(p: &[I], a: I, b: I) -> Poly {
         })
         .collect()
 }
-fn halves(p: &[I]) -> (Poly, Poly) {
+pub(crate) fn halves(p: &[I]) -> (Poly, Poly) {
     let half = I::point(0.5);
     let mut w = p.to_vec();
     let mut left = vec![w[0]];
@@ -474,7 +474,7 @@ fn spline_piece_by<const N: usize>(
         })
         .collect()
 }
-fn spans(axis: &Axis) -> Vec<(usize, f64, f64)> {
+pub(crate) fn spans(axis: &Axis) -> Vec<(usize, f64, f64)> {
     axis.knots()
         .windows(2)
         .enumerate()
@@ -483,7 +483,7 @@ fn spans(axis: &Axis) -> Vec<(usize, f64, f64)> {
         .collect()
 }
 
-fn homogeneous(s: &Surface, origin: Point) -> Vec<[I; 4]> {
+pub(crate) fn homogeneous(s: &Surface, origin: Point) -> Vec<[I; 4]> {
     s.poles()
         .iter()
         .zip(s.weights())
@@ -645,12 +645,12 @@ pub(in crate::boundary) fn protected_rail_gap(a: &Surface, b: &Surface) -> Optio
 }
 
 /// Homogeneous net of one native Bezier cell, U index fastest.
-struct Cell {
-    net: Vec<[I; 4]>,
-    degree: [usize; 2],
+pub(crate) struct Cell {
+    pub(crate) net: Vec<[I; 4]>,
+    pub(crate) degree: [usize; 2],
     bounds: [[f64; 2]; 2],
 }
-fn cell(s: &Surface, h: &[[I; 4]], span: [(usize, f64, f64); 2]) -> Cell {
+pub(crate) fn cell(s: &Surface, h: &[[I; 4]], span: [(usize, f64, f64); 2]) -> Cell {
     let (u, v) = s.axes();
     let nu = u.pole_count();
     let [(ru, ua, ub), (rv, va, vb)] = span;

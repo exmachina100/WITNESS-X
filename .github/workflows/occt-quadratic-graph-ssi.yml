@@ -48,6 +48,12 @@ on:
       - experiment/x04-post-cap-circle-mixed-axis-face-capability-candidate
       - experiment/x04-post-cap-circle-mixed-axis-multi-face-capability-candidate
       - experiment/x04-direct-multi-circular-planar-face-capability-candidate
+      - experiment/x04-g20-concave-orthogonal-prism-capability-candidate
+      - experiment/x04-photon024-mixed-scene-capability-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-capability-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-capability-candidate
+      - experiment/x04-heterogeneous-top-perimeter-capability-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-perimeter-fillet-capability-candidate
   workflow_dispatch:
 jobs:
   independent-quadratic-graph:

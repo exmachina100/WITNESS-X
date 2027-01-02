@@ -435,6 +435,7 @@ pub use guides::{
 };
 
 mod trim_matching;
+pub(crate) use trim_matching::enclosed;
 pub use trim_matching::{
     certify_corresponded_continuity, match_certified_corresponded_trims, CorrespondedTrimMatch,
     TrimCorrespondence,

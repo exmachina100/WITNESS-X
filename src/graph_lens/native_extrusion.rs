@@ -439,6 +439,23 @@ pub fn extrude_native_planar_region(
     source: &FreeTrimRegion,
     spec: NativePlanarExtrusionSpec,
 ) -> R<EmbeddedNativePlanarExtrusion> {
+    let ring = validate_profile(source, spec)?;
+    let n = ring.len();
+    let mut lower_bounds = Vec::with_capacity(n);
+    let mut area = Positive::exact(0.);
+    let mut count = 0;
+    let mut budget = 1_000_000usize;
+    for (i, c) in ring.iter().enumerate() {
+        let proof = prove_arc(c, spec.interior_witness_uv, i)?;
+        let (a, st) = integrate_arc(&proof, i, spec, &mut budget)?;
+        area = area.add(a);
+        count += st;
+        lower_bounds.push(proof.area_lower_mm2_per_native_uv);
+    }
+    build_extrusion(source, spec, ring, area, count, &lower_bounds)
+}
+
+fn validate_profile(source: &FreeTrimRegion, spec: NativePlanarExtrusionSpec) -> R<&[UvCurve]> {
     use NativePlanarExtrusionError::*;
     let mut axes = spec.axes;
     axes.sort_unstable();
@@ -462,23 +479,30 @@ pub fn extrude_native_planar_region(
     let [ring] = source.loops() else {
         return Err(UnsupportedTrimRings);
     };
-    let n = ring.len();
-    if !(3..=32).contains(&n) {
+    if !(3..=32).contains(&ring.len()) {
         return Err(UnsupportedTrimRings);
     }
     if source.classify(spec.interior_witness_uv)? != TrimLocation::Inside {
         return Err(InvalidInteriorWitness);
     }
-    let mut proofs = Vec::with_capacity(n);
-    let mut area = Positive::exact(0.);
-    let mut count = 0;
-    let mut budget = 1_000_000usize;
-    for (i, c) in ring.iter().enumerate() {
-        let proof = prove_arc(c, spec.interior_witness_uv, i)?;
-        let (a, st) = integrate_arc(&proof, i, spec, &mut budget)?;
-        area = area.add(a);
-        count += st;
-        proofs.push(proof);
+    Ok(ring)
+}
+
+/// Common exact positive-volume product construction. Admission proofs are
+/// supplied explicitly by the selected native profile; no fallback or source
+/// alteration occurs here.
+fn build_extrusion(
+    source: &FreeTrimRegion,
+    spec: NativePlanarExtrusionSpec,
+    ring: &[UvCurve],
+    area: Positive,
+    count: usize,
+    lower_bounds: &[f64],
+) -> R<EmbeddedNativePlanarExtrusion> {
+    use NativePlanarExtrusionError::*;
+    let n = ring.len();
+    if lower_bounds.len() != n {
+        return Err(InexactArithmetic);
     }
     let vol = area.mul(Positive::exact(spec.signed_distance_mm.abs()));
     if !vol.hi.is_finite()
@@ -500,7 +524,7 @@ pub fn extrude_native_planar_region(
             .collect::<R<Vec<_>>>()?,
         s.weights().to_vec(),
     )?;
-    let top = FreeTrimRegion::new(translated, ring.clone(), vec![])?;
+    let top = FreeTrimRegion::new(translated, ring.to_vec(), vec![])?;
     let inversions = (spec.axes[0] > spec.axes[1]) as usize
         + (spec.axes[0] > spec.axes[2]) as usize
         + (spec.axes[1] > spec.axes[2]) as usize;
@@ -554,7 +578,7 @@ pub fn extrude_native_planar_region(
             original_ring: 0,
             original_arc: i,
             original_native_parameter: c.axis().domain(),
-            jacobian_lower_mm2_per_native_uv: proofs[i].area_lower_mm2_per_native_uv,
+            jacobian_lower_mm2_per_native_uv: lower_bounds[i],
         });
     }
     let shell = sew_closed_native_trim_shell(&faces, spec.position_tolerance_mm)?;
@@ -657,4 +681,143 @@ pub fn extrude_native_planar_region(
         evidence: e,
         side_sources,
     })
+}
+
+/// Validate an original unit-weight linear orthogonal polygon independently
+/// of a radial witness. Axis-aligned closed segment intersection is exactly
+/// interval intersection on the two stored coordinate axes. Strict positive
+/// signed shoelace area, simple Jordan cycle, and positive side derivative
+/// prove an embedded perpendicular Cartesian product, including nonstar
+/// outlines. Every arithmetic operation of the signed shoelace is exact on
+/// the admitted represented binary64 inputs; a nonrepresentable intermediate
+/// refuses rather than widening a physical acceptance gate.
+fn orthogonal_polygon_bounds(ring: &[UvCurve], witness: [f64; 2]) -> R<(Positive, Vec<f64>)> {
+    use NativePlanarExtrusionError::*;
+    let mut segments = Vec::with_capacity(ring.len());
+    let mut lower = Vec::with_capacity(ring.len());
+    for (i, c) in ring.iter().enumerate() {
+        if c.axis().degree() != 1 || c.poles().len() != 2 || c.weights() != [1., 1.] {
+            return Err(UnsupportedArc { arc: i });
+        }
+        let [a, b] = [c.poles()[0], c.poles()[1]];
+        let d = [diff(b[0], a[0])?, diff(b[1], a[1])?];
+        // Exactly one nonzero component. Unit weights make the native
+        // derivative constant over the entire original parameter span.
+        if (d[0] == 0.) == (d[1] == 0.) {
+            return Err(UnsupportedArc { arc: i });
+        }
+        let [lo, hi] = c.axis().domain();
+        let span = diff(hi, lo)?;
+        // Half the outward lower derivative is also a rigorous positive
+        // lower bound; reserve numerical headroom for the independent
+        // original-surface jet station veto (not an admission tolerance).
+        let bound = Positive::exact(d[0].abs().max(d[1].abs()))
+            .div_exact(span)
+            .mul(Positive::exact(0.5))
+            .lo;
+        if !bound.is_finite() || bound <= 0. {
+            return Err(InexactArithmetic);
+        }
+        segments.push([a, b]);
+        lower.push(bound);
+    }
+    let n = segments.len();
+    let mut twice_area = 0.;
+    for i in 0..n {
+        let [a, b] = segments[i];
+        if b != segments[(i + 1) % n][0] {
+            return Err(InexactArithmetic);
+        }
+        let a0 = [diff(a[0], witness[0])?, diff(a[1], witness[1])?];
+        let b0 = [diff(b[0], witness[0])?, diff(b[1], witness[1])?];
+        twice_area = add(twice_area, cross2(a0, b0)?)?;
+        for (j, &[c, d]) in segments.iter().enumerate().skip(i + 1) {
+            let lo = std::array::from_fn::<_, 2, _>(|k| a[k].min(b[k]).max(c[k].min(d[k])));
+            let hi = std::array::from_fn::<_, 2, _>(|k| a[k].max(b[k]).min(c[k].max(d[k])));
+            let common = lo[0] <= hi[0] && lo[1] <= hi[1];
+            let expected = if j == i + 1 {
+                Some(b)
+            } else if i == 0 && j + 1 == n {
+                Some(a)
+            } else {
+                None
+            };
+            match expected {
+                Some(p) if common && lo == p && hi == p => {}
+                None if !common => {}
+                // Nonadjacent touch/crossing, adjacent overlap, or a
+                // wrong endpoint cannot enter the product constructor.
+                _ => return Err(InexactArithmetic),
+            }
+        }
+    }
+    let area = mul(twice_area, 0.5)?;
+    if !area.is_finite() || area <= 0. {
+        return Err(InexactArithmetic);
+    }
+    Ok((Positive::exact(area), lower))
+}
+
+/// Opt-in exact perpendicular extrusion of a simple CCW orthogonal polygon
+/// with one original outer ring of 3..32 unit-weight degree-one native arcs.
+/// Supports nonstar outlines without relaxing the existing star-profile API.
+/// Holes, non-axis-aligned curves, invalid winding/contact or uncertifiable
+/// arithmetic refuse. Original supports, curves, source IDs, topology,
+/// signed axial classifier and whole paired-lift checks stay native.
+pub fn extrude_native_orthogonal_polygon_region(
+    source: &FreeTrimRegion,
+    spec: NativePlanarExtrusionSpec,
+) -> R<EmbeddedNativePlanarExtrusion> {
+    let ring = validate_profile(source, spec)?;
+    let (area, lower) = orthogonal_polygon_bounds(ring, spec.interior_witness_uv)?;
+    build_extrusion(source, spec, ring, area, ring.len(), &lower)
+}
+
+#[cfg(test)]
+mod orthogonal_polygon_proof_tests {
+    use super::*;
+
+    fn ring(points: &[[f64; 2]]) -> Vec<UvCurve> {
+        (0..points.len())
+            .map(|i| line(points[i], points[(i + 1) % points.len()]).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn orthogonal_polygon_proof_rejects_crossings_touch_and_overlap() {
+        for bad in [
+            // Non-adjacent crossing of two orthogonal segments.
+            vec![
+                [0., 0.],
+                [4., 0.],
+                [4., 4.],
+                [2., 4.],
+                [2., -2.],
+                [-2., -2.],
+                [-2., 2.],
+                [0., 2.],
+            ],
+            // Non-adjacent contact at an already used vertex.
+            vec![
+                [0., 0.],
+                [4., 0.],
+                [4., 4.],
+                [2., 4.],
+                [2., 2.],
+                [0., 2.],
+                [0., 4.],
+                [-2., 4.],
+                [-2., 2.],
+                [0., 2.],
+            ],
+            // Adjacent collinear backtracking overlap.
+            vec![[0., 0.], [4., 0.], [2., 0.], [2., 2.], [0., 2.]],
+        ] {
+            assert!(orthogonal_polygon_bounds(&ring(&bad), [1., 1.]).is_err());
+        }
+        let p = [[0., 0.], [4., 0.], [4., 4.], [0., 4.]];
+        let (a, lower) = orthogonal_polygon_bounds(&ring(&p), [2., 2.]).unwrap();
+        assert_eq!([a.lo, a.hi], [16., 16.]);
+        assert!(lower.into_iter().all(|b| b > 0. && b <= 4.));
+    }
 }

@@ -258,3 +258,6 @@ impl OrthogonalBoxSolid {
 
 #[path = "heterogeneous_miter.rs"]
 mod heterogeneous_miter;
+
+#[path = "heterogeneous_perimeter.rs"]
+mod heterogeneous_perimeter;

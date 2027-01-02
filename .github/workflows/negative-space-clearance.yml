@@ -1,0 +1,58 @@
+name: Protected negative-space clearance and exact Fraction reference
+on:
+  push:
+    branches:
+      - claude/negative-space-clearance-candidate
+      - experiment/x04-integration
+      - experiment/x04-retained-clearance-reference-correction-candidate
+      - experiment/x04-oriented-clearance-reference-correction-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-capability-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-capability-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-perimeter-fillet-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clearance:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt --target wasm32-unknown-unknown
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Native certificates, retained enclosure and segment proofs
+        run: |
+          mkdir -p "$RUNNER_TEMP/clearance"
+          export WITNESS_CLEARANCE_DUMP_DIR="$RUNNER_TEMP/clearance"
+          cargo +1.101.0 test --release --test negative_space_clearance -- --nocapture
+          cargo +1.101.0 test --release --test enclosure_bounds --test enclosure_refinement --test boundary_segmented_trim_proof --test boundary_segmented_trim_match
+      - name: Exact reference on fresh and retained cases
+        run: |
+          python tools/negative_space_reference.py "$RUNNER_TEMP"/clearance/*.json
+          python tools/negative_space_reference.py docs/evidence/negative-space-dump-v1/*.json > "$RUNNER_TEMP/report.json"
+          python - <<'PY'
+          import json, os, pathlib
+          fresh = json.loads((pathlib.Path(os.environ['RUNNER_TEMP']) / 'report.json').read_text())
+          kept = json.loads(pathlib.Path('docs/evidence/negative-space-reference-v1.json').read_text())
+          # Rounded search directions may change the reference's own cell count.
+          for r in (fresh, kept):
+              for c in r['cases']:
+                  c.pop('reference_cells')
+          assert fresh == kept
+          PY
+          python -m unittest discover -s tests -p 'test_negative_space_reference.py' -v
+      - run: cargo +1.101.0 build --release --lib --target wasm32-unknown-unknown
+      - run: cargo +1.101.0 clippy --release --lib --test negative_space_clearance -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check

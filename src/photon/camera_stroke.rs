@@ -348,6 +348,7 @@ fn hit_chart(
     camera: &PinholeCamera,
     pixel: [f64; 2],
     panel: usize,
+    projection_frame: Option<super::SecondaryCoordinateProjection>,
 ) -> Result<Option<CameraPanelHit>, ()> {
     let mut interval = ray.distance_range_mm;
     for k in 0..2 {
@@ -421,6 +422,7 @@ fn hit_chart(
     let (native_uv, point_mm, _) = chart_eval(surface, c, ray, t).ok_or(())?;
     let q = ray_point(ray, t);
     let ray_gap_mm = norm(std::array::from_fn(|k| point_mm[k] - q[k]));
+    let point_mm = projection_frame.map_or(point_mm, |p| p.world(point_mm));
     let projection = camera.project(point_mm).map_err(|_| ())?;
     let projection_gap_px = pixel_gap(pixel, projection.pixel);
     if !ray_gap_mm.is_finite()
@@ -502,12 +504,81 @@ pub(super) fn camera_support_hits(
         let ray = camera.ray(pixel)?;
         let mut hits = Vec::new();
         for (panel, (s, c)) in surfaces.iter().zip(&charts).enumerate() {
-            if let Some(hit) = hit_chart(s, c, &ray, camera, pixel, panel)
+            if let Some(hit) = hit_chart(s, c, &ray, camera, pixel, panel, None)
                 .map_err(|()| CameraStrokeError::UnresolvedRay { sample, panel })?
             {
                 hits.push(CameraSupportHit {
                     hit,
                     trim_guard: trim_guard(c, &ray, &hit),
+                });
+            }
+        }
+        hits.sort_by(|a, b| a.hit.ray_distance_mm.total_cmp(&b.hit.ray_distance_mm));
+        out.push(hits);
+    }
+    Ok(out)
+}
+/// Exact per-support coordinate views with one original camera world ray.
+/// The local coordinate map is an index permutation only; retain original
+/// ray distance and project the inverse-permuted world point in the original
+/// calibrated camera (never construct a differently handed camera frame).
+pub(super) fn camera_support_hits_with_coordinate_projections(
+    camera: &PinholeCamera,
+    originals: &[Surface],
+    local_surfaces: &[Surface],
+    projections: &[super::SecondaryCoordinateProjection],
+    pixels: &[[f64; 2]],
+) -> R<Vec<Vec<CameraSupportHit>>> {
+    if originals.is_empty()
+        || originals.len() > 8
+        || originals.len() != local_surfaces.len()
+        || originals.len() != projections.len()
+        || pixels.is_empty()
+        || pixels.len() > MAX_STROKE
+    {
+        return Err(CameraStrokeError::InvalidStroke);
+    }
+    let charts = local_surfaces
+        .iter()
+        .enumerate()
+        .map(|(panel, s)| chart(s).ok_or(CameraStrokeError::UnsupportedPanel { panel }))
+        .collect::<R<Vec<_>>>()?;
+    let mut out = Vec::with_capacity(pixels.len());
+    for (sample, &pixel) in pixels.iter().enumerate() {
+        let ray = camera.ray(pixel)?;
+        let mut hits = Vec::new();
+        for (panel, ((s, c), &projection)) in local_surfaces
+            .iter()
+            .zip(&charts)
+            .zip(projections)
+            .enumerate()
+        {
+            let local_ray = CameraRay {
+                origin_mm: projection.local(ray.origin_mm),
+                direction: projection.local(ray.direction),
+                distance_range_mm: ray.distance_range_mm,
+            };
+            let fail = || CameraStrokeError::UnresolvedRay { sample, panel };
+            if let Some(hit) = hit_chart(s, c, &local_ray, camera, pixel, panel, Some(projection))
+                .map_err(|()| fail())?
+            {
+                let actual = originals[panel]
+                    .jet_ordered(hit.native_uv[0], hit.native_uv[1], 0)
+                    .map_err(|_| fail())?[0][0];
+                // Identity is tested on actual original native coordinates,
+                // not just the private permuted chart.
+                if actual
+                    .iter()
+                    .zip(hit.point_mm)
+                    .any(|(a, b)| a.to_bits() != b.to_bits())
+                {
+                    return Err(fail());
+                }
+                let mut local = hit;
+                local.point_mm = projection.local(hit.point_mm);
+                hits.push(CameraSupportHit {
+                    hit,
+                    trim_guard: trim_guard(c, &local_ray, &local),
                 });
             }
         }

@@ -904,10 +904,10 @@ impl SecondaryCoordinateProjection {
             Self::Zy => [2, 1, 0],
         }
     }
-    fn local<T: Copy>(self, world: [T; 3]) -> [T; 3] {
+    pub(super) fn local<T: Copy>(self, world: [T; 3]) -> [T; 3] {
         self.axes().map(|axis| world[axis])
     }
-    fn world<T: Copy>(self, local: [T; 3]) -> [T; 3] {
+    pub(super) fn world<T: Copy>(self, local: [T; 3]) -> [T; 3] {
         let mut world = local;
         for (i, axis) in self.axes().into_iter().enumerate() {
             world[axis] = local[i];
@@ -931,7 +931,7 @@ fn bit_slice_equal(a: &[f64], b: &[f64]) -> bool {
 /// evaluation, or floating-point arithmetic is used to reorder the poles.
 /// By construction the original native trim curves and support chart
 /// are copied unchanged. Check the exact inverse before admission.
-fn projection_panel(
+pub(super) fn projection_panel(
     original: &NativeTrimmedPhotonPanel,
     projection: SecondaryCoordinateProjection,
 ) -> Option<NativeTrimmedPhotonPanel> {
@@ -1099,6 +1099,26 @@ pub fn audit_light_paths(
 ) -> R<Vec<LightPathAudit>> {
     audit_light_paths_impl(panels, request, None)
 }
+/// Complete mixed-coordinate primary camera and desired/closest finite
+/// emitter audit. No new optimizer, document mutation, or G2/G3 scope.
+pub fn audit_light_paths_with_coordinate_projections(
+    panels: &[NativeTrimmedPhotonPanel],
+    projections: &[(&str, SecondaryCoordinateProjection)],
+    request: &CameraStrokeRequest,
+) -> R<Vec<LightPathAudit>> {
+    let pixels = request.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
+    let hits = super::map_trimmed_camera_stroke_with_coordinate_projections(
+        &request.camera,
+        panels,
+        projections,
+        &pixels,
+    )
+    .map_err(LightPathError::Primary)?;
+    audit_from_hits(panels, request, hits, |source, uv, light| {
+        certify_light_segment_with_coordinate_projections(panels, projections, source, uv, light)
+    })
+}
+
 fn audit_light_paths_impl(
     panels: &[NativeTrimmedPhotonPanel],
     request: &CameraStrokeRequest,
@@ -1107,6 +1127,16 @@ fn audit_light_paths_impl(
     let pixels = request.samples.iter().map(|s| s.pixel).collect::<Vec<_>>();
     let hits = map_trimmed_camera_stroke(&request.camera, panels, &pixels)
         .map_err(LightPathError::Primary)?;
+    audit_from_hits(panels, request, hits, |source, uv, light| {
+        certify_light_segment_impl(panels, source, uv, light, proofs.as_deref_mut())
+    })
+}
+fn audit_from_hits(
+    panels: &[NativeTrimmedPhotonPanel],
+    request: &CameraStrokeRequest,
+    hits: Vec<super::TrimmedCameraHit>,
+    mut certify: impl FnMut(&str, [f64; 2], Point) -> R<LightPathVisibility>,
+) -> R<Vec<LightPathAudit>> {
     let camera = request.camera.calibration().origin_mm;
     request
         .samples
@@ -1131,20 +1161,8 @@ fn audit_light_paths_impl(
                 request.bar.start[k]
                     + sample.desired_bar_fraction * request.bar.length * request.bar.direction[k]
             });
-            let desired = certify_light_segment_impl(
-                panels,
-                &source_id,
-                native_uv,
-                target,
-                proofs.as_deref_mut(),
-            )?;
-            let correspondence = certify_light_segment_impl(
-                panels,
-                &source_id,
-                native_uv,
-                r.light_point_mm,
-                proofs.as_deref_mut(),
-            )?;
+            let desired = certify(&source_id, native_uv, target)?;
+            let correspondence = certify(&source_id, native_uv, r.light_point_mm)?;
             Ok(LightPathAudit {
                 source_id,
                 native_uv,

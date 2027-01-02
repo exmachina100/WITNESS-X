@@ -16,6 +16,10 @@
 #[path = "segmented_proof.rs"]
 mod proof;
 pub use proof::SegmentContinuityBound;
+/// Outward rounded Bezier cells, shared inside the crate.
+pub(crate) mod enclosed {
+    pub(crate) use super::proof::{cell, halves, homogeneous, spans, I, ZERO};
+}
 pub(in crate::boundary) use proof::{protected_rail_gap, Refusal};
 
 use super::{
