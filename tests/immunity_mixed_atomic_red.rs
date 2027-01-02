@@ -1,8 +1,9 @@
 use witness_x::{
     differential::analyze,
+    healing::repair_rectangular_native_shell,
     immunity::{
         Actionability, DefectKind, ImmunityDocument, ImmunityError, ImmunityPolicy,
-        ImmunityPreview, ProtectedHardpoint,
+        ImmunityPreview, ProtectedHardpoint, RepairMethod,
     },
     nurbs::{Axis, Surface},
     sewing::{NativeSewArc, NativeSewFace},
@@ -161,6 +162,66 @@ fn mixed_real_gap_and_curvature_defects_repair_once_or_not_at_all() {
     let ImmunityPreview::Repair(proposal) = doc.preview() else {
         panic!("mixed source defects need a single admitted atomic repair");
     };
+    assert_eq!(proposal.method(), RepairMethod::MixedCompatiblePlanar);
+    // Independently run the two pre-existing bounded operators on the
+    // same immutable source; the mixed proposal must equal their admitted
+    // composition rather than merely publishing a healthy-looking result.
+    let policy = policy_mixed();
+    let seam = repair_rectangular_native_shell(
+        &original,
+        &[1, 2, 3, 5, 6],
+        policy.repair_budget_mm,
+        policy.sewing_tolerance_mm,
+    )
+    .unwrap();
+    let mid = ImmunityDocument::new(seam.shell.faces().to_vec(), policy).unwrap();
+    let report = mid.diagnose();
+    assert!(report.original_or_candidate_sewing_error.is_none());
+    assert!(report.issues.iter().all(|issue| {
+        issue.actionability != Actionability::Refuse
+            && (issue.actionability != Actionability::RepairCandidate
+                || matches!(issue.kind, DefectKind::CurvatureExceeded { .. }))
+    }));
+    let ImmunityPreview::Repair(planar) = mid.preview() else {
+        panic!("independent second stage must admit original curvature targets");
+    };
+    assert_eq!(planar.method(), RepairMethod::PlanarCurvatureRelaxation);
+    assert_eq!(planar.shell(), proposal.shell());
+    let mut composed = 0.0_f64;
+    for &(id, seam_bound) in &seam.face_bounds_mm {
+        let planar_bound = planar
+            .measurements()
+            .curvature_repairs
+            .iter()
+            .find(|r| r.face_id == id)
+            .map_or(0.0, |r| r.displacement_upper_mm);
+        if [3, 5].contains(&id) {
+            assert_eq!(seam_bound, 0.);
+        }
+        if id == 4 {
+            assert_eq!(planar_bound, 0.);
+        }
+        let bound = if seam_bound == 0. {
+            planar_bound
+        } else if planar_bound == 0. {
+            seam_bound
+        } else {
+            (seam_bound + planar_bound).next_up()
+        };
+        composed = composed.max(bound);
+    }
+    assert_eq!(
+        composed,
+        proposal.measurements().whole_support_displacement_upper_mm
+    );
+    let before_gap = before
+        .seams
+        .iter()
+        .map(|s| s.max_sample_gap_mm)
+        .fold(0.0_f64, f64::max);
+    assert!((before_gap - GAP / 3.).abs() <= 1e-12);
+    println!("mixed independent stages: source seam gap={before_gap:e}, seam bound={:e}, planar bound={:e}, composed per-face bound={composed:e}, intermediate sewn=true",
+        seam.max_support_displacement_upper_mm, planar.measurements().whole_support_displacement_upper_mm);
     let out = proposal.shell().faces();
     assert_eq!(
         (
@@ -201,7 +262,7 @@ fn mixed_real_gap_and_curvature_defects_repair_once_or_not_at_all() {
             if !allowed {
                 assert_eq!(a.poles()[k], b.poles()[k]);
             }
-            assert!(distance(b.poles()[k], c.poles()[k]) <= 1e-12);
+            assert_eq!(b.poles()[k], c.poles()[k]);
         }
         for i in 0..=20 {
             for j in 0..=20 {
@@ -266,6 +327,10 @@ fn mixed_real_gap_and_curvature_defects_repair_once_or_not_at_all() {
 #[test]
 fn mixed_over_budget_or_protected_internal_target_does_not_partially_publish() {
     for pol in [
+        ImmunityPolicy {
+            protected_face_ids: vec![1, 2, 4, 6],
+            ..policy_mixed()
+        },
         ImmunityPolicy {
             repair_budget_mm: 0.001,
             ..policy_mixed()

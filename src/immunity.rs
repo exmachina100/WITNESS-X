@@ -142,6 +142,8 @@ pub enum RepairMethod {
     Compatible,
     ExactRationalReconcile,
     PlanarCurvatureRelaxation,
+    /// One atomic compatible seam repair followed by certified planar interior repair.
+    MixedCompatiblePlanar,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum RefusalReason {
@@ -652,6 +654,133 @@ fn planar_draft(
     })
 }
 
+/// Compose two admitted repairs against one immutable source. Curvature
+/// targets are exact stage-one anchors: their original perimeter and full
+/// control net may not be changed by seam repair. The intermediate shell
+/// is never published, and its fresh diagnosis must contain exactly the
+/// original curvature defects and no other active defects.
+fn mixed_compatible_planar_draft(
+    faces: &[NativeSewFace],
+    policy: &ImmunityPolicy,
+    before: &ImmunityReport,
+    targets: &BTreeSet<u64>,
+) -> Result<RepairDraft, RefusalReason> {
+    if targets.is_empty()
+        || before
+            .seams
+            .iter()
+            .any(|s| s.basis != SeamBasis::Compatible)
+        || !before.issues.iter().any(|issue| {
+            issue.actionability == Actionability::RepairCandidate
+                && matches!(issue.kind, DefectKind::SeamGap { .. })
+        })
+        || before.issues.iter().any(|issue| {
+            issue.actionability == Actionability::RepairCandidate
+                && !matches!(
+                    issue.kind,
+                    DefectKind::SeamGap { .. } | DefectKind::CurvatureExceeded { .. }
+                )
+        })
+    {
+        return Err(RefusalReason::NoAdmittedRepair);
+    }
+    // These additional anchors are stage-local; the actual policy is
+    // preserved for stage two and final source hardpoint acceptance.
+    let protected: Vec<u64> = policy
+        .protected_face_ids
+        .iter()
+        .copied()
+        .chain(targets.iter().copied())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let seam = repair_rectangular_native_shell(
+        faces,
+        &protected,
+        policy.repair_budget_mm,
+        policy.sewing_tolerance_mm,
+    )
+    .map_err(RefusalReason::BoundedRepair)?;
+    if !seam.matches_sources(faces) {
+        return Err(RefusalReason::SourceLineage);
+    }
+    let intermediate = seam.shell.faces();
+    for f in intermediate {
+        let original = faces
+            .iter()
+            .find(|src| src.id == f.id)
+            .ok_or(RefusalReason::SourceLineage)?;
+        if original.region.loops() != f.region.loops()
+            || original.arcs != f.arcs
+            || original.reversed != f.reversed
+            || original.region.surface().axes() != f.region.surface().axes()
+            || original.region.surface().weights() != f.region.surface().weights()
+        {
+            return Err(RefusalReason::SourceLineage);
+        }
+        if protected.contains(&f.id) && original != f {
+            return Err(RefusalReason::ProtectedFaceMoved { face_id: f.id });
+        }
+    }
+    let mid = diagnose(intermediate, policy);
+    if mid.original_or_candidate_sewing_error.is_some()
+        || mid.issues.iter().any(|issue| {
+            issue.actionability == Actionability::Refuse
+                || (issue.actionability == Actionability::RepairCandidate
+                    && !matches!(issue.kind, DefectKind::CurvatureExceeded { .. }))
+        })
+    {
+        return Err(RefusalReason::Revalidation);
+    }
+    let mid_targets: BTreeSet<_> = mid
+        .issues
+        .iter()
+        .filter_map(|issue| match (&issue.actionability, &issue.kind) {
+            (Actionability::RepairCandidate, DefectKind::CurvatureExceeded { face_id, .. }) => {
+                Some(*face_id)
+            }
+            _ => None,
+        })
+        .collect();
+    if &mid_targets != targets {
+        return Err(RefusalReason::Revalidation);
+    }
+    let mut planar = planar_draft(intermediate, policy, targets)?;
+    // Compose per-original-face whole-support bounds by the triangle
+    // inequality; never sum unrelated face maxima or treat two independent
+    // stage allowances as a larger caller budget. Zero is exact.
+    let mut max_bound = 0.0_f64;
+    for (id, b) in &mut planar.face_bounds_mm {
+        let &(_, a) = seam
+            .face_bounds_mm
+            .iter()
+            .find(|(source_id, _)| source_id == id)
+            .ok_or(RefusalReason::SourceLineage)?;
+        *b = if a == 0. {
+            *b
+        } else if *b == 0. {
+            a
+        } else {
+            (a + *b).next_up()
+        };
+        if !b.is_finite() || *b > policy.repair_budget_mm {
+            return Err(RefusalReason::BoundedRepair(
+                ShellHealError::OutsideBudget {
+                    upper_mm: *b,
+                    budget_mm: policy.repair_budget_mm,
+                },
+            ));
+        }
+        max_bound = max_bound.max(*b);
+    }
+    planar.max_support_displacement_upper_mm = max_bound;
+    planar.changed_poles += seam.changed_poles;
+    planar.min_projected_normal_lower_bound = planar
+        .min_projected_normal_lower_bound
+        .min(seam.min_projected_normal_lower_bound);
+    Ok(planar)
+}
+
 impl ImmunityDocument {
     pub fn new(faces: Vec<NativeSewFace>, policy: ImmunityPolicy) -> Result<Self, ImmunityError> {
         if faces.is_empty()
@@ -735,17 +864,16 @@ impl ImmunityDocument {
             })
             .collect::<BTreeSet<_>>();
         let method = if !curvature_targets.is_empty() {
-            // This version does not combine repair strategies or rewrite
-            // existing boundary geometry. Require the original shell sewn.
             if before.original_or_candidate_sewing_error.is_some()
                 || before.issues.iter().any(|i| {
                     i.actionability == Actionability::RepairCandidate
                         && !matches!(i.kind, DefectKind::CurvatureExceeded { .. })
                 })
             {
-                return refusal(RefusalReason::NoAdmittedRepair);
+                RepairMethod::MixedCompatiblePlanar
+            } else {
+                RepairMethod::PlanarCurvatureRelaxation
             }
-            RepairMethod::PlanarCurvatureRelaxation
         } else if before
             .seams
             .iter()
@@ -783,6 +911,17 @@ impl ImmunityDocument {
             }
             RepairMethod::PlanarCurvatureRelaxation => {
                 match planar_draft(&self.faces, policy, &curvature_targets) {
+                    Ok(r) => r,
+                    Err(e) => return refusal(e),
+                }
+            }
+            RepairMethod::MixedCompatiblePlanar => {
+                match mixed_compatible_planar_draft(
+                    &self.faces,
+                    policy,
+                    &before,
+                    &curvature_targets,
+                ) {
                     Ok(r) => r,
                     Err(e) => return refusal(e),
                 }
