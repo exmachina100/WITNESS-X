@@ -116,9 +116,9 @@ impl I {
     }
 }
 
-fn profile(surface: &Surface) -> Result<(), Error> {
+fn profile(surface: &Surface, elevated: bool) -> Result<(), Error> {
     for axis in [surface.axes().0, surface.axes().1] {
-        if axis.degree() != 8 {
+        if (!elevated && axis.degree() != 8) || !(8..=12).contains(&axis.degree()) {
             return Err(Error::InvalidInput);
         }
         let [a, b] = axis.domain();
@@ -232,14 +232,37 @@ struct Bubble {
     exact: Vec<I>,
 }
 
+// Exact degree elevation of B_{4,8} onto the original clamped native
+// degree p: c_i = C(8,4) C(p-8,i-4) / C(p,i). All integers are small
+// exact binary64 values for the admitted native degree bound (p <= 12).
+// Keep analytic zeros and the original degree-eight unit coefficient
+// exact so no protected control or old result is changed.
+fn binomial(n: usize, k: usize) -> u32 {
+    (0..k).fold(1, |a, i| a * (n - i) as u32 / (i + 1) as u32)
+}
+
+fn elevated_coefficient(p: usize, i: usize) -> (f64, I) {
+    if i < 4 || i > p - 4 {
+        return (0.0, I::point(0.0));
+    }
+    if p == 8 {
+        return (1.0, I::point(1.0));
+    }
+    let numerator = (70 * binomial(p - 8, i - 4)) as f64;
+    let denominator = binomial(p, i) as f64;
+    (
+        numerator / denominator,
+        I::point(numerator).div_positive(I::point(denominator)),
+    )
+}
+
 // Independently enclose the exact scalar Boehm coefficients in each
 // axis. Tensor the intervals to account for all knot-insertion
 // roundoff in the subsequent whole displacement bound.
 fn exact_axis_bubble(axis: &Axis) -> Result<Vec<I>, Error> {
     let [lo, hi] = axis.domain();
-    let p = 8;
-    let mut coeff = vec![I::point(0.0); p + 1];
-    coeff[4] = I::point(1.0);
+    let p = axis.degree();
+    let mut coeff: Vec<I> = (0..=p).map(|i| elevated_coefficient(p, i).1).collect();
     let mut knots = [vec![lo; p + 1], vec![hi; p + 1]].concat();
     let zero = |x: I| x.lo == 0.0 && x.hi == 0.0;
     for &k in axis.knots().iter().filter(|&&k| k > lo && k < hi) {
@@ -279,12 +302,19 @@ fn exact_axis_bubble(axis: &Axis) -> Result<Vec<I>, Error> {
 fn bubble(surface: &Surface) -> Result<Bubble, Error> {
     let bezier = |a: &Axis| {
         let [lo, hi] = a.domain();
-        Axis::new(8, [vec![lo; 9], vec![hi; 9]].concat())
+        let p = a.degree();
+        Axis::new(p, [vec![lo; p + 1], vec![hi; p + 1]].concat())
     };
     let (u, v) = surface.axes();
-    let mut poles = vec![[0.0; 3]; 81];
-    poles[40][0] = 1.0;
-    let mut mode = Surface::new(bezier(u)?, bezier(v)?, poles, vec![1.0; 81])?;
+    let (pu, pv) = (u.degree(), v.degree());
+    let poles: Vec<Point> = (0..=pv)
+        .flat_map(|j| {
+            let b = elevated_coefficient(pv, j).0;
+            (0..=pu).map(move |i| [elevated_coefficient(pu, i).0 * b, 0.0, 0.0])
+        })
+        .collect();
+    let count = poles.len();
+    let mut mode = Surface::new(bezier(u)?, bezier(v)?, poles, vec![1.0; count])?;
     for (axis, dir) in [(u, Direction::U), (v, Direction::V)] {
         let [a, b] = axis.domain();
         for &k in axis.knots().iter().filter(|&&k| k > a && k < b) {
@@ -396,8 +426,27 @@ pub fn capture_rational_feature(
     before: &Surface,
     after: &Surface,
 ) -> Result<RationalFeature, Error> {
-    profile(before)?;
-    profile(after)?;
+    capture_feature(before, after, false)
+}
+
+/// Capture the same protected signed degree-eight numerator mode in
+/// an existing native degree 8..=12 rational chart. Degrees and native
+/// knot partitions may differ between donor and destination; the original
+/// degree-eight-only API keeps its admission profile.
+pub fn capture_degree_elevated_rational_feature(
+    before: &Surface,
+    after: &Surface,
+) -> Result<RationalFeature, Error> {
+    capture_feature(before, after, true)
+}
+
+fn capture_feature(
+    before: &Surface,
+    after: &Surface,
+    elevated: bool,
+) -> Result<RationalFeature, Error> {
+    profile(before, elevated)?;
+    profile(after, elevated)?;
     if before.axes() != after.axes() || before.weights() != after.weights() {
         return Err(Error::InvalidInput);
     }
@@ -438,6 +487,29 @@ pub fn transplant_rational_feature(
     budget_mm: f64,
     protected_uv: &[[f64; 2]],
 ) -> Result<RationalFeatureTransfer, Error> {
+    transplant_feature(feature, destination, budget_mm, protected_uv, false)
+}
+
+/// Transplant the same normalized signed feature onto an existing
+/// native degree 8..=12 rational chart, preserving its original degrees,
+/// knots, weights and protected perimeter third-order jets. No fit,
+/// degree-changing destination edit or additional tolerance.
+pub fn transplant_degree_elevated_rational_feature(
+    feature: &RationalFeature,
+    destination: &Surface,
+    budget_mm: f64,
+    protected_uv: &[[f64; 2]],
+) -> Result<RationalFeatureTransfer, Error> {
+    transplant_feature(feature, destination, budget_mm, protected_uv, true)
+}
+
+fn transplant_feature(
+    feature: &RationalFeature,
+    destination: &Surface,
+    budget_mm: f64,
+    protected_uv: &[[f64; 2]],
+    elevated: bool,
+) -> Result<RationalFeatureTransfer, Error> {
     if !budget_mm.is_finite() || budget_mm <= 0.0 {
         return Err(Error::InvalidInput);
     }
@@ -449,7 +521,7 @@ pub fn transplant_rational_feature(
             return Err(Error::ConstraintViolation);
         }
     }
-    profile(destination)?;
+    profile(destination, elevated)?;
     let (normal, frame) = center_frame(destination)?;
     jacobian_bound(destination, frame)?;
     let beta = bubble(destination)?;

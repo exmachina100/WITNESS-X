@@ -9,7 +9,9 @@ use crate::{
     Error, Point,
 };
 pub use rational::{
-    capture_rational_feature, transplant_rational_feature, RationalFeature, RationalFeatureTransfer,
+    capture_degree_elevated_rational_feature, capture_rational_feature,
+    transplant_degree_elevated_rational_feature, transplant_rational_feature, RationalFeature,
+    RationalFeatureTransfer,
 };
 
 const GRID: usize = 9;
