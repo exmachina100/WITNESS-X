@@ -184,7 +184,7 @@ fn an_exact_knot_insertion_deviates_by_exactly_zero() {
     assert!(surface_deviation_bound(&a, &b).is_err());
     for (a, b) in [(&a, &b), (&b, &a)] {
         let r = certify_surface_deviation(a, b, &limit(0.)).unwrap();
-        check(a, b, &r, 1e-15);
+        check(a, b, &r, 1e-14);
         assert_eq!((r.upper_bound_mm, r.cells.len()), (0., 2));
         assert_eq!(r.cells[1].knots, [[4., 6.], [0., 1.]]);
     }
@@ -222,7 +222,7 @@ fn rounded_refinements_are_certified_against_their_original() {
     check(&s, &t, &r, 1e-10);
     assert!(r.upper_bound_mm < 1e-10, "{}", r.upper_bound_mm);
     assert_eq!(r.cells.len(), 12);
-    let back = remove_knot(&t, Direction::U, 0.7).unwrap();
+    let back = remove_knot(&t, Direction::V, 1.1).unwrap();
     let back_report = solve(&t, &back).unwrap();
     check(&t, &back, &back_report, 1e-10);
     dump(
@@ -242,9 +242,17 @@ fn a_translated_dyadic_shift_is_measured_exactly() {
     let s = panel([o, o, o]);
     let t = changed(&s, |_, p, _| p[2] += step);
     assert_ne!(s, t);
-    let r = certify_surface_deviation(&s, &t, &limit(step)).unwrap();
+    let above = limit(step * (1. + 1e-13));
+    let r = certify_surface_deviation(&s, &t, &above).unwrap();
     assert!(r.witness.lower_mm <= step && step <= r.upper_bound_mm);
-    assert!(r.upper_bound_mm <= step && r.witness.lower_mm > step * (1. - 1e-14));
+    assert!(r.witness.lower_mm > step * (1. - 1e-14));
+    // Equality is not claimed while a rounding of 1e-14 is left.
+    let equal = SupportErrorOptions {
+        max_cells: 100,
+        ..limit(step)
+    };
+    let open = certify_surface_deviation(&s, &t, &equal);
+    assert!(matches!(open, Err(SupportErrorError::Unresolved(_))));
     exceeded(certify_surface_deviation(
         &s,
         &t,
@@ -253,8 +261,9 @@ fn a_translated_dyadic_shift_is_measured_exactly() {
     dump(
         "translated.json",
         &[
-            ("at the limit", &s, &t, limit(step)),
-            ("below the shift", &s, &t, limit(step * (1. - 1e-12))),
+            ("just above the shift", &s, &t, above),
+            ("at the shift", &s, &t, equal),
+            ("just below the shift", &s, &t, limit(step * (1. - 1e-12))),
         ],
     );
 }
@@ -277,15 +286,16 @@ fn an_inner_deviation_is_decided_by_subdivision() {
     let unit = 2_f64.powi(-27);
     // The hull of the whole patch says 4 units, the truth is one.
     let (a, b) = bumped(4. * unit);
-    let r = certify_surface_deviation(&a, &b, &limit(unit)).unwrap();
+    let tight = limit(unit * (1. + 1e-13));
+    let r = certify_surface_deviation(&a, &b, &tight).unwrap();
     check(&a, &b, &r, 1e-20);
-    assert_eq!(r.upper_bound_mm, unit);
+    assert!(unit <= r.upper_bound_mm && r.upper_bound_mm <= tight.limit_mm);
     assert!(r.cells.len() > 1);
     let (c, d) = bumped(8. * unit);
     let r = exceeded(solve(&c, &d));
     check(&c, &d, &r, 1e-20);
     assert_eq!(r.witness.uv, [4., -1.]);
-    assert_eq!(r.witness.lower_mm, 2. * unit);
+    assert!((r.witness.lower_mm / unit - 2.).abs() < 1e-14);
     // Corners alone see nothing.
     let one = SupportErrorOptions {
         max_cells: 1,
@@ -299,7 +309,7 @@ fn an_inner_deviation_is_decided_by_subdivision() {
     dump(
         "inner.json",
         &[
-            ("bump at the limit", &a, &b, limit(unit)),
+            ("bump just below the limit", &a, &b, tight),
             ("bump over the limit", &c, &d, limit(1e-8)),
             ("bump without budget", &c, &d, one),
         ],

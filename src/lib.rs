@@ -49,6 +49,7 @@ pub mod step;
 /// New callers should use the canonical STEP interface.
 pub mod step_compat;
 pub mod subd_conversion;
+pub mod support_error;
 pub mod trim;
 pub mod variable_blend;
 
