@@ -1661,3 +1661,21 @@ Successor of `9448e492c91d7de98f42f0b784806d7569c8f07b` on the same isolated bra
 
 ### README-only advancement preserved in the cap-divider/direct-circle composition
 - Integrate the exact README and sixteen docs/readme SVG blobs from faec75a3bc7ce5568c691edc445e27ff85655289 with the previously verified b61306d108b7218f4954436a742e0ff08b9bd5f2 source. No kernel source, fixtures, criteria, tolerances, or workflow bodies change. This STATUS-only registration note ensures the existing path-filtered verification workflows run on the exact combined candidate.
+
+## IMMUNITY-3 candidate — atomic compatible seam and planar interior defects
+Base 79b1a5b0f01768d7a58ce089b514067691aab424. Initial focused source
+2ea9de14 was held from publication because it broke exhaustive legacy enum
+matching. Actual compile-red a98182f89cb3f68782b631ef2d43e2e92a52640b
+proves that regression. New distinct typed preview_mixed/commit_mixed opt-in
+retains the original RepairMethod enum, legacy preview refusal, proposal,
+report and commit contract. New mixed mode retains original source constraints through stage-local
+anchors, validates sewn intermediate and unchanged target diagnosis,
+composes per-face outward displacement bounds and reruns both stages
+on revision-safe commit. [Scope and independent evidence](docs/immunity-mixed-atomic-repair.md).
+Pinned focused 2 new + 7 prior native tests passed, strict lint/format,
+independent Fraction agrees with native max original displacement
+0.00021701388888888888 mm, paired gap 1.2670655869532562e-15 mm, exact
+whole-support bound 0.0019531250000000004 mm, protected movement zero.
+Dedicated native/Fraction workflow and all 71 parent branch-filtered
+registrations retained additively. Full final candidate suite to be
+verified independently; no benchmark, tolerance, main or production change.

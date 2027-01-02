@@ -1,0 +1,26 @@
+name: Native IMMUNITY mixed atomic repair and exact Fraction evidence
+on:
+  push:
+    branches:
+      - experiment/x04-immunity-mixed-atomic-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-native-and-fraction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Actual native mixed repair and retained IMMUNITY
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo +1.101.0 test --test immunity_mixed_atomic_red --test immunity_capability -- --nocapture 2>&1 | tee /tmp/wx-immunity-mixed-native.log
+      - name: Independent exact source and measured composed stage proof
+        run: python3 tools/immunity_mixed_reference.py --native-log /tmp/wx-immunity-mixed-native.log
