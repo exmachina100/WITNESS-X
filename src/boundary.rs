@@ -462,6 +462,10 @@ pub use trim_matching::{
     EliminatedKnots, InteriorLine, KnottedSideError, NETWORK_POLES,
 };
 pub use trim_matching::{
+    match_certified_mixed_axis_sides, CertifiedMixedAxisSides, CornerCause, CornerMeasure,
+    CornerReport, MixedAxisError,
+};
+pub use trim_matching::{
     match_mixed_neighbors, match_ruled_bridge_neighbors, match_trimmed_neighbors,
     trim_edge_jet_strip, trim_edge_strip, TrimEdgeMatch, TrimMatchError, TrimMatchReport,
     TrimMatchedBoundary, TrimStripIssue,

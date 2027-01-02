@@ -96,7 +96,8 @@ pub use semantic_pmi::{
 mod selection;
 mod unified;
 pub use analytic_edges::{
-    export_box, export_orthogonal, AnalyticCurve, AnalyticSurface, NurbsStepFace, NurbsStepPcurve,
+    export_box, export_orthogonal, AnalyticCurve, AnalyticSurface, CircularPlanarArcSource,
+    CircularPlanarStepFace, MultiCircularPlanarStepFace, NurbsStepFace, NurbsStepPcurve,
     OrientedStepEdge, PlanarStepEdge, PlanarStepFace, PlanarStepShell, StepEdge, StepEdgeLoop,
     StepFaceEdgeUse, StepSeamReport, StepShellEdge, StepShellFace, StepVertex,
     TopologicalStepShell,

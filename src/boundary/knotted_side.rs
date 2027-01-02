@@ -19,7 +19,8 @@
 //! Knotted sides may lie on both V edges or on both U edges. The second
 //! profile is the first one with the patch parameters exchanged, which only
 //! permutes stored numbers. All proofs run on the patch as the caller states
-//! it. Knotted sides in both directions at once are refused.
+//! it. Knotted sides in both directions at once are refused here. See
+//! `match_certified_mixed_axis_sides` for compatible ones.
 //!
 //! The result is one solution of the stated constraints, not the joint
 //! least change solution over all cells.
@@ -27,6 +28,12 @@ use super::*;
 #[path = "corner_conflict.rs"]
 mod corner_conflict;
 pub use corner_conflict::{measure_corner_conflict, CornerConflict};
+#[path = "mixed_axis.rs"]
+mod mixed_axis;
+pub use mixed_axis::{
+    match_certified_mixed_axis_sides, CertifiedMixedAxisSides, CornerCause, CornerMeasure,
+    CornerReport, MixedAxisError,
+};
 
 use crate::refine::{insert_knot, remove_knot, surface_deviation_bound};
 

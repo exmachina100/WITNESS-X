@@ -17,6 +17,7 @@ ref = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ref)
 sys.path.insert(0, str(ROOT / "tools"))
 import u_edge_knotted_reference as uref  # noqa: E402
+import mixed_axis_reference as mref  # noqa: E402
 
 
 class Angle(unittest.TestCase):
@@ -241,6 +242,83 @@ class Retained(unittest.TestCase):
         z = struct.unpack(">d", bytes.fromhex(s["poles"][k]))[0]
         s["poles"][k] = struct.pack(">d", z + 1e-6).hex()
         self.assertFalse(uref.audit(case, 1)[2]["ok"])
+
+    def test_mixed_axis_dump_and_its_alterations(self):
+        folder = ROOT / "docs/evidence/mixed-axis-dump-v1"
+        names = ["compatible", "exchanged", "lower_offsets", "near_gate", "near_knots", "orders", "redundant", "refused", "three_sources"]
+        self.assertEqual(sorted(p.stem for p in folder.iterdir()), names)
+        report = json.loads((ROOT / "docs/evidence/mixed-axis-reference-v1.json").read_text())
+        self.assertTrue(report["ok"])
+        counts = {k: len(v) for k, v in report.items() if isinstance(v, list)}
+        self.assertEqual(
+            counts, {
+                "edges": 80,
+                "lines": 40,
+                "rails": 10,
+                "corners": 40,
+                "weights": 10,
+                "budgets": 10,
+                "line_spreads": 10,
+                "refusals": 7,
+            },
+
+        )
+        for e in report["edges"]:
+            if e["order"] >= 1:
+                self.assertLess(float(e["angle_upper_deg"]), 0.1)
+            if e["order"] == 2:
+                self.assertLess(float(e["shape_gap_upper_per_mm"]), 1e-7)
+
+        def fresh(name="compatible"):
+            return json.loads((folder / f"{name}.json").read_text())
+
+        one = mref.report(fresh(), 2)
+        self.assertTrue(one["ok"])
+        retained = [c for c in report["corners"] if c["case"] == "compatible"]
+        self.assertEqual(one["corners"], retained)
+        # One pole next to two edges moves by 1e-7 mm: the (1, 1) twist pole.
+        case = fresh()
+        n = len(case[0]["surface"]["ku"]) - case[0]["surface"]["pu"] - 1
+        k = 3 * (n + 1) + 2
+        value = struct.unpack(">d", bytes.fromhex(case[0]["surface"]["poles"][k]))[0]
+        case[0]["surface"]["poles"][k] = struct.pack(">d", value + 1e-7).hex()
+        two = mref.report(case, 2)
+        self.assertEqual([c["ok"] for c in two["corners"]], [False, True, True, True])
+        # A weight that no longer continues the candidate.
+        case = fresh()
+        k = case[0]["surface"]["weights"]
+        value = struct.unpack(">d", bytes.fromhex(k[5 * n + 5]))[0]
+        k[5 * n + 5] = struct.pack(">d", value * (1 + 1e-10)).hex()
+        self.assertFalse(mref.report(case, 2)["weights"][0]["ok"])
+        # The term of the deciding pole alone, as reported before, is wrong.
+        case = fresh("lower_offsets")
+        self.assertTrue(mref.report(case, 2)["ok"])
+        for c, x in zip(case, [r for r in report["refusals"] if "lower" in r["case"]]):
+            self.assertGreater(x["own_pole_term_mm"], 1.5 * x["gap_mm"][1])
+            c["refused"]["gap_mm"] = x["own_pole_term_mm"]
+            self.assertFalse(mref.report([c], 2)["ok"])
+        # A short span that is not counted.
+        case = fresh("near_knots")
+        k = case[0]["surface"]["kv"]
+        value = struct.unpack(">d", bytes.fromhex(k[10]))[0]
+        k[10] = struct.pack(">d", math.nextafter(value, 9.0)).hex()
+        ref_report = mref.report(case, 2)
+        self.assertFalse(ref_report["budgets"][0]["ok"])
+        # The distance from the line's name, as reported before, is half of it.
+        case = fresh("three_sources")
+        for c, x in zip(case, [r for r in report["line_spreads"] if r["spread"] > 1e-12]):
+            self.assertEqual(c["name"], x["case"])
+            self.assertAlmostEqual(x["spread"], 1.6e-12, delta=1e-15)
+            self.assertAlmostEqual(x["from_line_name"], 0.8e-12, delta=1e-15)
+            for s in [c["candidate"]] + [e["support"] for e in c["edges"]]:
+                ref.load(s)
+            self.assertTrue(mref.line_spread(c)["ok"])
+            c["line_spread"] = x["from_line_name"]
+            self.assertFalse(mref.line_spread(c)["ok"])
+        # A refusal without its contradiction is not accepted.
+        case = fresh("refused")[1]
+        case["edges"] = [e for e in case["edges"] if e.get("edge") != "U"]
+        self.assertFalse(mref.report([case], 2)["ok"])
 
     def test_a_shifted_break_in_a_dump_is_detected(self):
         path = DUMPS.parent / "corresponded-side-dump-v1" / "segments.json"

@@ -51,7 +51,7 @@ fn gap(x: Point, y: Point) -> Result<Option<f64>, Error> {
 }
 
 /// Unit vector, scaled first so that no square overflows or vanishes.
-fn unit(x: Point) -> Option<Point> {
+pub(super) fn unit(x: Point) -> Option<Point> {
     let m = x.iter().fold(0_f64, |m, c| m.max(c.abs()));
     if m == 0. || x.iter().any(|c| !c.is_finite()) {
         return None;

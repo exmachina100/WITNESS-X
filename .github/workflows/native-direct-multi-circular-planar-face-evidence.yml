@@ -1,0 +1,61 @@
+name: Native multiple direct circular planar STEP holes and independent exact pair proof
+on:
+  push:
+    branches:
+      - experiment/x04-direct-multi-circular-planar-face-capability-candidate
+      - experiment/x04-post-cap-circle-mixed-axis-multi-face-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  multi-circular-planar-face:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - name: Actual native strict pair margin unit, multiple direct holes and retained STEP profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/multi-circular-face"
+          cargo +1.101.0 test --release --lib pair_proof_tests -- --nocapture 2>&1 | tee "$RUNNER_TEMP/multi-circular-face/pair.log"
+          cargo +1.101.0 test --release --test step_multi_circular_planar_face --test step_circular_planar_face --test step_direct_circle_edges --test step_analytic_edges --test step_compat_pcurves --test step_compat_analytic_topology --test step_orthogonal_boundary -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/multi-circular-face/native.log"
+      - name: Independent original OCCT four cap face orientations and exact source/pair proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/native_direct_multi_circular_planar_face_reference.py tests/fixtures/direct-circle-2-holes.stp tests/fixtures/direct-circle-3-holes.stp "$RUNNER_TEMP/multi-circular-face/native.log" | tee "$RUNNER_TEMP/multi-circular-face/reference.json"
+          python - <<'PY'
+          import json,math,os,pathlib,re,OCP
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'multi-circular-face'
+          def totals(log):return sorted(map(int,re.findall(r'^test result: ok\. (\d+) passed; 0 failed; 0 ignored;',log,re.MULTILINE)))
+          log=(p/'native.log').read_text();unit=(p/'pair.log').read_text()
+          assert totals(log)==[3,3,6,20,20,30,40] and totals(unit)==[1]
+          assert 'strict_pair_hole_tangent_intersect_nested_and_near_uncertain_refuse ... ok' in log
+          assert 'mixed_full_turn_and_source_order_and_bounded_refusals ... ok' in log
+          assert 'exact_pair_margin_separates_only_provably_disjoint_loci ... ok' in unit
+          d=json.loads((p/'reference.json').read_text());assert d['provider_version']==OCP.__version__=='7.8.1.1'
+          assert d['native_arc_records']==56 and d['exact_line_spans']==16 and d['exact_fraction_circle_spans']==40 and d['exact_pair_separation_proofs']==8 and d['actual_occt_membership_comparisons']==396
+          assert len(d['actual_solids'])==2 and all(a['solids']==1 for a in d['actual_solids'])
+          assert [(x['n'],x['face'],x['outward_normal_z']) for x in d['actual_caps']]==[(2,88,1),(2,176,-1),(3,88,1),(3,196,-1)]
+          assert [p['strict_geometric_separation'] for p in d['exact_pair_adversaries']]==[False,False,False,False,True,True]
+          gap=d['max_exact_radial_locus_bound_mm'];assert math.isfinite(gap) and 0<=gap<=1e-8
+          print('Verified three multi-face native tests, strict pair unit, 119 retained STEP tests, four independent actual OCCT caps, 396 memberships, 56 original arc records, and exact Fraction circle and pair proofs.')
+          PY
+      - run: cargo +1.101.0 clippy --release --lib --test step_multi_circular_planar_face -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-multiple-direct-circular-planar-face-pair-proof
+          path: ${{ runner.temp }}/multi-circular-face/
+          if-no-files-found: error
