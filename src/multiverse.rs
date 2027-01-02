@@ -56,6 +56,26 @@ pub struct MultiverseRequest {
     pub options: MultiverseOptions,
 }
 
+/// One native world-point handle shared by a set of linked design states.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CoupledHandle {
+    pub patch: usize,
+    pub uv: [f64; 2],
+    /// World-space direction, normalized on admission.
+    pub direction: Point,
+}
+
+/// Ordered, sparse physical recipes rather than a Cartesian product.
+/// Each row contains one signed offset in mm per handle, and its row
+/// index is the stable report/candidate ID. Only these rows are solved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoupledVariantRequest {
+    pub shared_locks: Vec<SourceLock>,
+    pub handles: Vec<CoupledHandle>,
+    pub offsets_mm: Vec<Vec<f64>>,
+    pub options: MultiverseOptions,
+}
+
 /// A preferred (not hard-constrained) physical native point. Relative
 /// world displacement is resolved once against the immutable source.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -395,8 +415,87 @@ pub fn generate_variants_with_preferences(
     request: &MultiverseRequest,
     preferences: &[PreferenceTarget],
 ) -> Result<VariantSet, MultiverseError> {
+    // Preserve the original precedence: an unguarded network is never
+    // admitted even if an additional request field is invalid.
+    if document.network().projected_normals().is_none() {
+        return Err(MultiverseError::UnguardedNetwork);
+    }
     let invalid = MultiverseError::InvalidInput;
-    let o = request.options;
+    if !(1..=4).contains(&request.handles.len()) {
+        return Err(invalid);
+    }
+    let mut count = 1usize;
+    for h in &request.handles {
+        if !(1..=8).contains(&h.levels_mm.len())
+            || !h.levels_mm.iter().all(|x| x.is_finite() && x.abs() <= 1e6)
+        {
+            return Err(invalid);
+        }
+        count = count.checked_mul(h.levels_mm.len()).ok_or(invalid)?;
+        if count > MAX_VARIANTS {
+            return Err(invalid);
+        }
+    }
+    let handles: Vec<_> = request
+        .handles
+        .iter()
+        .map(|h| CoupledHandle {
+            patch: h.patch,
+            uv: h.uv,
+            direction: h.direction,
+        })
+        .collect();
+    let recipes: Vec<_> = (0..count)
+        .map(|mut index| {
+            let mut levels = vec![0.; handles.len()];
+            for k in (0..handles.len()).rev() {
+                let values = &request.handles[k].levels_mm;
+                levels[k] = values[index % values.len()];
+                index /= values.len();
+            }
+            levels
+        })
+        .collect();
+    generate_recipe_variants(
+        document,
+        &request.shared_locks,
+        &handles,
+        &recipes,
+        request.options,
+        preferences,
+    )
+}
+
+/// Compare 1..32 explicitly linked alternatives across 1..4 native
+/// handles. No independent combination is synthesized. Hard rows,
+/// projected regularity, geometric admission, preference ranking,
+/// diversity and revision-bound commit are identical to the original
+/// Cartesian generator. Malformed matrix or handle data reject the
+/// whole request; incompatible individual rows retain typed refusals.
+pub fn generate_coupled_variants(
+    document: &SplineDocument,
+    request: &CoupledVariantRequest,
+    preferences: &[PreferenceTarget],
+) -> Result<VariantSet, MultiverseError> {
+    generate_recipe_variants(
+        document,
+        &request.shared_locks,
+        &request.handles,
+        &request.offsets_mm,
+        request.options,
+        preferences,
+    )
+}
+
+fn generate_recipe_variants(
+    document: &SplineDocument,
+    shared_locks: &[SourceLock],
+    sites: &[CoupledHandle],
+    recipes: &[Vec<f64>],
+    o: MultiverseOptions,
+    preferences: &[PreferenceTarget],
+) -> Result<VariantSet, MultiverseError> {
+    let invalid = MultiverseError::InvalidInput;
     let source = document.network().surfaces();
     if document.network().projected_normals().is_none() {
         return Err(MultiverseError::UnguardedNetwork);
@@ -404,10 +503,14 @@ pub fn generate_variants_with_preferences(
     if source.is_empty()
         || source.len() > 8
         || source.iter().map(|s| s.poles().len()).sum::<usize>() > MAX_POLES
-        || request.shared_locks.is_empty()
-        || request.shared_locks.len() > 256
+        || shared_locks.is_empty()
+        || shared_locks.len() > 256
         || preferences.len() > 16
-        || !(1..=4).contains(&request.handles.len())
+        || !(1..=4).contains(&sites.len())
+        || !(1..=MAX_VARIANTS).contains(&recipes.len())
+        || recipes.iter().any(|row| {
+            row.len() != sites.len() || row.iter().any(|x| !x.is_finite() || x.abs() > 1e6)
+        })
         || !o.max_pole_displacement_mm.is_finite()
         || o.max_pole_displacement_mm <= 0.
         || !o.minimum_rms_separation_mm.is_finite()
@@ -418,8 +521,7 @@ pub fn generate_variants_with_preferences(
     {
         return Err(invalid);
     }
-    let locks = request
-        .shared_locks
+    let locks = shared_locks
         .iter()
         .map(|lock| match *lock {
             SourceLock::Pole { patch, u, v } => Some(Edit::Pole {
@@ -461,17 +563,10 @@ pub fn generate_variants_with_preferences(
         })
         .collect::<Option<Vec<_>>>()
         .ok_or(invalid)?;
-    let mut count = 1usize;
+    let count = recipes.len();
     let mut handles = Vec::new();
-    for h in &request.handles {
-        if !(1..=8).contains(&h.levels_mm.len())
-            || !h.levels_mm.iter().all(|x| x.is_finite() && x.abs() <= 1e6)
-            || !h.direction.iter().all(|x| x.is_finite())
-        {
-            return Err(invalid);
-        }
-        count = count.checked_mul(h.levels_mm.len()).ok_or(invalid)?;
-        if count > MAX_VARIANTS {
+    for h in sites {
+        if !h.direction.iter().all(|x| x.is_finite()) {
             return Err(invalid);
         }
         let n = h.direction.into_iter().fold(0.0_f64, f64::hypot);
@@ -491,18 +586,11 @@ pub fn generate_variants_with_preferences(
         minimum_pairwise_rms_mm: None,
     };
     let mut eligible = Vec::new();
-    for id in 0..count {
-        let mut index = id;
-        let mut levels = vec![0.; handles.len()];
-        for k in (0..handles.len()).rev() {
-            let values = &request.handles[k].levels_mm;
-            levels[k] = values[index % values.len()];
-            index /= values.len();
-        }
+    for (id, levels) in recipes.iter().enumerate() {
         let edits: Vec<_> = handles
             .iter()
-            .zip(&levels)
-            .zip(&request.handles)
+            .zip(levels)
+            .zip(sites)
             .map(|((&(origin, dir), &level), h)| Edit::Point {
                 patch: h.patch,
                 uv: h.uv,
@@ -541,7 +629,7 @@ pub fn generate_variants_with_preferences(
         };
         set.reports.push(VariantReport {
             id,
-            offsets_mm: levels,
+            offsets_mm: levels.clone(),
             state,
             preference_residuals,
         });
