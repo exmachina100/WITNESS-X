@@ -1782,3 +1782,6 @@ Successor of `6e23d04526ba996a4662c853223f74bc4b3724a3` on the same isolated bra
 
 ### Optional native heterogeneous top perimeter fillet cumulative source
 - Exact actual fillet source 6769a1b002b0545c7077fbf1c5cea54f0dedfd1b tree 361b23ee3940050d9a5b27f2f37e6c2d2011d3e2, actual test-only ancestor 255a5555a5109a93610464066f684fcb27348825 tree abdf77b86de6ae20cd3d2fa2e7b476580a81f053, exact source test unchanged and all74 isolated source checks green. All ten substantive paths have original untouched preimages or are new. Preserve exact prior whole-support, AABB, retained, oriented, Photon and kernel evidence; full fresh cumulative native, independent and source/post gates required before integration. No score/criteria changes.
+
+### WX-K100 current fixed-case coverage v3 (separate score evidence)
+- Exact historical v2 expectation and source remain unchanged. Current G18 uses the existing exact bounded eccentric through-difference on original same-input geometry/tolerances; generic flush is a separately measured physical diagnostic, not a second score case. No kernel implementation or formal score change. Original two intentional/semantic nonmatches remain explicit; full fresh original suite + independent fixed-input current proof mandatory.
