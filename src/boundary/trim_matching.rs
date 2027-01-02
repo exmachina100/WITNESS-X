@@ -45,6 +45,7 @@ pub use neighbor_side::{
 };
 #[path = "segmented_trim.rs"]
 mod segmented_trim;
+pub(crate) use segmented_trim::enclosed;
 pub use segmented_trim::{
     certify_segmented_continuity, certify_trim_side, match_segmented_neighbors, CertifiedTrimSide,
     SegmentContinuityBound, SegmentMatchReport, SegmentParameterMap, SegmentedMatchError,

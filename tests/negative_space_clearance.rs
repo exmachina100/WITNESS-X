@@ -43,13 +43,13 @@ fn check(s: &Surface, b: &Box3, r: &ClearanceReport, exact: f64) {
 }
 fn breach(s: &Surface, b: &Box3, required: f64) -> ClearanceReport {
     match certify_clearance(s, b, required) {
-        Err(ClearanceError::Breach(r)) => r,
+        Err(ClearanceError::Breach(r)) => *r,
         other => panic!("{other:?}"),
     }
 }
 fn unresolved(s: &Surface, b: &Box3, required: f64) -> ClearanceReport {
     match certify_clearance(s, b, required) {
-        Err(ClearanceError::Unresolved(r)) => r,
+        Err(ClearanceError::Unresolved(r)) => *r,
         other => panic!("{other:?}"),
     }
 }
@@ -284,4 +284,93 @@ fn limits_and_unusable_numbers_are_refused() {
             limit: MAX_CLEARANCE_CELLS
         })
     );
+}
+
+/// Many rational splines of changing degree, scale and place. Stations may
+/// only contradict a wrong certificate. They never support one.
+#[test]
+fn no_station_contradicts_a_certificate() {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let mut count = [0; 3];
+    for round in 0..60 {
+        let p = [1 + round % 5, 1 + round % 4];
+        let axes = p.map(|p| {
+            let (a, w) = (20. * next() - 10., 1e-3 + 5. * next());
+            let inner = [0.2 + 0.2 * next(), 0.5 + 0.3 * next()];
+            let k = [vec![0.; p + 1], inner.to_vec(), vec![1.; p + 1]].concat();
+            Axis::new(p, k.iter().map(|k| a + w * k).collect()).unwrap()
+        });
+        let [u, v] = axes;
+        let (nu, nv) = (u.pole_count(), v.pole_count());
+        let size = 10_f64.powi(round as i32 % 5 - 1);
+        let far = if round % 7 == 0 { 1e5 } else { 0. };
+        let turn = round % 3;
+        let put = |p: Point| [0, 1, 2].map(|k| far + size * p[(k + turn) % 3]);
+        let mut q = vec![];
+        let mut w = vec![];
+        for j in 0..nv {
+            for i in 0..nu {
+                let (x, y) = (i as f64 / (nu - 1) as f64, j as f64 / (nv - 1) as f64);
+                q.push(put([x + 0.1 * next(), y + 0.1 * next(), 0.4 * next()]));
+                w.push(0.2 + next());
+            }
+        }
+        let s = Surface::new(u, v, q, w).unwrap();
+        let (a, c) = (0.2 + 0.3 * next(), 0.2 + 0.3 * next());
+        let z = 0.1 + 0.5 * next();
+        let (lo, hi) = (put([a, c, z]), put([a + 0.3, c + 0.2, z + 0.4]));
+        let b = volume(lo, hi);
+        let required = size * 0.2 * next();
+        let (r, slot) = match certify_clearance(&s, &b, required) {
+            Ok(r) => {
+                assert!(r.lower_bound_mm > required + 1e-8);
+                (r, 0)
+            }
+            Err(ClearanceError::Breach(r)) => {
+                assert!(r.nearest.distance_upper_mm < required);
+                (*r, 1)
+            }
+            Err(ClearanceError::Unresolved(r)) => (*r, 2),
+            Err(e) => panic!("{e:?}"),
+        };
+        count[slot] += 1;
+        let (u, v) = s.axes();
+        let at = |a: &Axis, i: usize| {
+            let [lo, hi] = a.domain();
+            (lo + (hi - lo) * i as f64 / 40.).min(hi)
+        };
+        let slack = 1e-12 * (size + far);
+        for j in 0..=40 {
+            for i in 0..=40 {
+                let p = s.jet_ordered(at(u, i), at(v, j), 0).unwrap()[0][0];
+                assert!(distance(p, &b) >= r.lower_bound_mm - slack, "{round}");
+            }
+        }
+        let [x, y] = r.nearest.uv;
+        let p = s.jet_ordered(x, y, 0).unwrap()[0][0];
+        assert!(distance(p, &b) <= r.nearest.distance_upper_mm + 1e-9 * (size + far));
+    }
+    assert!(count[0] > 10 && count[1] > 10, "{count:?}");
+    assert_eq!(count[2], 0);
+}
+
+/// The highest admitted degree and coordinates far from the origin.
+#[test]
+fn high_degrees_and_far_places_keep_the_bounds() {
+    let b = engine();
+    let s = patch(12, |u, v| [100. * u, 90. * v, 45. + 2. * u * v]);
+    let r = certify_clearance(&s, &b, 4.9).unwrap();
+    check(&s, &b, &r, 5.);
+    let o = 1e6;
+    let far = volume([o; 3], [o + 50.; 3]);
+    let s = patch(3, |u, v| [o + 100. * u, o + 90. * v, o + 55.]);
+    let r = certify_clearance(&s, &far, 4.999).unwrap();
+    check(&s, &far, &r, 5.);
+    assert!(r.lower_bound_mm > 5. - 1e-7);
 }

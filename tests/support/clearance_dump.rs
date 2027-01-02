@@ -14,9 +14,9 @@ fn bits(x: &[f64]) -> String {
 pub fn case(name: &str, s: &Surface, b: &Box3, required: f64) -> String {
     let (verdict, r) = match certify_clearance(s, b, required) {
         Ok(r) => ("clear", r),
-        Err(ClearanceError::Breach(r)) => ("breach", r),
-        Err(ClearanceError::Unresolved(r)) => ("unresolved", r),
-        Err(ClearanceError::Singular { report, .. }) => ("singular", report),
+        Err(ClearanceError::Breach(r)) => ("breach", *r),
+        Err(ClearanceError::Unresolved(r)) => ("unresolved", *r),
+        Err(ClearanceError::Singular { report, .. }) => ("singular", *report),
         Err(e) => panic!("{e:?}"),
     };
     let (u, v) = s.axes();
