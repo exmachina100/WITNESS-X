@@ -1,4 +1,5 @@
 import json
+import math
 import struct
 import sys
 import unittest
@@ -78,6 +79,39 @@ class RetainedSpace(unittest.TestCase):
         self.assertTrue(r["upper_reached"])
         self.assertFalse(r["witness_retained"])
         self.assertFalse(r["ok"])
+
+    def test_classifier_band_bound_cannot_be_tampered(self):
+        case = fresh("off_trim")
+        # The exact right trim is u=2 in [-2,6]. A binary64 parameter
+        # just beyond it is still in the original 1e-10 boundary band.
+        u, v = F(2.0000000004), F(10.25)
+        self.assertLess((u - 2) / 8, F(1, 10**10))
+        s = ref.base.load(case)
+        point = ref.base.point(s, [0, 0], [(u + 2) / 8, (v - 10) * 2])
+        distance = max(ref.base.faces(point, point, s))
+        bound = 4.999999999
+        self.assertLess(distance, F(bound))
+        case["lower"] = [struct.pack(">d", bound).hex()]
+        margin = math.nextafter(float(F(bound) - ref.base.num(case["required"][0])), -math.inf)
+        case["margin"] = [struct.pack(">d", margin).hex()]
+        self.assertFalse(ref.audit(case)["lower_proved"])
+
+    def test_horizontal_boundary_is_not_a_strict_witness(self):
+        case = fresh("off_trim")
+        s = ref.base.load(case)
+        loops = [[ref.arc(c) for c in ring] for ring in case["loops"]]
+        v = ref.base.num(case["loops"][0][0]["poles"][1])
+        uv = [F(0), v]
+        self.assertIsNot(ref.inside(loops, uv), True)
+        # Exact native span fractions, not a rounded approximation.
+        f = [F(1, 4), (v - 10) * 2]
+        self.assertTrue(all(F(float(x)) == x for x in f))
+        case["nearest"] = {"span": [0, 0],
+                           "fraction": [struct.pack(">d", float(x)).hex() for x in f],
+                           "upper": [struct.pack(">d", 15.000000001).hex()]}
+        report = ref.audit(case)
+        self.assertTrue(report["upper_reached"])
+        self.assertFalse(report["witness_retained"])
 
     def test_false_verdicts_are_detected(self):
         for name, k in [("contact", 0), ("hole", 1), ("collapsed", 0)]:
