@@ -6,6 +6,7 @@ import sys
 from fractions import Fraction as F
 from pathlib import Path
 
+import OCP
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepGProp import BRepGProp
@@ -36,6 +37,7 @@ def exact(text):
     return F.from_float(float(text))
 
 def run(root):
+    need(OCP.__version__=="7.8.1.1","pinned independent provider version")
     cases=read(root,"cases.csv")
     profile=read(root,"profile.csv")
     points=read(root,"points.csv")
@@ -100,11 +102,13 @@ def run(root):
         gs=max(actual_gap(shell,point(p)) for p in surf)
         ge=max(actual_gap(edge_comp,point(p)) for p in ed)
         need(gs<=GAP and ge<=GAP,"actual source geometry")
-        for row in [r for r in membership if r["id"]==name]:
+        member=[r for r in membership if r["id"]==name]
+        need(len(member)==8,"actual membership inventory")
+        for row in member:
             state=BRepClass3d_SolidClassifier(solid,gp_Pnt(*point(row)),1e-7).State()
             need(state=={"inside":TopAbs_IN,"outside":TopAbs_OUT,"boundary":TopAbs_ON}[row["expected"]],"actual native independent membership")
-        report.append(dict(id=name,topology=top,exact_area=str(area),exact_perimeter=str(perimeter),exact_volume=str(v),exact_surface_area=str(a),exact_uv_centroid=[str(cu),str(cv)],occt_surface_area=mass.Mass(),centroid_gap_mm=center_gap,actual_cap_volume=modeled,source_stations=len(surf),paired_edge_stations=len(ed),max_source_gap_mm=gs,max_edge_gap_mm=ge))
-    return dict(accepted=True,scope="bounded original nonstar orthogonal polygon perpendicular extrusion",cases=report,formal_score=None)
+        report.append(dict(id=name,topology=top,exact_area=str(area),exact_perimeter=str(perimeter),exact_volume=str(v),exact_surface_area=str(a),exact_uv_centroid=[str(cu),str(cv)],occt_surface_area=mass.Mass(),centroid_gap_mm=center_gap,actual_cap_volume=modeled,source_stations=len(surf),paired_edge_stations=len(ed),membership_comparisons=len(member),max_source_gap_mm=gs,max_edge_gap_mm=ge))
+    return dict(accepted=True,provider_version=OCP.__version__,scope="bounded original nonstar orthogonal polygon perpendicular extrusion",cases=report,formal_score=None)
 
 if __name__=="__main__":
     if len(sys.argv)!=3:

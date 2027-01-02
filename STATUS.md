@@ -1658,3 +1658,6 @@ Successor of `9448e492c91d7de98f42f0b784806d7569c8f07b` on the same isolated bra
 
 ### Conditional next cap-divider and direct-circle STEP composition
 - Exact accepted B first parent dae82f4fd9efd6da14424c706f4c365997123de6 requires all actual integration post checks green. Exact cap-divider source 3d8dadee09b99690d62aa77ef3fc6bb6ec3c7f88 requires all68 isolated source checks. Exact direct-circle source 924255a57d50fc1c234f46c2e00a656e8e6deafa requires all71 isolated source checks. No substantive overlap. All retained native/independent/adapter/frozen criteria unchanged; no failed Neon, Carbon or mixed-axis Claude source included. Fresh combined gates mandatory; no score inference.
+
+### G20 bounded nonstar native orthogonal planar extrusion (isolated candidate)
+- Test-first a4f2312 old star refusal on actual U8 and unsupported triangle admission through preimplementation stub; additive exact opt-in orthogonal polygon proof, legacy native star API and physical tolerances unchanged. Actual original signed planar U8 independent OCCT/Fraction evidence includes 10F/24E/16V, volume200/140 and original source/seam/membership checks. See docs/g20-native-nonstar-orthogonal-prism.md and dedicated workflow. No formal score or frozen criteria change; exact final local and source CI evidence required separately.

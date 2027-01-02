@@ -132,6 +132,14 @@ fn original_nonstar_u_region_is_an_actual_closed_prism() {
         assert!(a[0] <= 40. && 40. <= a[1] && v[0] <= volume && volume <= v[1]);
         assert!((v[1] - v[0]) / v[0] <= s.volume_relative_tolerance);
         assert!(q.enclosure_verified());
+        let evidence = q.evidence();
+        assert!(evidence.max_paired_lift_bound_mm <= s.position_tolerance_mm);
+        assert!(
+            evidence.max_original_first_jet_gap_mm_per_native_parameter
+                <= s.jet_tolerance_mm_per_native_parameter
+        );
+        assert!(evidence.max_source_extrusion_gap_mm <= s.position_tolerance_mm);
+
         for (uv, f, expected) in [
             ([0., -3.], 0.5, TrimLocation::Inside),
             ([3., 1.], 0.5, TrimLocation::Inside),
@@ -231,6 +239,8 @@ fn original_nonstar_u_region_is_an_actual_closed_prism() {
             let side = q.shell().faces()[(m.face_id - 1) as usize].region.surface();
             assert_eq!(side.axes().0, original.axis());
             assert_eq!(&side.weights()[..2], original.weights());
+            assert_eq!(&side.weights()[2..], original.weights());
+            assert_eq!(m.original_ring, 0);
             assert_eq!(m.original_native_parameter, original.axis().domain());
             assert!(m.jacobian_lower_mm2_per_native_uv > 0.);
         }
