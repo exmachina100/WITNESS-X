@@ -72,6 +72,60 @@ class OrientedSpace(unittest.TestCase):
         case["half"][0] = moved(case["half"][0], 1e-6)
         self.assertFalse(ref.audit(case)["lower_proved"])
 
+    def test_irrational_large_inside_signed_upper(self):
+        enc = lambda x: struct.pack(">d", x).hex()
+        h = 2.**300
+        upper = -2.**79
+        for tilt in (2.**-150, 2.**-180):
+            axes = [1., tilt, 0., -tilt, 1., 0., 0., 0., 1.]
+            case = {
+                "name": "large exact orthogonal frame, fabricated upper",
+                "verdict": "breach", "center": [enc(0.)] * 3,
+                "half": [enc(h)] * 3, "axes": list(map(enc, axes)),
+                "surface": {"pu": 1, "pv": 1,
+                            "ku": list(map(enc, [0., 0., 1., 1.])),
+                            "kv": list(map(enc, [0., 0., 1., 1.])),
+                            "poles": list(map(enc, [h,0,0,h,1,0,h,0,1,h,1,1])),
+                            "weights": [enc(1.)] * 4},
+                "required": [enc(0.)], "lower": [enc(-2*h)], "margin": [enc(-2*h)],
+                "cells": 1, "nearest": {"span": [0, 0],
+                    "fraction": [enc(0.), enc(0.)], "upper": [enc(upper)]},
+            }
+            # Independently, the closest inner face is at signed distance
+            # h/sqrt(1+tilt^2)-h > -1mm. Compare exact squares, no sqrt.
+            self.assertTrue(F(h)**2 > (F(h)-1)**2 * (1+F(tilt)**2))
+            result = ref.audit(case)
+            self.assertTrue(result["frame"])
+            self.assertFalse(result["upper_reached"])
+            self.assertFalse(result["ok"])
+
+    def test_unadmitted_axis_component_scale(self):
+        enc = lambda x: struct.pack(">d", x).hex()
+        for scale in (2.**400, 2.**-400):
+            case = fresh("wall")
+            case["axes"] = [enc(value(x)*scale) for x in case["axes"]]
+            result = ref.audit(case)
+            self.assertFalse(result["frame"])
+            self.assertFalse(result["ok"])
+
+    def test_invalid_source_witness_span_and_fraction(self):
+        enc = lambda x: struct.pack(">d", x).hex()
+        for span, fraction in (([0, 0], [2., 0.]), ([-1, 0], [0., 0.])):
+            case = fresh("wall")
+            case["nearest"]["span"] = span
+            case["nearest"]["fraction"] = [enc(x) for x in fraction]
+            case["nearest"]["upper"] = [enc(1e6)]
+            result = ref.audit(case)
+            self.assertFalse(result["upper_reached"])
+            self.assertFalse(result["ok"])
+
+    def test_invalid_stored_source_shape(self):
+        case = fresh("wall")
+        # The dump describes exact stored native poles. An extra unused
+        # control has no admitted corresponding surface.
+        case["surface"]["poles"] += case["surface"]["poles"][:3]
+        self.assertFalse(ref.audit(case)["ok"])
+
     def test_false_bounds_and_verdicts_are_detected(self):
         case = fresh("wall")
         case["lower"][0] = moved(case["lower"][0], 1e-9)
