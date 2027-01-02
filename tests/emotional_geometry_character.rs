@@ -155,3 +155,61 @@ fn unsupported_fold_nonfinite_and_overbudget_refused_without_mutation() {
         Err(Error::ConstraintViolation | Error::Singular)
     ));
 }
+
+#[test]
+fn outward_motion_bound_contains_exact_stored_dyadic_norm_at_budget_boundary() {
+    let original = graph(false, false, vec![1.; 121]);
+    // Proper rigid rotation with all nonzero components of the new normal.
+    let poles = original
+        .poles()
+        .iter()
+        .map(|&[x, y, z]| {
+            [
+                8. + (2. * x - 2. * y + z) / 3.,
+                8. + (2. * x + y - 2. * z) / 3.,
+                8. + (x + 2. * y + 2. * z) / 3.,
+            ]
+        })
+        .collect();
+    let (u, v) = original.axes();
+    let s = Surface::new(u.clone(), v.clone(), poles, vec![1.; 121]).unwrap();
+    // All represented coordinates and tested positive budgets here are exact
+    // on a 2^-57 lattice; the integer squared sums fit in unsigned 128 bits.
+    let dyadic = |v: f64| -> i128 {
+        let scaled = v * 2_f64.powi(57);
+        let i = scaled as i128;
+        assert_eq!(i as f64, scaled);
+        i
+    };
+    let mut underbudget_refusals = 0;
+    for i in 0..32 {
+        let target = [0.11 + i as f64 * 0.001, -0.17];
+        let p = solve_center_character(&s, target, 3.).unwrap();
+        let squared = p
+            .surface
+            .poles()
+            .iter()
+            .zip(s.poles())
+            .map(|(a, b)| {
+                (0..3)
+                    .map(|k| (dyadic(a[k]) - dyadic(b[k])).unsigned_abs().pow(2))
+                    .sum::<u128>()
+            })
+            .max()
+            .unwrap();
+        assert!(
+            dyadic(p.max_pole_motion_mm).unsigned_abs().pow(2) >= squared,
+            "reported motion understates exact stored dyadic norm at case {i}: {}",
+            p.max_pole_motion_mm
+        );
+        let below = p.max_pole_motion_mm.next_down();
+        if matches!(
+            solve_center_character(&s, target, below),
+            Err(Error::ConstraintViolation)
+        ) {
+            underbudget_refusals += 1;
+        }
+        assert!(solve_center_character(&s, target, p.max_pole_motion_mm).is_ok());
+    }
+    assert_eq!(underbudget_refusals, 32);
+}
