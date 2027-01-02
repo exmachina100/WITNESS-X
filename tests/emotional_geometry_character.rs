@@ -222,3 +222,54 @@ fn outward_motion_bound_contains_exact_stored_dyadic_norm_at_budget_boundary() {
     }
     assert_eq!(underbudget_refusals, 32);
 }
+
+#[test]
+fn unrepresentable_native_midpoint_uses_true_normalized_chart_center() {
+    use witness_x::differential::analyze;
+    let axis = |a, b| Axis::new(10, [vec![a; 11], vec![b; 11]].concat()).unwrap();
+    let a = 1e16;
+    let b = a + 2.;
+    assert_eq!(a + 0.5 * (b - a), a);
+    let poles = (0..11)
+        .flat_map(|j| {
+            (0..11).map(move |i| {
+                let i = i as f64;
+                [10. * i, 6. * j as f64, i * (i - 1.) * (i - 2.) / 6.]
+            })
+        })
+        .collect::<Vec<_>>();
+    let native = Surface::new(axis(a, b), axis(-3., 5.), poles.clone(), vec![1.; 121]).unwrap();
+    let normalized = |s: &Surface| {
+        Surface::new(
+            axis(0., 1.),
+            axis(0., 1.),
+            s.poles().to_vec(),
+            s.weights().to_vec(),
+        )
+        .unwrap()
+    };
+    let curv = |s: &Surface| {
+        let jet = normalized(s).jet(0.5, 0.5).unwrap();
+        let n = analyze(&jet).unwrap().normal;
+        dot(jet[2][0], n) / dot(jet[1][0], jet[1][0])
+    };
+    let old = curv(&native);
+    assert!(old > 0.01);
+    // A small true-center change should be admitted, even though the native
+    // parameter midpoint is not itself representable as binary64.
+    let target = old * 0.99;
+    let p = solve_center_character(&native, [target, 0.], 100.).unwrap();
+    assert_eq!(p.surface.axes(), native.axes());
+    let actual = curv(&p.surface);
+    assert!(
+        (actual - target).abs() < 1e-8,
+        "true normalized center curvature {actual}, requested {target}, native reported {}",
+        p.achieved_curvatures_per_mm[0]
+    );
+    assert!((p.achieved_curvatures_per_mm[0] - actual).abs() < 1e-8);
+    let before = normalized(&native).jet(0.5, 0.5).unwrap();
+    let after = normalized(&p.surface).jet(0.5, 0.5).unwrap();
+    for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        assert!(gap(before[i][j], after[i][j]) < 1e-8);
+    }
+}
