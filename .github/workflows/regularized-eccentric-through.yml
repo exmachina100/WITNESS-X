@@ -1,0 +1,40 @@
+name: Exact regularized eccentric through-cylinder evidence
+on:
+  push:
+    branches:
+      - experiment/x04-integration
+      - experiment/x04-g18-regularized-eccentric-through-capability-candidate
+      - experiment/x04-g18-coverage-regularized-trihedral-fan-capability-candidate
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-regularized-eccentric-through:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - name: Actual checked-release regularized and original regressions
+        run: |
+          set -o pipefail
+          export WX_REGULARIZED_ECCENTRIC_EVIDENCE="$RUNNER_TEMP/wx-eccentric"
+          mkdir -p "$WX_REGULARIZED_ECCENTRIC_EVIDENCE"
+          cargo +1.101.0 test --release --test regularized_eccentric_through --test regularized_shell_contacts --test flush_contact_evidence --test native_eccentric_cylinder_boolean -- --nocapture | tee "$WX_REGULARIZED_ECCENTRIC_EVIDENCE/native.log"
+      - name: Actual independent direct OCCT and native STEP comparison
+        run: python tools/occt_regularized_eccentric_through.py "$RUNNER_TEMP/wx-eccentric" > "$RUNNER_TEMP/wx-eccentric/occt.json"
+      - run: cargo +1.101.0 clippy --release --test regularized_eccentric_through --test regularized_shell_contacts --test flush_contact_evidence --test native_eccentric_cylinder_boolean -- -D warnings
+      - run: cargo +1.101.0 fmt --all -- --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-regularized-eccentric-through
+          path: ${{ runner.temp }}/wx-eccentric/
+          if-no-files-found: ignore

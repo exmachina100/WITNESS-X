@@ -308,3 +308,5 @@ mod nonlinear_rolling;
 pub use nonlinear_rolling::{
     NonlinearContactError, NonlinearContactEvidence, NonlinearRollingEnvelope,
 };
+
+mod selected_trihedral;

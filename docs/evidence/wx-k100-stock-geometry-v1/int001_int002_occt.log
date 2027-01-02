@@ -1,0 +1,67 @@
+{"trial": 0, "counts": {"line_roots": 128, "graph_roots": 128, "segment_hits": 64}}
+{"trial": 1, "counts": {"line_roots": 256, "graph_roots": 256, "segment_hits": 128}}
+{"trial": 2, "counts": {"line_roots": 384, "graph_roots": 384, "segment_hits": 192}}
+{"trial": 3, "counts": {"line_roots": 512, "graph_roots": 512, "segment_hits": 256}}
+{"trial": 4, "counts": {"line_roots": 640, "graph_roots": 640, "segment_hits": 320}}
+{"trial": 5, "counts": {"line_roots": 768, "graph_roots": 768, "segment_hits": 384}}
+{"trial": 6, "counts": {"line_roots": 896, "graph_roots": 896, "segment_hits": 448}}
+{"trial": 7, "counts": {"line_roots": 1024, "graph_roots": 1024, "segment_hits": 512}}
+{"trial": 8, "counts": {"line_roots": 1152, "graph_roots": 1152, "segment_hits": 576}}
+{"trial": 9, "counts": {"line_roots": 1280, "graph_roots": 1280, "segment_hits": 640}}
+{"trial": 10, "counts": {"line_roots": 1408, "graph_roots": 1408, "segment_hits": 704}}
+{"trial": 11, "counts": {"line_roots": 1536, "graph_roots": 1536, "segment_hits": 768}}
+{"trial": 12, "counts": {"line_roots": 1664, "graph_roots": 1664, "segment_hits": 832}}
+{
+  "fixtures": [
+    "INT-001",
+    "INT-002"
+  ],
+  "provider": "OCCT/OCP7.8.1.1",
+  "status": "pass",
+  "trials": 13,
+  "warmups": 3,
+  "measured_trials": 10,
+  "counts": {
+    "line_roots": 1664,
+    "graph_roots": 1664,
+    "segment_hits": 832
+  },
+  "metrics": {
+    "line_width": 8.00002286638346e-11,
+    "line_param_error": 2.498001805406602e-16,
+    "line_position_residual": 4.440892098500626e-16,
+    "graph_width": 8.00002286638346e-11,
+    "graph_param_error": 7.771561172376096e-16,
+    "graph_second_param_error": 7.771561172376096e-16,
+    "graph_position_residual": 4.440892098500626e-16,
+    "edge_curve_width": 8.000008988595653e-11,
+    "edge_curve_param_error": 0.0,
+    "segment_width": 8.000000106811456e-09,
+    "segment_param_error": 5.551115123125783e-17,
+    "edge_position_residual": 0.0
+  },
+  "limits": {
+    "line_and_graph_bracket_width": 1e-10,
+    "segment_width": 1e-08
+  },
+  "semantic_scope": "actual OCCT Geom2dInt_GInter returned simple intersection parameters; independent fixed-width outward brackets centered only on returned points, verified analytic containment and exact original stored rational endpoint signs; OCCT does not itself return these brackets; no certified general interval solver or non-simple result claim",
+  "timing": {
+    "line": {
+      "median_ms": 22.841482500012944,
+      "p95_ms": 32.708987000034995
+    },
+    "graph": {
+      "median_ms": 66.56562300000246,
+      "p95_ms": 142.1445990000052
+    },
+    "edge": {
+      "median_ms": 19.760501999996904,
+      "p95_ms": 44.033085999956256
+    }
+  },
+  "RSS_KiB": 235256,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "timing_comparable": false,
+  "formal_score": null,
+  "formal_rank": null
+}

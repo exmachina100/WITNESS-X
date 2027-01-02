@@ -400,3 +400,202 @@ pub fn match_corner_fan_mixed_neighbors(
         max_neighbor_pole_gap_mm: solved.max_neighbor_pole_gap_mm,
     })
 }
+
+/// An original fan edge's two independently mapped original trim halves.
+/// The first runs patch i VMin from start to midpoint; the second runs
+/// patch i+1 UMin from end to midpoint. Both request the same order.
+#[derive(Clone, Copy, Debug)]
+pub struct CorrespondedFanTrimEdgeMatch<'a> {
+    pub boundary_index: usize,
+    pub halves: [super::CorrespondedTrimMatch<'a>; 2],
+}
+
+/// Whole-domain one-sided certificates of the two original trim halves.
+/// Spokes and any selected native-grid edges remain the existing numerical
+/// station diagnostics, not whole-domain certificates.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CertifiedFanTrimEdgeReport {
+    pub boundary_index: usize,
+    pub requested_order: usize,
+    pub halves: [super::SegmentContinuityBound; 2],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CertifiedCorrespondedFan {
+    pub fan: super::MatchedCornerFan,
+    pub trimmed_edges: Vec<CertifiedFanTrimEdgeReport>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CertifiedCorrespondedFanError {
+    Match(FanTrimMatchError),
+    Certificate {
+        boundary: usize,
+        half: usize,
+        cause: super::CertifiedTrimError,
+    },
+}
+impl std::fmt::Display for CertifiedCorrespondedFanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "certified corresponded fan trim: {self:?}")
+    }
+}
+impl std::error::Error for CertifiedCorrespondedFanError {}
+impl From<FanTrimMatchError> for CertifiedCorrespondedFanError {
+    fn from(value: FanTrimMatchError) -> Self {
+        Self::Match(value)
+    }
+}
+
+fn prepare_mapped_half(
+    m: super::CorrespondedTrimMatch<'_>,
+    boundary: usize,
+    half: usize,
+) -> Result<Prepared, FanTrimMatchError> {
+    let e = m.edge;
+    let err = |cause| trim_error(boundary, half, cause);
+    let (mut strip, cell, auxiliary) =
+        super::trim_matching::prepare_corresponded_match_strip(m).map_err(err)?;
+    validate_trim_inward(e).map_err(err)?;
+    if e.neighbor.surface().weights().iter().all(|&w| w == 1.)
+        && e.neighbor.loops()[e.ring][e.arc]
+            .weights()
+            .iter()
+            .all(|&w| w == 1.)
+        && m.correspondence.weights().iter().all(|&w| w == 1.)
+    {
+        strip = super::fan_spaces::canonical_unit(strip).map_err(|e| err(e.into()))?;
+    }
+    if !super::fan_spaces::admitted_fixed_weights(&strip) {
+        return Err(FanTrimMatchError::Unsupported {
+            boundary,
+            half,
+            reason: "bounded positive-weight mapped trim half degree <=6 with at most four spans per axis required",
+        });
+    }
+    if e.order > 0 {
+        let j = strip.jet_ordered(0.5, 0., 1).map_err(|e| err(e.into()))?;
+        certify_composed_trim_normal(&strip, crate::cross(j[1][0], j[0][1]))
+            .map_err(|e| err(e.into()))?;
+    }
+    Ok(Prepared {
+        strip,
+        cell,
+        auxiliary,
+    })
+}
+
+/// Joint corner fan solve with explicit nonuniform correspondence on each
+/// selected original trim half. The prepared native strip is not the final
+/// proof input. Admit a solution only after whole-half original-source
+/// certification with the same map, chart, and requested order. Source
+/// endpoints, midpoint checks, native fan constraints and degree/span
+/// budgets remain unchanged. No whole-domain assertion for corner/spoke
+/// neighborhoods or other unproved native-grid edges is made.
+pub fn match_certified_corresponded_fan_trims(
+    fill: &NSidedFill,
+    native: &[FanEdgeMatch<'_>],
+    trimmed: &[CorrespondedFanTrimEdgeMatch<'_>],
+    spoke_orders: &[usize],
+    normal: Point,
+) -> Result<CertifiedCorrespondedFan, CertifiedCorrespondedFanError> {
+    let n = fill.patches.len();
+    if !(3..=8).contains(&n) || trimmed.is_empty() || native.len() + trimmed.len() > n {
+        return Err(invalid(None, "fan size or trim selection").into());
+    }
+    let mut used = BTreeSet::new();
+    for m in native {
+        if m.boundary_index >= n || !used.insert(m.boundary_index) {
+            return Err(invalid(
+                Some(m.boundary_index),
+                "duplicate or invalid native boundary",
+            )
+            .into());
+        }
+    }
+    let mut prepared = Vec::new();
+    for m in trimmed {
+        let i = m.boundary_index;
+        let [a, b] = m.halves;
+        if i >= n
+            || !used.insert(i)
+            || a.edge.candidate_edge != Edge::VMin
+            || b.edge.candidate_edge != Edge::UMin
+            || a.edge.order != b.edge.order
+            || a.edge.order > 2
+        {
+            return Err(invalid(
+                Some(i),
+                "duplicate, invalid half or different requested half orders",
+            )
+            .into());
+        }
+        let pa = prepare_mapped_half(a, i, 0)?;
+        let pb = prepare_mapped_half(b, i, 1)?;
+        // Both monotone maps fix their endpoints; the original midpoint
+        // is therefore the same native endpoint selected by the affine
+        // path's one-sided cell audit, not a re-inferred world point.
+        let ja = actual_jet(a.edge, &pa, 1.).map_err(|e| trim_error(i, 0, e.into()))?;
+        let jb = actual_jet(b.edge, &pb, 1.).map_err(|e| trim_error(i, 1, e.into()))?;
+        let report = audit(&ja, &jb, a.edge.order).map_err(|e| trim_error(i, 0, e.into()))?;
+        if !passes(
+            report.position_gap_mm,
+            report.normal_angle_deg,
+            report.shape_operator_gap,
+        ) {
+            return Err(FanTrimMatchError::MidpointConflict {
+                boundary: i,
+                gap_mm: report.position_gap_mm,
+                normal_angle_deg: report.normal_angle_deg,
+                shape_operator_gap: report.shape_operator_gap,
+            }
+            .into());
+        }
+        prepared.push([pa, pb]);
+    }
+    let mut matches = native.to_vec();
+    for (m, parts) in trimmed.iter().zip(&prepared) {
+        let halves = std::array::from_fn(|h| {
+            let original = m.halves[h].edge;
+            // The composed strip is already oriented in candidate direction.
+            // Never reverse it a second time or use the original native span.
+            let mut edge = EdgeMatch::new(
+                original.candidate_edge,
+                &parts[h].strip,
+                Edge::VMin,
+                [0., 1.],
+                false,
+                original.order,
+            );
+            edge.widths = original.widths;
+            edge.map = original.map;
+            edge.shear = original.shear;
+            edge
+        });
+        matches.push(FanEdgeMatch {
+            boundary_index: m.boundary_index,
+            halves,
+        });
+    }
+    let fan = match_corner_fan_neighbors(fill, &matches, spoke_orders, normal)
+        .map_err(FanTrimMatchError::Fan)?;
+    let mut trimmed_edges = Vec::new();
+    for m in trimmed {
+        let prove = |half: usize| {
+            let p = &fan.patches[(m.boundary_index + half) % n].surface;
+            super::certify_corresponded_continuity(p, &m.halves[half]).map_err(|cause| {
+                CertifiedCorrespondedFanError::Certificate {
+                    boundary: m.boundary_index,
+                    half,
+                    cause,
+                }
+            })
+        };
+        trimmed_edges.push(CertifiedFanTrimEdgeReport {
+            boundary_index: m.boundary_index,
+            requested_order: m.halves[0].edge.order,
+            halves: [prove(0)?, prove(1)?],
+        });
+    }
+    Ok(CertifiedCorrespondedFan { fan, trimmed_edges })
+}

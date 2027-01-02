@@ -93,6 +93,11 @@ on:
       - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-capability-candidate
       - experiment/x04-heterogeneous-top-perimeter-capability-candidate
       - experiment/x04-post-cap-circle-mixed-axis-multi-face-g20-clearance-oriented-photon024-support-error-perimeter-fillet-capability-candidate
+      - experiment/x04-wx-k100-current-coverage-v3-candidate
+      - experiment/x04-g18-regularized-eccentric-through-capability-candidate
+      - experiment/x04-selected-trihedral-fillet-capability-candidate
+      - experiment/x04-certified-corresponded-fan-trim-capability-candidate
+      - experiment/x04-g18-coverage-regularized-trihedral-fan-capability-candidate
   workflow_dispatch:
 jobs:
   actual-occt-readback:

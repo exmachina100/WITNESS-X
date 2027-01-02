@@ -1,0 +1,321 @@
+{"fixture": "INT-TRACE001", "status": "measured_nonmatch_or_incomplete", "actual_stock_surface_pairs_attempted": 520, "actual_paired_stations": 8840, "max_gap_mm": 5.7186283923895093e-08, "max_transverse_parameter_error": 4.440892098500626e-16, "max_au_gauge_error": 9.779098780748896e-10, "max_stock_curve_to_support_projection_gap_mm": 5.718628387706989e-08, "min_normalized_gauge_determinant": 0.9999999999999999, "mismatched_stations": 2964, "first_bad_stations": [{"trial": 0, "fixture": 0, "u": 0.3, "source_pair_gap_mm": 1.0939109306439369e-08, "transverse_error": 5.551115123125783e-17, "gauge_error": 1.0678230522032095e-10, "det": 1.0}, {"trial": 0, "fixture": 0, "u": 0.7000000000000001, "source_pair_gap_mm": 1.0529457853041744e-08, "transverse_error": 2.7755575615628914e-17, "gauge_error": 1.0278344841907483e-10, "det": 1.0}, {"trial": 0, "fixture": 1, "u": 0.3, "source_pair_gap_mm": 1.6887550969654063e-08, "transverse_error": 2.7755575615628914e-17, "gauge_error": 1.7903523108486752e-10, "det": 1.0}, {"trial": 0, "fixture": 1, "u": 0.35, "source_pair_gap_mm": 1.3169666882044345e-08, "transverse_error": 0.0, "gauge_error": 1.0134443284570693e-10, "det": 1.0}, {"trial": 0, "fixture": 1, "u": 0.39999999999999997, "source_pair_gap_mm": 1.057068986061158e-08, "transverse_error": 5.551115123125783e-17, "gauge_error": 5.2975235309560276e-11, "det": 1.0}, {"trial": 0, "fixture": 1, "u": 0.6, "source_pair_gap_mm": 1.0880260043814401e-08, "transverse_error": 2.7755575615628914e-17, "gauge_error": 5.4526827497625163e-11, "det": 1.0}, {"trial": 0, "fixture": 1, "u": 0.65, "source_pair_gap_mm": 1.3313052409448442e-08, "transverse_error": 5.551115123125783e-17, "gauge_error": 1.0244771697642818e-10, "det": 1.0}, {"trial": 0, "fixture": 1, "u": 0.7000000000000001, "source_pair_gap_mm": 1.680162102592928e-08, "transverse_error": 0.0, "gauge_error": 1.7812418207086012e-10, "det": 1.0}, {"trial": 0, "fixture": 2, "u": 0.3, "source_pair_gap_mm": 5.312029128487169e-08, "transverse_error": 0.0, "gauge_error": 6.05726302449483e-10, "det": 1.0}, {"trial": 0, "fixture": 2, "u": 0.35, "source_pair_gap_mm": 5.7186283923895093e-08, "transverse_error": 0.0, "gauge_error": 4.799189379234292e-10, "det": 1.0}], "failed_fixtures": [], "original_limits": "source pair distance <=1e-8mm, analytic transverse parameter <1e-8, regular gauge; 17 fixed AU progression stations per fixture", "scope": "stock unseeded GeomAPI_IntSS surface intersection; actual curve sampled by original gauge planes, stock UV projection. Not equivalent native known-seed trace/corrector, no matched performance", "median_ms": 2371.5613359998997, "p95_ms": 2597.012468999992}
+{"bowl_trial": 0, "seed_samples": 560, "loop_stations": 3040, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 1, "seed_samples": 1120, "loop_stations": 6080, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 2, "seed_samples": 1680, "loop_stations": 9120, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 3, "seed_samples": 2240, "loop_stations": 12160, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 4, "seed_samples": 2800, "loop_stations": 15200, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 5, "seed_samples": 3360, "loop_stations": 18240, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 6, "seed_samples": 3920, "loop_stations": 21280, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 7, "seed_samples": 4480, "loop_stations": 24320, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 8, "seed_samples": 5040, "loop_stations": 27360, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 9, "seed_samples": 5600, "loop_stations": 30400, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 10, "seed_samples": 6160, "loop_stations": 33440, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 11, "seed_samples": 6720, "loop_stations": 36480, "seed_failures": 0, "loop_failures": 0}
+{"bowl_trial": 12, "seed_samples": 7280, "loop_stations": 39520, "seed_failures": 0, "loop_failures": 0}
+{
+  "provider": "OCCT/OCP7.8.1.1",
+  "trials": 13,
+  "warmups": 3,
+  "measured_trials": 10,
+  "reports": [
+    {
+      "fixture": "INT-TRACE001",
+      "status": "measured_nonmatch_or_incomplete",
+      "actual_stock_surface_pairs_attempted": 520,
+      "actual_paired_stations": 8840,
+      "max_gap_mm": 5.7186283923895093e-08,
+      "max_transverse_parameter_error": 4.440892098500626e-16,
+      "max_au_gauge_error": 9.779098780748896e-10,
+      "max_stock_curve_to_support_projection_gap_mm": 5.718628387706989e-08,
+      "min_normalized_gauge_determinant": 0.9999999999999999,
+      "mismatched_stations": 2964,
+      "first_bad_stations": [
+        {
+          "trial": 0,
+          "fixture": 0,
+          "u": 0.3,
+          "source_pair_gap_mm": 1.0939109306439369e-08,
+          "transverse_error": 5.551115123125783e-17,
+          "gauge_error": 1.0678230522032095e-10,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 0,
+          "u": 0.7000000000000001,
+          "source_pair_gap_mm": 1.0529457853041744e-08,
+          "transverse_error": 2.7755575615628914e-17,
+          "gauge_error": 1.0278344841907483e-10,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 1,
+          "u": 0.3,
+          "source_pair_gap_mm": 1.6887550969654063e-08,
+          "transverse_error": 2.7755575615628914e-17,
+          "gauge_error": 1.7903523108486752e-10,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 1,
+          "u": 0.35,
+          "source_pair_gap_mm": 1.3169666882044345e-08,
+          "transverse_error": 0.0,
+          "gauge_error": 1.0134443284570693e-10,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 1,
+          "u": 0.39999999999999997,
+          "source_pair_gap_mm": 1.057068986061158e-08,
+          "transverse_error": 5.551115123125783e-17,
+          "gauge_error": 5.2975235309560276e-11,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 1,
+          "u": 0.6,
+          "source_pair_gap_mm": 1.0880260043814401e-08,
+          "transverse_error": 2.7755575615628914e-17,
+          "gauge_error": 5.4526827497625163e-11,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 1,
+          "u": 0.65,
+          "source_pair_gap_mm": 1.3313052409448442e-08,
+          "transverse_error": 5.551115123125783e-17,
+          "gauge_error": 1.0244771697642818e-10,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 1,
+          "u": 0.7000000000000001,
+          "source_pair_gap_mm": 1.680162102592928e-08,
+          "transverse_error": 0.0,
+          "gauge_error": 1.7812418207086012e-10,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 2,
+          "u": 0.3,
+          "source_pair_gap_mm": 5.312029128487169e-08,
+          "transverse_error": 0.0,
+          "gauge_error": 6.05726302449483e-10,
+          "det": 1.0
+        },
+        {
+          "trial": 0,
+          "fixture": 2,
+          "u": 0.35,
+          "source_pair_gap_mm": 5.7186283923895093e-08,
+          "transverse_error": 0.0,
+          "gauge_error": 4.799189379234292e-10,
+          "det": 1.0
+        }
+      ],
+      "failed_fixtures": [],
+      "original_limits": "source pair distance <=1e-8mm, analytic transverse parameter <1e-8, regular gauge; 17 fixed AU progression stations per fixture",
+      "scope": "stock unseeded GeomAPI_IntSS surface intersection; actual curve sampled by original gauge planes, stock UV projection. Not equivalent native known-seed trace/corrector, no matched performance",
+      "median_ms": 2371.5613359998997,
+      "p95_ms": 2597.012468999992
+    },
+    {
+      "fixture": "INT-SEED001",
+      "status": "measured_nonmatch_or_incomplete",
+      "actual_stock_surface_pairs_attempted": 520,
+      "sampled_stock_curve_points": 7280,
+      "max_pair_gap_mm": 4.7796006664631677e-08,
+      "max_circle_equation_error": 2.9857929795262805e-08,
+      "min_acute_crossing_angle_deg": 34.992020042541846,
+      "mismatched_samples": 221,
+      "first_bad_samples": [
+        {
+          "trial": 0,
+          "fixture": 2,
+          "sample": 6,
+          "pair_gap": 1.290354614094538e-08,
+          "circle_eq": 1.0075976941692488e-08,
+          "angle": 38.659807374042884
+        },
+        {
+          "trial": 0,
+          "fixture": 4,
+          "sample": 4,
+          "pair_gap": 1.2951081180757396e-08,
+          "circle_eq": 9.626463154388532e-09,
+          "angle": 41.987211818645726
+        },
+        {
+          "trial": 0,
+          "fixture": 13,
+          "sample": 10,
+          "pair_gap": 2.8472008408236222e-08,
+          "circle_eq": 1.694732426615886e-08,
+          "angle": 53.47114412334838
+        },
+        {
+          "trial": 0,
+          "fixture": 15,
+          "sample": 7,
+          "pair_gap": 1.357435353206181e-08,
+          "circle_eq": 7.706607796365006e-09,
+          "angle": 55.4077115087972
+        },
+        {
+          "trial": 0,
+          "fixture": 15,
+          "sample": 10,
+          "pair_gap": 1.3576770993088929e-08,
+          "circle_eq": 7.707980032023443e-09,
+          "angle": 55.407711508832165
+        },
+        {
+          "trial": 0,
+          "fixture": 16,
+          "sample": 6,
+          "pair_gap": 1.2437569241018722e-08,
+          "circle_eq": 6.899122273473779e-09,
+          "angle": 56.309932311849714
+        },
+        {
+          "trial": 0,
+          "fixture": 16,
+          "sample": 10,
+          "pair_gap": 1.9820258001939548e-08,
+          "circle_eq": 1.0994301580247168e-08,
+          "angle": 56.3099322155886
+        },
+        {
+          "trial": 0,
+          "fixture": 18,
+          "sample": 4,
+          "pair_gap": 3.628145258428281e-08,
+          "circle_eq": 1.9229131509312936e-08,
+          "angle": 57.99461640506676
+        },
+        {
+          "trial": 0,
+          "fixture": 18,
+          "sample": 11,
+          "pair_gap": 2.5202625798548325e-08,
+          "circle_eq": 1.3357365213906292e-08,
+          "angle": 57.994616523194374
+        },
+        {
+          "trial": 0,
+          "fixture": 22,
+          "sample": 10,
+          "pair_gap": 1.1199744997274919e-08,
+          "circle_eq": 8.745531909770676e-09,
+          "angle": 38.65980749024548
+        }
+      ],
+      "failed_fixtures": [],
+      "scope": "stock complete unseeded GeomAPI_IntSS followed by 14 evenly spaced actual returned curve samples and stock native-UV projection, all four quadrants per fixture; not stock seed-discovery output or subdivision/correction counts",
+      "median_ms": 3638.0005220009934,
+      "p95_ms": 3801.720180000757
+    },
+    {
+      "fixture": "INT-LOOP001",
+      "status": "measured_nonmatch_or_incomplete",
+      "actual_stock_closed_curves_evaluated": 520,
+      "actual_paired_uv_stations": 39520,
+      "max_pair_gap_mm": 4.662455258607483e-08,
+      "max_circle_equation_error": 2.7752219022847413e-08,
+      "max_normalized_uv_closure": 0.0,
+      "max_world_closure_mm": 0.0,
+      "min_tangent_alignment": 0.9999999999999998,
+      "max_abs_winding_error_rad": 8.881784197001252e-16,
+      "mismatched_samples": 897,
+      "first_bad_samples": [
+        {
+          "trial": 0,
+          "fixture": 1,
+          "sample": 26,
+          "pair_gap": 1.2763580885361217e-08,
+          "circle_eq": 1.0210864792581376e-08
+        },
+        {
+          "trial": 0,
+          "fixture": 1,
+          "sample": 29,
+          "pair_gap": 1.158847420163985e-08,
+          "circle_eq": 9.270779366410409e-09
+        },
+        {
+          "trial": 0,
+          "fixture": 2,
+          "sample": 34,
+          "pair_gap": 3.1636247723818104e-08,
+          "circle_eq": 2.4703759926580915e-08
+        },
+        {
+          "trial": 0,
+          "fixture": 2,
+          "sample": 36,
+          "pair_gap": 2.7320847036474424e-08,
+          "circle_eq": 2.133399676362835e-08
+        },
+        {
+          "trial": 0,
+          "fixture": 2,
+          "sample": 38,
+          "pair_gap": 3.199457582311056e-08,
+          "circle_eq": 2.4983566937475388e-08
+        },
+        {
+          "trial": 0,
+          "fixture": 4,
+          "sample": 21,
+          "pair_gap": 1.2669007667749889e-08,
+          "circle_eq": 9.416799368056061e-09
+        },
+        {
+          "trial": 0,
+          "fixture": 4,
+          "sample": 23,
+          "pair_gap": 1.1410975965831597e-08,
+          "circle_eq": 8.481711472052567e-09
+        },
+        {
+          "trial": 0,
+          "fixture": 4,
+          "sample": 24,
+          "pair_gap": 1.1285424647686753e-08,
+          "circle_eq": 8.388390260183343e-09
+        },
+        {
+          "trial": 0,
+          "fixture": 4,
+          "sample": 34,
+          "pair_gap": 1.1209236234462596e-08,
+          "circle_eq": 8.331759726587507e-09
+        },
+        {
+          "trial": 0,
+          "fixture": 4,
+          "sample": 37,
+          "pair_gap": 1.3298651729617837e-08,
+          "circle_eq": 9.884810164839664e-09
+        }
+      ],
+      "failed_fixtures": [],
+      "scope": "actual stock unseeded complete curve, 76 uniformly curve-parameter sampled stations, native UV projection, both supports independent re-evaluation/closure/winding; not same pseudo-arclength continuation algorithm or stock certification",
+      "median_ms": 7312.515298499079,
+      "p95_ms": 7489.18665000042
+    }
+  ],
+  "process_peak_RSS_KiB": 239852,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "timing_comparable": false,
+  "formal_score": null,
+  "formal_rank": null
+}

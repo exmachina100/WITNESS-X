@@ -1,0 +1,25 @@
+{
+  "base": "a70c0dbb5ff923701f8cdd7387c90e7b4722b778",
+  "tree": "8845947c3e8318bcc399797e19eabeed8c77a259",
+  "native_job": 165001714741,
+  "native_run": 53280448683,
+  "files": {
+    "docs/wx-k100-protocol.md": "d4f8af430953dc9d6530fe545cc8e3aa9a00448c56934f92579ccb2a26262f61",
+    "docs/fixtures/wxpanel-v1.csv": "b681bc73292db64ee430f59cedb1a9714e8a0b2f85726584416a64dbe7f744c5",
+    "docs/fixtures/wxpanel-v1.md": "94f87bbeafdae330e15261baf85bc0084386226d5d0d9ed69ba41704198ba455",
+    "tools/wxpanel_benchmark.py": "b9f0625acdca7e9e33f4f1bdd07d617433607be1625eada38bdd110ce1937401",
+    "examples/wx_k100_panel_fixture_matrix.rs": "3c9c1072e776941b8601c93e9f3303f40f9e6b5eb1950836aac408f339bb08ae",
+    "examples/wx_k100_topology.rs": "c0a6b0499cc2f4650f228eaf2b170e7a80aca18c457fdd4e4b6b64a78b6bf25f",
+    "examples/wx_k100_continuity_offset.rs": "6c8feb34a84441f9b97195360d1d2ed1abaaf52ae6533a0cc161034556bc507e",
+    "examples/wx_k100_step_geometry.rs": "030f753dfe0ae178dd6ba3ab74685fbfdc23cb76a6ea1b77dddb8d07daf3413e",
+    "examples/wx_k100_step_analytic_edges.rs": "8814d781b20cdebf76fd9446c783b6cbc8dcbf8455c456a96d359b2b33ea77c5",
+    "examples/wx_k100_step_boxes.rs": "b15aac36439392cac44792e806a0a762281ba3705acf5d4bd8ac29eec371930e",
+    "examples/wx_k100_step_orthogonal.rs": "55ae33b130ba1853c256c4ec6d1e58c444029b6cf4607ff86f77bec2c24b7bbf",
+    "examples/wx_k100_step_rational_pcurve.rs": "384b0b3eb2d52e8d8f6fe08e87293c8fe55976fdbf4e52d8de844cc1d9e261b7",
+    "examples/wx_k100_step_multispan_pcurve.rs": "8a33d18d135f8506458b10d041bccc8c5452c760960f38552f809053a38acfad",
+    "examples/wx_k100_step_mixed_shell.rs": "fd47498bed11cb2ef995d9cd3e78f974d629e10cdbb7215a91d5e152f99fef62",
+    "examples/wx_k100_mixed_continuity.rs": "c9dd7847250544f99af5cec745e5f4d0cf4de09feeb41545d797b1ecb53f8a75",
+    "examples/wx_k100_trim_match.rs": "acd0b47916ca459c88068de308a80e2ac207d8f67157ecfcbb3fa7c2d8b5a484",
+    "tests/fixtures/mixed_shell.stp": "88456b6f2cf76ce3a6099846aeff51ad88dfc0a2b6aab4154ed0e11bf772a1c1"
+  }
+}

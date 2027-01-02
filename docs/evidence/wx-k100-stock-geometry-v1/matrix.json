@@ -1,0 +1,211 @@
+{
+  "schema": "WX-K100-stock-geometry-v1",
+  "source_commit": "a70c0dbb5ff923701f8cdd7387c90e7b4722b778",
+  "provider": "OCCT/OCP7.8.1.1",
+  "normative_complete": false,
+  "formal_score": null,
+  "formal_rank": null,
+  "timing_memory_comparable": false,
+  "scope": "Selected original fixed fixture observations only. Independent adapter postprocessing and named stock route nonmatches are explicit; no score weights or general kernel superiority.",
+  "rows": [
+    {
+      "fixture": "INT-001",
+      "native": "pass",
+      "stock_or_adapter_disposition": "same_input_correctness_match",
+      "scope": "actual stock root parameters, independently outward-bracketed with original rational sign checks; not stock interval certification",
+      "metrics": {
+        "line_width": 8.00002286638346e-11,
+        "line_param_error": 2.498001805406602e-16,
+        "line_position_residual": 4.440892098500626e-16
+      },
+      "original_limits": {
+        "max_bracket_width": 1e-10
+      }
+    },
+    {
+      "fixture": "INT-002",
+      "native": "pass",
+      "stock_or_adapter_disposition": "same_input_correctness_match",
+      "scope": "actual stock rational graph and finite segment roots, independent original sign/parameter brackets; no stock interval claim",
+      "metrics": {
+        "graph_width": 8.00002286638346e-11,
+        "graph_param_error": 7.771561172376096e-16,
+        "graph_second_param_error": 7.771561172376096e-16,
+        "graph_position_residual": 4.440892098500626e-16,
+        "edge_curve_width": 8.000008988595653e-11,
+        "edge_curve_param_error": 0.0,
+        "segment_width": 8.000000106811456e-09,
+        "segment_param_error": 5.551115123125783e-17,
+        "edge_position_residual": 0.0
+      },
+      "original_limits": {
+        "graph_max_bracket_width": 1e-10,
+        "segment_max_width": 1e-08
+      }
+    },
+    {
+      "fixture": "INT-003",
+      "native": "pass",
+      "stock_or_adapter_disposition": "same_input_correctness_match",
+      "scope": "actual stock refined iso-curve/plane root, independent original rational endpoint sign and outward bracket validation",
+      "metrics": {
+        "max_width": 1.8000090307168648e-10,
+        "max_residual_mm": 3.552713678800501e-14,
+        "max_actual_returned_point_gap_mm": 4.263256414560601e-14
+      },
+      "original_limits": {
+        "max_bracket_width": 2e-10,
+        "max_midpoint_residual_mm": 1e-08
+      }
+    },
+    {
+      "fixture": "INT-004",
+      "native": "pass",
+      "stock_or_adapter_disposition": "stock_named_path_nonmatch",
+      "scope": "stock GeomAPI_IntSS fitted curve, actual curve-plane y/v inversion and derivative-chain reparameterization; bounded native implicit section is not the same solver",
+      "metrics": {
+        "order_0_error": 1.2148139383327816e-08,
+        "order_1_error": 4.3515171377350725e-07,
+        "order_2_error": 6.027630127292127e-05,
+        "order_3_error": 0.005198494340818982,
+        "max_plane_residual_mm": 1.2432861851152666e-08
+      },
+      "original_limits": {
+        "max_original_residual": 1e-08
+      }
+    },
+    {
+      "fixture": "INT-005",
+      "native": "pass",
+      "stock_or_adapter_disposition": "stock_named_path_nonmatch",
+      "scope": "stock GeomAPI_IntSS fitted curve, actual curve-plane y/v inversion and derivative-chain reparameterization; bounded native implicit section is not the same solver",
+      "metrics": {
+        "order_0_error": 1.2216553102462058e-08,
+        "order_1_error": 4.0291768810263306e-07,
+        "order_2_error": 2.930547831181407e-05,
+        "order_3_error": 0.0031318578922632234,
+        "max_pair_position_gap_mm": 1.5328167179973207e-08,
+        "max_pair_jet_gap": 0.0031088866448469865,
+        "max_analytic_error": 0.0031318578922632234
+      },
+      "original_limits": {
+        "max_original_residual": 1e-08
+      }
+    },
+    {
+      "fixture": "MAP-001",
+      "native": "pass",
+      "stock_or_adapter_disposition": "bespoke_adapter_pass_not_stock_match",
+      "scope": "stock point projection followed by fixture-specific inverse/chain derivatives of actual original stock jets; no full stock correspondence-map API established",
+      "metrics": {
+        "max_analytic_map_error": 8.881784197001252e-15,
+        "max_xyz_jet_error": 2.1316282072803006e-14,
+        "max_projection_residual_mm": 7.944109290391274e-15
+      },
+      "original_limits": {
+        "max_original_residual": 1e-08
+      }
+    },
+    {
+      "fixture": "INT-006",
+      "native": "pass",
+      "stock_or_adapter_disposition": "stock_named_path_nonmatch",
+      "scope": "stock fitted IntSS curve, world-y inversion and original-support lift via stock UV projection; independent derivative chain",
+      "metrics": {
+        "max_analytic_jet_error": 3.1884571643377418e-06,
+        "max_pair_jet_gap": 3.1598661901267606e-06,
+        "max_stock_curve_vs_lift_gap": 3.159866472112311e-06,
+        "max_xy_inverse_position_residual_mm": 1.9860273225978185e-15,
+        "mismatched_samples": 221
+      },
+      "original_limits": {
+        "max_original_residual": 1e-08
+      }
+    },
+    {
+      "fixture": "INT-TRACE001",
+      "native": "pass",
+      "stock_or_adapter_disposition": "stock_named_path_nonmatch",
+      "scope": "unseeded fitted stock intersection sampled at original AU gauges; not the known-seed native corrector/trace",
+      "metrics": {
+        "max_gap_mm": 5.7186283923895093e-08,
+        "max_transverse_parameter_error": 4.440892098500626e-16,
+        "max_au_gauge_error": 9.779098780748896e-10,
+        "min_normalized_gauge_determinant": 0.9999999999999999,
+        "mismatched_stations": 2964
+      },
+      "original_limits": {
+        "max_source_gap_mm": 1e-08,
+        "max_transverse_parameter_error": 1e-08
+      }
+    },
+    {
+      "fixture": "INT-SEED001",
+      "native": "pass",
+      "stock_or_adapter_disposition": "stock_named_path_nonmatch",
+      "scope": "sampled actual unseeded stock complete curve in four quadrants; seed-surrogate only, no equivalent native seed output or subdivision/correction counts",
+      "metrics": {
+        "max_pair_gap_mm": 4.7796006664631677e-08,
+        "max_circle_equation_error": 2.9857929795262805e-08,
+        "min_acute_crossing_angle_deg": 34.992020042541846,
+        "mismatched_samples": 221
+      },
+      "original_limits": {
+        "max_source_gap_mm": 1e-08,
+        "max_circle_equation_error": 1e-08
+      }
+    },
+    {
+      "fixture": "INT-LOOP001",
+      "native": "pass",
+      "stock_or_adapter_disposition": "stock_named_path_nonmatch",
+      "scope": "sampled actual closed stock curve, original support lifts, winding and closure; not native pseudo-arclength continuation; closure/winding pass but source residual nonmatch",
+      "metrics": {
+        "max_pair_gap_mm": 4.662455258607483e-08,
+        "max_circle_equation_error": 2.7752219022847413e-08,
+        "max_world_closure_mm": 0.0,
+        "max_normalized_uv_closure": 0.0,
+        "max_abs_winding_error_rad": 8.881784197001252e-16,
+        "min_tangent_alignment": 0.9999999999999998,
+        "mismatched_samples": 897
+      },
+      "original_limits": {
+        "max_source_gap_mm": 1e-08,
+        "max_circle_equation_error": 1e-08,
+        "max_world_closure_mm": 1e-08,
+        "max_normalized_uv_closure": 1e-07,
+        "max_abs_winding_error_rad": 0.01
+      }
+    },
+    {
+      "fixture": "EVAL-001",
+      "native": "pass",
+      "stock_or_adapter_disposition": "stock_named_path_nonmatch",
+      "scope": "stock extraction geometry passes; actual D0 versus D3 requested-value exact-equality failure, no material geometric error inferred; stock API omits unrequested entries",
+      "metrics": {
+        "exact_requested_order_mismatches": 806,
+        "requested_order_checks": 6656,
+        "max_requested_order_difference": 3.552713678800501e-15,
+        "max_extracted_jet_component_error": 1.5987211554602254e-14
+      },
+      "original_limits": {
+        "max_extracted_jet_component_error": 1e-08,
+        "max_exact_requested_order_difference": 0
+      }
+    },
+    {
+      "fixture": "REFINE-001",
+      "native": "pass",
+      "stock_or_adapter_disposition": "same_input_correctness_match",
+      "scope": "actual stock knot insertion/removal and all signed maps, exact independent positive-weight coefficient-space bound",
+      "metrics": {
+        "max_cumulative_reinserted_world_bound_mm": 0.0,
+        "max_final_compatible_world_bound_mm": 0.0,
+        "max_native_jet_component_error": 2.0816681711721685e-17
+      },
+      "original_limits": {
+        "max_original_bound_or_jet_error": 1e-08
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 //! Explicit regularized solid-contact lane alongside the strict transverse solver.
 use super::*;
 
+mod circular_through;
 mod contained;
 
 fn admitted_options(options: ShellBooleanOptions) -> bool {
@@ -228,6 +229,7 @@ fn join(
 
 /// Regularized volumetric Boolean for exact coincident shells and fully
 /// matching, contained or certified crossing convex coordinate-planar cap contacts,
+/// and strictly contained exact full-height native offset cylindrical Difference,
 /// with fallback to the strict
 /// transverse Boolean for other operands. Surface-only intersections are
 /// empty. No tolerance inflation, support refit, tessellation or guessed
@@ -270,6 +272,11 @@ pub fn boolean_shells_regularized(
     }
     if operation == Union {
         if let Some(out) = contained::union(a, b, tolerance)? {
+            return Ok(out);
+        }
+    }
+    if operation == Difference {
+        if let Some(out) = circular_through::difference(a, b, tolerance)? {
             return Ok(out);
         }
     }

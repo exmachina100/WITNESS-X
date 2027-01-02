@@ -1,0 +1,98 @@
+{"fixture": "MAP-001", "status": "bespoke_adapter_pass_not_stock_map_api", "actual_stock_projection_samples": 832, "max_analytic_map_error": 8.881784197001252e-15, "max_xyz_jet_error": 2.1316282072803006e-14, "max_projection_residual_mm": 7.944109290391274e-15, "max_separable_derivative_residual": 9.342429301080106e-15, "limit": 1e-08, "scope": "actual stock GeomAPI_ProjectPointOnSurf UV; separate fixture-specific inverse derivative and composition adapter using only actual OCCT source/target D3. No stock API returning equivalent full nonlinear correspondence map+jets established, so not a standalone stock MAP001 match. Analytic u/(2-u) used only for validation", "median_ms": 60.153441999887036, "p95_ms": 60.780912000154785}
+{
+  "provider": "OCCT/OCP7.8.1.1",
+  "trials": 13,
+  "warmups": 3,
+  "measured_trials": 10,
+  "reports": [
+    {
+      "fixture": "MAP-001",
+      "status": "bespoke_adapter_pass_not_stock_map_api",
+      "actual_stock_projection_samples": 832,
+      "max_analytic_map_error": 8.881784197001252e-15,
+      "max_xyz_jet_error": 2.1316282072803006e-14,
+      "max_projection_residual_mm": 7.944109290391274e-15,
+      "max_separable_derivative_residual": 9.342429301080106e-15,
+      "limit": 1e-08,
+      "scope": "actual stock GeomAPI_ProjectPointOnSurf UV; separate fixture-specific inverse derivative and composition adapter using only actual OCCT source/target D3. No stock API returning equivalent full nonlinear correspondence map+jets established, so not a standalone stock MAP001 match. Analytic u/(2-u) used only for validation",
+      "median_ms": 60.153441999887036,
+      "p95_ms": 60.780912000154785
+    },
+    {
+      "fixture": "INT-006",
+      "status": "measured_nonmatch",
+      "actual_stock_intersection_lines": 1,
+      "stock_curve_type": "Geom_BSplineCurve",
+      "stock_endpoint_y": [
+        10.0,
+        0.0
+      ],
+      "samples": 221,
+      "max_analytic_jet_error": 3.1884571643377418e-06,
+      "max_pair_jet_gap": 3.1598661901267606e-06,
+      "max_stock_curve_vs_lift_gap": 3.159866472112311e-06,
+      "max_xy_inverse_position_residual_mm": 1.9860273225978185e-15,
+      "mismatched_samples": 221,
+      "worst": {
+        "trial": 0,
+        "i": 0,
+        "y": 0.0,
+        "error": 3.1884571643377418e-06,
+        "actual_curve_jet": [
+          [
+            4.0,
+            0.0,
+            4.0
+          ],
+          [
+            -0.0999999999995887,
+            1.0,
+            0.20000000000000154
+          ],
+          [
+            0.00999980939350526,
+            1.0842021724855044e-19,
+            1.655178273086977e-14
+          ],
+          [
+            -0.0014968115428356623,
+            -1.3129010682441655e-20,
+            -2.8198555064087307e-13
+          ]
+        ],
+        "analytic_jet": [
+          [
+            4.0,
+            0.0,
+            4.0
+          ],
+          [
+            -0.1,
+            1.0,
+            0.2
+          ],
+          [
+            0.01,
+            0.0,
+            0.0
+          ],
+          [
+            -0.0015,
+            0.0,
+            0.0
+          ]
+        ],
+        "pair_gap": 3.1598661901267606e-06
+      },
+      "limit": 1e-08,
+      "scope": "Actual stock GeomAPI_IntSS curve in original world inputs; world-y reparameterized by stock curve-plane intersection and inverse chain; original support lift via actual stock XY inverse and actual D3; no analytic substitute or stock certificate",
+      "median_ms": 29.839634500035572,
+      "p95_ms": 50.540682999780984
+    }
+  ],
+  "process_peak_RSS_KiB": 238848,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "timing_comparable": false,
+  "formal_score": null,
+  "formal_rank": null
+}
