@@ -19,6 +19,11 @@ use crate::{
     Error, Point,
 };
 
+mod retained;
+pub use retained::{
+    certify_retained_clearance, RetainedClearanceError, RetainedClearanceReport, RetainedFace,
+};
+
 /// Bezier cells that one call may use, knot cells included. Halving forms at
 /// most twice as many, because it tries both directions.
 pub const MAX_CLEARANCE_CELLS: usize = 4096;
