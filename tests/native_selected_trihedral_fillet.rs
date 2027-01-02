@@ -226,9 +226,9 @@ fn selected_three_edges_one_true_g1_corner_all_orientations() {
                     if f.id < 10 {
                         d[(f.id - 7) as usize] = 0.;
                     }
-                    for k in 0..3 {
+                    for (k, d) in d.into_iter().enumerate() {
                         if f.id == 10 || k != (f.id - 7) as usize {
-                            assert!(d[k] * sign(corner, k) >= -1e-10);
+                            assert!(d * sign(corner, k) >= -1e-10);
                         }
                     }
                     let residual = (norm(d) - r).abs();
@@ -239,7 +239,7 @@ fn selected_three_edges_one_true_g1_corner_all_orientations() {
                     assert!(angle <= 0.1);
                     normal_gap = normal_gap.max(angle);
                     println!(
-                        "TRI_POINT {case} {} {:.17e} {:.17e} {:.17e}",
+                        "TRI_POINT {case} {} {iu} {iv} {:.17e} {:.17e} {:.17e}",
                         f.id, p[0], p[1], p[2]
                     );
                 }

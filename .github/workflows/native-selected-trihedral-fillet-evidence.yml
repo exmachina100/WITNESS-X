@@ -1,0 +1,42 @@
+name: Native selected trihedral fillet actual evidence
+on:
+  push:
+    branches:
+      - experiment/x04-selected-trihedral-fillet-capability-candidate
+      - experiment/x04-integration
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-native-and-occt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      RUSTFLAGS: "-C debug-assertions=yes -C overflow-checks=yes"
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cadquery-ocp==7.8.1.1.post1 numpy==2.2.6
+      - name: Actual selected three-edge smooth corner and retained fillet routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wx-selected-trihedral
+          cargo +1.101.0 test --release --test native_selected_trihedral_fillet --test native_box_corner_fillet --test native_top_chain_fillet --test native_heterogeneous_top_miter --test native_heterogeneous_top_perimeter --test native_parallel_edge_fillet -- --nocapture 2>&1 | tee /tmp/wx-selected-trihedral/native.log
+      - name: Actual independent original stock OCCT operators and analytic mass
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/occt_selected_trihedral_fillet.py /tmp/wx-selected-trihedral/native.log | tee /tmp/wx-selected-trihedral/independent.json
+      - run: cargo +1.101.0 clippy --release --lib --test native_selected_trihedral_fillet -- -D warnings
+      - run: cargo +1.101.0 fmt --all --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-selected-trihedral
+          path: /tmp/wx-selected-trihedral/
+          if-no-files-found: ignore

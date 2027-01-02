@@ -1,0 +1,399 @@
+{
+  "provider_version": "7.8.1.1",
+  "scope": "same original 3 selected incident box edges and constant equal circular radius; true spherical corner and opposite plane terminations; not arbitrary or variable radius fillets",
+  "actual_matched_operator_cases": 8,
+  "rows": [
+    {
+      "selected_corner_bits": 0,
+      "source_min_mm": [
+        17.25,
+        -11.5,
+        5.75
+      ],
+      "source_max_mm": [
+        57.25,
+        18.5,
+        25.75
+      ],
+      "radius_mm": 3.0,
+      "selected_axes": [
+        2,
+        1,
+        0
+      ],
+      "actual_occt_valid_one_solid": true,
+      "native_landmarks": 301,
+      "native_topology": [
+        10,
+        23,
+        15,
+        2,
+        0
+      ],
+      "analytic_volume_mm3": "23830.692428057893887282898651827447163623821385333301012067070903",
+      "analytic_area_mm2": "5077.0464247640450524059159091303540078771742377670452977344238947",
+      "native_volume_mm3": 23830.69242805546,
+      "native_area_mm2": 5077.046424763888,
+      "occt_volume_mm3": 23830.692428057897,
+      "occt_area_mm2": 5077.046424764046,
+      "native_volume_gap_mm3": 2.433807821944356e-09,
+      "native_area_gap_mm2": 1.5643308870494366e-10,
+      "occt_volume_gap_mm3": 3.637978807091713e-12,
+      "occt_area_gap_mm2": 9.094947017729282e-13,
+      "max_native_to_occt_surface_gap_mm": 5.0242958677880805e-15,
+      "max_independent_analytic_station_gap_mm": 5.0242958677880805e-15,
+      "native_whole_paired_lift_bound_mm": 2.665911047472492e-08,
+      "native_sampled_seam_gap_mm": 1.020439314654103e-14,
+      "native_signed_g1_seam_angle_deg": 2.151640533375014e-13,
+      "native_radius_gap_mm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "native_outward_normal_angle_deg": 9.256920352253247e-14
+    },
+    {
+      "selected_corner_bits": 1,
+      "source_min_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "source_max_mm": [
+        40.0,
+        30.0,
+        20.0
+      ],
+      "radius_mm": 3.0,
+      "selected_axes": [
+        2,
+        1,
+        0
+      ],
+      "actual_occt_valid_one_solid": true,
+      "native_landmarks": 301,
+      "native_topology": [
+        10,
+        23,
+        15,
+        2,
+        0
+      ],
+      "analytic_volume_mm3": "23830.692428057893887282898651827447163623821385333301012067070903",
+      "analytic_area_mm2": "5077.0464247640450524059159091303540078771742377670452977344238947",
+      "native_volume_mm3": 23830.692428108396,
+      "native_area_mm2": 5077.04642476389,
+      "occt_volume_mm3": 23830.692428057893,
+      "occt_area_mm2": 5077.046424764045,
+      "native_volume_gap_mm3": 5.050242180004716e-08,
+      "native_area_gap_mm2": 1.546140993013978e-10,
+      "occt_volume_gap_mm3": 0.0,
+      "occt_area_gap_mm2": 0.0,
+      "max_native_to_occt_surface_gap_mm": 8.926082647349967e-15,
+      "max_independent_analytic_station_gap_mm": 1.4219525687218284e-14,
+      "native_whole_paired_lift_bound_mm": 1.8626453268666416e-08,
+      "native_sampled_seam_gap_mm": 1.6042626665492003e-14,
+      "native_signed_g1_seam_angle_deg": 3.57479814050785e-13,
+      "native_radius_gap_mm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "native_outward_normal_angle_deg": 2.585844828384183e-13
+    },
+    {
+      "selected_corner_bits": 2,
+      "source_min_mm": [
+        17.25,
+        -11.5,
+        5.75
+      ],
+      "source_max_mm": [
+        57.25,
+        18.5,
+        25.75
+      ],
+      "radius_mm": 3.0,
+      "selected_axes": [
+        2,
+        1,
+        0
+      ],
+      "actual_occt_valid_one_solid": true,
+      "native_landmarks": 301,
+      "native_topology": [
+        10,
+        23,
+        15,
+        2,
+        0
+      ],
+      "analytic_volume_mm3": "23830.692428057893887282898651827447163623821385333301012067070903",
+      "analytic_area_mm2": "5077.0464247640450524059159091303540078771742377670452977344238947",
+      "native_volume_mm3": 23830.692428100483,
+      "native_area_mm2": 5077.046424763888,
+      "occt_volume_mm3": 23830.692428057897,
+      "occt_area_mm2": 5077.046424764045,
+      "native_volume_gap_mm3": 4.2589817894622684e-08,
+      "native_area_gap_mm2": 1.5643308870494366e-10,
+      "occt_volume_gap_mm3": 3.637978807091713e-12,
+      "occt_area_gap_mm2": 0.0,
+      "max_native_to_occt_surface_gap_mm": 5.102196573270515e-15,
+      "max_independent_analytic_station_gap_mm": 7.944109290391274e-15,
+      "native_whole_paired_lift_bound_mm": 2.665911047472492e-08,
+      "native_sampled_seam_gap_mm": 1.1234667099445444e-14,
+      "native_signed_g1_seam_angle_deg": 2.141462899851346e-13,
+      "native_radius_gap_mm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "native_outward_normal_angle_deg": 1.117623429666319e-13
+    },
+    {
+      "selected_corner_bits": 3,
+      "source_min_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "source_max_mm": [
+        40.0,
+        30.0,
+        20.0
+      ],
+      "radius_mm": 3.0,
+      "selected_axes": [
+        2,
+        1,
+        0
+      ],
+      "actual_occt_valid_one_solid": true,
+      "native_landmarks": 301,
+      "native_topology": [
+        10,
+        23,
+        15,
+        2,
+        0
+      ],
+      "analytic_volume_mm3": "23830.692428057893887282898651827447163623821385333301012067070903",
+      "analytic_area_mm2": "5077.0464247640450524059159091303540078771742377670452977344238947",
+      "native_volume_mm3": 23830.692428153397,
+      "native_area_mm2": 5077.046424763895,
+      "occt_volume_mm3": 23830.692428057893,
+      "occt_area_mm2": 5077.046424764045,
+      "native_volume_gap_mm3": 9.550421964377165e-08,
+      "native_area_gap_mm2": 1.5006662579253316e-10,
+      "occt_volume_gap_mm3": 0.0,
+      "occt_area_gap_mm2": 0.0,
+      "max_native_to_occt_surface_gap_mm": 1.6042626665492003e-14,
+      "max_independent_analytic_station_gap_mm": 1.4654943925052066e-14,
+      "native_whole_paired_lift_bound_mm": 1.8626453268666416e-08,
+      "native_sampled_seam_gap_mm": 1.7769118642034836e-14,
+      "native_signed_g1_seam_angle_deg": 4.1562205284079e-13,
+      "native_radius_gap_mm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "native_outward_normal_angle_deg": 2.6135876606487157e-13
+    },
+    {
+      "selected_corner_bits": 4,
+      "source_min_mm": [
+        17.25,
+        -11.5,
+        5.75
+      ],
+      "source_max_mm": [
+        57.25,
+        18.5,
+        25.75
+      ],
+      "radius_mm": 3.0,
+      "selected_axes": [
+        2,
+        1,
+        0
+      ],
+      "actual_occt_valid_one_solid": true,
+      "native_landmarks": 301,
+      "native_topology": [
+        10,
+        23,
+        15,
+        2,
+        0
+      ],
+      "analytic_volume_mm3": "23830.692428057893887282898651827447163623821385333301012067070903",
+      "analytic_area_mm2": "5077.0464247640450524059159091303540078771742377670452977344238947",
+      "native_volume_mm3": 23830.692428014296,
+      "native_area_mm2": 5077.046424763887,
+      "occt_volume_mm3": 23830.692428057897,
+      "occt_area_mm2": 5077.046424764045,
+      "native_volume_gap_mm3": 4.359753802418709e-08,
+      "native_area_gap_mm2": 1.5734258340671659e-10,
+      "occt_volume_gap_mm3": 3.637978807091713e-12,
+      "occt_area_gap_mm2": 0.0,
+      "max_native_to_occt_surface_gap_mm": 3.972054645195637e-15,
+      "max_independent_analytic_station_gap_mm": 8.702335715267317e-15,
+      "native_whole_paired_lift_bound_mm": 2.665911047472492e-08,
+      "native_sampled_seam_gap_mm": 1.1374233532693354e-14,
+      "native_signed_g1_seam_angle_deg": 2.1579283587096505e-13,
+      "native_radius_gap_mm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "native_outward_normal_angle_deg": 1.8208534923492814e-13
+    },
+    {
+      "selected_corner_bits": 5,
+      "source_min_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "source_max_mm": [
+        40.0,
+        30.0,
+        20.0
+      ],
+      "radius_mm": 3.0,
+      "selected_axes": [
+        2,
+        1,
+        0
+      ],
+      "actual_occt_valid_one_solid": true,
+      "native_landmarks": 301,
+      "native_topology": [
+        10,
+        23,
+        15,
+        2,
+        0
+      ],
+      "analytic_volume_mm3": "23830.692428057893887282898651827447163623821385333301012067070903",
+      "analytic_area_mm2": "5077.0464247640450524059159091303540078771742377670452977344238947",
+      "native_volume_mm3": 23830.692428067294,
+      "native_area_mm2": 5077.046424763887,
+      "occt_volume_mm3": 23830.692428057893,
+      "occt_area_mm2": 5077.046424764045,
+      "native_volume_gap_mm3": 9.400537237524986e-09,
+      "native_area_gap_mm2": 1.5734258340671659e-10,
+      "occt_volume_gap_mm3": 0.0,
+      "occt_area_gap_mm2": 0.0,
+      "max_native_to_occt_surface_gap_mm": 1.020439314654103e-14,
+      "max_independent_analytic_station_gap_mm": 1.4649896587576702e-14,
+      "native_whole_paired_lift_bound_mm": 1.8626453268666416e-08,
+      "native_sampled_seam_gap_mm": 1.4649896587576702e-14,
+      "native_signed_g1_seam_angle_deg": 3.5631624271815403e-13,
+      "native_radius_gap_mm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "native_outward_normal_angle_deg": 3.3260373715693947e-13
+    },
+    {
+      "selected_corner_bits": 6,
+      "source_min_mm": [
+        17.25,
+        -11.5,
+        5.75
+      ],
+      "source_max_mm": [
+        57.25,
+        18.5,
+        25.75
+      ],
+      "radius_mm": 3.0,
+      "selected_axes": [
+        1,
+        2,
+        0
+      ],
+      "actual_occt_valid_one_solid": true,
+      "native_landmarks": 301,
+      "native_topology": [
+        10,
+        23,
+        15,
+        2,
+        0
+      ],
+      "analytic_volume_mm3": "23830.692428057893887282898651827447163623821385333301012067070903",
+      "analytic_area_mm2": "5077.0464247640450524059159091303540078771742377670452977344238947",
+      "native_volume_mm3": 23830.692428059316,
+      "native_area_mm2": 5077.0464247638865,
+      "occt_volume_mm3": 23830.692428057893,
+      "occt_area_mm2": 5077.046424764045,
+      "native_volume_gap_mm3": 1.4224497135728598e-09,
+      "native_area_gap_mm2": 1.5825207810848951e-10,
+      "occt_volume_gap_mm3": 0.0,
+      "occt_area_gap_mm2": 0.0,
+      "max_native_to_occt_surface_gap_mm": 7.105427357601002e-15,
+      "max_independent_analytic_station_gap_mm": 1.0658141036401503e-14,
+      "native_whole_paired_lift_bound_mm": 2.665911047472492e-08,
+      "native_sampled_seam_gap_mm": 1.1916163935586911e-14,
+      "native_signed_g1_seam_angle_deg": 2.1451439311205604e-13,
+      "native_radius_gap_mm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "native_outward_normal_angle_deg": 2.184101495982453e-13
+    },
+    {
+      "selected_corner_bits": 7,
+      "source_min_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "source_max_mm": [
+        40.0,
+        30.0,
+        20.0
+      ],
+      "radius_mm": 3.0,
+      "selected_axes": [
+        1,
+        2,
+        0
+      ],
+      "actual_occt_valid_one_solid": true,
+      "native_landmarks": 301,
+      "native_topology": [
+        10,
+        23,
+        15,
+        2,
+        0
+      ],
+      "analytic_volume_mm3": "23830.692428057893887282898651827447163623821385333301012067070903",
+      "analytic_area_mm2": "5077.0464247640450524059159091303540078771742377670452977344238947",
+      "native_volume_mm3": 23830.692428112252,
+      "native_area_mm2": 5077.046424763891,
+      "occt_volume_mm3": 23830.692428057893,
+      "occt_area_mm2": 5077.046424764045,
+      "native_volume_gap_mm3": 5.4358679335564375e-08,
+      "native_area_gap_mm2": 1.5370460459962487e-10,
+      "occt_volume_gap_mm3": 0.0,
+      "occt_area_gap_mm2": 0.0,
+      "max_native_to_occt_surface_gap_mm": 1.507288760336424e-14,
+      "max_independent_analytic_station_gap_mm": 1.507288760336424e-14,
+      "native_whole_paired_lift_bound_mm": 1.8626453268666416e-08,
+      "native_sampled_seam_gap_mm": 1.8115356374411762e-14,
+      "native_signed_g1_seam_angle_deg": 4.036888650073488e-13,
+      "native_radius_gap_mm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "native_outward_normal_angle_deg": 3.4691143044796323e-13
+    }
+  ]
+}
