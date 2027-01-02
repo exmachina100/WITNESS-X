@@ -772,3 +772,52 @@ pub fn extrude_native_orthogonal_polygon_region(
     let (area, lower) = orthogonal_polygon_bounds(ring, spec.interior_witness_uv)?;
     build_extrusion(source, spec, ring, area, ring.len(), &lower)
 }
+
+#[cfg(test)]
+mod orthogonal_polygon_proof_tests {
+    use super::*;
+
+    fn ring(points: &[[f64; 2]]) -> Vec<UvCurve> {
+        (0..points.len())
+            .map(|i| line(points[i], points[(i + 1) % points.len()]).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn orthogonal_polygon_proof_rejects_crossings_touch_and_overlap() {
+        for bad in [
+            // Non-adjacent crossing of two orthogonal segments.
+            vec![
+                [0., 0.],
+                [4., 0.],
+                [4., 4.],
+                [2., 4.],
+                [2., -2.],
+                [-2., -2.],
+                [-2., 2.],
+                [0., 2.],
+            ],
+            // Non-adjacent contact at an already used vertex.
+            vec![
+                [0., 0.],
+                [4., 0.],
+                [4., 4.],
+                [2., 4.],
+                [2., 2.],
+                [0., 2.],
+                [0., 4.],
+                [-2., 4.],
+                [-2., 2.],
+                [0., 2.],
+            ],
+            // Adjacent collinear backtracking overlap.
+            vec![[0., 0.], [4., 0.], [2., 0.], [2., 2.], [0., 2.]],
+        ] {
+            assert!(orthogonal_polygon_bounds(&ring(&bad), [1., 1.]).is_err());
+        }
+        let p = [[0., 0.], [4., 0.], [4., 4.], [0., 4.]];
+        let (a, lower) = orthogonal_polygon_bounds(&ring(&p), [2., 2.]).unwrap();
+        assert_eq!([a.lo, a.hi], [16., 16.]);
+        assert!(lower.into_iter().all(|b| b > 0. && b <= 4.));
+    }
+}

@@ -61,7 +61,17 @@ fn build(s: NativePlanarExtrusionSpec, points: &[[f64; 2]]) -> FreeTrimRegion {
 }
 
 fn world(src: &FreeTrimRegion, s: NativePlanarExtrusionSpec, uv: [f64; 2], f: f64) -> Point {
-    let mut p = src.surface().jet_ordered(uv[0], uv[1], 0).unwrap()[0][0];
+    // The fixture's original affine physical chart is exact on stored
+    // dyadic coordinates. Do not feed a rounded sampled evaluation into
+    // the exact-input classifier, especially for true boundary witnesses.
+    let mut p = src.surface().poles()[0];
+    let domains = [
+        src.surface().axes().0.domain(),
+        src.surface().axes().1.domain(),
+    ];
+    for k in 0..2 {
+        p[s.axes[k]] += f64::from(s.uv_signs[k]) * (uv[k] - domains[k][0]);
+    }
     p[s.axes[2]] += s.signed_distance_mm * f;
     p
 }
